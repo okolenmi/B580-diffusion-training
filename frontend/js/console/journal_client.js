@@ -13,6 +13,7 @@ const FIRST_PAGE = 300;
 const KEEP = 1000;
 const POLL_MS = 1500;
 const HIDDEN_POLL_MS = 10000;
+const CALL_TIMEOUT_MS = 8000; // a request the browser holds back (all its connections to this host busy) must not stop the polling for good
 
 export class JournalClient {
   constructor({ call = api, shout = (name) => window.dispatchEvent(new Event(name)), hidden = () => document.hidden } = {}) {
@@ -52,13 +53,17 @@ export class JournalClient {
   async #poll(initial) {
     try {
       const first = !this.loaded;
-      const got = await this.call(`/journal?after=${this.cursor}&limit=${first ? FIRST_PAGE : 1000}`);
+      const got = await this.#within(this.call(`/journal?after=${this.cursor}&limit=${first ? FIRST_PAGE : 1000}`));
       this.loaded = true;
       if (!this.reachable) { this.reachable = true; this.#local("success", "The server answers again."); }
       this.#take(got.entries || [], initial || first);
     } catch (err) {
       if (this.reachable) { this.reachable = false; this.#local("warn", "The server does not answer; this page keeps trying."); }
     }
+  }
+
+  #within(promise) {
+    return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), CALL_TIMEOUT_MS))]);
   }
 
   #again() {

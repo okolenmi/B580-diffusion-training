@@ -150,6 +150,9 @@ def console_on_error(server, browser, dataset):
 def console_is_kept(server, browser):
     """The console is the server's journal: a line stays after a reload, shows on other pages, and a run that failed says why without anyone being on its page."""
     page = browser.new_page()
+    for old in page.page.context.pages:  # a browser keeps six connections per host and every open page holds some for its streams: earlier pages would starve the polling of this one
+        if old is not page.page:
+            old.close()
     page.goto("/settings", settle_ms=1200)
     server.api("POST", "/api/v1/journal", {"level": "warn", "text": "Disk almost full (kept-line)"})
     page.page.wait_for_function("() => document.querySelector('#fconsole-fab')?.dataset.unread === '1'", timeout=10000)
@@ -163,13 +166,21 @@ def console_is_kept(server, browser):
     graph = fixtures.image_graph(server.home, steps=3, width=68, out="doomed")  # a size the sampler refuses when the run is under way
     server.api("POST", "/api/v1/graphs/run", {"graph": graph, "mode": "auto"})
     idle(server)
-    told = other.wait_text("#fconsole", "multiple of 8", 30)
+    told = other.wait_text("#fconsole", "multiple of 8", 60)
     check(told, "a failed run is told in the console with its reason, on a page that did not start it" + ("" if told else f" (the journal holds {[e['text'] for e in server.api('GET', '/api/v1/journal?after=0')['entries']][-6:]}, the page shows {other.text('#console-output')[-300:]!r})"))
     other.page.select_option("#fconsole-filter", "errors")
     shown = other.page.locator("#console-output .console-line").all_inner_texts()
     check(shown and not any("kept-line" in t or "server started" in t for t in shown) and any("multiple of 8" in t for t in shown), f"the filter keeps only errors ({shown})")
     other.page.click("#fconsole-clear")
     check("Nothing to show" in other.text("#console-output"), "Clear hides what is shown")
+    other.page.route("**/api/v1/journal", lambda route: route.abort() if route.request.method == "POST" else route.continue_())
+    other.page.evaluate("import('/ui/js/console/journal_client.js').then((m) => m.journal.write('error', 'only-on-this-page'))")  # a line the journal cannot take stays on its page
+    told = other.wait_text("#console-output", "only-on-this-page", 10)
+    check(told, "a line the journal could not take still shows on its page" + ("" if told else f" (page shows {other.text('#console-output')[-200:]!r})"))
+    other.page.unroute("**/api/v1/journal")
+    other.page.click("#fconsole-clear")
+    check("only-on-this-page" not in other.text("#console-output"), "and Clear removes it too")
+    del other.problems[:]  # the failed requests above were meant
     other.goto("/", settle_ms=1500)
     if other.visible("#fconsole-fab"):
         other.page.click("#fconsole-fab")

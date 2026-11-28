@@ -82,7 +82,7 @@ export class ConsoleView {
   #clear() {
     const numbered = this.entries.filter((e) => e.seq !== null).map((e) => e.seq);
     this.clearedTo = numbered.length ? Math.max(...numbered) : this.clearedTo;
-    this.entries = this.entries.filter((e) => e.seq === null || e.seq > this.clearedTo);
+    this.entries = []; // lines of this page that never reached the journal (no number) go too: they have no place in the history to be hidden by a mark
     this.#keep();
     this.draw();
   }

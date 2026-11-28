@@ -159,3 +159,16 @@ test("a card's size is part of the document's layout, can be given back, and a f
   doc.resizeNode(uid, 500, 100);
   assert.equal(doc.nodes.get(uid).layout.w, undefined);
 });
+
+test("an addon's input takes a wire like a node's, and is typed like one", () => {
+  const KINDS = new Map([["Tap", { inputs: [port("x", "float", { required: false }), port("label", "str")] }]]);
+  let n = 0;
+  const d = new GraphDoc({ shapeOf: (node) => SHAPES[node.class_name] || null, addonKind: (kind) => KINDS.get(kind), random: () => ((n++ * 7919) % 1000) / 1000 });
+  const source = d.addNode("Source"), sink = d.addNode("Sink");
+  const addon = d.addAddon(sink.uid, "Tap");
+  const id = d.nodes.get(sink.uid).addons[0].id;
+  assert.ok(addon !== null && id);
+  assert.equal(d.connect(source.uid, "y", sink.uid, `${id}.x`).ok, true, "an int output fits the addon's float input");
+  assert.equal(d.connect(source.uid, "y", sink.uid, `${id}.label`).ok, false, "a wrong type is refused for an addon's input too");
+  assert.equal(d.connect(source.uid, "y", sink.uid, `${id}.nope`).ok, false, "and so is an input the addon does not have");
+});

@@ -19,6 +19,9 @@ import { activeTab, addonChoices, optionalSockets, shownOptional, tabOfHidden, t
 import { fieldValues, groupPorts, groupVisible, hasSocket, isField, portVisible } from "./ports.js";
 import { buildControl } from "./widgets.js";
 
+/** Whether any of these ports or groups shows itself only for some value of the port `name`. */
+const readsParam = (gated, name) => gated.some((x) => x.visible_when && x.visible_when[0] === name);
+
 const make = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -114,10 +117,11 @@ export class NodeView {
     if (dot > 0) {
       const addon = this.node.addons.find((a) => a.id === name.slice(0, dot));
       const kind = addon && this.shapes.addonKinds.get(addon.kind);
-      return Boolean(kind && kind.inputs.some((p) => p.visible_when && p.visible_when[0] === name.slice(dot + 1)));
+      return Boolean(kind && readsParam([...kind.inputs, ...(kind.groups || [])], name.slice(dot + 1)));
     }
     const shape = this.shapes.shapeOf(this.node);
-    return shape ? shape.inputs.some((p) => p.visible_when && p.visible_when[0] === name) : false;
+    const groups = this.shapes.info(this.node.class_name)?.groups || [];
+    return shape ? readsParam([...shape.inputs, ...groups], name) : false;
   }
 
   render() {

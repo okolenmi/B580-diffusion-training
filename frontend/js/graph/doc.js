@@ -55,9 +55,10 @@ const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stri
 const sameEdge = (a, b) => a.from_node === b.from_node && a.from_port === b.from_port && a.to_node === b.to_node && a.to_port === b.to_port;
 
 export class GraphDoc {
-  /** @param {{shapeOf?: (node:object)=>object|null, random?: ()=>number}} [options] */
-  constructor({ shapeOf = () => null, random = Math.random } = {}) {
+  /** @param {{shapeOf?: (node:object)=>object|null, addonKind?: (kind:string)=>object|undefined, random?: ()=>number}} [options] */
+  constructor({ shapeOf = () => null, addonKind = () => undefined, random = Math.random } = {}) {
     this.shapeOf = shapeOf;
+    this.addonKind = addonKind;
     this.random = random;
     this.nodes = new Map(); // uid -> {uid, title, class_name, params, layout, addons}
     this.edges = [];
@@ -231,6 +232,12 @@ export class GraphDoc {
 
   _port(uid, side, name) {
     const node = this.nodes.get(uid);
+    const dot = name.indexOf(".");
+    if (node && side === "inputs" && dot > 0) { // `a1.vae`: the parameter `vae` of this node's addon `a1`
+      const addon = node.addons.find((a) => a.id === name.slice(0, dot));
+      const port = addon && this.addonKind(addon.kind)?.inputs.find((p) => p.name === name.slice(dot + 1));
+      return port && { ...port, name };
+    }
     const shape = node && this.shapeOf(node);
     return shape ? (shape[side] || []).find((p) => p.name === name) : undefined;
   }

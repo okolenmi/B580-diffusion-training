@@ -42,10 +42,13 @@ function readLayout() {
 }
 
 /** Build or Watch: which of the two jobs the whole window is given to. ``?mode=watch`` opens a window straight into Watch
- *  (the other window can stay in Build); otherwise the choice of this browser is kept. */
+ *  (the other window can stay in Build); editing an app's graph starts in Build, since that is what the person came to do; otherwise the choice
+ *  of this browser is kept. */
 function startMode() {
-  const asked = new URLSearchParams(location.search).get("mode");
+  const params = new URLSearchParams(location.search);
+  const asked = params.get("mode");
   if (asked === "watch" || asked === "build") return asked;
+  if (params.has("app")) return "build";
   try {
     return localStorage.getItem(MODE_KEY) === "watch" ? "watch" : "build";
   } catch {
@@ -95,7 +98,7 @@ async function boot() {
   let monitor = null;
   let views = null;
   const layout = bindLayout((mode) => { if (mode === "watch") { monitor?.shown(); views?.shown(); } });
-  const doc = new GraphDoc({ shapeOf: (node) => shapes.shapeOf(node) });
+  const doc = new GraphDoc({ shapeOf: (node) => shapes.shapeOf(node), addonKind: (kind) => shapes.addonKinds.get(kind) });
   const shapes = new ShapeStore({
     resolve: (className, body) => api(`/graphs/nodes/${encodeURIComponent(className)}/resolve`, { method: "POST", body }),
     settings: () => doc.settings,

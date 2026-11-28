@@ -119,6 +119,36 @@ def text_fields(server, browser):
     check(small["width"] < first["width"] and all(b["left"] >= 0 and b["right"] >= 0 and b["area"] <= 1 for b in small["boxes"]), f"narrowed as far as it goes, both text areas are still inside the node ({small})")
 
 
+def vae_on_addon(server, browser):
+    """An addon's own section appears the moment its gate changes, and an addon's input takes a wire like a node's."""
+    page = app_in_editor(server, browser, "vae", fixtures.image_graph(server.home, steps=3, out="vae-out"))
+    p = page.page
+    sampler = p.locator(".g2-node", has=p.locator(".g2-head", has_text="sampler")).first
+    sampler.locator('.g2-tab[data-tab="addons"]').click()
+    check(sampler.locator('.g2-row[data-port$=".vae"]').count() == 0, "with latent2rgb the VAE section of the addon is not drawn")
+    sampler.locator('.g2-row[data-port$=".method"] select').select_option("vae")
+    p.wait_for_timeout(300)
+    check(sampler.locator('.g2-row[data-port$=".vae"] .g2-socket').count() == 1, "choosing vae draws its VAE section at once, without a change of tab")
+    source = p.locator(".g2-node", has=p.locator(".g2-head", has_text="model")).first.locator('.g2-socket[data-side="out"][data-port="vae"]')
+    target = sampler.locator('.g2-row[data-port$=".vae"] .g2-socket')
+    a, b = source.bounding_box(), target.bounding_box()
+    p.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+    p.mouse.down()
+    p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=8)
+    p.mouse.up()
+    p.wait_for_timeout(300)
+    check(sampler.locator('.g2-row[data-port$=".vae"] .g2-wired').count() == 1, "the VAE output can be wired to the addon's VAE input")
+
+
+def app_graph_opens_in_build(server, browser):
+    """Editing an app's graph starts in Build even when this browser last left the editor in Watch."""
+    page = app_in_editor(server, browser, "mode", fixtures.image_graph(server.home, steps=3, out="mode-out"))
+    page.page.evaluate("localStorage.setItem('g2.mode', 'watch')")
+    page.page.reload()
+    page.page.wait_for_selector("#g2-canvas .g2-node")
+    check(page.page.evaluate("document.body.classList.contains('mode-build')"), "an app's graph opens in Build with Watch remembered")
+
+
 def pixels(path):
     with Image.open(path) as image:
         return image.convert("RGB").tobytes()
@@ -188,7 +218,7 @@ def settings_gear(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (picture_and_size, live_preview, settings_gear, text_fields):
+        for part in (picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

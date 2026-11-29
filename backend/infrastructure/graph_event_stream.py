@@ -208,6 +208,10 @@ class ExecutionEventWriter:
             }
         )
 
+    def released(self) -> None:
+        """Last record of a run whose process stays alive: nothing follows it, so the watcher can finish without waiting for an exit."""
+        self._write({"kind": EventKind.RELEASED.value})
+
     def close(self) -> None:
         self._closed = True
 

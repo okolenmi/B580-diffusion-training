@@ -80,6 +80,10 @@ class GraphTaskLaunch:
     ram_max_mb: float | None = None
     #: Folder the run reads a page's actions from (``infrastructure/command_inbox``); None = the run takes none.
     command_dir: Path | None = None
+    #: How long the worker may wait for another run after this one ended well, keeping its models loaded (0 = exits with the run).
+    keep_warm_s: float = 0.0
+    #: The device the run computes on: only a worker set up for the same device may be handed the run.
+    device: str = "xpu"
 
 
 

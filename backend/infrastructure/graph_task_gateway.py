@@ -30,6 +30,7 @@ from ..application.ports.graph_task_gateway import (
     GraphTaskLaunch,
 )
 from .process_identity import cmdline_mentions, find_by_argv
+from .standby_pool import StandbyPool
 from .workspace import WorkspaceLayout
 
 logger = logging.getLogger(__name__)
@@ -42,20 +43,33 @@ CMDLINE_MARKER = "backend.infrastructure.graph_task_worker"
 
 
 class SubprocessGraphTaskGateway(GraphTaskGateway):
-    def __init__(self, layout: WorkspaceLayout) -> None:
+    def __init__(self, layout: WorkspaceLayout, holders_dir: Path | None = None) -> None:
+        """``holders_dir`` is where workers that keep their models between runs wait; without it every run's process exits with the run."""
         self._layout = layout
         self._procs: dict[int, subprocess.Popen] = {}
         self._lock = threading.Lock()
+        self._pool: StandbyPool | None = None
+        if holders_dir is not None:
+            self._pool = StandbyPool(holders_dir, alive=self.is_alive, ask_to_leave=lambda pid: self._signal(pid, signal.SIGTERM), kill=self.kill)
+            self._pool.sweep()
 
     # -- spawn ------------------------------------------------------------
 
     def spawn(self, launch: GraphTaskLaunch) -> int:
+        channel = None
+        if self._pool is not None:
+            # Before anything starts: a waiting worker takes the run if it matches, and otherwise leaves the card first.
+            handed = self._pool.claim(launch)
+            if handed is not None:
+                return handed
+            if launch.keep_warm_s > 0:
+                channel = self._pool.new_channel(launch)
         log_path = Path(launch.log_path)
         log_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with open(log_path, "w", encoding="utf-8", buffering=1) as log:
                 proc = subprocess.Popen(
-                    self._build_command(launch),
+                    self._build_command(launch, channel),
                     cwd=str(self._layout.project_root),
                     env=self._build_env(),
                     stdout=log,
@@ -73,7 +87,7 @@ class SubprocessGraphTaskGateway(GraphTaskGateway):
             self._procs[proc.pid] = proc
         return proc.pid
 
-    def _build_command(self, launch: GraphTaskLaunch) -> list[str]:
+    def _build_command(self, launch: GraphTaskLaunch, channel=None) -> list[str]:
         command = [
             self._layout.venv_python,
             "-m",
@@ -100,6 +114,8 @@ class SubprocessGraphTaskGateway(GraphTaskGateway):
             command += ["--vram-min-mb", str(launch.vram_min_mb)]
         if launch.ram_max_mb is not None:
             command += ["--ram-max-mb", str(launch.ram_max_mb)]
+        if channel is not None:
+            command += ["--holder", str(channel.folder), "--keep-warm-s", str(launch.keep_warm_s)]
         return command
 
     def _build_env(self) -> dict[str, str]:
@@ -214,7 +230,12 @@ class SubprocessGraphTaskGateway(GraphTaskGateway):
         Every match, deliberately -- see the port's note on why this and
         `find_running` are different questions.
         """
-        return find_by_argv(CMDLINE_MARKER, "--execution", str(execution_id))
+        named = find_by_argv(CMDLINE_MARKER, "--execution", str(execution_id))
+        if self._pool is None:
+            return named
+        # A worker that stayed for another run still carries the argv of its first one: the pool knows what it serves now.
+        mine = [pid for pid in named if not self._pool.reused_for_other(pid, execution_id)]
+        return sorted({*mine, *self._pool.serving(execution_id)})
 
     def find_running(self, execution_id) -> int | None:
         """The one child for this execution, or `None`.

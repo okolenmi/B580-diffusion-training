@@ -8,6 +8,9 @@ from dataclasses import asdict, dataclass, field
 
 from graph import AddonSpec, Edge, GraphDoc, NodeSpec
 
+#: Minutes an image graph's worker waits for the next run with its models loaded (the graph setting ``runtime.keep_warm_min``; 0 turns it off).
+KEEP_WARM_MIN = 5
+
 
 @dataclass
 class _Builder:
@@ -376,7 +379,7 @@ def _image_graph(b: _Builder, o: SdxlImageOptions, output: str, *, encoder_wires
                 ("sampler", "latents", "decode", "latents"), ("decode", "images", "preview", "images"), ("decode", "images", "save", "images")]
     for name, extra in (overrides or {}).items():
         b.nodes = [(n, c, {**ps, **extra} if n == name else ps) for n, c, ps in b.nodes]
-    return b.doc(settings or {})
+    return b.doc({"runtime.keep_warm_min": KEEP_WARM_MIN, **(settings or {})})
 
 
 def sdxl_image(*, model: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,

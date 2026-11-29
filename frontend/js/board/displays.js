@@ -330,7 +330,8 @@ function imageDisplay({ module, state }) {
     frame.append(img, chip, cap);
     root.append(frame);
     root.classList.add("is-single");
-    single = { frame, img, chip, cap, swap: new PictureSwap(img), link: null };
+    single = { frame, img, chip, cap, swap: new PictureSwap(img), url: null };
+    frame.addEventListener("click", () => { if (single?.url) window.open(single.url, "_blank", "noopener"); }); // a preview has no file of its own to open
     return single;
   };
 
@@ -339,6 +340,8 @@ function imageDisplay({ module, state }) {
     const live = frame.live === true;
     if (item.width && item.height) one.img.style.aspectRatio = `${item.width} / ${item.height}`;
     one.frame.classList.toggle("is-live", live);
+    one.url = live ? null : artifactUrl(item);
+    one.frame.classList.toggle("is-link", !live);
     one.chip.hidden = !live;
     if (live) one.chip.textContent = frame.total ? `preview ${frame.step}/${frame.total}` : "preview";
     one.cap.textContent = live ? "" : `${item.seed !== undefined ? `seed ${item.seed} · ` : ""}${item.width}×${item.height}`;

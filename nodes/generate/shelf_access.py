@@ -1,4 +1,4 @@
-"""The run's shelf of kept denoisers, shared by the generation nodes."""
+"""The run's shelf of kept denoisers, shared by the generation nodes (and, in a process that outlives its run, by the runs after it)."""
 
 from __future__ import annotations
 
@@ -14,5 +14,5 @@ def shelf_of(context: Any, device: str) -> DenoiserShelf:
     if runtime is None or residency is None:
         return DenoiserShelf(None, device)
     if runtime.denoisers is None:
-        runtime.denoisers = DenoiserShelf(residency, device)
+        runtime.denoisers = runtime.warm.denoisers(residency, device) if getattr(runtime, "warm", None) is not None else DenoiserShelf(residency, device)
     return runtime.denoisers

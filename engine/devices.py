@@ -69,6 +69,16 @@ class Accelerator:
                     _high_water_mb = max(_high_water_mb, getattr(self.module, name)() / 2**20)
             self.module.reset_peak_memory_stats()
 
+    def forget_peaks(self) -> None:
+        """A new measuring window in a process that outlives its runs: the next peak is the next run's own."""
+        global _high_water_mb
+        if self.module is not None and hasattr(self.module, "reset_peak_memory_stats"):
+            try:
+                self.module.reset_peak_memory_stats()
+            except Exception:  # noqa: BLE001 - a build without the counters (or without the card) simply keeps counting
+                pass
+        _high_water_mb = 0.0
+
     def cap_allocator(self, mb: float) -> bool:
         """Limit what the caching allocator may hold to ``mb``. At the limit it gives back its free blocks before it
         fails, which is what keeps cached memory from starving the driver's own allocations. False when unsupported."""

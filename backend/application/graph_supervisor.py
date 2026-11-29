@@ -115,7 +115,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         # comes through here, and is the one path that needs the old records kept.
         paths["events"].write_text("", encoding="utf-8")
         self._recorder.clear_streams(graph)
-        launch = self._launch_request(execution_id, paths)
+        launch = self._launch_request(execution_id, paths, graph)
         try:
             pid = self._gateway.spawn(launch)
         except Exception:
@@ -137,7 +137,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
             daemon=True,
         ).start()
 
-    def _launch_request(self, execution_id: ExecutionId, paths: dict[str, Path]) -> GraphTaskLaunch:
+    def _launch_request(self, execution_id: ExecutionId, paths: dict[str, Path], graph: GraphDefinition) -> GraphTaskLaunch:
         """What the child is told, including its memory picture, read off the row (the only place it exists).
 
         Unknown is a named state, not a zero: the launch still proceeds, and the child warns instead of checking
@@ -177,6 +177,8 @@ class GraphExecutionSupervisor(ExecutionLauncher):
             memory_adaptive=memory_adaptive,
             vram_min_mb=vram_min_mb,
             ram_max_mb=float(ram_ceiling) if is_number else None,
+            keep_warm_s=graph.keep_warm_s,
+            device=graph.memory.device,
         )
 
     def _paths_for(self, execution_id: ExecutionId) -> dict[str, Path]:
@@ -423,7 +425,9 @@ class GraphExecutionSupervisor(ExecutionLauncher):
                         catch_up = False
                         with self._lock:
                             self._replaying.discard(execution_id)
-                    if not self._gateway.is_alive(pid):
+                    # A worker that stays alive for another run says so with a `released` record, last in the file: this
+                    # run is over for the watcher although the process is not.
+                    if self._recorder.released(execution_id) or not self._gateway.is_alive(pid):
                         # A final drain, and this is a correctness fix rather
                         # than tidiness. The child writes its outcome record
                         # and *then* exits, so everything it ever said is on

@@ -65,6 +65,9 @@ class DeviceProbe:
             "peak_reserved_mb": numbers.get("peak_reserved", numbers.get("reserved", 0.0)),
         }
 
+    def forget_peaks(self) -> None:
+        self._accel.forget_peaks()
+
     def set_per_process_memory_fraction(self, fraction: float) -> bool:
         mod = self._module
         if mod is None or not hasattr(mod, "set_per_process_memory_fraction"):

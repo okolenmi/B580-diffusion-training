@@ -64,6 +64,13 @@ class GraphDefinition:
         return MemorySettings.from_settings(self.doc.settings)
 
     @property
+    def keep_warm_s(self) -> float:
+        """How long the graph's worker may wait for another run with its models loaded (``runtime.keep_warm_min``; 0 = not at all)."""
+        value = self.doc.settings.get("runtime.keep_warm_min")
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+        return float(value) * 60.0 if ok else 0.0
+
+    @property
     def is_legacy(self) -> bool:
         """A snapshot of an earlier format, kept for the history only: it has no nodes to compare results with."""
         return LEGACY_KEY in self.doc.extras

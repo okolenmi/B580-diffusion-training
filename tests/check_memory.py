@@ -643,6 +643,23 @@ def denoiser_shelf():
         again = shelf.acquire("a", *loaded(5000))
         check(again is first and first.where == "xpu", "a denoiser sent to the host comes back when a sampler wants it again")
 
+        # A process that outlives its run: the next run's manager claims what is held, and what that run does not use is dropped.
+        later = manager(device, limit_mb=10000)
+        shelf.attach(later, "xpu", 2)
+        check(any(r["name"].startswith("sampler denoiser") for r in later.ledger()) and shelf.megabytes() > 0,
+              "a later run's manager claims what the shelf kept, so its ledger and budget see it")
+        reused = shelf.acquire("a", *loaded(5000))
+        check(reused is first, "the same model in the later run is the kept one: no load")
+        before = {r["name"] for r in later.ledger()}
+        fresh = shelf.acquire("d", *loaded(2000))
+        names = {r["name"] for r in later.ledger()}
+        held = sorted(n for n in names if n.startswith("sampler denoiser"))
+        check(fresh is not first and shelf.megabytes() == 7000 and len(held) == 2 and len([n for n in before if n.startswith("sampler denoiser")]) == 3,
+              "a model the earlier run held and this one did not ask for is dropped when something new loads, not moved to the host")
+        shelf.done("d", fresh)
+        shelf.attach(manager(device, limit_mb=10000), "xpu", 3)
+        check(shelf.settle() == 0 and shelf.megabytes() == 0, "a run that used nothing from the shelf leaves nothing kept")
+
         transient = shelf_module.DenoiserShelf(None, "xpu")
         one = transient.acquire("x", *loaded(100))
         transient.done("x", one)

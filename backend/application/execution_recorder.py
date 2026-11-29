@@ -40,9 +40,15 @@ class ExecutionRecorder:
         self._max_record_attempts = max_record_attempts
         # The peak this run has already had filed, so frames that repeat it cost no statement (see record_peak).
         self._peak_seen: dict[ExecutionId, float] = {}
+        self._released: set[ExecutionId] = set()
 
     def forget(self, execution_id: ExecutionId) -> None:
         self._peak_seen.pop(execution_id, None)
+        self._released.discard(execution_id)
+
+    def released(self, execution_id: ExecutionId) -> bool:
+        """True once the run's process said it is done writing and stays alive for another run."""
+        return execution_id in self._released
 
     def apply(
         self, execution_id: ExecutionId, events, catch_up: bool
@@ -64,6 +70,8 @@ class ExecutionRecorder:
             elif kind is EventKind.MEMORY:
                 self.record_peak(execution_id, event.payload)
                 self.republish_memory(execution_id, event.payload)
+            elif kind is EventKind.RELEASED:
+                self._released.add(execution_id)
             else:  # OUTCOME
                 outcomes.append(event.payload)
         return outcomes

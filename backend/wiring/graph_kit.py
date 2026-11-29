@@ -75,20 +75,19 @@ class GraphKit:
         )
         writer = ExecutionLifecycleWriter(clock=infra.clock, repository=executions, events=infra.publisher)
 
+        # Supervision scratch, next to the database rather than in the runs dir: these are per-execution working
+        # files (the graph handed to the child, its event stream, its log), not run artifacts anyone collects.
+        scratch_dir = infra.database.path.parent / "graph_executions"
+        scratch_dir.mkdir(parents=True, exist_ok=True)
         # The run happens somewhere other than here. Both gateways run the *same* producer
         # (graph_task_worker.run_execution) and both report through the same event file, so choosing between them is
         # a choice of where the interpreter state lives and nothing else. The child gets no registry -- it discovers
         # its own, which costs a few seconds of node discovery once per run and buys an isolation boundary the
         # server's already-warm registry cannot cross.
         if settings.graph_execution_mode == GRAPH_EXECUTION_CHILD:
-            gateway: GraphTaskGateway = SubprocessGraphTaskGateway(layout)
+            gateway: GraphTaskGateway = SubprocessGraphTaskGateway(layout, holders_dir=infra.database.path.parent / "standby_workers")
         else:
             gateway = InProcessGraphTaskGateway(registry, environment=lambda: node_environment(layout))
-
-        # Supervision scratch, next to the database rather than in the runs dir: these are per-execution working
-        # files (the graph handed to the child, its event stream, its log), not run artifacts anyone collects.
-        scratch_dir = infra.database.path.parent / "graph_executions"
-        scratch_dir.mkdir(parents=True, exist_ok=True)
         # Nothing else ever removed these files, so the directory grew by one run's worth forever while the UI
         # reported the history as cleared. What a run reported to its monitors outlives that scratch: the sweep
         # files it first.

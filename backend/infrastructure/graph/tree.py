@@ -20,8 +20,9 @@ __all__ = ["AnimaImageOptions", "AnimaLoraOptions", "ArtifactFolder", "DatasetSt
            "build_catalog", "comfy_folders", "diagnose_node", "library_report", "list_families", "make_runtime", "resolve_node", "sdxl_image", "sdxl_lora"]
 
 
-def make_runtime(context):
-    """The run-wide residency and determinism runtime. Imported on the first run: the server never loads torch."""
+def make_runtime(context, warm=None):
+    """The run-wide residency and determinism runtime. Imported on the first run: the server never loads torch.
+    ``warm`` is what a process that outlives its run keeps for the next one (engine.generate.warm)."""
     from engine.runtime.factory import make_runtime as make  # noqa: PLC0415
 
-    return make(context)
+    return make(context, warm)

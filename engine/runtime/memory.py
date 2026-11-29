@@ -84,6 +84,10 @@ class ResidencyManager:
             raise ValueError(f"the claim {name!r} must say what the memory is for")
         self._claims[name] = Claim(resident, purpose, rank, pinned, lendable=lendable)
 
+    def unclaim(self, name: str) -> None:
+        """A resident that is gone (dropped, not moved): its claim goes with it."""
+        self._claims.pop(name, None)
+
     def ledger(self, stats: Mapping[str, float] | None = None) -> list[dict]:
         return card.ledger_rows(self._claims, stats if stats is not None else self.accelerator.memory())
 

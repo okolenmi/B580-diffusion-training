@@ -28,6 +28,8 @@ class EventKind(str, Enum):
                no budget was stated -- never 0.0, which would claim the
                run was given nothing on purpose)
     ``OUTCOME``the run ended; payload has ``error``/``results_count``
+    ``RELEASED``the process is done with this run and wrote everything it has; it stays alive, waiting for another
+               (what a warm worker writes instead of exiting; a watcher stops reading at it)
 
     ``OUTCOME`` is the one that earns its keep: without it, "the graph
     failed" and "the process died" are the same absence, and a run killed
@@ -39,6 +41,7 @@ class EventKind(str, Enum):
     MONITOR = "monitor"
     MEMORY = "memory"
     OUTCOME = "outcome"
+    RELEASED = "released"
 
 
 @dataclass(frozen=True, slots=True)

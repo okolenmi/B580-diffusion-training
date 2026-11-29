@@ -24,7 +24,7 @@ Core keys (`graph/settings.py` holds each one's meaning): `memory.vram_max_mb`,
 `precision.denoiser`, `precision.encoders`, `precision.vae`, `precision.autocast`,
 `memory.margin_mb`, `memory.allocator_mb`,
 `runtime.residency.calibration_steps`, `runtime.empty_cache_every_n_steps`,
-`runtime.profile`,
+`runtime.profile`, `runtime.keep_warm_min`,
 `conditioning.cache_mb`, `conditioning.prewarm`, `seed.base`.
 
 Access: `ctx.settings.get("device.default")` returns the resolved value of an immutable

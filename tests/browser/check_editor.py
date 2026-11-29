@@ -149,6 +149,50 @@ def app_graph_opens_in_build(server, browser):
     check(page.page.evaluate("document.body.classList.contains('mode-build')"), "an app's graph opens in Build with Watch remembered")
 
 
+def adapter_list(server, browser):
+    """The adapter list control in a node-wide column: a long picker scrolls with whole items, a row keeps its name and buttons inside the width."""
+    page = browser.new_page()
+    page.goto("/apps")
+    p = page.page
+    p.wait_for_selector("#new-graph")
+    p.evaluate("""async () => {
+      const { adapterListControl } = await import('/ui/js/graph/adapter_list.js');
+      const host = document.createElement('div');
+      host.id = 'adl-host'; host.style.cssText = 'position:fixed;left:20px;top:20px;width:260px;z-index:99;background:var(--bg,#222)';
+      document.body.append(host);
+      const names = Array.from({length: 1500}, (_, i) => `style/folder${i % 7}/some-long-adapter-name-${i}.safetensors`);
+      window.__adl = { value: [{file: 'characters/anime/a-rather-long-lora-name-v2.safetensors', strength: 0.8, on: true}, {file: 'b.safetensors', strength: 1, on: false}] };
+      host.append(adapterListControl({}, { value: window.__adl.value, options: async () => names, onCommit: (v) => { window.__adl.value = v; }, note: () => {} }));
+    }""")
+    host = p.locator("#adl-host")
+    first = host.locator(".lr").first
+    check("a-rather-long" in first.locator(".lr-title-area").text_content(), "a row shows the adapter's name")
+    inside = p.evaluate("""() => { const h = document.querySelector('#adl-host').getBoundingClientRect();
+      return [...document.querySelectorAll('#adl-host .lr-btn, #adl-host .lr-number, #adl-host .lr-title-area')].every((n) => { const r = n.getBoundingClientRect(); return r.left >= h.left - 1 && r.right <= h.right + 1; }); }""")
+    check(inside, "the name, the strength and the buttons stay inside a 260 px list")
+    check(host.locator(".lr-btn").first.is_disabled(), "the first row cannot move up")
+    host.locator(".adl-add").click()
+    p.wait_for_function("() => document.querySelectorAll('#adl-host .sp-item').length > 0")
+    heights = p.evaluate("() => [...document.querySelectorAll('#adl-host .sp-item')].map((n) => n.getBoundingClientRect().height)")
+    check(len(heights) == 200 and min(heights) >= 20, f"a long list is drawn in whole items (200 shown, smallest {min(heights):.0f} px)")
+    check("of 1500" in host.locator(".sp-foot").text_content(), "the picker says how many more there are")
+    check(p.evaluate("() => { const l = document.querySelector('#adl-host .sp-list'); return l.scrollHeight > l.clientHeight && l.clientHeight < 400; }"), "the list scrolls inside a bounded box")
+    host.locator(".sp-input").fill("adapter-name-12 folder5")
+    p.wait_for_timeout(100)
+    found = host.locator(".sp-item").count()
+    check(0 < found < 20 and host.locator(".sp-item mark").count() > 0, f"typing narrows the list and marks the words ({found} found)")
+    host.locator(".sp-input").press("Enter")
+    p.wait_for_timeout(200)
+    check(len(p.evaluate("window.__adl.value")) == 3 and host.locator(".sp").is_hidden(), "Enter adds the highlighted adapter and closes the picker")
+    host.locator(".adl-add").click()
+    p.wait_for_selector("#adl-host .sp-item")
+    host.locator(".sp-item").nth(0).click(modifiers=["Shift"])
+    p.wait_for_timeout(200)
+    check(len(p.evaluate("window.__adl.value")) == 4 and host.locator(".sp").is_visible(), "Shift keeps the picker open to add another")
+    host.locator(".lr-btn[title='Remove']").first.click()
+    check(len(p.evaluate("window.__adl.value")) == 3, "the remove button drops the row")
+
+
 def pixels(path):
     with Image.open(path) as image:
         return image.convert("RGB").tobytes()
@@ -218,7 +262,7 @@ def settings_gear(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields):
+        for part in (picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

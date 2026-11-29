@@ -3,6 +3,8 @@
    A string (an older saved graph kept one adapter per line, `file=strength`) is read as the same list.
    --------------------------------------------------------------------------- */
 
+import { filterNames } from "./search.js";
+
 const row = (file, strength = 1, on = true) => ({ file, strength, on });
 
 /** The rows a stored value stands for; anything that is not a row is left out. */
@@ -54,7 +56,5 @@ export function splitName(file) {
 
 /** The files to offer: those not listed yet that contain every word of ``query`` (any case), at most ``limit``. */
 export function offered(files, query, rows, limit = 200) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const taken = new Set(rows.map((r) => r.file));
-  return files.filter((f) => !taken.has(f) && words.every((w) => f.toLowerCase().includes(w))).slice(0, limit);
+  return filterNames(files, query, { skip: rows.map((r) => r.file), limit }).shown;
 }

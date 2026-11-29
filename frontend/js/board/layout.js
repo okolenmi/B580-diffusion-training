@@ -25,9 +25,19 @@
 
 /** @typedef {{id: string, x: number, y: number, w: number, h: number, collapsed?: boolean}} Rect */
 
-/** Rows a block occupies right now (a collapsed block is just its header). */
+/** Rows a block occupies right now (a collapsed block is just its header; `shrink` rows are not drawn, see `displayRows`). */
 export function effH(b) {
-  return b.collapsed ? 1 : b.h;
+  return b.collapsed ? 1 : Math.max(1, b.h - (b.shrink || 0));
+}
+
+/**
+ * Where blocks are drawn when some of their rows are not: `lent(b)` is how many rows of `b` are empty right now (the tab strip of a box with one
+ * tab, which only editing shows). The box gives them back and what is below moves up, as if it had been made that much shorter. Nothing stored changes.
+ * @returns {Map<string, {y: number, rows: number}>}
+ */
+export function displayRows(blocks, columns, lent) {
+  const settled = resolve(blocks.map((b) => ({ ...b, shrink: Math.min(lent(b), Math.max(0, b.h - 1)) })), columns);
+  return new Map(settled.map((b) => [b.id, { y: b.y, rows: effH(b) }]));
 }
 
 /** Do two blocks overlap? Touching edges do not count. */

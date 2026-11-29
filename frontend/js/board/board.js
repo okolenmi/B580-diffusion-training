@@ -40,7 +40,7 @@ import { createDisplay } from "./displays.js";
 import { buildFieldControl } from "./fields.js";
 import { HistoryCard, QueueCard } from "./runs.js";
 import {
-  cellDelta, columnWidth, effH, flowOrder, keyNudge, moveTo, resizeTo, resolve, setCollapsed,
+  cellDelta, columnWidth, displayRows, effH, flowOrder, keyNudge, moveTo, resizeTo, resolve, setCollapsed,
 } from "./layout.js";
 import {
   addBlock, addContainerBlock, addNodeSection, addNoteBlock, collectIds, fieldLayout, findTarget, gridMetrics, patchBlock, removeBlock, titleFor,
@@ -546,21 +546,28 @@ export class Board {
     const { rowPx, gapPx } = this.metrics();
     this.root.style.setProperty("--bd-row", `${rowPx}px`);
     this.root.style.setProperty("--bd-gap", `${gapPx}px`);
+    this.root.style.setProperty("--bd-step", `${rowPx + gapPx}px`); // one row and its gap: the tab strip of a box is exactly this tall, so using the page gives it back in whole rows
     this.root.classList.toggle("bd-narrow", this.narrow);
     const order = new Map(flowOrder(this.doc.blocks).map((b, i) => [b.id, i]));
+    const lent = (b) => (this.mode !== "edit" && b.container && b.container.tabs.length < 2 ? 1 : 0);
+    const shown = displayRows(this.doc.blocks, cols, lent);
+    let bottom = 0;
+    for (const { y, rows } of shown.values()) bottom = Math.max(bottom, y + rows);
     for (const b of this.doc.blocks) {
       const e = this.entries.get(b.id);
       if (!e) continue;
       e.block = b;
+      const { y, rows } = shown.get(b.id) || { y: b.y, rows: effH(b) };
       if (this.narrow) {
         e.el.style.gridColumn = "1";
-        e.el.style.gridRow = `auto / span ${effH(b)}`;
+        e.el.style.gridRow = `auto / span ${rows}`;
         e.el.style.order = String(order.get(b.id));
       } else {
         e.el.style.gridColumn = `${b.x + 1} / span ${b.w}`;
-        e.el.style.gridRow = `${b.y + 1} / span ${effH(b)}`;
+        e.el.style.gridRow = `${y + 1} / span ${rows}`;
         e.el.style.order = "";
       }
+      e.el.classList.toggle("is-last-row", !this.narrow && y + rows === bottom);
       e.el.classList.toggle("is-collapsed", !!b.collapsed);
       e.body.hidden = !!b.collapsed;
       if (e.view) e.view.setNarrow(this.narrow);

@@ -73,6 +73,35 @@ def editor_steps(server, browser):
     page.page.click("#btn-phone")
 
 
+def box_geometry(server, browser):
+    """A box with one tab gives its empty strip back as a row in use mode (what is below moves up), a collapsed box shows no body, and the last form row has no hairline."""
+    page = browser.new_page()
+    create_app(page, "geom")
+    p = page.page
+    p.click("#mode-edit")
+    p.wait_for_timeout(400)
+    p.click("#add-section")
+    p.wait_for_timeout(300)
+    p.click("#add-heading")
+    p.wait_for_timeout(300)
+    box = p.locator("article.bd-block[data-kind='container']").first
+    under = p.locator("article.bd-block").nth(1)
+    h_edit = box.bounding_box()["height"]
+    gap_edit = under.bounding_box()["y"] - (box.bounding_box()["y"] + h_edit)
+    strip = box.locator(".bd-tabs").bounding_box()["height"]
+    p.click("#mode-use")
+    p.wait_for_timeout(500)
+    h_use = box.bounding_box()["height"]
+    gap_use = under.bounding_box()["y"] - (box.bounding_box()["y"] + h_use)
+    check(abs((h_edit - h_use) - strip) < 1.5, f"in use mode a box with one tab is shorter by its strip ({h_edit:.0f} -> {h_use:.0f}, strip {strip:.0f})")
+    check(abs(gap_use - gap_edit) < 1.5, f"and what is below it follows, the gap stays ({gap_edit:.0f} -> {gap_use:.0f})")
+    box.locator('[aria-label="Collapse / expand"]').click()
+    p.wait_for_timeout(300)
+    check(box.locator(":scope > .bd-body").is_hidden(), "a collapsed box shows no body (no empty bordered rectangle under its title)")
+    overlap = under.bounding_box()["y"] - (box.bounding_box()["y"] + box.bounding_box()["height"])
+    check(overlap >= -1, f"and does not overlap what is below ({overlap:.0f}px between)")
+
+
 def file_card(server, browser):
     """The Load Model of the real starter (not the stand-in) lists the checkpoints folder."""
     import starters
@@ -94,7 +123,7 @@ def file_card(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (editor_steps, file_card):
+        for part in (editor_steps, box_geometry, file_card):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

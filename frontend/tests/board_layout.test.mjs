@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  addAt, cellDelta, clamp, collides, columnWidth, effH, findFreeSlot, flowOrder,
+  addAt, cellDelta, clamp, collides, columnWidth, displayRows, effH, findFreeSlot, flowOrder,
   keyNudge, moveTo, resizeTo, resolve, setCollapsed, totalRows,
 } from "../js/board/layout.js";
 
@@ -168,4 +168,19 @@ test("a randomized stress: any sequence of moves and resizes stays valid", () =>
     }
   }
   assert.deepEqual(resolve(resolve(blocks, C), C), resolve(blocks, C), "settled layouts are stable");
+});
+
+test("rows lent back by a box pull what is below it up, without touching the stored layout", () => {
+  const blocks = [
+    { id: "box", x: 0, y: 0, w: 6, h: 6 },
+    { id: "under", x: 0, y: 6, w: 6, h: 2 },
+    { id: "beside", x: 6, y: 0, w: 6, h: 8 },
+  ];
+  const shown = displayRows(blocks, 12, (b) => (b.id === "box" ? 1 : 0));
+  assert.deepEqual(shown.get("box"), { y: 0, rows: 5 });
+  assert.deepEqual(shown.get("under"), { y: 5, rows: 2 });
+  assert.deepEqual(shown.get("beside"), { y: 0, rows: 8 }, "a block in another column stays where it is");
+  assert.equal(blocks[1].y, 6);
+  assert.deepEqual(displayRows(blocks, 12, () => 0).get("under"), { y: 6, rows: 2 }, "nothing lent, nothing moves");
+  assert.equal(displayRows([{ id: "a", x: 0, y: 0, w: 1, h: 1 }], 12, () => 5).get("a").rows, 1, "a box keeps at least one row");
 });

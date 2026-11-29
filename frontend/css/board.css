@@ -179,6 +179,8 @@
 /* One row: "name: [value]". In a form it is a line with a hairline under it; on the page (chosen by hand) it keeps its box. */
 .bd-block.is-row > .bd-body { padding: 4px 10px; display: flex; flex-direction: column; justify-content: center; }
 .bd-grid.is-nested > .bd-block.is-row > .bd-body { padding: 2px 4px; background: transparent; border-color: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+/* a row ends with a hairline; the last one of the form does not, there is nothing under it to divide from */
+.bd-grid.is-nested:not(.bd-edit) > .bd-block.is-row.is-last-row > .bd-body { border-bottom-color: transparent; }
 .bd-grid.is-nested.bd-edit > .bd-block.is-row > .bd-body { border: 1px dashed var(--edge); border-radius: var(--radius-sm); }
 .bd-edit .bd-flabel { cursor: grab; touch-action: none; }
 .bd-field-inline .bd-flabel::after { content: ":"; }
@@ -203,7 +205,7 @@
 /* displays fill their block: the body hosts them edge to edge */
 .bd-block[data-kind="display"] .bd-body { padding: 6px 8px; display: flex; flex-direction: column; }
 /* ...and `hidden` (a collapsed block) must still win over that display rule. */
-.bd-block .bd-body[hidden] { display: none; }
+.bd-block > .bd-body[hidden] { display: none !important; } /* a collapsed box of any kind: the kind rules above and below set display too */
 /* ---- 5. tray ---- */
 
 .bd-tray {
@@ -246,17 +248,21 @@
 .bd-block[data-kind="container"] .bd-grid-empty { padding: 16px; }
 
 .bd-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 3px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+/* The strip of a box is one grid step of the board that holds the box (--bd-step), no more: a box with one tab shows no strip except in editing,
+   and then the page gives that step back as a row instead of leaving an empty band at the bottom of the box. */
+.bd-block[data-kind="container"] .bd-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; box-sizing: border-box; flex: none;
+           height: var(--bd-step, 28px); margin-bottom: 0; }
 .bd-tabs[hidden] { display: none; }
 .bd-tab {
     background: none; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; margin-bottom: -1px;
-    color: var(--text-dim); font: inherit; font-size: 13px; font-weight: 600; padding: 5px 13px; cursor: pointer;
+    color: var(--text-dim); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; padding: 3px 13px; cursor: pointer; white-space: nowrap;
 }
 .bd-tab:hover { color: var(--text); background: var(--surface-alt); }
 .bd-tab.is-active { color: var(--text); background: var(--surface); border-color: var(--border); border-bottom: 1px solid var(--surface); }
 .bd-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bd-tab-rename { width: 9em; }
 .bd-tab-tool {
-    background: none; border: 0; color: var(--text-dim); font: inherit; font-size: 13px; padding: 4px 7px;
+    background: none; border: 0; color: var(--text-dim); font: inherit; font-size: 13px; line-height: 1.2; padding: 2px 7px;
     cursor: pointer; border-radius: var(--radius-sm);
 }
 .bd-tab-tool:hover:not(:disabled) { background: var(--accent-soft); color: var(--text); }

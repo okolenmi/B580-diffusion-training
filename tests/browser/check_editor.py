@@ -172,6 +172,17 @@ def adapter_node(server, browser):
     p.wait_for_selector(".adl .sp-item")
     heights = p.evaluate("() => [...document.querySelectorAll('.adl .sp-item')].map((n) => n.offsetHeight)")  # unscaled: the canvas may be zoomed out
     check(len(heights) >= 50 and min(heights) >= 20, f"the picker lists whole items ({len(heights)}, smallest {min(heights):.0f} px)")
+    before = p.evaluate("() => { const l = document.querySelector('.adl .sp-list'); return {top: l.scrollTop, zoom: document.querySelector('#g2-canvas').getBoundingClientRect().width, t: document.querySelector('.g2-node').getBoundingClientRect().width}; }")
+    p.locator(".adl .sp-item").nth(3).hover()
+    p.mouse.wheel(0, 300)
+    p.wait_for_timeout(300)
+    after = p.evaluate("() => { const l = document.querySelector('.adl .sp-list'); return {top: l.scrollTop, t: document.querySelector('.g2-node').getBoundingClientRect().width}; }")
+    check(after["top"] > before["top"] and after["t"] == before["t"], f"the wheel over the picker scrolls it and does not zoom the canvas (scrolled {after['top']:.0f} px)")
+    corner = p.locator("#g2-canvas").bounding_box()
+    p.mouse.move(corner["x"] + 8, corner["y"] + corner["height"] - 8)
+    p.mouse.wheel(0, -300)
+    p.wait_for_timeout(300)
+    check(p.evaluate("() => document.querySelector('.g2-node').getBoundingClientRect().width") != before["t"], "and the wheel over the empty canvas still zooms")
     if os.environ.get("SHOT"):
         node.screenshot(path=os.environ["SHOT"])
 

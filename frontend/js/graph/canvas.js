@@ -18,6 +18,7 @@
 
 import { endpointHost } from "./doc.js";
 import { EdgeLayer } from "./edge_layer.js";
+import { wheelOwner } from "./wheel.js";
 import { clampZoom, eventPath, toCanvas, wirePath, zoomAround } from "./geometry.js";
 import { NodeView } from "./node_view.js";
 
@@ -286,6 +287,7 @@ export class Canvas {
       if (e.target === this.root || e.target === this.inner || e.target === this.layer) this.hooks.onQuickAdd?.(this.point(e), e);
     });
     this.root.addEventListener("wheel", (e) => {
+      if (wheelOwner(e.target, this.root)) return; // a list or text box that scrolls keeps the wheel
       e.preventDefault();
       const rect = this.root.getBoundingClientRect();
       const cursor = { x: e.clientX - rect.left, y: e.clientY - rect.top };

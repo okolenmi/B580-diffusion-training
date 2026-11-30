@@ -33,7 +33,7 @@ class Machine:
 
 
 class EngineNode(Node, base=True):
-    """A node that loads or runs model parts: ``self.machine`` and ``self.family(...)`` replace the lookups each node used to repeat."""
+    """A node that loads or runs model parts: it reads the device, dtypes and family through ``self.machine`` and ``self.family(...)``."""
 
     @property
     def machine(self) -> Machine:

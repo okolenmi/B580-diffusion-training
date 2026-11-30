@@ -84,6 +84,8 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .g2-label { flex: 0 0 34%; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g2-node { --ctl-pad: 0.15rem 0.3rem; --ctl-font: 0.72rem; }
 .g2-row > .cfg-input { min-width: 0; }
+.g2-row.block { display: block; padding: 0.15rem 0; }
+.g2-row.block > .g2-label { display: block; margin-bottom: 0.2rem; }
 .g2-row.textual { display: block; min-height: 0; margin: 0.2rem 0; }
 .g2-textbox { --tone: var(--text-dim); position: relative; border: 1px solid color-mix(in srgb, var(--tone) 55%, var(--border)); border-radius: var(--radius-sm); background: var(--bg); }
 .g2-textbox:focus-within { border-color: var(--accent); }

@@ -17,7 +17,7 @@
 import { pinOffsets, pinnedHeight } from "./geometry.js";
 import { activeTab, addonChoices, optionalSockets, shownOptional, tabOfHidden, tabsOf } from "./node_tabs.js";
 import { fieldValues, groupPorts, groupVisible, hasSocket, isField, portVisible } from "./ports.js";
-import { buildControl } from "./widgets.js";
+import { buildControl, isBlockControl } from "./widgets.js";
 
 /** Whether any of these ports or groups shows itself only for some value of the port `name`. */
 const readsParam = (gated, name) => gated.some((x) => x.visible_when && x.visible_when[0] === name);
@@ -354,6 +354,7 @@ export class NodeView {
     const label = make("label", "g2-label", `${port.label || port.name}${port.required && !isField(port) ? " *" : ""}`);
     label.title = port.doc || port.name;
     if (!wires.length && isField(port) && port.ui?.widget === "textarea") return this._textRow(row, port, resolved, bind, label);
+    if (!wires.length && isField(port) && isBlockControl(port)) row.classList.add("block");
     row.append(label);
     if (wires.length) {
       row.append(make("span", "g2-wired", port.multi ? `${wires.length} wired` : "wired"));

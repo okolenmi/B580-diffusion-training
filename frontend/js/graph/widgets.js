@@ -162,6 +162,9 @@ function textControl(spec, { value, onDraft, onCommit }) {
   return input;
 }
 
+/** Controls too wide for the "label | control" line of a card: they get a row of their own, the label above the full width. */
+export const isBlockControl = (spec) => spec.ui?.layout === "block" || spec.ui?.widget === "adapter_list";
+
 export function buildControl(spec, ctx) {
   const choices = spec.choices && spec.choices.length ? spec.choices : null;
   if (spec.ui?.widget === "adapter_list") return adapterListControl(spec, ctx);

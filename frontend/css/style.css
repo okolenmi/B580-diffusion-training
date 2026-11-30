@@ -315,30 +315,29 @@ input[type="checkbox"]:checked::after {
     .content-area { padding: 1.5rem; }
 }
 
-/* list rows (graph/list_row.js): the title takes the full width of the list; the fields and the actions share the line under it, or the actions
-   drop below it too when the list is narrow. The list's own width decides, so a node and an app card are laid out alike. */
-.adl { display: flex; flex-direction: column; gap: 6px; min-width: 0; container-type: inline-size; }
+/* list rows (graph/list_row.js): the title gets the full width of the row (two lines, so the end of a long name is never cut off); under it
+   the detail on the left and the fields and actions on the right. When the list is narrow they drop below the detail. The list's own width
+   decides, so a node and an app card are laid out alike. */
+.adl { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; container-type: inline-size; }
 .adl-rows { display: flex; flex-direction: column; gap: 4px; }
 .adl-empty, .sp-note { padding: 4px 8px; color: var(--text-dim); font-size: 0.9em; }
 .adl-add { align-self: flex-start; }
-.lr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px; align-items: center; min-width: 0;
-      grid-template-areas: "lead title actions" ". detail fields"; padding: 5px 6px; border-radius: 6px; background: var(--surface-alt, rgba(128, 128, 128, 0.1)); }
+.lr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 6px; row-gap: 2px; align-items: center; min-width: 0;
+      grid-template-areas: "lead title title title" ". detail fields actions"; padding: 5px 6px; border-radius: 6px; background: var(--surface-alt, rgba(128, 128, 128, 0.1)); }
 .lr-lead-area { grid-area: lead; display: flex; }
-.lr-title-area { grid-area: title; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lr-title-area { grid-area: title; font-weight: 600; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .lr-detail-area { grid-area: detail; font-size: 0.82em; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.lr-detail-area:empty { visibility: hidden; }
 .lr-fields-area { grid-area: fields; display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
-.lr-actions-area { grid-area: actions; display: flex; gap: 2px; justify-self: end; }
-.lr.is-off .lr-title-area { opacity: 0.5; text-decoration: line-through; }
-.lr.is-off .lr-detail-area { opacity: 0.5; }
+.lr-actions-area { grid-area: actions; display: flex; gap: 0; justify-self: end; }
+.lr.is-off .lr-title-area, .lr.is-off .lr-detail-area { opacity: 0.5; }
+.lr.is-off .lr-title-area { text-decoration: line-through; }
 .lr-field { display: inline-flex; align-items: center; gap: 2px; color: var(--text-dim); }
-.lr-number { width: 4.6rem; padding: 2px 6px; }
-.lr-btn { flex: none; width: 24px; height: 24px; padding: 0; line-height: 1; cursor: pointer; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--text-dim); }
+.lr-number { width: 3.8rem; padding: 2px 6px; }
+.lr-btn { flex: none; width: 22px; height: 24px; padding: 0; line-height: 1; cursor: pointer; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--text-dim); }
 .lr-btn:hover:not(:disabled) { border-color: var(--border, var(--text-dim)); color: var(--text); }
 .lr-btn:disabled { opacity: 0.3; cursor: default; }
 @container (max-width: 15rem) {
-    .lr { grid-template-areas: "lead title title" ". detail detail" ". fields actions"; }
-    .lr-fields-area { justify-content: flex-start; }
+    .lr { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "lead title title" ". detail detail" ". fields actions"; }
 }
 
 /* search picker (graph/search_picker.js): a search box over a list that scrolls instead of squeezing its items */
@@ -347,7 +346,7 @@ input[type="checkbox"]:checked::after {
 .sp-list { max-height: 15rem; overflow-y: auto; display: flex; flex-direction: column; border: 1px solid var(--border, var(--text-dim)); border-radius: 6px; }
 .sp-item { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 0; text-align: left; padding: 4px 8px; background: none; border: 0; color: inherit; cursor: pointer; min-width: 0; }
 .sp-item.is-active { background: var(--accent-soft, rgba(128, 128, 128, 0.2)); }
-.sp-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-text { max-width: 100%; overflow-wrap: anywhere; }
 .sp-detail { max-width: 100%; color: var(--text-dim); font-size: 0.82em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp mark { background: color-mix(in srgb, var(--accent, #3b82f6) 35%, transparent); color: inherit; border-radius: 2px; }
 .sp-foot { font-size: 0.8em; color: var(--text-dim); padding: 0 2px; }

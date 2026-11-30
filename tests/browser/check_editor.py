@@ -6,6 +6,8 @@ Chromium; no model is needed.
 
 from __future__ import annotations
 
+import os
+
 from PIL import Image
 
 from tests.support import check
@@ -149,6 +151,31 @@ def app_graph_opens_in_build(server, browser):
     check(page.page.evaluate("document.body.classList.contains('mode-build')"), "an app's graph opens in Build with Watch remembered")
 
 
+def adapter_node(server, browser):
+    """The Adapter Stack node at its default size: the list takes the card's width, rows keep their name and buttons inside, a long picker shows whole items."""
+    loras = server.comfy / "models" / "loras"
+    loras.mkdir(parents=True, exist_ok=True)
+    for i in range(60):
+        (loras / f"style-{i % 5}" / f"a-rather-long-adapter-name-{i}.safetensors").parent.mkdir(exist_ok=True)
+        (loras / f"style-{i % 5}" / f"a-rather-long-adapter-name-{i}.safetensors").write_bytes(b"x")
+    graph = fixtures.image_graph(server.home, out="adapter-node", adapters=(("style-0/a-rather-long-adapter-name-0.safetensors", 0.8), ("style-1/a-rather-long-adapter-name-1.safetensors", 1.0)))
+    page = app_in_editor(server, browser, "adapternode", graph)
+    p = page.page
+    node = p.locator(".g2-node", has=p.locator(".adl")).first
+    check(node.count() == 1, "the graph has an Adapter Stack node")
+    inner = p.evaluate("""() => { const n = [...document.querySelectorAll('.g2-node')].find((x) => x.querySelector('.adl')); const a = n.querySelector('.adl').getBoundingClientRect(), r = n.getBoundingClientRect();
+      return {list: a.width, node: r.width, outside: [...n.querySelectorAll('.lr-btn, .lr-number, .lr-title-area')].filter((e) => { const b = e.getBoundingClientRect(); return b.right > r.right + 1 || b.left < r.left - 1; }).length}; }""")
+    check(inner["list"] > inner["node"] * 0.8, f"the list takes the card's width ({inner['list']:.0f} of {inner['node']:.0f} px)")
+    check(inner["outside"] == 0, "no name, strength or button leaves the card")
+    check("a-rather-long" in node.locator(".lr-title-area").first.text_content(), "each row shows the adapter's name")
+    node.locator(".adl-add").click()
+    p.wait_for_selector(".adl .sp-item")
+    heights = p.evaluate("() => [...document.querySelectorAll('.adl .sp-item')].map((n) => n.offsetHeight)")  # unscaled: the canvas may be zoomed out
+    check(len(heights) >= 50 and min(heights) >= 20, f"the picker lists whole items ({len(heights)}, smallest {min(heights):.0f} px)")
+    if os.environ.get("SHOT"):
+        node.screenshot(path=os.environ["SHOT"])
+
+
 def adapter_list(server, browser):
     """The adapter list control in a node-wide column: a long picker scrolls with whole items, a row keeps its name and buttons inside the width."""
     page = browser.new_page()
@@ -262,7 +289,7 @@ def settings_gear(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list):
+        for part in (picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .catalog import port_info
+from .inputs import Inputs
 from .node import Environment, ExecutionContext, Resolution
 from .registry import NodeRegistry
 
@@ -38,4 +39,5 @@ def diagnose_node(registry: NodeRegistry, class_name: str, params: dict, env: En
     Raises KeyError for an unknown class. What the node itself raises is its answer for params that cannot be read yet
     (a path that does not resolve): the caller decides how to show it."""
     classes, _ = registry.load()
-    return classes[class_name](ExecutionContext(env=env)).diagnostics(dict(params))
+    cls = classes[class_name]
+    return cls(ExecutionContext(env=env)).diagnostics(Inputs(cls.__name__, cls.INPUTS, dict(params), strict=False))

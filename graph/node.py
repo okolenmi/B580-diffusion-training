@@ -259,8 +259,8 @@ class Node(ABC):
     def make(self, inp: Inputs) -> dict[str, Any]:
         """Produce every output key. Optional ports hold their declared default; multi ports are lists in wire order."""
 
-    def diagnostics(self, inputs: dict) -> dict[str, list[str]]:
-        """Optional advice about the current inputs, keyed by input name."""
+    def diagnostics(self, inp: Inputs) -> dict[str, list[str]]:
+        """Optional advice about the inputs as they are being edited (defaults filled in, nothing checked), keyed by input name."""
         return {}
 
     def upstream_completion(self, port: str) -> Completion:

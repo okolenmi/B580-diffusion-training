@@ -13,24 +13,25 @@ class Inputs:
     A port that was not given, or was given ``None``, holds its declared default, so a node reads ``inp.rank`` and never restates the
     default. Reading a name the node does not declare is an error rather than a silent ``None``: a typo fails the first run.
     Ports that only exist once the node resolves (a dynamic node's) are kept as given and read with ``get`` or ``inp["name"]``.
+    ``strict=False`` is for params still being edited (``Node.diagnostics``): defaults are filled in, nothing is refused.
     """
 
     __slots__ = ("_owner", "_ports", "_values")
 
-    def __init__(self, owner: str, ports: dict[str, Port], given: dict[str, Any]) -> None:
+    def __init__(self, owner: str, ports: dict[str, Port], given: dict[str, Any], strict: bool = True) -> None:
         values: dict[str, Any] = {}
         for name, port in ports.items():
             value = given.get(name)
             if value is None:
-                if port.required and port.default is None and not port.multi:
+                if strict and port.required and port.default is None and not port.multi:
                     raise ValueError(f"{owner}: missing required input {name!r}")
                 value = [] if port.multi else port.default
             elif port.multi:
-                if not isinstance(value, list):
+                if strict and not isinstance(value, list):
                     raise TypeError(f"{owner}.{name} is a multi port and must arrive as a list")
             elif port.type is float and isinstance(value, int) and not isinstance(value, bool):
                 value = float(value)
-            if port.choices is not None and value is not None and value not in port.choices:
+            if strict and port.choices is not None and value is not None and value not in port.choices:
                 raise ValueError(f"{owner}: {name}={value!r} is not one of {port.choices}")
             values[name] = value
         for name, value in given.items():

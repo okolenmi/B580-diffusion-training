@@ -50,11 +50,10 @@ class BucketerNode(Node):
     }
     OUTPUTS = {"buckets": Port("buckets", BucketPolicy)}
 
-    def diagnostics(self, inputs: dict) -> dict[str, list[str]]:
-        latents = inputs.get("latents")
-        if latents is None:
+    def diagnostics(self, inp: Inputs) -> dict[str, list[str]]:
+        if inp.latents is None:
             return {}
-        stats = padding_stats(list(latents.shapes.values()), inputs.get("multiple") or 1, inputs.get("max_shapes") or 0)
+        stats = padding_stats(list(inp.latents.shapes.values()), inp.multiple, inp.max_shapes)
         if stats["samples"] and stats["padded_samples"]:
             return {"multiple": [f"{stats['padded_samples']}/{stats['samples']} samples padded; mean padding "
                                  f"{stats['pad_mean']:.0%}, worst {stats['pad_max']:.0%}"]}

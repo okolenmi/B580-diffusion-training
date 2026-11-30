@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from typing import Any
 
 from engine.handles import TrainableDenoiser
@@ -15,18 +16,18 @@ from engine.step.trend import MODES, TrendTracker
 from graph import Addon, Inputs, Port
 
 
-class ModelBound:
+class ModelBound(ABC):
     """What the trainer's ``perceptual`` and ``initializer`` slots hold: a part that is made once the model and the batches are known."""
 
-    def attach(self, model: TrainableDenoiser, batches: Any) -> Any:
-        raise NotImplementedError
+    @abstractmethod
+    def attach(self, model: TrainableDenoiser, batches: Any) -> Any: ...
 
 
-class ConditionerBound:
+class ConditionerBound(ABC):
     """What the trainer's ``anchor`` slot holds: a part that is made once the model and the conditioner are known."""
 
-    def attach(self, model: TrainableDenoiser, conditioner: Any, accumulation: int) -> Any:
-        raise NotImplementedError
+    @abstractmethod
+    def attach(self, model: TrainableDenoiser, conditioner: Any, accumulation: int) -> Any: ...
 
 
 class _Anchor(ConditionerBound):
@@ -198,8 +199,8 @@ class TrendWeightingAddon(Addon):
 class RegionPolicy(ModelBound):
     """What the trainer's ``gradient_policy`` slot holds: how the regions of a batch are reconciled, and how often they run alone."""
 
-    def calibrate_every(self, batches: Any) -> int:
-        raise NotImplementedError
+    @abstractmethod
+    def calibrate_every(self, batches: Any) -> int: ...
 
 
 class _Policy(RegionPolicy):

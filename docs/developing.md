@@ -67,6 +67,7 @@ Rules every node follows:
   torch.float16)` and `self.machine.precision(...)` replace the settings lookups each node used to repeat. Addons that need the same use `Machine(context)`.
 - **Families of nodes share a base class** (`base=True`, or abstract): the optimizers (`OptimizerNode.algorithm`), prompt stages (`_StageNode.stage`),
   constants. A new member declares its ports and one hook.
+- **`diagnostics(self, inp)`** (advice while a node is being edited) gets the same `Inputs`, with defaults filled in but nothing refused: the params may be half-typed.
 - **`MEMORY_FIELDS`** lists the inputs that change the run's memory peak (the server fingerprints a run by them); a name that is not an input fails at import.
 - Keep `make` short: parse, call the engine, return. Work with its own steps (quantizing, picking a store) is a private method of the node or an engine class.
 

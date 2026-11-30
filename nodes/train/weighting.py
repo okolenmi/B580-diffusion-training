@@ -6,7 +6,7 @@ from typing import Any
 
 from engine.step.balance import MODES, TimeBalance
 from engine.step.loss import WEIGHTINGS, LossWeighting
-from graph import Group, Node, Port
+from graph import Group, Inputs, Node, Port
 
 
 class LossWeightingNode(Node):
@@ -22,14 +22,12 @@ class LossWeightingNode(Node):
     }
     OUTPUTS = {"weighting": Port("weighting", LossWeighting)}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        kind = inputs.get("kind") or "uniform"
-        cls = WEIGHTINGS[kind]
-        if kind == "min_snr":
-            return {"weighting": cls(inputs.get("gamma", 5.0), inputs.get("parameterization") or "eps")}
-        if kind == "p2":
-            return {"weighting": cls(inputs.get("k", 1.0), inputs.get("p2_gamma", 1.0))}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        cls = WEIGHTINGS[inp.kind]
+        if inp.kind == "min_snr":
+            return {"weighting": cls(inp.gamma, inp.parameterization)}
+        if inp.kind == "p2":
+            return {"weighting": cls(inp.k, inp.p2_gamma)}
         return {"weighting": cls()}
 
 
@@ -58,10 +56,6 @@ class TimeBalanceNode(Node):
     }
     OUTPUTS = {"balance": Port("balance", TimeBalance, doc="Wire to the Trainer (weights) and, for sampling, to the Noiser.")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        def get(name, default):
-            return default if inputs.get(name) is None else inputs[name]
-        return {"balance": TimeBalance(get("mode", "speed"), get("warmup_reports", 10), get("ema_alpha", 0.05), get("fast_alpha", 0.25),
-                                       get("eta", 0.5), get("clip_min", 0.25), get("clip_max", 4.0), get("dro_lambda", 1.0),
-                                       get("sample_bias", 0.0), get("leak", 0.05))}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        return {"balance": TimeBalance(inp.mode, inp.warmup_reports, inp.ema_alpha, inp.fast_alpha, inp.eta, inp.clip_min, inp.clip_max,
+                                       inp.dro_lambda, inp.sample_bias, inp.leak)}

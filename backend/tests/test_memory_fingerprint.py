@@ -1,7 +1,7 @@
 """graph_fingerprint: what makes two runs "the same configuration" for peak purposes.
 
 It is computed before a child is spawned, so it must not import torch. The key is the dataset plus, for every node
-that declares ``memory_fields``, its class and the declared values (the node's param, else the port's default). A field
+that declares ``MEMORY_FIELDS``, its class and the declared values (the node's param, else the port's default). A field
 another node feeds, a required one that is not set, or no declaring node at all is *unknown*, never defaulted.
 """
 

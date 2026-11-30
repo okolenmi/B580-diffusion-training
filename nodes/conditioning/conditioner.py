@@ -12,20 +12,20 @@ from data.conditioning_store import ConditioningStore
 from data.ids import weights_identity
 from data.prompts import PromptTable
 from engine.conditioner import Conditioner
-from engine.devices import Accelerator, part_dtype, resolve_device, resolve_dtype
+from engine.devices import Accelerator, resolve_dtype
 from engine.runtime.encoders import OnDemandKit
 from engine.runtime.residents import ModulesResident
 from families.api.header import read_header
 from families.api.parts import ModelPart
-from ..family_lookup import family_of
-from graph import EventIn, Group, Node, Port
+from graph import EventIn, Group, Inputs, Port
+from nodes.base import EngineNode
 from graph.settings import AUTO
 from graph.events import PromptsChanged
 
 DEFAULT_CACHE_MB = 4096
 
 
-class ConditionerNode(Node):
+class ConditionerNode(EngineNode):
     DISPLAY_NAME = "Conditioner"
     CATEGORY = "Conditioning"
     READS_SETTINGS = ("device.default", "precision.encoders", "precision.autocast", "conditioning.cache_mb", "conditioning.prewarm")
@@ -49,17 +49,15 @@ class ConditionerNode(Node):
     OUTPUTS = {"conditioner": Port("conditioner", Conditioner)}
     EVENTS_IN = {"prompts_changed": EventIn(PromptsChanged, handler="on_prompts_changed")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        parts = {p.role: p for p in inputs["encoders"]}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        parts = {p.role: p for p in inp.encoders}
         families = {p.family_id for p in parts.values()}
         if len(families) != 1:
-            raise ValueError(f"Conditioner: the encoders come from different families ({sorted(families)})")
-        family = family_of(self.context, families.pop())
-        device = resolve_device(self.context.settings.get("device.default"))
-        setting = self.context.settings.get("precision.encoders")
-        dtype = {role: part_dtype(p.dtype, setting, torch.float16) for role, p in parts.items()}
-        out = resolve_dtype(self.context.settings.get("precision.autocast"), torch.bfloat16) if self.context.settings.get("precision.autocast") != "off" else torch.float32
+            raise self.error(f"the encoders come from different families ({sorted(families)})")
+        family, device = self.family(families.pop()), self.device
+        dtype = {role: self.machine.dtype(p.dtype, "precision.encoders", torch.float16) for role, p in parts.items()}
+        autocast = self.context.settings.get("precision.autocast")
+        out = resolve_dtype(autocast, torch.bfloat16) if autocast != "off" else torch.float32
         self.encoder = family.load_text_encoder(parts, device="cpu", dtype=dtype, out_dtype=out)
         accelerator = Accelerator(device)
         residency = getattr(self.context.runtime, "residency", None)
@@ -69,20 +67,20 @@ class ConditionerNode(Node):
             residency.claim(f"encoders {self.uid}", resident, pinned=True, purpose="text encoders; on the host except while prompts are encoded")
         self.kit = OnDemandKit(family.conditioning_kit(self.encoder), resident, accelerator, residency)
         store = None
-        if inputs.get("persist"):
-            if not inputs.get("dataset"):
-                raise ValueError("Conditioner: persist needs the dataset whose folder holds the cache")
-            store = ConditioningStore(self.context.env.service("datasets").caches(inputs["dataset"]) / "conditioning",
-                                      self._identity(parts, dtype, out), self.kit, max_bytes=(inputs.get("max_disk_mb") or 4096) << 20)
-        cache = ConditioningCache(self.kit, max_bytes=self._cache_mb(inputs) << 20, store=store)
+        if inp.persist:
+            if not inp.dataset:
+                raise self.error("persist needs the dataset whose folder holds the cache")
+            store = ConditioningStore(self.context.env.service("datasets").caches(inp.dataset) / "conditioning",
+                                      self._identity(parts, dtype, out), self.kit, max_bytes=inp.max_disk_mb << 20)
+        cache = ConditioningCache(self.kit, max_bytes=self._cache_mb(inp) << 20, store=store)
         self.conditioner = Conditioner(cache, device, out)
-        self.prompts, self.release = inputs.get("prompts"), inputs.get("release_encoders", True)
+        self.prompts, self.release = inp.prompts, inp.release_encoders
         self.kit.hold = not self.release
         return {"conditioner": self.conditioner}
 
-    def _cache_mb(self, inputs: dict) -> int:
-        if inputs.get("cache_mb"):
-            return int(inputs["cache_mb"])
+    def _cache_mb(self, inp: Inputs) -> int:
+        if inp.cache_mb:
+            return inp.cache_mb
         setting = self.context.settings.get("conditioning.cache_mb")
         return DEFAULT_CACHE_MB if setting in (None, AUTO) else int(setting)
 

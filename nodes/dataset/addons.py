@@ -6,7 +6,7 @@ from typing import Any
 
 from data.ladder import RegionLadder
 from data.ramp import BatchRamp
-from graph import Addon, Port
+from graph import Addon, Inputs, Port
 
 
 class RegionLadderAddon(Addon):
@@ -18,10 +18,10 @@ class RegionLadderAddon(Addon):
               "skip": Port("skip", int, required=False, default=0, minimum=0, unit="batches",
                            doc="Batches already trained, when training is continued: the ladder then starts that far in (past its span: no extra timesteps).")}
 
-    def build(self, **inputs) -> Any:
+    def make(self, inp: Inputs) -> Any:
         """More timesteps per image make the first updates, which set the direction the adapter takes, less dependent on one random
         draw; with a gradient policy every extra region costs a full pass."""
-        return RegionLadder(inputs["start"], inputs.get("span") or 120, inputs.get("skip") or 0)
+        return RegionLadder(inp.start, inp.span, inp.skip)
 
 
 class BatchRampAddon(Addon):
@@ -33,7 +33,7 @@ class BatchRampAddon(Addon):
               "skip": Port("skip", int, required=False, default=0, minimum=0, unit="batches",
                            doc="Batches already trained, when training is continued: the small batches then end that much sooner.")}
 
-    def build(self, **inputs) -> Any:
+    def make(self, inp: Inputs) -> Any:
         """A small batch at the start gives each update one picture's direction (more variety), a large one at the end averages
         several pictures (steadier, more detail)."""
-        return BatchRamp(inputs["size"], inputs.get("batches") or 200, inputs.get("skip") or 0)
+        return BatchRamp(inp.size, inp.batches, inp.skip)

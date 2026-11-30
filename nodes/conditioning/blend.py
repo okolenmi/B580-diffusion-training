@@ -7,7 +7,7 @@ from typing import Any
 import torch
 
 from engine.conditioner import BlendedConditioner, Conditioner
-from graph import Group, Node, Port
+from graph import Group, Inputs, Node, Port
 
 
 class BlendConditioningNode(Node):
@@ -34,14 +34,11 @@ class BlendConditioningNode(Node):
     }
     OUTPUTS = {"conditioner": Port("conditioner", Conditioner, doc="Wire to the trainer in place of the plain conditioner.")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        inner: Conditioner = inputs["conditioner"]
-        low, high, chance = inputs.get("strength_min") or 0.0, inputs.get("strength_max") or 0.0, inputs.get("probability")
-        chance = 1.0 if chance is None else chance
-        if high == 0.0 or chance == 0.0:
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        inner: Conditioner = inp.conditioner
+        if inp.strength_max == 0.0 or inp.probability == 0.0:
             return {"conditioner": inner}
-        lines = [p for p in (inputs.get("partners") or "").splitlines() if p.strip()]
-        segments = [s.strip() for s in (inputs.get("segments") or "").split(",") if s.strip()] or None
-        generator = torch.Generator().manual_seed(self.derived_seed(inputs.get("seed")))
-        return {"conditioner": BlendedConditioner(inner, lines or [""], (low, high), chance, segments, generator)}
+        lines = [p for p in inp.partners.splitlines() if p.strip()]
+        segments = [s.strip() for s in inp.segments.split(",") if s.strip()] or None
+        generator = torch.Generator().manual_seed(self.derived_seed(inp.seed))
+        return {"conditioner": BlendedConditioner(inner, lines or [""], (inp.strength_min, inp.strength_max), inp.probability, segments, generator)}

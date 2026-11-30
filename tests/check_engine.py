@@ -238,13 +238,14 @@ def epochs():
         for step, (epoch, end) in enumerate(seen, 1):
             node.on_step(StepFinished(step, 7, {"epoch": epoch, "epoch_end": end}), None)
         check([d.step for d in due] == [ends[1]] and "epoch 2" in due[0].reason, "Every Epoch fires on the last step of every second epoch")
-    total = DiffusionTrainerNode._total_steps
     fake = SimpleNamespace
     each = lambda n: fake(batches_in=lambda epochs: n * epochs)  # noqa: E731 -- a batcher with n batches in every epoch
-    check(total({"steps": 1000, "epochs": 2, "batches": each(7), "accumulation": 2}) == 7 and total({"steps": 5, "epochs": 2, "batches": each(7)}) == 5
-          and total({"steps": 0, "epochs": 3, "batches": each(4)}) == 12 and total({"batches": each(4)}) == 1000,
+    total = lambda batches, steps=1000, epochs=0, accumulation=1: DiffusionTrainerNode()._total_steps(  # noqa: E731
+        fake(batches=batches, steps=steps, epochs=epochs, accumulation=accumulation))
+    check(total(each(7), epochs=2, accumulation=2) == 7 and total(each(7), steps=5, epochs=2) == 5
+          and total(each(4), steps=0, epochs=3) == 12 and total(each(4)) == 1000,
           "the run ends at whichever of the step and epoch limits comes first (0 turns one off)")
-    raises(ValueError, lambda: total({"steps": 0, "batches": [0]}), "no limit at all is refused", "steps or epochs")
+    raises(ValueError, lambda: total(None, steps=0), "no limit at all is refused", "steps or epochs")
     node = CosineLRNode(fake(uid="c", settings=None))
     schedule = node.build(lr=1.0)["schedule"]
     schedule.fit(11)

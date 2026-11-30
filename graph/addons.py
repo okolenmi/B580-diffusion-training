@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from .events import GRAPH, EventType
+from .inputs import Inputs
 from .ports import EventIn, EventOut, Group, Port
 
 ADDON_ID = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
@@ -83,7 +84,11 @@ class Addon(ABC):
         self.host, self.id = host, addon_id
         self.address = f"{host.address}.{addon_id}"
 
-    def build(self, **inputs) -> Any:
+    def build(self, **given) -> Any:
+        """What the builder calls: checks and completes the inputs against the declaration, then ``make``s."""
+        return self.make(Inputs(type(self).__name__, self.INPUTS, given))
+
+    def make(self, inp: Inputs) -> Any:
         """The collaborator for the slot. Event-only addons are their own collaborator."""
         return self
 

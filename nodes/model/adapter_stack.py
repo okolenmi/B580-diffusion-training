@@ -63,9 +63,7 @@ class AdapterStackNode(Node):
     OUTPUTS = {"denoiser": Port("denoiser", DenoiserPart, doc="The same denoiser with every listed adapter baked in when a generation node loads it "
                                                               "(Sampler), or when Inject Adapter loads it for training.")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        part: DenoiserPart = inputs["denoiser"]
-        fmt = inputs.get("format") or "kohya"
-        merges = tuple(AdapterMerge(name, strength, fmt) for name, strength in adapter_rows(inputs.get("adapters")))
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        part: DenoiserPart = inp.denoiser
+        merges = tuple(AdapterMerge(name, strength, inp.format) for name, strength in adapter_rows(inp.adapters))
         return {"denoiser": replace(part, merges=(*part.merges, *merges))}

@@ -7,20 +7,20 @@ from typing import Any
 
 import torch
 
-from engine.devices import resolve_device, resolve_dtype
+from engine.devices import resolve_dtype
 from engine.generate.preview import LivePreview
 from engine.generate.recipe import Recipe
 from engine.generate.sampling import SAMPLERS, SigmaSchedule
 from engine.generate.scheme import scheme_for
 from engine.handles import Latents, PromptEncoding
 from families.api.parts import DenoiserPart
-from ..family_lookup import family_of
-from graph import AddonSlot, DisplayModule, Group, Node, Port
+from graph import AddonSlot, DisplayModule, Group, Inputs, Port
+from nodes.base import EngineNode
 from nodes.model.merges import apply_merges
 from .shelf_access import shelf_of
 
 
-class SamplerNode(Node):
+class SamplerNode(EngineNode):
     DISPLAY_NAME = "Sampler"
     CATEGORY = "Generation"
     READS_SETTINGS = ("device.default", "precision.denoiser", "precision.vae")
@@ -48,30 +48,26 @@ class SamplerNode(Node):
     MODULES = (DisplayModule("progress", "progress", "Sampling", value_key="step", total_key="total", size=(12, 2),
                              doc="Denoising steps done, of the steps asked for."),)
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        part: DenoiserPart = inputs["denoiser"]
-        encoding: PromptEncoding = inputs["encoding"]
-        if encoding.family is not family_of(self.context, part.family_id):
-            raise ValueError("Sampler: the prompt was encoded for a different model family than the denoiser")
-        family = family_of(self.context, part.family_id)
-        width, height = int(inputs.get("width") or 1024), int(inputs.get("height") or 1024)
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        part: DenoiserPart = inp.denoiser
+        encoding: PromptEncoding = inp.encoding
+        family = self.family(part.family_id)
+        if encoding.family is not family:
+            raise self.error("the prompt was encoded for a different model family than the denoiser")
         multiple = family.latent_spec.pixel_multiple
-        if width % multiple or height % multiple:
-            raise ValueError(f"Sampler: the size {width}x{height} must be a multiple of {multiple} for this model")
-        steps, batch = int(inputs.get("steps") or 25), int(inputs.get("batch") or 1)
-        recipes = tuple(Recipe(prompt=encoding.prompt, negative=encoding.negative_prompt, seed=int(inputs.get("seed") or 0) + i, steps=steps,
-                               cfg=float(inputs.get("cfg") or 6.0), sampler=inputs.get("sampler") or "dpmpp_2m",
-                               scheduler=inputs.get("scheduler") or "normal", width=width, height=height,
-                               eps_scale=float(inputs.get("eps_scale") or 1.0)) for i in range(batch))
+        if inp.width % multiple or inp.height % multiple:
+            raise self.error(f"the size {inp.width}x{inp.height} must be a multiple of {multiple} for this model")
+        recipes = tuple(Recipe(prompt=encoding.prompt, negative=encoding.negative_prompt, seed=inp.seed + i, steps=inp.steps, cfg=inp.cfg,
+                               sampler=inp.sampler, scheduler=inp.scheduler, width=inp.width, height=inp.height, eps_scale=inp.eps_scale)
+                        for i in range(inp.batch))
         first = recipes[0]
         scheme = scheme_for(family)
         try:
             scheme.check(first)
         except ValueError as error:
-            raise ValueError(f"Sampler: {error}") from error
-        device = resolve_device(self.context.settings.get("device.default"))
-        precision = part.dtype if part.dtype != "auto" else self.context.settings.get("precision.denoiser")
+            raise self.error(str(error)) from error
+        device = self.device
+        precision = self.machine.precision(part.dtype, "precision.denoiser")
         shelf = shelf_of(self.context, device)
         key = (part.family_id, part.source.path, part.source.prefix, precision, part.merges)
 

@@ -11,7 +11,7 @@ from engine.handles import TrainableDenoiser
 from engine.step.ema import PowerEma
 from engine.step.save_probe import SaveProbe
 from families.api.parts import AdapterMerge, DenoiserPart
-from graph import DisplayModule, EventIn, Group, Node, Port, Series
+from graph import DisplayModule, EventIn, Group, Inputs, Node, Port, Series
 from graph.events import CheckpointDue
 
 _SERVICE = "models"
@@ -45,26 +45,22 @@ class SaveAdapterNode(Node):
                       doc="The newest adapter file and how many this run has written."),
     )
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        self.model: TrainableDenoiser = inputs["model"]
-        requested = inputs.get("format") or "auto"
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        self.model: TrainableDenoiser = inp.model
+        requested = inp.format
         if requested == "auto":
             requested = "kohya" if self.model.family.schemes["kohya"].can_write(self.model.kind) else "native"
         scheme = self.model.family.schemes.get(requested)
         if scheme is None:
-            raise ValueError(f"Save Adapter: {self.model.family.id} has no {requested!r} format; "
-                             f"choose from {sorted(self.model.family.schemes)}")
+            raise self.error(f"{self.model.family.id} has no {requested!r} format; choose from {sorted(self.model.family.schemes)}")
         if not scheme.can_write(self.model.kind):
-            raise ValueError(f"Save Adapter: the {scheme.name} format cannot hold {self.model.kind} weights; pick another format")
-        self.scheme, self.directory = scheme, inputs.get("directory") or "output/adapters"
-        self.stem, self.written = inputs.get("name") or "adapter", []
-        self.probe, self.ema = None, inputs.get("ema")
-        if inputs.get("probe"):
-            conditioner = inputs.get("conditioner")
-            if conditioner is None:
-                raise ValueError("Save Adapter: the probe needs the conditioner wired in")
-            self.probe = SaveProbe(self.model, getattr(conditioner, "inner", conditioner), seed=inputs.get("probe_seed") or 0)
+            raise self.error(f"the {scheme.name} format cannot hold {self.model.kind} weights; pick another format")
+        self.scheme, self.directory, self.stem, self.written = scheme, inp.directory, inp.name, []
+        self.probe, self.ema = None, inp.ema
+        if inp.probe:
+            if inp.conditioner is None:
+                raise self.error("the probe needs the conditioner wired in")
+            self.probe = SaveProbe(self.model, getattr(inp.conditioner, "inner", inp.conditioner), seed=inp.probe_seed)
         return {"saved": 0}
 
     def _write(self, label: str, step: int) -> str:
@@ -104,19 +100,18 @@ class LoadAdapterNode(Node):
     }
     OUTPUTS = {"model": Port("model", TrainableDenoiser, doc="The same model with the file's weights loaded.")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        model: TrainableDenoiser = inputs["model"]
-        path = self.context.env.service(_SERVICE).resolve("loras", inputs["file"])
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        model: TrainableDenoiser = inp.model
+        path = self.context.env.service(_SERVICE).resolve("loras", inp.file)
         state, _metadata = model.family.read_adapter(str(path))
-        requested = inputs.get("format") or "auto"
+        requested = inp.format
         if requested == "auto":
             requested = (_metadata or {}).get("scheme") or "kohya"
         scheme = model.family.schemes.get(requested)
         if scheme is None:
-            raise ValueError(f"Load Adapter: {model.family.id} has no {requested!r} format")
+            raise self.error(f"{model.family.id} has no {requested!r} format")
         report = model.family.load_checked(scheme, model.adapted, state)
-        model.info = {**model.info, "loaded": {"file": inputs["file"], "matched": report.matched, "missing": list(report.missing)[:20],
+        model.info = {**model.info, "loaded": {"file": inp.file, "matched": report.matched, "missing": list(report.missing)[:20],
                                                "unexpected": list(report.unexpected)[:20]}}
         return {"model": model}
 
@@ -134,9 +129,6 @@ class MergeAdapterNode(Node):
     OUTPUTS = {"denoiser": Port("denoiser", DenoiserPart, doc="The same denoiser; the adapter is baked in when Inject Adapter loads it. "
                                                               "Chain several nodes to merge several adapters, in order.")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        part: DenoiserPart = inputs["denoiser"]
-        merge = AdapterMerge(inputs["file"], float(inputs.get("strength") if inputs.get("strength") is not None else 1.0),
-                             inputs.get("format") or "kohya")
-        return {"denoiser": replace(part, merges=(*part.merges, merge))}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        part: DenoiserPart = inp.denoiser
+        return {"denoiser": replace(part, merges=(*part.merges, AdapterMerge(inp.file, inp.strength, inp.format)))}

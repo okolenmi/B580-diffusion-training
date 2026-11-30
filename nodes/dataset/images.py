@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from data.library import CHANNELS, DEFAULT_SET
-from graph import Group, Node, Port
+from graph import Group, Inputs, Node, Port
 from .handles import ImageSet
 
 _SERVICE = "datasets"
@@ -25,15 +25,12 @@ class DatasetLibraryNode(Node):
     }
     OUTPUTS = {"images": Port("images", ImageSet, doc="Image ids, paths, sizes and captions. No pixels are read.")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        library = self.context.env.service(_SERVICE).library(inputs["dataset"])
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        library = self.context.env.service(_SERVICE).library(inp.dataset)
         try:
-            images = library.snapshot(inputs.get("set") or DEFAULT_SET, min_side=inputs.get("min_side") or 0,
-                                      caption_required=inputs.get("caption_required") or None)
+            images = library.snapshot(inp.set, min_side=inp.min_side, caption_required=inp.caption_required or None)
         finally:
             library.close()
         if not len(images):
-            raise ValueError(f"Dataset Library: {inputs['dataset']!r} has no images in set "
-                             f"{inputs.get('set') or DEFAULT_SET!r} after the filters")
+            raise self.error(f"{inp.dataset!r} has no images in set {inp.set!r} after the filters")
         return {"images": images}

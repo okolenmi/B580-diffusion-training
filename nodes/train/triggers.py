@@ -6,7 +6,7 @@ event by scope, with no wire (docs/internals/addons.md).
 
 from __future__ import annotations
 
-from graph import Addon, CheckpointDue, EventIn, EventOut, Port
+from graph import Addon, CheckpointDue, EventIn, EventOut, Inputs, Port
 from graph.events import StepFinished
 
 
@@ -17,8 +17,8 @@ class EveryNSteps(Addon):
     EVENTS_IN = {"step": EventIn(StepFinished, handler="on_step")}
     EVENTS_OUT = {"due": EventOut(CheckpointDue)}
 
-    def build(self, **inputs) -> EveryNSteps:
-        self.every = inputs["every"]
+    def make(self, inp: Inputs) -> EveryNSteps:
+        self.every = inp.every
         return self
 
     def on_step(self, event: StepFinished, ctx) -> None:
@@ -35,8 +35,8 @@ class EveryEpoch(Addon):
     EVENTS_IN = {"step": EventIn(StepFinished, handler="on_step")}
     EVENTS_OUT = {"due": EventOut(CheckpointDue)}
 
-    def build(self, **inputs) -> EveryEpoch:
-        self.every = inputs["every"]
+    def make(self, inp: Inputs) -> EveryEpoch:
+        self.every = inp.every
         return self
 
     def on_step(self, event: StepFinished, ctx) -> None:

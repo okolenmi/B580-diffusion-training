@@ -19,7 +19,7 @@ class ConstNode(Node):
     INPUTS = {"value": Port("value", float, required=False, default=1.0)}
     OUTPUTS = {"value": Port("value", float)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"value": float(inputs["value"])}
 
 
@@ -27,8 +27,7 @@ class AddNode(Node):
     INPUTS = {"terms": Port("terms", float, required=False, multi=True)}
     OUTPUTS = {"sum": Port("sum", float)}
 
-    def build(self, **inputs):
-        self.validate_inputs(inputs)
+    def make(self, inputs):
         return {"sum": sum(inputs["terms"]), "order": list(inputs["terms"])}
 
 
@@ -37,7 +36,7 @@ class ChoiceNode(Node):
               "n": Port("n", int, required=False, minimum=0, maximum=10)}
     OUTPUTS = {"out": Port("out", str)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"out": inputs["mode"]}
 
 
@@ -45,7 +44,7 @@ class TableNode(Node):
     INPUTS = {}
     OUTPUTS = {"table": Port("table", Table)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"table": Table(["tag-0"])}
 
 
@@ -58,7 +57,7 @@ class SwapNode(Node):
     EVENTS_OUT = {"prompts_changed": EventOut(PromptsChanged)}
     log: list = []
 
-    def build(self, **inputs):
+    def make(self, inputs):
         self.table = inputs["table"]
         self.version = 0
         return {"table": self.table}
@@ -76,7 +75,7 @@ class ListenerNode(Node):
     EVENTS_IN = {"prompts_changed": EventIn(PromptsChanged, handler="on_changed")}
     log: list = []
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"ready": True}
 
     def on_changed(self, event, ctx):
@@ -91,7 +90,7 @@ class EpochLoopNode(Node):
     EVENTS_OUT = {"epoch_ending": EventOut(EpochEnding), "step": EventOut(StepFinished),
                   "stop": EventOut(StopRequested)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         observed = []
         for epoch in range(inputs["epochs"]):
             self.emit("epoch_ending", EpochEnding(epoch, 10))
@@ -103,7 +102,7 @@ class FailingNode(Node):
     INPUTS = {}
     OUTPUTS = {"x": Port("x", float)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         raise RuntimeError("boom")
 
 
@@ -115,7 +114,7 @@ class TrainerLikeNode(Node):
     OUTPUTS = {"model": Port("model", OtherHandle)}
     EVENTS_OUT = {"stop": EventOut(StopRequested), "step": EventOut(StepFinished)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         done = 0
         for step in range(inputs["steps"]):
             if self.context.should_cancel():
@@ -133,7 +132,7 @@ class SaverNode(Node):
     OUTPUTS = {"saved": Port("saved", str)}
     ACCEPTS_UNFINISHED = True
 
-    def build(self, **inputs):
+    def make(self, inputs):
         state = self.upstream_completion("model")
         return {"saved": "partial" if state.unfinished else "full"}
 
@@ -142,7 +141,7 @@ class PassNode(Node):
     INPUTS = {"model": Port("model", OtherHandle)}
     OUTPUTS = {"model": Port("model", OtherHandle)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"model": inputs["model"]}
 
 
@@ -151,7 +150,7 @@ class SettingsReaderNode(Node):
     OUTPUTS = {"device": Port("device", str)}
     READS_SETTINGS = ("device.default",)
 
-    def build(self, **inputs):
+    def make(self, inputs):
         if inputs["undeclared"]:
             self.context.settings.get("runtime.profile")
         return {"device": self.context.settings.get("device.default")}
@@ -180,7 +179,7 @@ class DynamicNode(Node):
             outs["denoiser"] = Port("denoiser", Table)
         return Resolution("ready", dict(cls.INPUTS), outs, info=f"{len(outs)} parts")
 
-    def build(self, **inputs):
+    def make(self, inputs):
         res = type(self).resolve({"file": inputs.get("file", "")})
         return {name: (Table() if name == "denoiser" else OtherHandle()) for name in res.outputs}
 
@@ -196,7 +195,7 @@ class GroupedNode(Node):
               for i in range(10)}
     OUTPUTS = {"x": Port("x", int)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"x": sum(inputs[f"f{i}"] for i in range(10))}
 
 
@@ -213,7 +212,7 @@ class ActionTrainerNode(Node):
     EVENTS_OUT = {"checkpoint": EventOut(CheckpointDue)}
     ACTIONS = (ActionModule("save_now", "Save now", "save_now", needs=CheckpointDue, needs_label="a saver", defaults={"reason": "manual"}),)
 
-    def build(self, **inputs):
+    def make(self, inputs):
         self.step = 0
         self.listen_now()
         for step in range(1, inputs["steps"] + 1):
@@ -234,7 +233,7 @@ class CheckpointCollectorNode(Node):
     EVENTS_IN = {"checkpoint": EventIn(CheckpointDue, handler="on_checkpoint", scoped=True)}
     HEARD: list = []
 
-    def build(self, **inputs):
+    def make(self, inputs):
         type(self).HEARD.clear()
         return {"saved": "ok"}
 

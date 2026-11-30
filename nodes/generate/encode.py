@@ -6,14 +6,14 @@ from typing import Any
 
 import torch
 
-from engine.devices import Accelerator, part_dtype, resolve_device
+from engine.devices import Accelerator
 from engine.handles import PromptEncoding
 from families.api.parts import ModelPart
-from ..family_lookup import family_of
-from graph import Node, Port
+from graph import Inputs, Port
+from nodes.base import EngineNode
 
 
-class EncodePromptNode(Node):
+class EncodePromptNode(EngineNode):
     DISPLAY_NAME = "Encode Prompt"
     CATEGORY = "Generation"
     READS_SETTINGS = ("device.default", "precision.encoders")
@@ -25,17 +25,14 @@ class EncodePromptNode(Node):
     }
     OUTPUTS = {"encoding": Port("encoding", PromptEncoding)}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        parts = {p.role: p for p in inputs["encoders"]}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        parts = {p.role: p for p in inp.encoders}
         families = {p.family_id for p in parts.values()}
         if len(families) != 1:
-            raise ValueError(f"Encode Prompt: the encoders come from different families ({sorted(families)})")
-        family = family_of(self.context, families.pop())
-        device = resolve_device(self.context.settings.get("device.default"))
-        setting = self.context.settings.get("precision.encoders")
-        dtype = {role: part_dtype(p.dtype, setting, torch.float16) for role, p in parts.items()}
-        prompt, negative = inputs.get("prompt") or "", inputs.get("negative") or ""
+            raise self.error(f"the encoders come from different families ({sorted(families)})")
+        family, device = self.family(families.pop()), self.device
+        dtype = {role: self.machine.dtype(p.dtype, "precision.encoders", torch.float16) for role, p in parts.items()}
+        prompt, negative = inp.prompt, inp.negative
         with self.context.task("Encoding the prompt"):
             encoder = family.load_text_encoder(parts, device="cpu", dtype=dtype)
             kit = family.conditioning_kit(encoder)

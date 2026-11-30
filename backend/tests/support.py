@@ -639,7 +639,7 @@ def build_services(
     # Fingerprint + remembered peak, built once and shared by the panel
     # preview and the run admission below (see bootstrap: three
     # constructions is three chances to disagree on which configuration
-    # a peak belongs to). Fixture nodes declare no memory_fields and
+    # a peak belongs to). Fixture nodes declare no MEMORY_FIELDS and
     # fixture graphs name no dataset, so every fingerprint here is
     # unknown -- exactly what these tests claimed before the read half
     # existed, never a zero peak.
@@ -708,7 +708,7 @@ def build_services(
         launcher=graph_supervisor,
         clock=clock,
         memory_ledger=memory_ledger,
-        # Fixture nodes declare no memory_fields and fixture graphs name
+        # Fixture nodes declare no MEMORY_FIELDS and fixture graphs name
         # no dataset, so every fingerprint here is unknown -- exactly what
         # these tests claimed before the read half existed, never a zero peak.
         peak_source=fixture_peak_source.observed,

@@ -8,12 +8,13 @@ from typing import Any
 
 from data.captioning import CAPTIONERS, caption_images, make_captioner
 from data.library import CHANNELS
-from engine.devices import Accelerator, resolve_device
-from graph import Group, Node, Port
+from engine.devices import Accelerator
+from graph import Group, Inputs, Port
+from nodes.base import EngineNode
 from .handles import ImageSet
 
 
-class AutoCaptionNode(Node):
+class AutoCaptionNode(EngineNode):
     DISPLAY_NAME = "Auto Caption"
     CATEGORY = "Dataset"
     READS_SETTINGS = ("device.default",)
@@ -44,21 +45,17 @@ class AutoCaptionNode(Node):
     OUTPUTS = {"images": Port("images", ImageSet, doc="The same images with the new captions in place; wire it on to the prompts."),
                "summary": Port("summary", str, doc="How many images were captioned, and why any were not.")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        images: ImageSet = inputs["images"]
-        channel = inputs.get("channel") or "text"
-        device = resolve_device(self.context.settings.get("device.default"))
-        library = self.context.env.service("datasets").library(inputs["dataset"])
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        images: ImageSet = inp.images
+        channel, device = inp.channel, self.device
+        library = self.context.env.service("datasets").library(inp.dataset)
         captioner = None
         try:
             with self.context.task("Loading the caption model"):
-                captioner = make_captioner(inputs.get("backend") or "transformers", model_id=inputs.get("model_id"), device=str(device),
-                                           max_new_tokens=inputs.get("max_new_tokens") or 40)
+                captioner = make_captioner(inp.backend, model_id=inp.model_id, device=device, max_new_tokens=inp.max_new_tokens)
             with self.context.task("Captioning", total=len(images)) as task:
-                report = caption_images(library, images, captioner, channel=channel, overwrite=bool(inputs.get("overwrite")),
-                                        prefix=inputs.get("prefix") or "", suffix=inputs.get("suffix") or "",
-                                        lowercase=bool(inputs.get("lowercase")), limit=inputs.get("limit") or None,
+                report = caption_images(library, images, captioner, channel=channel, overwrite=inp.overwrite, prefix=inp.prefix,
+                                        suffix=inp.suffix, lowercase=inp.lowercase, limit=inp.limit or None,
                                         should_stop=self.context.should_cancel, progress=lambda done, total: task.update(done, total))
         finally:
             if captioner is not None:

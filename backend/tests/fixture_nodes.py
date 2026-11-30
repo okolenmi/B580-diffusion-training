@@ -22,7 +22,7 @@ class SumNode(Node):
     INPUTS = {"a": Port("a", float), "b": Port("b", float)}
     OUTPUTS = {"sum": Port("sum", float)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"sum": inputs["a"] + inputs["b"]}
 
 
@@ -34,7 +34,7 @@ class ScaleNode(Node):
     }
     OUTPUTS = {"scaled": Port("scaled", float)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         value, factor = inputs["value"], inputs["factor"]
         return {"scaled": value * factor if inputs["mode"] == "mul" else value / factor}
 
@@ -43,7 +43,7 @@ class LabelNode(Node):
     INPUTS = {"text": Port("text", str)}
     OUTPUTS = {"label": Port("label", str)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"label": inputs["text"]}
 
 
@@ -53,7 +53,7 @@ class ObjectNode(Node):
     INPUTS = {"token": Port("token", str, required=False, default="x")}
     OUTPUTS = {"obj": Port("obj", Any)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"obj": object()}
 
 
@@ -63,7 +63,7 @@ class BoomNode(Node):
     INPUTS = {"trigger": Port("trigger", bool, required=False, default=True)}
     OUTPUTS = {"never": Port("never", bool)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         raise RuntimeError("boom")
 
 
@@ -76,7 +76,7 @@ class DiagnosingNode(Node):
             raise ValueError("path does not resolve")
         return {"path": [f"looked at {inputs.get('path')!r}"]}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"y": inputs["path"]}
 
 
@@ -86,7 +86,7 @@ class SlowNode(Node):
     INPUTS = {"seconds": Port("seconds", float, required=False, default=0.3)}
     OUTPUTS = {"slept": Port("slept", float)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         time.sleep(inputs["seconds"])
         return {"slept": inputs["seconds"]}
 
@@ -95,7 +95,7 @@ class EmitHandleNode(Node):
     INPUTS = {}
     OUTPUTS = {"handle": Port("handle", Handle)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"handle": Handle()}
 
 
@@ -103,7 +103,7 @@ class EmitSubHandleNode(Node):
     INPUTS = {}
     OUTPUTS = {"handle": Port("handle", SubHandle)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"handle": SubHandle()}
 
 
@@ -111,7 +111,7 @@ class TakeHandleNode(Node):
     INPUTS = {"handle": Port("handle", Handle)}
     OUTPUTS = {"ok": Port("ok", bool)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"ok": isinstance(inputs["handle"], Handle)}
 
 
@@ -132,7 +132,7 @@ class WidgetNode(Node):
         DisplayModule(name="result", kind="result", title="Result", series=(Series("step", "steps done"), Series("loss", "last loss"))),
     )
 
-    def build(self, **inputs):
+    def make(self, inputs):
         steps = inputs["steps"]
         for i in range(steps):
             self.context.report(f"node:{self.uid}", {"step": i + 1, "total_steps": steps, "loss": 1.0 / (i + 1), "status": f"step {i + 1} of {steps}"})
@@ -151,7 +151,7 @@ class ActionWaitNode(Node):
     EVENTS_OUT = {"checkpoint": EventOut(CheckpointDue)}
     ACTIONS = (ActionModule("save_now", "Save now", "save_now", needs=CheckpointDue, needs_label="a listener"),)
 
-    def build(self, **inputs):
+    def make(self, inputs):
         self.saved = False
         self.listen_now()
         deadline = time.monotonic() + 20
@@ -169,7 +169,7 @@ class CheckpointListenerNode(Node):
     OUTPUTS = {"ok": Port("ok", int)}
     EVENTS_IN = {"checkpoint": EventIn(CheckpointDue, handler="on_checkpoint", scoped=True)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         HEARD.clear()
         return {"ok": 1}
 

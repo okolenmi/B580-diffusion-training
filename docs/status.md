@@ -1,6 +1,6 @@
 # Status
 
-The single place that says what exists. Last checked against the code on 2026-11-29.
+The single place that says what exists. Last checked against the code on 2026-11-30.
 Hardware results are not guessed here: `TESTING.md` (root) lists what still has to run on the B580, and every lever in `manual/` carries
 `verified` or `untested`.
 
@@ -8,7 +8,7 @@ Hardware results are not guessed here: `TESTING.md` (root) lists what still has 
 
 | Area | State |
 |---|---|
-| Graph core: nodes, ports, groups, events, settings, addons, validation, runner, catalog | built, CPU-tested (`tests/check_graph_core.py`, `check_addons.py`) |
+| Graph core: nodes, ports, groups, events, settings, addons, validation, runner, catalog. A node implements `make(inp)`; the base resolves declared defaults, required, choices and `multi` into `Inputs` first (`graph/inputs.py`), `Node.error` names the node in a message, `EngineNode`/`Machine` (`nodes/base.py`) give model-facing nodes the device, dtypes and family; shared base classes for constants, optimizers and prompt stages; `MEMORY_FIELDS` is checked at import (`developing.md`, Writing a node) | built, CPU-tested (`tests/check_graph_core.py`, `check_addons.py`); every node and addon is converted |
 | Families: SDXL and Anima (detection from headers, parts, conditioning, latents, objective, adapters) | built, CPU-tested; Anima is written from ComfyUI's layout and checked against real file headers, its hardware items are in `TESTING.md` |
 | Data: image libraries, per-VAE latent cache, prompts (tag shuffle and swap, caption pool, dropout, auto-caption), buckets, batcher with epoch barrier, conditioning cache and store | built, CPU-tested |
 | Training engine: step phases, optimizers (AdamW, Adafactor, CAME; int8 state), loss weighting, time balance, regional passes, EMA, resume, graph capture, activation checkpointing, profiler, memory budget and residency | built, CPU-tested; speed and memory behaviour checked on the card for the levers `manual/` marks `verified` |

@@ -9,23 +9,23 @@ import torch
 from data.ids import vae_identity
 from data.images import CROP_MODES, SizePolicy
 from data.latent_cache import LatentCache
-from engine.devices import Accelerator, part_dtype
+from engine.devices import Accelerator
 from engine.xpu_env import size_cache_for_shapes
 from families.api.header import read_header
 from families.api.parts import VAEPart
-from ..family_lookup import family_of
-from graph import Group, Node, Port
+from graph import Group, Inputs, Port
+from nodes.base import EngineNode
 from .handles import ImageSet, LatentSet
 
 _SERVICE = "datasets"
 
 
-class LatentCacheNode(Node):
+class LatentCacheNode(EngineNode):
     DISPLAY_NAME = "Latent Cache"
     CATEGORY = "Dataset"
     GROUPS = (Group("source", "Source"), Group("size", "Size policy"), Group("encode", "Encoding", collapsed=True))
     READS_SETTINGS = ("precision.vae",)
-    memory_fields = ("base", "mode", "max_aspect", "step")
+    MEMORY_FIELDS = ("base", "mode", "max_aspect", "step")
     INPUTS = {
         "images": Port("images", ImageSet),
         "vae": Port("vae", VAEPart),
@@ -46,36 +46,34 @@ class LatentCacheNode(Node):
     }
     OUTPUTS = {"latents": Port("latents", LatentSet, doc="Latents for the images under this size policy.")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        part: VAEPart = inputs["vae"]
-        family = family_of(self.context, part.family_id)
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        part: VAEPart = inp.vae
+        family = self.family(part.family_id)
         spec = family.latent_spec
-        policy = SizePolicy(base=inputs.get("base") or 1024, mode=inputs.get("mode") or "fit",
-                            multiple=int(inputs.get("step") or 8), max_aspect=inputs.get("max_aspect") or 2.0)
+        policy = SizePolicy(base=inp.base, mode=inp.mode, multiple=inp.step, max_aspect=inp.max_aspect)
         required = int(getattr(spec, "pixel_multiple", spec.spatial_factor))
         if policy.multiple % required:
-            raise ValueError(f"Latent Cache: step {policy.multiple} must be a multiple of {required} for {part.family_id} "
+            raise self.error(f"step {policy.multiple} must be a multiple of {required} for {part.family_id} "
                              f"(the VAE's factor {spec.spatial_factor} times the network's patch grid); set step to {required}")
-        images: ImageSet = inputs["images"]
+        images: ImageSet = inp.images
         header = read_header(part.source.path)
         identity = vae_identity(header, part.source.prefix, spec)
-        cache = LatentCache(self.context.env.service(_SERVICE).caches(inputs["dataset"]), identity, spec,
+        cache = LatentCache(self.context.env.service(_SERVICE).caches(inp.dataset), identity, spec,
                             label=f"{part.family_id} VAE {part.source.path.rsplit('/', 1)[-1]}")
         todo = cache.missing(images, policy)
         skipped = False
         if todo:
-            device = _device(inputs.get("device") or "auto")
+            device = _device(inp.device)
             residency = getattr(self.context.runtime, "residency", None)
             if residency is not None:
                 residency.ensure_started()
-            dtype = part_dtype(part.dtype, self.context.settings.get("precision.vae"), torch.float32)
+            dtype = self.machine.dtype(part.dtype, "precision.vae", torch.float32)
             with self.context.task("Loading the VAE"):
                 codec = family.load_vae(part, device=device, dtype=dtype)
             accelerator = Accelerator(device)
             try:
                 with self.context.task("Encoding latents", total=len(todo)) as task:
-                    stats = cache.build(images, policy, codec, batch_size=fit_batch(inputs.get("batch_size") or 1, policy.base, dtype, accelerator),
+                    stats = cache.build(images, policy, codec, batch_size=fit_batch(inp.batch_size, policy.base, dtype, accelerator),
                                         recover=accelerator.empty_cache, progress=lambda done, total: task.update(done, total),
                                         should_stop=self.context.should_cancel)
             finally:

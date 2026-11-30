@@ -74,7 +74,7 @@ A failing observer never aborts a run.
 
 The server remembers how much memory a configuration peaked at and admits the next run of it against that number. It
 must know the configuration before the child starts, so it reads **declarations, never values it would have to compute**:
-a node class lists the params that change its memory peak in `memory_fields` (`BatcherNode`: `batch_size`;
+a node class lists the params that change its memory peak in `MEMORY_FIELDS` (`BatcherNode`: `batch_size`;
 `InjectAdapterNode`: `rank`, `kind`, `checkpointing`, ...; `LatentCacheNode`: the size policy). The key is the dataset
 (the first `dataset` param in the graph) plus, per declaring node, its class and each declared value: the node's param,
 else the port's default. A declared name must be a port of the class (`tests/check_node_surface.py`).

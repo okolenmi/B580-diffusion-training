@@ -41,7 +41,7 @@ def declarations():
         return type("Bad", (Addon,), attrs)
     raises(TypeError, lambda: define(), "an addon names its slot", "SLOT")
     raises(TypeError, lambda: define(SLOT="x", INPUTS={"a.b": Port("a.b", int)}), "a parameter name has no dot", "may not contain")
-    raises(TypeError, lambda: type("BadHost", (Node,), {"OUTPUTS": {"o": Port("o", int)}, "build": lambda s, **i: {},
+    raises(TypeError, lambda: type("BadHost", (Node,), {"OUTPUTS": {"o": Port("o", int)}, "make": lambda s, i: {},
                                                         "ADDON_SLOTS": (AddonSlot("a", object), AddonSlot("a", object))}),
            "a host's slots are unique", "unique")
     classes, _ = REGISTRY.load()

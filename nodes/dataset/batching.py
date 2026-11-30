@@ -12,17 +12,21 @@ from data.noise import Noiser, TimestepPolicy
 from data.padding import FILLS
 from engine.step.balance import TimeBalance
 from families.api.parts import DenoiserPart
-from ..family_lookup import family_of
-from graph import AddonSlot, EventOut, Group, Node, Port
+from graph import AddonSlot, EventOut, Group, Inputs, Node, Port
+from nodes.base import EngineNode
 from graph.events import EpochEnding, EpochStarted, PromptsChanged
 from .handles import LatentSet, PromptTable
+
+
+def _numbers(text: str) -> tuple[float, ...]:
+    return tuple(float(v) for v in text.split(",") if v.strip())
 
 
 class BucketerNode(Node):
     DISPLAY_NAME = "Bucketer"
     CATEGORY = "Dataset"
     GROUPS = (Group("shapes", "Shapes"), Group("batches", "Batches"), Group("padding", "Padding", collapsed=True))
-    memory_fields = ("multiple", "max_shapes", "batch_area", "pack")
+    MEMORY_FIELDS = ("multiple", "max_shapes", "batch_area", "pack")
     INPUTS = {
         "latents": Port("latents", LatentSet),
         "multiple": Port("multiple", int, required=False, default=1, minimum=1, unit="latent px",
@@ -56,14 +60,12 @@ class BucketerNode(Node):
                                  f"{stats['pad_mean']:.0%}, worst {stats['pad_max']:.0%}"]}
         return {}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        return {"buckets": BucketPolicy(multiple=inputs.get("multiple") or 1, keep_incomplete=bool(inputs.get("keep_incomplete")),
-                                         max_shapes=inputs.get("max_shapes") or 0, batch_area=float(inputs.get("batch_area") or 0.0),
-                                         pack=float(inputs.get("pack", 0.3)), fill=inputs.get("fill") or "zero")}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        return {"buckets": BucketPolicy(multiple=inp.multiple, keep_incomplete=inp.keep_incomplete, max_shapes=inp.max_shapes,
+                                         batch_area=inp.batch_area, pack=inp.pack, fill=inp.fill)}
 
 
-class NoiserNode(Node):
+class NoiserNode(EngineNode):
     DISPLAY_NAME = "Noiser"
     ADDON_SLOTS = (AddonSlot("ladder", RegionLadder, doc="More timesteps per image in the first batches."),)
     CATEGORY = "Dataset"
@@ -100,17 +102,13 @@ class NoiserNode(Node):
     }
     OUTPUTS = {"noiser": Port("noiser", Noiser)}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        family = family_of(self.context, inputs["denoiser"].family_id)
-        given = {"parameterization": inputs.get("parameterization") or "eps", "zero_terminal_snr": bool(inputs.get("zero_terminal_snr")),
-                 "shift": inputs.get("shift"), "scale": inputs.get("scale")}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        family = self.family(inp.denoiser.family_id)
+        given = {"parameterization": inp.parameterization, "zero_terminal_snr": inp.zero_terminal_snr, "shift": inp.shift, "scale": inp.scale}
         objective = family.objective(**{name: given[name] for name in family.objective.OPTIONS})
-        values = tuple(float(v) for v in (inputs.get("values") or "").split(",") if v.strip())
-        policy = TimestepPolicy(inputs.get("mode") or "uniform", inputs.get("low"), inputs.get("high"), values,
-                                regions=inputs.get("regions") or 1, layout=inputs.get("layout") or "even",
-                                perturb=tuple(float(v) for v in (inputs.get("perturb") or "").split(",") if v.strip()))
-        return {"noiser": Noiser(objective, policy, inputs.get("balance"), self.addons.one("ladder"))}
+        policy = TimestepPolicy(inp.mode, inp.low, inp.high, _numbers(inp.values), regions=inp.regions, layout=inp.layout,
+                                perturb=_numbers(inp.perturb))
+        return {"noiser": Noiser(objective, policy, inp.balance, self.addons.one("ladder"))}
 
 
 class BatcherNode(Node):
@@ -119,7 +117,7 @@ class BatcherNode(Node):
     CATEGORY = "Dataset"
     READS_SETTINGS = ("seed.base",)
     GROUPS = (Group("batching", "Batching"), Group("worker", "Worker", collapsed=True))
-    memory_fields = ("batch_size",)
+    MEMORY_FIELDS = ("batch_size",)
     INPUTS = {
         "latents": Port("latents", LatentSet),
         "prompts": Port("prompts", PromptTable),
@@ -143,16 +141,15 @@ class BatcherNode(Node):
         "prompts_changed": EventOut(PromptsChanged, doc="The active prompts differ from the previous epoch's."),
     }
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        buckets = inputs.get("buckets") or BucketPolicy()
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        buckets = inp.buckets or BucketPolicy()
         port = {EpochStarted: "epoch_started", EpochEnding: "epoch_ending", PromptsChanged: "prompts_changed"}
         emit = lambda event: self.emit(port[type(event)], event)  # noqa: E731
-        prompts: PromptTable = inputs["prompts"]
+        prompts: PromptTable = inp.prompts
         prompts.listener = emit
-        batcher = Batcher(inputs["latents"], prompts, inputs["noiser"], batch_size=inputs.get("batch_size") or 1,
-                          shuffle=inputs.get("shuffle", True), keep_incomplete=buckets.keep_incomplete,
-                          multiple=buckets.multiple, max_shapes=buckets.max_shapes, batch_area=buckets.batch_area, pack=buckets.pack, fill=buckets.fill, seed=self.derived_seed(inputs.get("seed")), depth=inputs.get("prefetch") or 2,
-                          start_epoch=inputs.get("start_epoch") or 0, skip=inputs.get("skip") or 0, ramp=self.addons.one("ramp"), emit=emit)
+        batcher = Batcher(inp.latents, prompts, inp.noiser, batch_size=inp.batch_size, shuffle=inp.shuffle,
+                          keep_incomplete=buckets.keep_incomplete, multiple=buckets.multiple, max_shapes=buckets.max_shapes,
+                          batch_area=buckets.batch_area, pack=buckets.pack, fill=buckets.fill, seed=self.derived_seed(inp.seed),
+                          depth=inp.prefetch, start_epoch=inp.start_epoch, skip=inp.skip, ramp=self.addons.one("ramp"), emit=emit)
         self.context.report("buckets", {"node": self.uid, **batcher.shape_summary()})
         return {"batches": batcher}

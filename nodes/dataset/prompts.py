@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from typing import Any
 
 from data.library import CHANNELS
 from data.prompts import CaptionDropout, CaptionPool, PromptTable, TagShuffle, TagSwap
-from graph import Node, Port
+from graph import Inputs, Node, Port
 from .handles import ImageSet
 
 
@@ -24,25 +25,21 @@ class CaptionsNode(Node):
     }
     OUTPUTS = {"prompts": Port("prompts", PromptTable)}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        return {"prompts": PromptTable.from_images(inputs["images"], inputs.get("channel") or "text",
-                                                   seed=self.derived_seed(inputs.get("seed")))}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        return {"prompts": PromptTable.from_images(inp.images, inp.channel, seed=self.derived_seed(inp.seed))}
 
 
-class _StageNode(Node):
+class _StageNode(Node, base=True):
     """A node that returns its input table with one stage appended."""
 
-    INPUTS: dict[str, Port] = {}
     OUTPUTS = {"prompts": Port("prompts", PromptTable)}
     CATEGORY = "Dataset"
 
-    def stage(self, inputs: dict):
-        raise NotImplementedError
+    @abstractmethod
+    def stage(self, inp: Inputs): ...
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        return {"prompts": inputs["prompts"].with_stage(self.stage(inputs))}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        return {"prompts": inp.prompts.with_stage(self.stage(inp))}
 
 
 class CaptionPoolNode(_StageNode):
@@ -56,9 +53,8 @@ class CaptionPoolNode(_StageNode):
         "dividers": Port("dividers", str, required=False, default=".,", advanced=True),
     }
 
-    def stage(self, inputs: dict):
-        return CaptionPool(inputs.get("n_min") or 1, inputs.get("n_max") or 3, inputs.get("mode") or "captions",
-                           inputs.get("include_own", True), inputs.get("dividers") or ".,")
+    def stage(self, inp):
+        return CaptionPool(inp.n_min, inp.n_max, inp.mode, inp.include_own, inp.dividers)
 
 
 class CaptionDropoutNode(_StageNode):
@@ -69,8 +65,8 @@ class CaptionDropoutNode(_StageNode):
         "mode": Port("mode", str, required=False, default="substitute", choices=("substitute", "empty")),
     }
 
-    def stage(self, inputs: dict):
-        return CaptionDropout(inputs.get("p", 0.1), inputs.get("mode") or "substitute")
+    def stage(self, inp):
+        return CaptionDropout(inp.p, inp.mode)
 
 
 class TagSwapNode(_StageNode):
@@ -83,8 +79,8 @@ class TagSwapNode(_StageNode):
                            doc="Leading tags (a trigger word, say) that always stay."),
     }
 
-    def stage(self, inputs: dict):
-        return TagSwap(inputs.get("mode") or "random", inputs.get("keep_first") or 0)
+    def stage(self, inp):
+        return TagSwap(inp.mode, inp.keep_first)
 
 
 class TagShuffleNode(_StageNode):
@@ -96,5 +92,5 @@ class TagShuffleNode(_StageNode):
                      doc="Chance of dropping each tag (the first tags stay)."),
     }
 
-    def stage(self, inputs: dict):
-        return TagShuffle(inputs.get("keep_first") or 0, inputs.get("drop") or 0.0)
+    def stage(self, inp):
+        return TagShuffle(inp.keep_first, inp.drop)

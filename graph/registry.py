@@ -78,7 +78,7 @@ class NodeRegistry:
             for module in modules:
                 for _, obj in inspect.getmembers(module, inspect.isclass):
                     if (issubclass(obj, Node) and obj is not Node and obj.__module__ == module.__name__
-                            and not inspect.isabstract(obj) and not obj.__name__.startswith("_")):
+                            and not obj.is_base() and not obj.__name__.startswith("_")):
                         known = self.classes.get(obj.__name__)
                         if known is not None and known is not obj:
                             self.errors.append({"module": module.__name__,

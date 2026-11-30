@@ -7,17 +7,17 @@ from typing import Any
 
 import torch
 
-from engine.devices import Accelerator, part_dtype, resolve_device
+from engine.devices import Accelerator
 from engine.generate.tiling import TiledDecoder
 from engine.handles import Images, Latents
 from engine.runtime.memory import is_out_of_memory
 from families.api.parts import VAEPart
-from ..family_lookup import family_of
-from graph import Node, Port
+from graph import Inputs, Port
+from nodes.base import EngineNode
 from .shelf_access import shelf_of
 
 
-class DecodeImageNode(Node):
+class DecodeImageNode(EngineNode):
     DISPLAY_NAME = "Decode Image"
     CATEGORY = "Generation"
     READS_SETTINGS = ("device.default", "precision.vae")
@@ -27,14 +27,12 @@ class DecodeImageNode(Node):
     }
     OUTPUTS = {"images": Port("images", Images)}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        part: VAEPart = inputs["vae"]
-        latents: Latents = inputs["latents"]
-        family = family_of(self.context, part.family_id)
-        device = resolve_device(self.context.settings.get("device.default"))
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        part: VAEPart = inp.vae
+        latents: Latents = inp.latents
+        family, device = self.family(part.family_id), self.device
         with self.context.task("Loading the VAE"):
-            vae = family.load_vae(part, device=device, dtype=part_dtype(part.dtype, self.context.settings.get("precision.vae"), torch.float32))
+            vae = family.load_vae(part, device=device, dtype=self.machine.dtype(part.dtype, "precision.vae", torch.float32))
         shelf = shelf_of(self.context, device)
         pixels = []
         try:

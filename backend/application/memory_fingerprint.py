@@ -3,7 +3,7 @@ importing torch.
 
 The server needs a fingerprint **before spawning** a child, and must not import torch to get it. So it is derived from:
 
-1. **Declared fields** -- a node class lists, in a class-level ``memory_fields`` tuple, the names of the params that
+1. **Declared fields** -- a node class lists, in a class-level ``MEMORY_FIELDS`` tuple, the names of the params that
    change the peak (a batch size, a rank, a resolution policy). This is data, not code, so the server reads it without
    instantiating anything.
 2. **The dataset's name** -- the shapes a run trains come from the dataset, and the same configuration over a

@@ -6,7 +6,7 @@ from typing import Any
 
 from engine.handles import TrainableDenoiser
 from engine.step.ema import PowerEma
-from graph import EventIn, Node, Port
+from graph import EventIn, Inputs, Node, Port
 from graph.events import StepFinished
 
 
@@ -22,10 +22,9 @@ class AdapterEmaNode(Node):
     OUTPUTS = {"ema": Port("ema", PowerEma, doc="Wire to Save Adapter's `ema`.")}
     EVENTS_IN = {"step": EventIn(StepFinished, handler="on_step")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        widths = [float(v) for v in (inputs.get("sigma_rel") or "").split(",") if v.strip()]
-        self.ema = PowerEma(inputs["model"].adapted.trainable_parameters(), widths)
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        widths = [float(v) for v in inp.sigma_rel.split(",") if v.strip()]
+        self.ema = PowerEma(inp.model.adapted.trainable_parameters(), widths)
         return {"ema": self.ema}
 
     def on_step(self, event: StepFinished, ctx) -> None:

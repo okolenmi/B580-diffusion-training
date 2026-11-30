@@ -8,7 +8,7 @@ from engine.handles import TrainableDenoiser
 from engine.optim.handle import Optimizer
 from engine.step.ema import PowerEma
 from engine.step.resume import ResumeCheckpoint, ResumeStore
-from graph import EventIn, Node, Port
+from graph import EventIn, Inputs, Node, Port
 from graph.events import CheckpointDue, StepFinished
 
 
@@ -28,18 +28,17 @@ class ResumeNode(Node):
                "skip": Port("skip", int, doc="Wire to the Batcher's `skip`: the batches already handed out.")}
     EVENTS_IN = {"step": EventIn(StepFinished, handler="on_step"), "checkpoint": EventIn(CheckpointDue, handler="on_end")}
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        self.every, self.identity = inputs.get("every") or 200, inputs.get("identity") or ""
-        self.store = ResumeStore(inputs.get("directory") or "output/resume")
-        self.ema = inputs.get("ema")
-        self.checkpoint = ResumeCheckpoint(inputs["model"].adapted, inputs["optimizer"], self.ema)
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        self.every, self.identity = inp.every, inp.identity
+        self.store = ResumeStore(inp.directory)
+        self.ema = inp.ema
+        self.checkpoint = ResumeCheckpoint(inp.model.adapted, inp.optimizer, self.ema)
         self._saved = self._position = 0
         state = self.store.latest(say=lambda message: self.context.report("warning", {"node": self.uid, "message": message}))
         if state is None:
             return {"start_step": 0, "skip": 0}
         if self.identity and state.identity != self.identity:
-            raise ValueError(f"Resume: {self.store.directory} holds the state of a different run (step {state.step}); delete that folder to start this run from the beginning")
+            raise self.error(f"{self.store.directory} holds the state of a different run (step {state.step}); delete that folder to start this run from the beginning")
         self.checkpoint.restore(state)
         self._saved, self._position = state.step, state.position
         self.context.report("resume", {"node": self.uid, "message": f"resuming from step {state.step} ({state.position} batches already used)"})

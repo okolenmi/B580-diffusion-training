@@ -13,7 +13,7 @@ from families.api.detection import Detection
 from families.api.library import SCOPES
 from families.api.parts import ROLE_CLASSES, ROLE_LABELS, make_part
 from families.registry import FAMILY_IDS, detect_file
-from graph import DisplayModule, DynamicShape, Environment, Group, Node, Port, Resolution
+from graph import DisplayModule, DynamicShape, Environment, Group, Inputs, Node, Port, Resolution
 
 _SERVICE = "models"
 _DTYPES = ("auto", "bf16", "fp16", "fp32")
@@ -67,7 +67,7 @@ class LoadModelNode(Node):
     DYNAMIC = DynamicShape(depends_on=("scope", "file", "family"))
     GROUPS = (Group("model", "Model"), Group("dtypes", "Dtype", collapsed=True, advanced=True))
 
-    memory_fields = ("file", "family", "dtype", *_OWN.values())
+    MEMORY_FIELDS = ("file", "family", "dtype", *_OWN.values())
     INPUTS = {
         "scope": Port("scope", str, required=False, default="checkpoints", choices=SCOPES, group="model",
                       doc="Which folder list to browse. It does not decide what the file contains."),
@@ -109,21 +109,18 @@ class LoadModelNode(Node):
                                   "parts": [{"role": p.role, "dtype": p.dtype, "bytes": p.nbytes,
                                              "keys": p.key_count} for p in detection.parts]})
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
+    def make(self, inp: Inputs) -> dict[str, Any]:
         env = self.context.env
-        detection, problem = _detect(inputs, env)
+        detection, problem = _detect(inp.as_dict(), env)
         if problem or detection is None:
-            raise ValueError(problem or "Load Model: no file chosen")
+            raise self.error(problem or "no file chosen")
         if not detection.ok:
-            raise ValueError(f"Load Model: {detection.message}")
-        library = env.service(_SERVICE)
-        path = str(library.resolve(inputs.get("scope") or "checkpoints", inputs["file"]))
-        everyone = inputs.get("dtype") or "auto"
+            raise self.error(detection.message)
+        path = str(env.service(_SERVICE).resolve(inp.scope, inp.file))
         self.context.report(f"node:{self.uid}", {"step": 0, "status": detection.summary()})
-        return {p.role: make_part(detection.family_id, path, p, self._dtype_of(p.role, inputs, everyone)) for p in detection.parts}
+        return {p.role: make_part(detection.family_id, path, p, self._dtype_of(p.role, inp)) for p in detection.parts}
 
     @staticmethod
-    def _dtype_of(role: str, inputs: dict, everyone: str) -> str:
-        own = inputs.get(_OWN.get(role, "")) or "auto"
-        return own if own != "auto" else everyone
+    def _dtype_of(role: str, inp: Inputs) -> str:
+        own = inp[_OWN[role]] if role in _OWN else "auto"
+        return own if own != "auto" else inp.dtype

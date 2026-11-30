@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 
 from .addons import AddonSet, AddonSlot
 from .events import EventHub, EventType, Reporter
+from .inputs import Inputs
 from .modules import ActionModule, DisplayModule
 from .ports import DynamicShape, EventIn, EventOut, Group, Port
 from .settings import Settings, SettingSpec, SettingsRegistry, SettingsView
@@ -229,6 +230,8 @@ class Node(ABC):
     MODULES: ClassVar[tuple[DisplayModule, ...]] = ()
     ACTIONS: ClassVar[tuple[ActionModule, ...]] = ()
     READS_SETTINGS: ClassVar[tuple[str, ...]] = ()
+    #: Params that change the memory peak of a run; the server fingerprints a run by them (docs/contracts/runs.md).
+    MEMORY_FIELDS: ClassVar[tuple[str, ...]] = ()
     SETTINGS: ClassVar[tuple[SettingSpec, ...]] = ()
     DYNAMIC: ClassVar[DynamicShape | None] = None
     DISPLAY_NAME: ClassVar[str | None] = None
@@ -248,9 +251,13 @@ class Node(ABC):
         """Editing-time shape. Default: the static ports. Dynamic nodes override."""
         return Resolution("ready", dict(cls.INPUTS), dict(cls.OUTPUTS))
 
+    def build(self, **given) -> dict[str, Any]:
+        """What the runner calls; a node implements ``make``, not this: checks and completes the inputs against the declaration, then ``make``s."""
+        return self.make(Inputs(type(self).__name__, self.INPUTS, given))
+
     @abstractmethod
-    def build(self, **inputs) -> dict[str, Any]:
-        """Produce every output key. Multi ports arrive as lists in wire order."""
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        """Produce every output key. Optional ports hold their declared default; multi ports are lists in wire order."""
 
     def diagnostics(self, inputs: dict) -> dict[str, list[str]]:
         """Optional advice about the current inputs, keyed by input name."""
@@ -272,6 +279,10 @@ class Node(ABC):
     def report_completion(self, completion: Completion) -> None:
         self.context.report_completion(completion)
 
+    def error(self, message: str) -> ValueError:
+        """The exception for a problem the person can fix, named after this node: ``raise self.error("the size must ...")``."""
+        return ValueError(f"{self.DISPLAY_NAME or type(self).__name__}: {message}")
+
     def emit(self, port: str, event: EventType) -> None:
         """Emit on one of this node's declared event outputs (run thread only)."""
         if port not in self.EVENTS_OUT:
@@ -290,23 +301,15 @@ class Node(ABC):
     def close(self) -> None:
         """Called once when the run ends, for nodes the runtime retained (those with EVENTS_IN)."""
 
-    def validate_inputs(self, inputs: dict) -> None:
-        for name, port in self.INPUTS.items():
-            if port.required and name not in inputs:
-                raise ValueError(f"{type(self).__name__}.build() missing required input {name!r}")
-            if port.multi and name in inputs and not isinstance(inputs[name], list):
-                raise TypeError(f"{type(self).__name__}.{name} is a multi port and must arrive as a list")
-            if port.choices is not None and inputs.get(name) is not None and inputs[name] not in port.choices:
-                raise ValueError(f"{type(self).__name__}.build(): {name}={inputs[name]!r} is not one of {port.choices}")
+    @classmethod
+    def is_base(cls) -> bool:
+        """A class other nodes build on: it declares shared behaviour, not a node a person can add."""
+        return inspect.isabstract(cls) or cls.__dict__.get("_base", False)
 
-    def validate_outputs(self, outputs: dict) -> None:
-        missing = set(self.OUTPUTS) - set(outputs)
-        if missing:
-            raise ValueError(f"{type(self).__name__}.build() did not produce {sorted(missing)}")
-
-    def __init_subclass__(cls, **kwargs):
+    def __init_subclass__(cls, base: bool = False, **kwargs):
         super().__init_subclass__(**kwargs)
-        if inspect.isabstract(cls):
+        cls._base = base
+        if cls.is_base():
             return
         _check_declarations(cls)
 
@@ -325,6 +328,8 @@ def _check_declarations(cls: type[Node]) -> None:
         for key, port in ports.items():
             if not isinstance(port, Port) or port.name != key or key in certain:
                 raise TypeError(f"{name}.{label}[{key!r}] must be a Port named {key!r} that the node does not already declare")
+    if cls.build is not Node.build:
+        raise TypeError(f"{name} overrides build(); implement make(inp) instead")
     if not cls.OUTPUTS and cls.DYNAMIC is None:
         raise TypeError(f"{name} is concrete but declares no OUTPUTS (and is not DYNAMIC)")
     group_ids = [g.id for g in cls.GROUPS]
@@ -377,5 +382,8 @@ def _check_declarations(cls: type[Node]) -> None:
             raise TypeError(f"{name}.ACTIONS[{action.name!r}].defaults do not build a {ev.payload.__name__}: {exc}") from exc
     if not isinstance(cls.READS_SETTINGS, tuple) or not all(isinstance(k, str) for k in cls.READS_SETTINGS):
         raise TypeError(f"{name}.READS_SETTINGS must be a tuple of keys")
+    unknown = [f for f in cls.MEMORY_FIELDS if f not in cls.INPUTS]
+    if unknown:
+        raise TypeError(f"{name}.MEMORY_FIELDS names {unknown}, which are not inputs")
     if cls.SETTINGS:
         cls.SETTINGS = tuple(dataclasses.replace(s, contributed_by=name) for s in cls.SETTINGS)

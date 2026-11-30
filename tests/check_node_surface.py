@@ -39,14 +39,12 @@ def surface():
 
 
 def memory_fields():
-    """``memory_fields`` is what the server fingerprints a run by: a name that is not a port of its class would be
-    skipped there without a word, so a typo must fail here."""
+    """``MEMORY_FIELDS`` is what the server fingerprints a run by (a name that is not an input fails at import, in the node
+    base); the nodes that set the memory peak must declare it."""
     classes, _ = NodeRegistry.default().load()
-    declaring = {name: cls for name, cls in classes.items() if getattr(cls, "memory_fields", None)}
-    check({"LoadModelNode", "InjectAdapterNode", "BatcherNode", "DiffusionTrainerNode"} <= set(declaring),
+    declaring = {name for name, cls in classes.items() if cls.MEMORY_FIELDS}
+    check({"LoadModelNode", "InjectAdapterNode", "BatcherNode", "DiffusionTrainerNode"} <= declaring,
           "the nodes that set the memory peak declare it")
-    wrong = {name: [f for f in cls.memory_fields if f not in cls.INPUTS] for name, cls in declaring.items()}
-    check(not any(wrong.values()), f"every declared memory field is a port ({ {k: v for k, v in wrong.items() if v} })")
 
 
 if __name__ == "__main__":

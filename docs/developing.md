@@ -40,20 +40,35 @@ A file that needs a section-header comment to separate two topics is two files.
 
 ## Writing a node
 
-A node declares class data and does its work in `build`; `__init_subclass__` validates the declaration at import, so a broken node fails at import,
-not at the first run. The smallest one is `nodes/primitive/values.py`:
+A node declares class data and does its work in `make(self, inp)`; `__init_subclass__` validates the declaration at import, so a broken node fails at
+import, not at the first run. The runner calls `build(**given)`, which is final: it turns what the graph holds into `Inputs` (`graph/inputs.py`) and
+calls `make`. The smallest node is `nodes/primitive/values.py`:
 
 ```python
-class FloatNode(Node):
-    DISPLAY_NAME = "Number"
+class _Constant(Node, base=True):        # base=True: shared behaviour, not a node a person can add
     CATEGORY = "Primitive"
+
+    def make(self, inp):
+        return {"value": inp.value}
+
+class FloatNode(_Constant):
+    DISPLAY_NAME = "Number"
     INPUTS = {"value": Port("value", float, required=False, default=0.0)}
     OUTPUTS = {"value": Port("value", float)}
-
-    def build(self, **inputs):
-        self.validate_inputs(inputs)
-        return {"value": 0.0 if inputs.get("value") is None else inputs["value"]}
 ```
+
+Rules every node follows:
+
+- **Read inputs as `inp.name`.** An optional port that was not given holds its declared `default`, so a node never restates a default (`inp.rank`, not
+  `inputs.get("rank") or 16`, which also swallows a valid 0). Required, `multi` (a list) and `choices` are checked before `make` runs. A name the node does
+  not declare raises, so a typo fails the first run. Ports that only exist once a dynamic node resolves are read with `inp["name"]` / `inp.as_dict()`.
+- **Fail with `raise self.error("...")`**: it names the node (`Sampler: the size must be ...`). No hand-written prefixes.
+- **Model-facing nodes derive `EngineNode`** (`nodes/base.py`): `self.device`, `self.family(part.family_id)`, `self.machine.dtype(part.dtype, "precision.vae",
+  torch.float16)` and `self.machine.precision(...)` replace the settings lookups each node used to repeat. Addons that need the same use `Machine(context)`.
+- **Families of nodes share a base class** (`base=True`, or abstract): the optimizers (`OptimizerNode.algorithm`), prompt stages (`_StageNode.stage`),
+  constants. A new member declares its ports and one hook.
+- **`MEMORY_FIELDS`** lists the inputs that change the run's memory peak (the server fingerprints a run by them); a name that is not an input fails at import.
+- Keep `make` short: parse, call the engine, return. Work with its own steps (quantizing, picking a store) is a private method of the node or an engine class.
 
 What a node may declare (`graph/node.py`): `INPUTS`/`OUTPUTS`, `POSSIBLE_*` (shape depends on resolve), `GROUPS`, `EVENTS_IN`/`EVENTS_OUT`,
 `ADDON_SLOTS`, `MODULES` (what is worth watching), `READS_SETTINGS`, `SETTINGS`, `DYNAMIC`, `CATEGORY`. `resolve(params)` says what the node

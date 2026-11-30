@@ -12,7 +12,7 @@ from engine.step.perceptual import SelfPerceptual, SelfPerceptualLoss
 from engine.step.policy import make_policy
 from engine.step.regional import RegionalUpdate
 from engine.step.trend import MODES, TrendTracker
-from graph import Addon, Port
+from graph import Addon, Inputs, Port
 
 
 class ModelBound:
@@ -51,10 +51,10 @@ class AnchorAddon(Addon):
                         doc="The anchor prompts separated by `|`; empty uses a built-in list of eight unrelated scenes and portraits."),
     }
 
-    def build(self, **inputs) -> ConditionerBound:
-        text = (inputs.get("prompts") or "").strip()
+    def make(self, inp: Inputs) -> ConditionerBound:
+        text = inp.prompts.strip()
         prompts = tuple(p.strip() for p in text.split("|") if p.strip()) if text else PROMPTS
-        return _Anchor(inputs["weight"], inputs.get("every") or 2, prompts)
+        return _Anchor(inp.weight, inp.every, prompts)
 
 
 class _Clean(ModelBound):
@@ -111,10 +111,10 @@ class CleanerAddon(Addon):
         "directory": Port("directory", str, required=False, default="", doc="Where the cleaned adapter (`lora_cleaned.safetensors`), the kept mask and a summary are written; the mask is needed to resume."),
     }
 
-    def build(self, **inputs) -> ModelBound:
-        return _Clean(keep=inputs["keep"], at=inputs.get("at") or 0, steps=inputs.get("steps") or 200, mode=inputs.get("mode") or "element", lr=inputs.get("lr") or 0.1,
-                      sparsity=inputs.get("sparsity") or 0.0, freeze=inputs.get("freeze", True), directory=inputs.get("directory") or "",
-                      events=_events(inputs.get("events") or ""), scope=inputs.get("scope") or "global", drop=tuple(p.strip() for p in (inputs.get("drop") or "").split(",") if p.strip()), rescale=bool(inputs.get("rescale")))
+    def make(self, inp: Inputs) -> ModelBound:
+        return _Clean(keep=inp.keep, at=inp.at, steps=inp.steps, mode=inp.mode, lr=inp.lr,
+                      sparsity=inp.sparsity, freeze=inp.freeze, directory=inp.directory,
+                      events=_events(inp.events), scope=inp.scope, drop=tuple(p.strip() for p in inp.drop.split(",") if p.strip()), rescale=bool(inp.rescale))
 
 
 class _Perceptual(ModelBound):
@@ -146,8 +146,8 @@ class SelfPerceptualAddon(Addon):
                                  "loss with this weight; the reported loss stays the plain one and the term is reported as loss_perceptual. Needs an "
                                  "adapter with eps prediction, no graph; costs about half a forward and backward more per step.")}
 
-    def build(self, **inputs) -> ModelBound:
-        return _Perceptual(inputs["weight"])
+    def make(self, inp: Inputs) -> ModelBound:
+        return _Perceptual(inp.weight)
 
 
 class AlignedInitAddon(Addon):
@@ -159,8 +159,8 @@ class AlignedInitAddon(Addon):
                                   "batches are consumed from the data stream, so training starts N batches in (the region ladder too). "
                                   "LoRA only, a fresh adapter, plain optimizer, no graph.")}
 
-    def build(self, **inputs) -> ModelBound:
-        return _AlignedStart(inputs["batches"])
+    def make(self, inp: Inputs) -> ModelBound:
+        return _AlignedStart(inp.batches)
 
 
 class _Trend(ModelBound):
@@ -191,8 +191,8 @@ class TrendWeightingAddon(Addon):
         "limit": Port("limit", float, required=False, default=3.0, minimum=0.1, advanced=True, doc="Most typical successes that count."),
     }
 
-    def build(self, **inputs) -> ModelBound:
-        return _Trend(**{k: inputs[k] for k in ("boost", "mode", "penalty", "bins", "window", "recent", "limit") if k in inputs})
+    def make(self, inp: Inputs) -> ModelBound:
+        return _Trend(**{k: inp[k] for k in ("boost", "mode", "penalty", "bins", "window", "recent", "limit")})
 
 
 class RegionPolicy(ModelBound):
@@ -240,5 +240,5 @@ class GradientPolicyAddon(Addon):
                                     "by the inverse of its measured norm. Needs `--time-balance gradnorm`, 3 regions with the `strata` layout."),
     }
 
-    def build(self, **inputs) -> RegionPolicy:
-        return _Policy(inputs["policy"], bool(inputs.get("normalize", True)), float(inputs.get("floor") or 0.0), int(inputs.get("calibrate_every") or 0))
+    def make(self, inp: Inputs) -> RegionPolicy:
+        return _Policy(inp.policy, inp.normalize, inp.floor, inp.calibrate_every)

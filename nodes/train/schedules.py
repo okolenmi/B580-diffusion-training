@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from engine.step.schedule import Constant, Cosine, LRModifier, LRSchedule, StagedModifier, WarmupModifier
-from graph import Addon, AddonSlot, Node, Port
+from graph import Addon, AddonSlot, Inputs, Node, Port
 
 MODIFIERS = AddonSlot("lr_modifier", LRModifier, many=True, doc="Changes the schedule in saved order (a warmup, for example).")
 
@@ -23,9 +23,8 @@ class ConstantLRNode(Node):
     OUTPUTS = {"schedule": Port("schedule", LRSchedule)}
     ADDON_SLOTS = (MODIFIERS,)
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        return {"schedule": modified(Constant(inputs["lr"]), self.addons.all("lr_modifier"))}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        return {"schedule": modified(Constant(inp.lr), self.addons.all("lr_modifier"))}
 
 
 class CosineLRNode(Node):
@@ -38,9 +37,8 @@ class CosineLRNode(Node):
     OUTPUTS = {"schedule": Port("schedule", LRSchedule)}
     ADDON_SLOTS = (MODIFIERS,)
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        return {"schedule": modified(Cosine(inputs["lr"], inputs.get("total_steps"), inputs.get("min_fraction", 0.05)), self.addons.all("lr_modifier"))}
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        return {"schedule": modified(Cosine(inp.lr, inp.total_steps, inp.min_fraction), self.addons.all("lr_modifier"))}
 
 
 class WarmupAddon(Addon):
@@ -49,8 +47,8 @@ class WarmupAddon(Addon):
     INPUTS = {"steps": Port("steps", int, default=100, minimum=0, doc="Optimizer steps (accumulation windows) spent ramping."),
               "start": Port("start", float, required=False, default=0.0, minimum=0.0, doc="Rate at the very start.")}
 
-    def build(self, **inputs) -> Any:
-        return WarmupModifier(inputs["steps"], inputs.get("start", 0.0))
+    def make(self, inp: Inputs) -> Any:
+        return WarmupModifier(inp.steps, inp.start)
 
 
 class StagedRateAddon(Addon):
@@ -60,7 +58,7 @@ class StagedRateAddon(Addon):
               "ratios": Port("ratios", str, default="", doc="Comma-separated factors of the schedule's rate, one more than there are boundaries, for example `1,0.25,0.05`."),
               "warmup": Port("warmup", int, required=False, default=20, minimum=0, doc="Steps each stage after the first spends ramping up from zero.")}
 
-    def build(self, **inputs) -> Any:
-        boundaries = tuple(int(x) for x in inputs["boundaries"].split(",") if x.strip())
-        ratios = tuple(float(x) for x in inputs["ratios"].split(",") if x.strip())
-        return StagedModifier(boundaries, ratios, inputs.get("warmup", 20))
+    def make(self, inp: Inputs) -> Any:
+        boundaries = tuple(int(x) for x in inp.boundaries.split(",") if x.strip())
+        ratios = tuple(float(x) for x in inp.ratios.split(",") if x.strip())
+        return StagedModifier(boundaries, ratios, inp.warmup)

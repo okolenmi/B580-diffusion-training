@@ -4,7 +4,7 @@ The editor's memory panel has to answer three questions about a graph
 that is still being edited: what did this configuration peak at last
 time, is there anything remembered at all, and would a run fit right
 now. None of that can be answered client-side -- the fingerprint needs
-the server (declared ``memory_fields`` plus the dataset's largest
+the server (declared ``MEMORY_FIELDS`` plus the dataset's largest
 bucket), and the fit answer needs the live ledger.
 
 So this is a dry run of the *same* arithmetic ``StartGraphExecution``

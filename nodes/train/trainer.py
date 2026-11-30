@@ -24,7 +24,7 @@ from engine.step.probe import TimeProbe
 from engine.step.schedule import LRSchedule
 from engine.step.regional import RegionalUpdate
 from engine.step.trainer import Trainer
-from graph import AddonSlot, Completion, EventIn, EventOut, Group, Node, Port
+from graph import AddonSlot, Completion, EventIn, EventOut, Group, Inputs, Node, Port
 from graph.modules import ActionModule, DisplayModule, Series
 from graph.events import CheckpointDue, SaveRequested, StepFinished
 from .addons import ConditionerBound, ModelBound, RegionPolicy
@@ -41,7 +41,7 @@ class DiffusionTrainerNode(Node):
                    AddonSlot("cleaner", ModelBound, doc="Finds the useful part of a trained adapter, keeps it and clears the rest."),
                    AddonSlot("anchor", ConditionerBound, doc="Keeps the adapter from changing the model's predictions under prompts unrelated to the dataset."),
                    AddonSlot("region_weights", ModelBound, doc="Weights the regions of a step by how their part of the timestep range is doing."))
-    memory_fields = ("accumulation", "graph", "graph_attention", "fused_geglu", "tune_checkpointing")
+    MEMORY_FIELDS = ("accumulation", "graph", "graph_attention", "fused_geglu", "tune_checkpointing")
     INPUTS = {
         "batches": Port("batches", Batcher),
         "model": Port("model", TrainableDenoiser),
@@ -146,41 +146,40 @@ class DiffusionTrainerNode(Node):
     def on_save_now(self, event: SaveRequested, ctx) -> None:
         self.emit("checkpoint", CheckpointDue(self._step, event.reason))
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
+    def make(self, inp: Inputs) -> dict[str, Any]:
         self._step = 0
-        self._status(inputs.get("start_step") or 0, "Preparing: loading data and building the step")
+        self._status(inp.start_step, "Preparing: loading data and building the step")
         self.listen_now()
-        model: TrainableDenoiser = inputs["model"]
+        model: TrainableDenoiser = inp.model
         accelerator = Accelerator(model.device)
-        self._warn_slow_int8(model, inputs)
-        self._enable_speed_options(model, inputs)
+        self._warn_slow_int8(model, inp)
+        self._enable_speed_options(model, inp)
         residency = getattr(self.context.runtime, "residency", None)
         if residency is not None:
-            self._claim_memory(residency, model, inputs["optimizer"])
-        density, placement = self._checkpoint_choice(residency, model, accelerator, inputs)
-        graph = self._graph_factory(inputs, model, accelerator, residency) if inputs.get("graph") else None
-        total = self._total_steps(inputs)
-        inputs["schedule"].fit(total)
-        trainer = Trainer(batches=inputs["batches"], denoiser=model.denoiser, conditioner=inputs["conditioner"],
-                          optimizer=inputs["optimizer"], schedule=inputs["schedule"], weighting=inputs["weighting"],
-                          steps=total, accumulation=inputs.get("accumulation", 1), device=model.device,
+            self._claim_memory(residency, model, inp.optimizer)
+        density, placement = self._checkpoint_choice(residency, model, accelerator, inp)
+        graph = self._graph_factory(inp, model, accelerator, residency) if inp.graph else None
+        total = self._total_steps(inp)
+        inp.schedule.fit(total)
+        trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
+                          optimizer=inp.optimizer, schedule=inp.schedule, weighting=inp.weighting,
+                          steps=total, accumulation=inp.accumulation, device=model.device,
                           gate=model.gate, gate_window=model.gate_window,
                           emit=self._step_finished, should_stop=self.context.should_cancel,
                           synchronize=accelerator.synchronize,
-                          timed=bool(inputs.get("timing") or self.context.settings.get("runtime.profile")),
-                          residency=residency, density=density, placement=placement, balance=inputs.get("balance"),
-                          probe=self._time_probe(model, inputs), task=self.context.task, graph=graph,
+                          timed=bool(inp.timing or self.context.settings.get("runtime.profile")),
+                          residency=residency, density=density, placement=placement, balance=inp.balance,
+                          probe=self._time_probe(model, inp), task=self.context.task, graph=graph,
                           plan_chunks=getattr(getattr(self.context.runtime, "determinism", None), "plans_chunks", True),
-                          perf=self._perf_session(model, accelerator), regional=self._regional(model, inputs),
-                          perceptual=self._attached("perceptual", model, inputs), calibrate_every=self._calibrate_every(inputs),
-                          initializer=self._attached("initializer", model, inputs), trend=self._attached("region_weights", model, inputs),
-                          anchor=self._anchored(model, inputs), cleaner=self._attached("cleaner", model, inputs),
+                          perf=self._perf_session(model, accelerator), regional=self._regional(model, inp),
+                          perceptual=self._attached("perceptual", model, inp), calibrate_every=self._calibrate_every(inp),
+                          initializer=self._attached("initializer", model, inp), trend=self._attached("region_weights", model, inp),
+                          anchor=self._anchored(model, inp), cleaner=self._attached("cleaner", model, inp),
                           say=lambda message: self.context.report("cleaning", {"node": self.uid, "message": message}),
                           warn=lambda message: self.context.report("warning", {"node": self.uid, "message": message}))
-        start = inputs.get("start_step") or 0
+        start = inp.start_step
         self._step = start
-        with self._attention_for_determinism(model, inputs):
+        with self._attention_for_determinism(model, inp):
             result = trainer.run(start)
         if trainer.clean_summary:
             model.info = {**model.info, "cleaner": trainer.clean_summary}
@@ -193,27 +192,27 @@ class DiffusionTrainerNode(Node):
             self.report_completion(Completion.unfinished_at(start + result.steps_done, result.total))
         return {"model": model}
 
-    def _anchored(self, model: TrainableDenoiser, inputs: dict) -> Any:
+    def _anchored(self, model: TrainableDenoiser, inp: Inputs) -> Any:
         part = self.addons.one("anchor")
-        return part.attach(model, inputs["conditioner"], inputs.get("accumulation", 1)) if part is not None else None
+        return part.attach(model, inp.conditioner, inp.accumulation) if part is not None else None
 
-    def _attached(self, slot: str, model: TrainableDenoiser, inputs: dict) -> Any:
+    def _attached(self, slot: str, model: TrainableDenoiser, inp: Inputs) -> Any:
         part = self.addons.one(slot)
-        return part.attach(model, inputs["batches"]) if part is not None else None
+        return part.attach(model, inp.batches) if part is not None else None
 
-    def _regional(self, model: TrainableDenoiser, inputs: dict) -> RegionalUpdate | None:
-        return self._attached("gradient_policy", model, inputs)
+    def _regional(self, model: TrainableDenoiser, inp: Inputs) -> RegionalUpdate | None:
+        return self._attached("gradient_policy", model, inp)
 
-    def _calibrate_every(self, inputs: dict) -> int:
+    def _calibrate_every(self, inp: Inputs) -> int:
         part = self.addons.one("gradient_policy")
-        return part.calibrate_every(inputs["batches"]) if part is not None else 0
+        return part.calibrate_every(inp.batches) if part is not None else 0
 
-    def _attention_for_determinism(self, model: TrainableDenoiser, inputs: dict):
+    def _attention_for_determinism(self, model: TrainableDenoiser, inp: Inputs):
         """Deterministic kernels leave the stock attention for one that materialises the whole score matrix, which does not
         fit at large sizes; blockwise attention is deterministic and keeps the memory low. A graph run picks its own."""
         determinism = getattr(self.context.runtime, "determinism", None)
         scopes = getattr(model.denoiser, "attention_scopes", lambda: {})()
-        if not (getattr(determinism, "enabled", False) and not inputs.get("graph") and "chunked_bf16" in scopes):
+        if not (getattr(determinism, "enabled", False) and not inp.graph and "chunked_bf16" in scopes):
             return contextlib.nullcontext()
         self._warn("deterministic mode: attention runs blockwise with bf16 scores (the stock kernel's deterministic form needs far more memory)")
         return scopes["chunked_bf16"]()
@@ -221,14 +220,14 @@ class DiffusionTrainerNode(Node):
     def _warn(self, message: str) -> None:
         self.context.report("warning", {"node": self.uid, "message": message})
 
-    def _warn_slow_int8(self, model: TrainableDenoiser, inputs: dict) -> None:
-        if (model.info or {}).get("base_precision") == "int8" and not inputs.get("graph"):
+    def _warn_slow_int8(self, model: TrainableDenoiser, inp: Inputs) -> None:
+        if (model.info or {}).get("base_precision") == "int8" and not inp.graph:
             self._warn("an int8 base launches about twice the kernels per layer: measured about 37% slower than native "
                        "per eager step, about 10% with graph replay (it saves about 2 GB)")
 
-    def _enable_speed_options(self, model: TrainableDenoiser, inputs: dict) -> None:
+    def _enable_speed_options(self, model: TrainableDenoiser, inp: Inputs) -> None:
         """Switch on what the model family offers for speed; an option the family lacks stays off, with a warning."""
-        if inputs.get("fused_geglu"):
+        if inp.fused_geglu:
             enable = getattr(model.denoiser, "enable_fused_geglu", None)
             reason = enable(model.device) if enable else "this model family has no fused GEGLU"
             if reason:
@@ -246,25 +245,25 @@ class DiffusionTrainerNode(Node):
         residency.start()
 
     @staticmethod
-    def _checkpoint_choice(residency, model: TrainableDenoiser, accelerator: Accelerator, inputs: dict) -> tuple[tuple | None, tuple | None]:
+    def _checkpoint_choice(residency, model: TrainableDenoiser, accelerator: Accelerator, inp: Inputs) -> tuple[tuple | None, tuple | None]:
         """``(density, placement)``: who picks which blocks recompute in backward, each paired with the model, or None."""
-        if not (inputs.get("tune_checkpointing") and residency is not None and model.checkpointer is not None):
+        if not (inp.tune_checkpointing and residency is not None and model.checkpointer is not None):
             return None, None
-        if inputs.get("checkpoint_by") == "measured":
+        if inp.checkpoint_by == "measured":
             profiler = BlockProfiler(model.checkpointer, model.checkpoint_blocks(),
                                      lambda: accelerator.memory().get("allocated", 0.0), accelerator.synchronize)
             return None, (BlockPlacement(residency.planner, profiler), model)
         return (CheckpointDensity(residency.planner), model), None
 
     @staticmethod
-    def _time_probe(model: TrainableDenoiser, inputs: dict) -> TimeProbe | None:
-        if not inputs.get("probe_every"):
+    def _time_probe(model: TrainableDenoiser, inp: Inputs) -> TimeProbe | None:
+        if not inp.probe_every:
             return None
-        batches: Batcher = inputs["batches"]
-        alignment = GradientAlignment(model.adapted.trainable_parameters, model.denoiser.module) if inputs.get("probe_alignment") else None
-        return TimeProbe(denoiser=model.denoiser, conditioner=getattr(inputs["conditioner"], "inner", inputs["conditioner"]), gate=model.gate,
-                         noiser=batches.noiser, item_of=batches.clean_item, device=model.device, every=inputs["probe_every"],
-                         items=inputs.get("probe_items") or 2, points=inputs.get("probe_points") or 2, seed=batches.seed, alignment=alignment)
+        batches: Batcher = inp.batches
+        alignment = GradientAlignment(model.adapted.trainable_parameters, model.denoiser.module) if inp.probe_alignment else None
+        return TimeProbe(denoiser=model.denoiser, conditioner=getattr(inp.conditioner, "inner", inp.conditioner), gate=model.gate,
+                         noiser=batches.noiser, item_of=batches.clean_item, device=model.device, every=inp.probe_every,
+                         items=inp.probe_items, points=inp.probe_points, seed=batches.seed, alignment=alignment)
 
     def _perf_session(self, model: TrainableDenoiser, accelerator: Accelerator):
         settings = self.context.settings
@@ -277,22 +276,21 @@ class DiffusionTrainerNode(Node):
                            trace=bool(settings.get("perf.trace")), provenance=bool(settings.get("perf.provenance")), ceilings_path=settings.get("perf.ceilings") or None, say=lambda text: self.context.report("perf", {"node": self.uid, "message": text}),
                            meta={"base_precision": (model.info or {}).get("base_precision", "native")})
 
-    @staticmethod
-    def _total_steps(inputs: dict) -> int:
+    def _total_steps(self, inp: Inputs) -> int:
         """Optimizer steps of the run: the step limit, the epoch limit (batches per epoch / accumulation), whichever is smaller."""
         limits = []
-        if inputs.get("steps", 1000):
-            limits.append(int(inputs.get("steps", 1000)))
-        if inputs.get("epochs"):
-            limits.append(max(1, inputs["batches"].batches_in(int(inputs["epochs"])) // (inputs.get("accumulation") or 1)))
+        if inp.steps:
+            limits.append(inp.steps)
+        if inp.epochs:
+            limits.append(max(1, inp.batches.batches_in(inp.epochs) // inp.accumulation))
         if not limits:
-            raise ValueError("DiffusionTrainer: set steps or epochs")
+            raise self.error("set steps or epochs")
         return min(limits)
 
-    def _graph_factory(self, inputs: dict, model: TrainableDenoiser, accelerator: Accelerator, residency=None):
+    def _graph_factory(self, inp: Inputs, model: TrainableDenoiser, accelerator: Accelerator, residency=None):
         """What the Trainer calls with the eager phases to get the phase that replays a captured graph; refuses the
         configurations a replay would silently get wrong."""
-        optimizer = inputs["optimizer"]
+        optimizer = inp.optimizer
         GraphedCompute.refuse_unless_capturable(model, optimizer, isinstance(optimizer, FusedOptimizer))
         xpu = getattr(torch, "xpu", None)
         capturable = accelerator.device.split(":")[0] == "xpu" and hasattr(xpu, "XPUGraph")
@@ -303,18 +301,18 @@ class DiffusionTrainerNode(Node):
         # The default kernel (flash) uses work-group scratch memory, which graph capture does not support; the memory-efficient
         # backend is not implemented on XPU and would only warn and fall back to this one.
         scopes = getattr(model.denoiser, "attention_scopes", lambda: {})()
-        mode = inputs.get("graph_attention") or "triton"
+        mode = inp.graph_attention
         if mode != "math" and mode not in scopes:
-            raise ValueError(f"DiffusionTrainer: this model has no graph attention mode {mode!r}")
+            raise self.error(f"this model has no graph attention mode {mode!r}")
         if mode == "triton":
             why = getattr(model.denoiser, "attention_status", lambda *_: "")(mode, accelerator.device)
             self.context.report("graph", {"node": self.uid, "message": "graph attention: the fused kernel" if not why else f"graph attention: chunked_bf16 instead of the fused kernel, because {why}"})
         attentions = [scopes.get(mode) or (lambda: sdpa_kernel(SDPBackend.MATH))]
-        limit = inputs.get("graph_shapes") or 8
-        counts = inputs["batches"].shape_counts()
+        limit = inp.graph_shapes
+        counts = inp.batches.shape_counts()
         wanted = frozenset(shape for shape, _ in sorted(counts.items(), key=lambda kv: -kv[1])[:limit])  # the shapes most steps use
-        return lambda eager: GraphedCompute(wanted=wanted, eager=eager, denoiser=model.denoiser, weighting=inputs["weighting"], balance=inputs.get("balance"),
-                                            optimizer=optimizer, accumulation=inputs.get("accumulation", 1),
+        return lambda eager: GraphedCompute(wanted=wanted, eager=eager, denoiser=model.denoiser, weighting=inp.weighting, balance=inp.balance,
+                                            optimizer=optimizer, accumulation=inp.accumulation,
                                             graph_api=xpu if capturable else None, synchronize=accelerator.synchronize,
                                             max_graphs=limit, attentions=attentions, clock=time.perf_counter,
                                             fits=residency.graph_fits if residency is not None else None,

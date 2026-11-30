@@ -8,11 +8,12 @@ from typing import Any
 
 import torch
 
-from engine.devices import Accelerator, part_dtype, resolve_device
+from engine.devices import Accelerator
 from engine.generate.artifacts import ArtifactFolder
 from engine.generate.preview import LatentRGB, LivePreview, PreviewDecoder, PreviewUnavailable, VAEPreview
 from families.api.parts import VAEPart
-from graph import Addon, Group, Port
+from graph import Addon, Group, Inputs, Port
+from nodes.base import Machine
 
 METHODS = ("latent2rgb", "vae")
 
@@ -34,10 +35,10 @@ class LivePreviewAddon(Addon):
                      doc="Longest side of a decoded preview. Smaller needs less memory; if it still does not fit, previews stop for the run."),
     }
 
-    def build(self, **inputs) -> LivePreview:
+    def make(self, inp: Inputs) -> LivePreview:
         context = self.host.context
-        method, vae = str(inputs.get("method") or "latent2rgb"), inputs.get("vae")
-        size, owner = int(inputs.get("size") or 384), self.host.address
+        method, vae = str(inp.method), inp.vae
+        size, owner = int(inp.size), self.host.address
         folder = context.env.service("artifacts") if context.env.has("artifacts") else None
         token = int(time.time() * 1000)
 
@@ -60,7 +61,7 @@ class LivePreviewAddon(Addon):
         def note(message: str) -> None:
             context.report("warning", {"node": owner, "message": message})
 
-        return LivePreview(every=int(inputs.get("every") or 2), choose=choose, show=show, note=note)
+        return LivePreview(every=int(inp.every), choose=choose, show=show, note=note)
 
     def _vae(self, family: Any, part: VAEPart | None, size: int) -> PreviewDecoder:
         context = self.host.context
@@ -68,8 +69,8 @@ class LivePreviewAddon(Addon):
             raise PreviewUnavailable("the vae method needs a VAE wired to this addon")
         if part.family_id != family.id:
             raise PreviewUnavailable("the VAE belongs to another model family than the denoiser")
-        device = resolve_device(context.settings.get("device.default"))
-        dtype = part_dtype(part.dtype, context.settings.get("precision.vae"), torch.float32)
+        machine = Machine(context)
+        device, dtype = machine.device, machine.dtype(part.dtype, "precision.vae", torch.float32)
 
         def load() -> Any:
             with context.task("Loading the VAE for the preview"):

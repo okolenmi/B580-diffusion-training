@@ -483,14 +483,14 @@ _OBSERVED_KEY = "shapes|PeakProbeNode(model=sdxl,batch_size=2,rank=64,checkpoint
 class _PeakProbeNode(Node):
     """A node that declares every fingerprint field and names a dataset.
 
-    The fixture palette declares no ``memory_fields`` and no
+    The fixture palette declares no ``MEMORY_FIELDS`` and no
     ``dataset`` input, so a graph that can actually be *fingerprinted*
     (MEM-01) needs its own node class: the observed path is only real if
     the start use case computed the key itself, from the registry's
     declarations and the dataset's latent buckets.
     """
 
-    memory_fields = ("model", "batch_size", "rank", "checkpointing", "optimizer")
+    MEMORY_FIELDS = ("model", "batch_size", "rank", "checkpointing", "optimizer")
 
     INPUTS = {
         "model": Port("model", str, required=False, default="sdxl"),
@@ -502,7 +502,7 @@ class _PeakProbeNode(Node):
     }
     OUTPUTS = {"ok": Port("ok", bool)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         return {"ok": True}
 
 

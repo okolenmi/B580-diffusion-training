@@ -9,7 +9,7 @@ import json
 import threading
 import time
 
-from graph import (diagnose_node, Edge, EpochEnding, EventHub, EventIn, EventOut, GraphDoc, GraphFormatError, GraphRunner,
+from graph import (Inputs, diagnose_node, Edge, EpochEnding, EventHub, EventIn, EventOut, GraphDoc, GraphFormatError, GraphRunner,
                      Node, NodeRegistry, NodeSpec, Port, build_catalog, parse, resolve_node)
 from graph.document import FORMAT, new_uid
 from graph.events import (EventDeliveryError, EventHandlerError, EventLoopError, EventThreadError, Wire)
@@ -51,7 +51,7 @@ def runner(**kw) -> GraphRunner:
 def declarations():
     # abstract-free classes are linted at definition, so build bad ones with type()
     def define(**attrs):
-        return type("Bad", (Node,), {"build": lambda self, **i: {}, **attrs})
+        return type("Bad", (Node,), {"make": lambda self, i: {}, **attrs})
     raises(TypeError, lambda: define(
         INPUTS={f"f{i}": Port(f"f{i}", int, required=False) for i in range(9)}, OUTPUTS={"x": Port("x", int)}),
         "more than eight fields without groups is refused", "GROUPS")
@@ -223,7 +223,7 @@ def events():
     class Boom(Node):
         INPUTS = {}; OUTPUTS = {"x": Port("x", int)}
         EVENTS_IN = {"e": EventIn(EpochEnding, handler="h")}
-        def build(self, **i): return {"x": 1}  # noqa: E704
+        def make(self, i): return {"x": 1}  # noqa: E704
         def h(self, ev, ctx): raise ValueError("handler broke")
     hub = EventHub()
     hub.connect(Wire("a", "e", "b", "e"), "h")
@@ -237,7 +237,7 @@ def events():
         INPUTS = {}; OUTPUTS = {"x": Port("x", int)}
         EVENTS_IN = {"e": EventIn(EpochEnding, handler="h")}
         EVENTS_OUT = {"o": EventOut(EpochEnding)}
-        def build(self, **i): return {"x": 1}  # noqa: E704
+        def make(self, i): return {"x": 1}  # noqa: E704
         def h(self, ev, ctx): ctx.emit("o", ev)
     hub3 = EventHub()
     hub3.connect(Wire("a", "e", "b", "e"), "h")
@@ -259,7 +259,7 @@ def events():
     class Sink(Node):
         INPUTS = {}; OUTPUTS = {"x": Port("x", int)}
         EVENTS_IN = {"e": EventIn(EpochEnding, handler="h")}
-        def build(self, **i): return {"x": 1}  # noqa: E704
+        def make(self, i): return {"x": 1}  # noqa: E704
         def h(self, ev, ctx): got.append(ev.epoch)
     hub4.connect(Wire("a", "e", "s", "e"), "h"); hub4.attach("s", Sink())
     check(hub4.drain() == 1 and got == [1], "posted events are delivered by drain on the run thread")
@@ -361,7 +361,7 @@ def actions():
             EVENTS_IN = {"go": EventIn(SaveRequested, handler="on_go")}
             ACTIONS = (ActionModule("a", "A", "missing"),)
 
-            def build(self, **inputs):
+            def make(self, inputs):
                 return {"x": 1}
 
             def on_go(self, event, ctx):
@@ -405,5 +405,30 @@ def actions():
     check(frames.frames[-1][1]["status"] == "rejected", "after the run ended commands are rejected")
 
 
+def resolved_inputs():
+    """What a node's build is given: declared defaults filled in, declarations enforced, typos loud."""
+    ports = {"n": Port("n", int, required=False, default=3), "x": Port("x", float, required=False, default=0.5),
+             "mode": Port("mode", str, required=False, default="a", choices=("a", "b")), "need": Port("need", str),
+             "many": Port("many", int, multi=True), "free": Port("free", str, required=False)}
+    got = Inputs("T", ports, {"need": "v", "n": None, "x": 2, "many": [1]})
+    check(got.n == 3 and got.mode == "a" and got.free is None and got.many == [1], "a missing or None input holds its declared default")
+    check(got.x == 2.0 and isinstance(got.x, float), "a whole number given to a float port becomes a float")
+    check(Inputs("T", ports, {"need": "v", "n": 0}).n == 0, "a valid falsy value is kept, not replaced by the default")
+    check(Inputs("T", ports, {"need": "v"}).many == [], "an unwired multi port is an empty list")
+    raises(AttributeError, lambda: got.nope, "reading an undeclared input fails", "no input 'nope'")
+    raises(ValueError, lambda: Inputs("T", ports, {}), "a missing required input is refused", "need")
+    raises(ValueError, lambda: Inputs("T", ports, {"need": "v", "mode": "c"}), "a value outside the choices is refused", "mode")
+    raises(TypeError, lambda: Inputs("T", ports, {"need": "v", "many": 1}), "a multi port must arrive as a list", "list")
+    check(Inputs("T", ports, {"need": "v", "extra": 7})["extra"] == 7, "inputs that only a dynamic node declares are kept as given")
+
+    def old_style():
+        class Legacy(Node):
+            OUTPUTS = {"x": Port("x", int)}
+
+            def make(self, inp): return {"x": 1}  # noqa: E704
+            def build(self, **inputs): return {"x": 1}  # noqa: E704
+    raises(TypeError, old_style, "a node that overrides build is refused at import", "make")
+
+
 if __name__ == "__main__":
-    run(declarations, document, validation, running, events, settings_checks, dynamic_and_catalog, named_tasks, displays, actions)
+    run(declarations, document, validation, running, events, settings_checks, dynamic_and_catalog, named_tasks, displays, actions, resolved_inputs)

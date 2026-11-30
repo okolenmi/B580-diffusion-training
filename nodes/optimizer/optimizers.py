@@ -9,13 +9,13 @@ from engine.handles import TrainableDenoiser
 from engine.optim.algorithms import CAME, AdamW, Adafactor, Algorithm
 from engine.optim.handle import FusedOptimizer, Optimizer
 from engine.optim.state import STORES, make_store
-from graph import Group, Node, Port
+from graph import Group, Inputs, Node, Port
 
 
-class OptimizerNode(Node):
+class OptimizerNode(Node, base=True):
     CATEGORY = "Optimizer"
     GROUPS = (Group("rule", "Update rule"), Group("execution", "Execution", collapsed=True, advanced=True))
-    memory_fields = ("fused", "group_size", "foreach", "state_precision")
+    MEMORY_FIELDS = ("fused", "group_size", "foreach", "state_precision")
     COMMON = {
         "model": Port("model", TrainableDenoiser),
         "grad_clip": Port("grad_clip", float, required=False, default=0.0, minimum=0.0, group="rule",
@@ -31,20 +31,14 @@ class OptimizerNode(Node):
     OUTPUTS = {"optimizer": Port("optimizer", Optimizer)}
 
     @abstractmethod
-    def algorithm(self, inputs: dict) -> Algorithm: ...
+    def algorithm(self, inp: Inputs) -> Algorithm: ...
 
-    def build(self, **inputs) -> dict[str, Any]:
-        self.validate_inputs(inputs)
-        model: TrainableDenoiser = inputs["model"]
-        fused = bool(inputs.get("fused"))
-        cls = FusedOptimizer if fused else Optimizer
-        kwargs = {"group_size": inputs.get("group_size") or 0, "store": make_store(inputs.get("state_precision") or "float32"),
-                  "foreach": False if fused else inputs.get("foreach", True), "grad_clip": inputs.get("grad_clip") or None}
-        return {"optimizer": cls(self.algorithm(inputs), model.param_groups(), 0.0, **kwargs)}  # the learning-rate schedule sets the rate before every step
-
-
-def _pair(value, default):
-    return tuple(value) if value is not None else default
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        model: TrainableDenoiser = inp.model
+        cls = FusedOptimizer if inp.fused else Optimizer
+        kwargs = {"group_size": inp.group_size, "store": make_store(inp.state_precision),
+                  "foreach": False if inp.fused else inp.foreach, "grad_clip": inp.grad_clip or None}
+        return {"optimizer": cls(self.algorithm(inp), model.param_groups(), 0.0, **kwargs)}  # the learning-rate schedule sets the rate before every step
 
 
 class AdamWNode(OptimizerNode):
@@ -55,8 +49,8 @@ class AdamWNode(OptimizerNode):
               "eps": Port("eps", float, required=False, default=1e-8, group="rule"),
               "weight_decay": Port("weight_decay", float, required=False, default=0.01, group="rule")}
 
-    def algorithm(self, inputs):
-        return AdamW((inputs.get("beta1", 0.9), inputs.get("beta2", 0.999)), inputs.get("eps", 1e-8), inputs.get("weight_decay", 0.01))
+    def algorithm(self, inp):
+        return AdamW((inp.beta1, inp.beta2), inp.eps, inp.weight_decay)
 
 
 class AdafactorNode(OptimizerNode):
@@ -69,9 +63,8 @@ class AdafactorNode(OptimizerNode):
                                       doc="Scale each step by the parameter's own size."),
               "weight_decay": Port("weight_decay", float, required=False, default=0.0, group="rule")}
 
-    def algorithm(self, inputs):
-        return Adafactor(beta1=inputs.get("beta1") or None, clip_threshold=inputs.get("clip_threshold", 1.0),
-                         scale_parameter=bool(inputs.get("scale_parameter")), weight_decay=inputs.get("weight_decay", 0.0))
+    def algorithm(self, inp):
+        return Adafactor(beta1=inp.beta1 or None, clip_threshold=inp.clip_threshold, scale_parameter=inp.scale_parameter, weight_decay=inp.weight_decay)
 
 
 class CAMENode(OptimizerNode):
@@ -83,7 +76,5 @@ class CAMENode(OptimizerNode):
               "clip_threshold": Port("clip_threshold", float, required=False, default=1.0, group="rule"),
               "weight_decay": Port("weight_decay", float, required=False, default=0.0, group="rule")}
 
-    def algorithm(self, inputs):
-        return CAME(clip_threshold=inputs.get("clip_threshold", 1.0),
-                    betas=(inputs.get("beta1", 0.9), inputs.get("beta2", 0.999), inputs.get("beta3", 0.9999)),
-                    weight_decay=inputs.get("weight_decay", 0.0))
+    def algorithm(self, inp):
+        return CAME(clip_threshold=inp.clip_threshold, betas=(inp.beta1, inp.beta2, inp.beta3), weight_decay=inp.weight_decay)

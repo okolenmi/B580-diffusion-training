@@ -9,7 +9,7 @@ from ...application.memory_fingerprint import MemoryField, MemoryFieldsResolver
 
 
 def memory_fields_resolver(registry: Any) -> MemoryFieldsResolver:
-    """Resolve a class name to its declared ``memory_fields``, each with its port's default.
+    """Resolve a class name to its declared ``MEMORY_FIELDS``, each with its port's default.
 
     Reads class-level declarations off the registry's cached classes: data, not code, so nothing is instantiated.
     A class that declares nothing -- or does not exist -- answers None, which the fingerprint reads as "this node
@@ -20,7 +20,7 @@ def memory_fields_resolver(registry: Any) -> MemoryFieldsResolver:
     def resolve(class_name: str) -> tuple[MemoryField, ...] | None:
         classes, _errors = registry.load()
         cls = classes.get(class_name)
-        names = getattr(cls, "memory_fields", None) if cls is not None else None
+        names = getattr(cls, "MEMORY_FIELDS", None) if cls is not None else None
         if not names:
             return None
         ports = getattr(cls, "INPUTS", {})

@@ -87,7 +87,7 @@ class TinyModelSource(Node):
     OUTPUTS = {"denoiser": Port("denoiser", DenoiserPart), "clip_l": Port("clip_l", ClipLPart),
                "clip_g": Port("clip_g", ClipGPart), "vae": Port("vae", VAEPart)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         path = inputs["file"]
         if not Path(path).exists():
             save_file({VAE_PREFIX + "encoder.weight": torch.arange(8.0)}, path)
@@ -131,7 +131,7 @@ class TinyAnimaSource(Node):
     INPUTS = {"file": Port("file", str)}
     OUTPUTS = {"denoiser": Port("denoiser", DenoiserPart), "qwen3": Port("qwen3", Qwen3Part), "vae": Port("vae", VAEPart)}
 
-    def build(self, **inputs):
+    def make(self, inputs):
         path = inputs["file"]
         if not Path(path).exists():
             save_file({VAE_PREFIX + "encoder.weight": torch.arange(8.0)}, path)

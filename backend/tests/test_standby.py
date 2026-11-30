@@ -215,7 +215,12 @@ def test_graph_setting() -> None:
     def graph(value):
         return GraphDefinition.from_dict({"format": 3, "nodes": [], "edges": [], "settings": {} if value is None else {"runtime.keep_warm_min": value}})
 
-    check(graph(None).keep_warm_s == 0.0 and graph(0).keep_warm_s == 0.0 and graph("x").keep_warm_s == 0.0 and graph(True).keep_warm_s == 0.0, "absent, zero and nonsense mean no wait")
+    from backend.domain.graph import KEEP_WARM_DEFAULT_MIN
+    from graph.settings import CORE_SETTINGS
+
+    spec = next(x for x in CORE_SETTINGS if x.key == "runtime.keep_warm_min")
+    check(spec.default == KEEP_WARM_DEFAULT_MIN == 5 and graph(None).keep_warm_s == 300.0, "a graph that does not say gets the default: 5 minutes, the same number in the spec and in the backend")
+    check(graph(0).keep_warm_s == 0.0 and graph("x").keep_warm_s == 0.0 and graph(True).keep_warm_s == 0.0, "zero and nonsense mean no wait")
     check(graph(5).keep_warm_s == 300.0 and graph(0.5).keep_warm_s == 30.0, "minutes become seconds")
 
 

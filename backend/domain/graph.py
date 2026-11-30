@@ -24,6 +24,10 @@ __all__ = ["GRAPH_FORMAT", "Edge", "GraphDefinition", "GraphFormatError", "NodeR
 LEGACY_KEY = "legacy_snapshot"
 
 
+#: The default of the setting ``runtime.keep_warm_min`` (graph/settings.py; a test keeps the two equal), for a graph saved without it.
+KEEP_WARM_DEFAULT_MIN = 5
+
+
 @dataclass(frozen=True, slots=True)
 class NodeResult:
     """Outcome of one node's build(), as reported back to the caller.
@@ -66,7 +70,7 @@ class GraphDefinition:
     @property
     def keep_warm_s(self) -> float:
         """How long the graph's worker may wait for another run with its models loaded (``runtime.keep_warm_min``; 0 = not at all)."""
-        value = self.doc.settings.get("runtime.keep_warm_min")
+        value = self.doc.settings.get("runtime.keep_warm_min", KEEP_WARM_DEFAULT_MIN)
         ok = isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
         return float(value) * 60.0 if ok else 0.0
 

@@ -124,10 +124,10 @@ CORE_SETTINGS: tuple[SettingSpec, ...] = (
                 group="Runtime", advanced=True, doc="Steps spent measuring memory before residency is settled."),
     SettingSpec("runtime.empty_cache_every_n_steps", "Empty cache every N steps", "int", 1, minimum=0,
                 group="Runtime", advanced=True, doc="0 never empties the allocator cache."),
-    SettingSpec("runtime.keep_warm_min", "Keep models loaded", "float", 0, unit="min", minimum=0, step=1, group="Runtime",
+    SettingSpec("runtime.keep_warm_min", "Keep models loaded", "float", 5, unit="min", minimum=0, step=1, group="Runtime",
                 doc="After a run that ended well, the process that ran it waits this many minutes with its models still on the card, so the next "
                     "run of the same workflow starts at once. A run of another workflow, any run that cannot use what is kept, or the timer ends the wait "
-                    "and gives the card back; nothing is held while no run is waiting. 0 = release everything with the run."),
+                    "and gives the card back; nothing is held while no run is waiting. 0 = release everything with the run (default 5)."),
     SettingSpec("runtime.profile", "Profile steps", "bool", False, group="Runtime", advanced=True,
                 doc="Time each phase of the step (the trainer's timing port starts from it)."),
     SettingSpec("perf.dir", "Performance report folder", "str", "", group="Performance", advanced=True,

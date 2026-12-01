@@ -252,14 +252,14 @@ def _store(root: Path):
     using the seam here is also what keeps the test honest.
     """
     from backend.infrastructure.stores.file_asset_store import FileSystemAssetStore
-    from backend.infrastructure.stores.workspace import WorkspaceDirs, WorkspaceLayout
+    from backend.infrastructure.stores.workspace import WorkspaceDirs, WorkspacePaths
 
     comfy = root / "comfy"
     for kind in ("checkpoints", "loras"):
         (comfy / "models" / kind).mkdir(parents=True, exist_ok=True)
     (root / "datasets").mkdir(parents=True, exist_ok=True)
     return FileSystemAssetStore(
-        WorkspaceLayout(
+        WorkspacePaths(
             root,
             runs_dir=root / "runs",
             dirs=WorkspaceDirs(

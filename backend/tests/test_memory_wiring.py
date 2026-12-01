@@ -79,7 +79,7 @@ from backend.infrastructure.persistence.graph_execution_repository import (
     SqliteGraphExecutionRepository,
 )
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
-from backend.infrastructure.stores.workspace import WorkspaceLayout
+from backend.infrastructure.stores.workspace import WorkspacePaths
 from backend.presentation.app import create_app
 from backend.tests.support import (
     fixture_tree_registry,
@@ -1285,7 +1285,7 @@ def test_argv_carries_the_memory_numbers_to_the_child() -> None:
         return command[command.index(flag) + 1] if flag in command else None
 
     gateway = SubprocessGraphTaskGateway(
-        WorkspaceLayout(Path(__file__).resolve().parents[2])
+        WorkspacePaths(Path(__file__).resolve().parents[2])
     )
     full = GraphTaskLaunch(
         execution_id=ExecutionId(7),

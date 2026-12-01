@@ -37,8 +37,8 @@ Two things it deliberately does not do:
   exception escaping, not a wrong-but-reasonable status.
 
 **It writes into the repository's real `datasets/`.** There is no override
-tier for that directory: `path_tiers.datasets_dir()` is
-`project_root / "datasets"` unconditionally, and `project_root` is the
+tier for that directory: `WorkspacePaths.datasets_dir` is
+`project_root / "datasets"` unless pinned in code, and `project_root` is the
 checkout the server runs from. Neither `BACKEND_DB_PATH` nor `COMFY_DIR`
 moves it -- `COMFY_DIR` is the *ComfyUI* directory, and it is not even read
 by that function. So a sweep that POSTs to `/datasets` creates real dataset

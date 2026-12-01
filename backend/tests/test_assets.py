@@ -24,12 +24,12 @@ from backend.application.errors import (
 from backend.application.ports.asset_store import MAX_UPLOAD_BYTES
 from backend.application.ports.settings_store import SettingsChanges
 from backend.infrastructure.stores.file_asset_store import FileSystemAssetStore
-from backend.infrastructure.stores.workspace import WorkspaceDirs, WorkspaceLayout
+from backend.infrastructure.stores.workspace import WorkspaceDirs, WorkspacePaths
 from backend.presentation.app import create_app
 from backend.tests.support import asgi_request, build_services, check, finish
 
 
-def _layout(root: Path, ckpt: Path, loras: Path) -> WorkspaceLayout:
+def _layout(root: Path, ckpt: Path, loras: Path) -> WorkspacePaths:
     """Model directories pinned to this test's own, via WorkspaceDirs.
 
     Same shape as this helper's earlier version but naming directories
@@ -38,7 +38,7 @@ def _layout(root: Path, ckpt: Path, loras: Path) -> WorkspaceLayout:
     separately, and a test that set one of them would silently fall
     through to the developer's real ComfyUI for the other.
     """
-    return WorkspaceLayout(
+    return WorkspacePaths(
         root,
         runs_dir=root / "runs",
         dirs=WorkspaceDirs(checkpoints=ckpt, loras=loras),

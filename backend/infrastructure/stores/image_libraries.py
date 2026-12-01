@@ -15,7 +15,7 @@ from pathlib import Path
 from ...application.errors import DatasetAlreadyExistsError, DatasetFileNotFoundError, DatasetNotFoundError, InvalidQueryError
 from ...application.ports.image_libraries import ImageLibraries
 from ..graph import tree
-from .workspace import WorkspaceLayout
+from .workspace import WorkspacePaths
 
 _MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".bmp": "image/bmp"}
 _KEPT_JOBS = 10
@@ -45,7 +45,7 @@ class _Jobs:
 
 
 class FsImageLibraries(ImageLibraries):
-    def __init__(self, layout: WorkspaceLayout) -> None:
+    def __init__(self, layout: WorkspacePaths) -> None:
         self._layout = layout
         self._jobs = _Jobs()
 

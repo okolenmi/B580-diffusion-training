@@ -17,7 +17,7 @@ mechanisms in `internals/`.
 | `perf/`, `accept/`, `lab/` | the performance lab, the acceptance lab, the experiment lab (each has `python -m <name>`) | see `scripts/check_imports.py --list` |
 | `backend/` | the web server: `domain`, `application` (use cases, ports), `infrastructure` (adapters, the graph child process), `presentation` (FastAPI routes) | its own layers; starts without torch (the catalog loads it, see below) |
 | `frontend/` | plain JS pages: `/graph` (editor and monitor), `/datasets`, `/apps`, settings, setup | talks to `/api/v1` only |
-| root modules | `run.py` (command line), `console.py`, `starters/` (the graphs the line and the editor start from: `lora`, `image`), `paths.py` | |
+| root modules | `run.py` (command line), `console.py`, `starters/` (the graphs the line and the editor start from: `lora`, `image`) | |
 
 `scripts/check_imports.py` enforces the layering (`--list` prints the table).
 
@@ -62,7 +62,7 @@ install, building the node catalog and resolving a node import the node modules,
 | `graph_run/` | the server's side of a run: spawning (`graph_task_gateway`), the event file, standby channel and pool, process identity, run logs and metrics, the planned-runs pump |
 | `graph/` | the node tree as the server sees it: catalog, runtime, starters |
 | `admission/`, `persistence/`, `events/` | memory admission, SQLite repositories and migrations, the event bus |
-| `stores/` | the workspace layout, settings, assets, artifacts, journal, image libraries, remembered peaks |
+| `stores/` | the workspace paths (`WorkspacePaths`), settings, assets, artifacts, journal, image libraries, remembered peaks |
 | `environment/` | what this machine has and how to change it: probes, package inventory, pip, virtualenv inspection, tokenizer files, host memory, server restart |
 
 Backend layers: `domain` imports no other layer; `application` (use cases and one-file ports) imports `domain` only; `infrastructure` and `presentation` import

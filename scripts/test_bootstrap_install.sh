@@ -66,7 +66,7 @@ mkdir -p "$WORK/project"
 cp -r "$REPO/backend" "$REPO"/{accept,data,engine,families,graph,lab,nodes,perf} "$WORK/project/"
 cp "$REPO"/*.py "$REPO/run_server_linux.sh" "$WORK/project/"
 check "the copy has every top-level module the server imports" \
-      "$(for m in monitor_bus.py paths.py; do
+      "$(for m in monitor_bus.py; do
              [ -f "$WORK/project/$m" ] || { echo 0; break; }
          done; [ -d "$WORK/project/nodes" ] && echo 1 || echo 0)"
 

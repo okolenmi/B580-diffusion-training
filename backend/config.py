@@ -22,13 +22,13 @@ from .application.memory_ledger import (
 logger = logging.getLogger(__name__)
 
 # Pure path arithmetic (no I/O, no mutation) -- allowed at import.
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Module-level defaults: a slots dataclass stores defaults only as slot
 # descriptors, so `cls.port` would be a descriptor object, not 8766.
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 8766
-_DEFAULT_DB_PATH = _PROJECT_ROOT / "backend" / "data" / "backend.db"
+_DEFAULT_DB_PATH = PROJECT_ROOT / "backend" / "data" / "backend.db"
 
 
 #: How a graph execution runs. ``child`` isolates it from the API server
@@ -104,7 +104,7 @@ class Settings:
             )
             mode = DEFAULT_GRAPH_EXECUTION_MODE
         return cls(
-            project_root=_PROJECT_ROOT,
+            project_root=PROJECT_ROOT,
             host=env.get("BACKEND_HOST", _DEFAULT_HOST),
             port=int(env.get("BACKEND_PORT", str(_DEFAULT_PORT))),
             db_path=Path(db_path) if db_path else _DEFAULT_DB_PATH,

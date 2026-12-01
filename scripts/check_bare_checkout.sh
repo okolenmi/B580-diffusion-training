@@ -23,7 +23,7 @@
 # Slow (two pip-free venv-less copies and three suites) and therefore NOT
 # part of full_gate.sh, for the same reason fuzz_api.py and
 # test_install_executor.sh are not. Run it when touching support.py,
-# paths.py, or anything that resolves a ComfyUI path.
+# the workspace paths (backend/infrastructure/stores/workspace.py), or anything that resolves a ComfyUI path.
 
 set -u
 

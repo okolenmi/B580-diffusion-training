@@ -17,7 +17,7 @@ from backend.application.errors import SettingsInvalidError
 from backend.application.ports.settings_store import SettingsChanges
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
 from backend.infrastructure.stores.settings_store import SqliteSettingsStore
-from backend.infrastructure.stores.workspace import WorkspaceLayout
+from backend.infrastructure.stores.workspace import WorkspacePaths
 from backend.presentation.app import create_app
 from backend.tests.support import (
     asgi_request,
@@ -174,11 +174,11 @@ def main() -> None:
         # -- layout reads the store's tier (env stays cleared here) ----------
         view = store.update(SettingsChanges(checkpoints_dir=str(ckpt),
                                             venv_python=sys.executable))
-        layout = WorkspaceLayout(root, runs_dir=root / "runs", settings_kv=store.get)
+        layout = WorkspacePaths(root, runs_dir=root / "runs", settings_kv=store.get)
         check(layout.checkpoints_dir == ckpt, "layout honors stored checkpoints override")
         check(layout.venv_python == sys.executable, "layout honors stored venv_python")
 
-        plain = WorkspaceLayout(root, runs_dir=root / "runs")  # no kv: env + defaults
+        plain = WorkspacePaths(root, runs_dir=root / "runs")  # no kv: env + defaults
         check(plain.checkpoints_dir != ckpt,
               "layout without settings_kv ignores overrides")
     finally:
@@ -251,53 +251,35 @@ def main() -> None:
     # when nobody uses them.
     print("\n== redirecting the whole layout ==")
 
-    from backend.infrastructure.stores import path_tiers
     from backend.infrastructure.stores.workspace import WorkspaceDirs
 
     models_root = root / "elsewhere" / "models"
     (models_root / "checkpoints").mkdir(parents=True, exist_ok=True)
     (models_root / "loras").mkdir(parents=True, exist_ok=True)
 
-    # -- the setting: one key for the whole tree --------------------------
-    redirected = path_tiers.models_dir(root, lambda key, default: {
-        "models_dir": str(models_root),
-    }.get(key, default))
-    check(redirected == models_root,
-          f"models_dir resolves to what was set (got {redirected})")
-    check(path_tiers.checkpoints_dir(root, lambda key, default: {
-        "models_dir": str(models_root)}.get(key, default)) == models_root / "checkpoints",
-        "and checkpoints hangs off it")
-    check(path_tiers.loras_dir(root, lambda key, default: {
-        "models_dir": str(models_root)}.get(key, default)) == models_root / "loras",
-        "and loras too")
+    def stored(**settings):
+        return WorkspacePaths(root, settings_kv=lambda key, default: settings.get(key, default), env={}, cwd=root)
 
-    # A specific override still beats the coarse one -- someone who has
-    # set loras_dir deliberately means that directory.
+    # -- the setting: one key for the whole tree --------------------------
+    check(stored(models_dir=str(models_root)).models_dir == models_root, "models_dir resolves to what was set")
+    check(stored(models_dir=str(models_root)).checkpoints_dir == models_root / "checkpoints", "and checkpoints hangs off it")
+    check(stored(models_dir=str(models_root)).loras_dir == models_root / "loras", "and loras too")
+
+    # A specific override still beats the coarse one: someone who set loras_dir deliberately means that directory.
     specific = root / "elsewhere" / "one-lora-dir"
     specific.mkdir(parents=True, exist_ok=True)
-    check(path_tiers.loras_dir(root, lambda key, default: {
-        "models_dir": str(models_root), "loras_dir": str(specific),
-    }.get(key, default)) == specific,
-        "an explicit loras_dir still wins over models_dir")
+    check(stored(models_dir=str(models_root), loras_dir=str(specific)).loras_dir == specific, "an explicit loras_dir still wins over models_dir")
 
-    # Unset means unset: no invented root.
-    check(path_tiers.models_dir(root, lambda key, default: default) is None,
-          "unset models_dir is None, not a guess")
-    # A directory that does not exist is not accepted -- the resolvers
-    # only take an existing directory, so a typo cannot silently point
-    # the app somewhere empty.
-    check(path_tiers.models_dir(
-        root, lambda key, default: {"models_dir": str(root / "nope")}.get(key, default)
-    ) is None,
-        "a missing models_dir is not accepted")
+    check(stored().models_dir is None, "unset models_dir is None, not a guess")
+    check(stored(models_dir=str(root / "nope")).models_dir is None, "a missing models_dir is not accepted: a typo cannot silently point the app somewhere empty")
 
     # -- the code seam: WorkspaceDirs -------------------------------------
-    layout = WorkspaceLayout(root, runs_dir=root / "runs")
+    layout = WorkspacePaths(root, runs_dir=root / "runs")
     check(layout.checkpoints_dir != models_root / "checkpoints",
           "with no WorkspaceDirs nothing is redirected")
 
     elsewhere = root / "elsewhere"
-    pinned = WorkspaceLayout(
+    pinned = WorkspacePaths(
         root,
         runs_dir=root / "runs",
         dirs=WorkspaceDirs(
@@ -315,7 +297,7 @@ def main() -> None:
           "run artifacts are unaffected -- they are ours, not borrowed")
 
     # One field is enough; the rest still resolve as usual.
-    partial = WorkspaceLayout(root, runs_dir=root / "runs",
+    partial = WorkspacePaths(root, runs_dir=root / "runs",
                               dirs=WorkspaceDirs(loras=elsewhere / "l"))
     check(partial.loras_dir == elsewhere / "l", "the named directory is used")
     check(partial.checkpoints_dir != elsewhere / "l",
@@ -351,11 +333,8 @@ def main() -> None:
               "and creates the models/ tree, so a test writing a fixture into "
               "it has somewhere that is not the developer's")
 
-        import paths as _paths
-
-        check(str(_paths.get_comfy_dir()) == str(_support.TEMP_COMFY_DIR),
-              f"and paths.get_comfy_dir() resolves to it rather than to a "
-              f"real install ({_paths.get_comfy_dir()})")
+        check(WorkspacePaths(root, env=_os.environ, cwd=root).comfy_dir == _support.TEMP_COMFY_DIR,
+              "and the paths resolve to it rather than to a real install")
 
     finish()
 

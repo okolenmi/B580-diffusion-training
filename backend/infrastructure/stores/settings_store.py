@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 from ...application.errors import SettingsInvalidError
@@ -30,8 +31,8 @@ from ...application.ports.settings_store import (
     SettingsStore,
     SettingsView,
 )
-from . import path_tiers
 from ..persistence.sqlite import SqliteDatabase
+from .workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -41,31 +42,19 @@ def _str_or_none(path: Path | None) -> str | None:
 
 
 class SqliteSettingsStore(SettingsStore):
-    def __init__(self, database: SqliteDatabase, project_root: Path) -> None:
+    def __init__(self, database: SqliteDatabase, project_root: Path, env: Mapping[str, str] | None = None) -> None:
         self._db = database
         self._root = project_root
+        self._env = env
 
     # -- SettingsStore -------------------------------------------------
 
     def _resolve(self, resolve) -> str | None:
         """One resolved value, or None when it does not resolve.
 
-        `path_tiers` raises when nothing identifies a ComfyUI install, and
-        that raise is correct: a *consumer* needing a path must not be handed
-        an invented one. But `read()` is not a consumer -- it is the report
-        the settings page and the wizard both render, and "this does not
-        resolve" is an answer it has to be able to give.
-
-        The bug this fixes: only `comfy_dir` was guarded. `checkpoints_dir`
-        and `loras_dir` derive from it through `_comfy_or_store`, so they
-        raised the same way, so `read()` raised, and on a machine with no
-        ComfyUI configured *every* settings-backed endpoint 500'd --
-        including the wizard whose first question is "where is ComfyUI?".
-        Found by starting a server against a scratch tree with no sibling
-        ComfyUI, which is the exact machine the wizard is for.
-
-        None rather than a fallback string, per the rule the rest of this
-        method already follows.
+        `WorkspacePaths` raises when nothing identifies a ComfyUI install: a consumer must not be handed an invented path. This report is
+        what the settings page and the setup wizard render, and "this does not resolve" is an answer it has to give (the wizard's first
+        question is where ComfyUI is).
         """
         try:
             return str(resolve())
@@ -75,26 +64,15 @@ class SqliteSettingsStore(SettingsStore):
 
     def read(self) -> SettingsView:
         stored = {key: self.get(key, "") for key in SETTINGS_KEYS}
+        # The same class the launch path asks, over this store, so the page cannot show a directory the trainer does not use.
+        paths = WorkspacePaths(self._root, settings_kv=self.get, env=self._env)
         resolved = {
-            "comfy_dir": self._resolve(
-                lambda: path_tiers.comfy_dir(self._root, self.get)
-            ),
-            "venv_python": self._resolve(
-                lambda: path_tiers.venv_python(self._root, self.get)
-            ),
-            "checkpoints_dir": self._resolve(
-                lambda: path_tiers.checkpoints_dir(self._root, self.get)
-            ),
-            "loras_dir": self._resolve(
-                lambda: path_tiers.loras_dir(self._root, self.get)
-            ),
-            # None, not a fabricated string: models_dir is unset unless
-            # someone set it, and the two directories above are already
-            # reported concretely. Reporting "the models root is None"
-            # here is the honest answer -- the settings endpoint must not
-            # invent a root it did not resolve (same rule as comfy_dir
-            # being null when nothing identifies an install).
-            "models_dir": _str_or_none(path_tiers.models_dir(self._root, self.get)),
+            "comfy_dir": self._resolve(lambda: paths.comfy_dir),
+            "venv_python": self._resolve(lambda: paths.venv_python),
+            "checkpoints_dir": self._resolve(lambda: paths.checkpoints_dir),
+            "loras_dir": self._resolve(lambda: paths.loras_dir),
+            # None, not an invented root: it is unset unless someone set it (the two directories above are reported concretely).
+            "models_dir": _str_or_none(paths.models_dir),
         }
         return SettingsView(stored=stored, resolved=resolved)
 

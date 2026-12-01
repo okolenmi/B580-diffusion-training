@@ -17,7 +17,7 @@
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Load .env (same file paths.py's _load_dotenv() reads) so it configures
+# Load .env (the same file the server's entry point fills its environment from) so it configures
 # both this script's own interpreter selection *and* everything downstream
 # -- one file, not two separate places to edit. Real env vars already set
 # still win (only fills in what isn't already set), matching the Python
@@ -39,8 +39,8 @@ if [ -f "$ENV_FILE" ]; then
     done < "$ENV_FILE"
 fi
 
-# Resolve the python interpreter with the same precedence as paths.py's
-# VENV_PYTHON resolution (the backend launches training and dataset
+# Resolve the python interpreter with the same precedence as the backend's
+# VENV_PYTHON resolution (WorkspacePaths.venv_python; the backend launches training and dataset
 # tasks through the same rules), so the server itself and the trainer
 # it spawns are guaranteed to agree on which interpreter/venv to use:
 #   1. VENV_PYTHON env var (or .env), if set and it actually exists
@@ -72,7 +72,7 @@ fi
 # M9: the backend replaces the old server/ (still launchable from
 # archive/server_cli.py for reference). Run from the project root --
 # `-m backend.cli` needs it importable -- and resolve ComfyUI/venv
-# through paths.py (.env + env) instead of cd'ing there: the backend
+# through WorkspacePaths (.env + env) instead of cd'ing there: the backend
 # spawns training with cwd=COMFY_DIR itself. Bind all interfaces like
 # the old server did; --host/--port passed after this win (argparse
 # keeps the last value).

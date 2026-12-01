@@ -14,7 +14,7 @@ Two things it does that `coverage run backend/tests/run_all.py` does not:
 * **Runs each test file in its own process with its own `TMPDIR`**, the
   same way `run_all.py` does. One combined run would import every test
   module into one interpreter, and these are scripts with module-level
-  work, shared module-level singletons (`paths.py`'s resolver, the
+  work, shared module-level singletons (the
   settings store) and no fixtures to isolate them. Measured: they do not
   survive being combined, so the per-process structure is the honest one.
 * **Attributes coverage to the file that produced it.** `mutation_report.py`

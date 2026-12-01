@@ -31,7 +31,7 @@ from ...application.ports.graph_task_gateway import (
 )
 from .process_identity import cmdline_mentions, find_by_argv
 from .standby_pool import StandbyPool
-from ..stores.workspace import WorkspaceLayout
+from ..stores.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ CMDLINE_MARKER = "backend.infrastructure.graph_worker"
 
 
 class SubprocessGraphTaskGateway(GraphTaskGateway):
-    def __init__(self, layout: WorkspaceLayout, holders_dir: Path | None = None) -> None:
+    def __init__(self, layout: WorkspacePaths, holders_dir: Path | None = None) -> None:
         """``holders_dir`` is where workers that keep their models between runs wait; without it every run's process exits with the run."""
         self._layout = layout
         self._procs: dict[int, subprocess.Popen] = {}

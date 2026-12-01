@@ -25,7 +25,7 @@ from ..application.limits import (
 from ..infrastructure.environment.cached_probe import CachedDeviceProbe
 from ..infrastructure.environment.torch_probe import TorchDeviceProbe
 from ..infrastructure.stores.settings_store import SqliteSettingsStore
-from ..infrastructure.stores.workspace import WorkspaceLayout
+from ..infrastructure.stores.workspace import WorkspacePaths
 
 
 def node_environment(layout):
@@ -46,7 +46,7 @@ class Infrastructure:
     event_bus: CallbackEventBus
     publisher: EventPublisher
     settings_store: SqliteSettingsStore
-    layout: WorkspaceLayout
+    layout: WorkspacePaths
     assets: FileSystemAssetStore
     executions: SqliteGraphExecutionRepository
     device_probe: CachedDeviceProbe
@@ -64,10 +64,10 @@ class Infrastructure:
         event_bus.subscribe(JournalListener(journal))
         clock = SystemClock()
 
-        # Settings first: the workspace layout resolves its override tier through the store, and the store resolves
-        # its reported view through the same policy (path_tiers) -- one definition each.
+        # Settings first: the paths resolve their stored tier through the store, and the store reports its view through the same
+        # class, so the page and the launch path read one policy.
         settings_store = SqliteSettingsStore(database, settings.project_root)
-        layout = WorkspaceLayout(settings.project_root, settings_kv=settings_store.get)
+        layout = WorkspacePaths(settings.project_root, settings_kv=settings_store.get)
 
         executions = SqliteGraphExecutionRepository(database)
 

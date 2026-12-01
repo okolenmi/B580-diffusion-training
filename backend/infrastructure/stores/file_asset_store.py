@@ -46,13 +46,13 @@ from ...application.ports.asset_store import (
     AssetStore,
     AssetUploadWriter,
 )
-from .workspace import WorkspaceLayout
+from .workspace import WorkspacePaths
 
 KINDS = ("checkpoint", "lora")
 
 
 class FileSystemAssetStore(AssetStore):
-    def __init__(self, layout: WorkspaceLayout) -> None:
+    def __init__(self, layout: WorkspacePaths) -> None:
         self._layout = layout
         # contract default; overridable (tests, future settings)
         self.max_upload_bytes = MAX_UPLOAD_BYTES

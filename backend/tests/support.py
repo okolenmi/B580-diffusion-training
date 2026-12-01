@@ -144,7 +144,7 @@ from backend.application.use_cases.app_crud import (
 )
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
 from backend.infrastructure.stores.settings_store import SqliteSettingsStore
-from backend.infrastructure.stores.workspace import WorkspaceLayout
+from backend.infrastructure.stores.workspace import WorkspacePaths
 
 FAILURES: list[str] = []
 #: Every message passed to `check`, in order. Counted so `finish` can refuse
@@ -241,7 +241,7 @@ class _ThreadRoutedStdout:
         (target if target is not None else self._real).flush()
 
 
-#: The model subdirectories `path_tiers` and `paths` resolve inside a
+#: The model subdirectories `WorkspacePaths` resolves inside a
 #: ComfyUI tree. Only `checkpoints` and `loras` are reached by the backend's
 #: own resolution; the rest are here so a test that wanders further finds a
 #: directory rather than a FileNotFoundError, which is a much worse way to
@@ -252,11 +252,11 @@ _COMFY_MODEL_DIRS = (
 )
 
 
-class ThisInterpreterLayout(WorkspaceLayout):
+class ThisInterpreterLayout(WorkspacePaths):
     """A layout whose child processes run under the interpreter running the
     tests.
 
-    `WorkspaceLayout.venv_python` is whatever the machine is configured with
+    `WorkspacePaths.venv_python` is whatever the machine is configured with
     (`VENV_PYTHON`, a sibling ../venv, a setting, then plain "python"). The
     graph-child tests spawn real children through it, so on a machine
     without that configuration -- a fresh clone, CI, a sandbox -- the child
@@ -277,36 +277,10 @@ class ThisInterpreterLayout(WorkspaceLayout):
 def use_temporary_comfy_dir(prefix: str = "backend-comfy-") -> Path:
     """Point this process, and any child it spawns, at a throwaway ComfyUI.
 
-    Round-3 N3-05 found the suite was not hermetic. On a checkout with no
-    `COMFY_DIR` -- and therefore no `.env` either, since both are how a
-    developer points at their own ComfyUI -- two files died rather than
-    failed:
+    The suite must not depend on the machine it runs on: without ``COMFY_DIR`` (and no ``.env``) a layout cannot resolve a ComfyUI, and the tests that
+    spawn a real child die on that rather than on what they check. The variable is the one tier both this process and its children read.
 
-        RuntimeError: Cannot find ComfyUI directory
-        -> GraphLaunchError
-
-    Reproduced on a `git archive` of HEAD, which is what a fresh clone looks
-    like: `test_graph_task_gateway` and `test_graph_adoption` both exit 1.
-    Both spawn a *real* child, and the child is the thing that needs the
-    directory. With `COMFY_DIR` set they pass, which is why this went
-    unnoticed: the developer's machine is configured.
-
-    (The review also named `test_process_identity`. It does not fail on a
-    bare checkout -- it spawns `/bin/sleep` and `/bin/true`, nothing that
-    resolves a ComfyUI path. Two of the three reproduce, not three.)
-
-    Both halves of the override are set, deliberately:
-
-    * `paths.set_comfy_dir` sets the explicit override, which
-      `get_comfy_dir()` consults *before* the environment, so nothing a
-      developer's `.env` says can win;
-    * `os.environ["COMFY_DIR"]` is set as well, because that is what a child
-      process inherits. `paths._load_dotenv` uses `setdefault`, so an
-      already-set variable is not overwritten -- but relying on import order
-      would be a race with the child's own startup.
-
-    Returns the directory, so a test that needs to write a fixture *into* it
-    (a checkpoint, say) has somewhere to put it that is not the developer's.
+    Returns the directory, so a test that needs a fixture inside it (a checkpoint, say) has somewhere that is not the developer's.
     """
     root = Path(tempfile.mkdtemp(prefix=prefix))
     for name in _COMFY_MODEL_DIRS:
@@ -315,11 +289,6 @@ def use_temporary_comfy_dir(prefix: str = "backend-comfy-") -> Path:
         (root / name).mkdir(parents=True, exist_ok=True)
 
     os.environ["COMFY_DIR"] = str(root)
-    try:
-        import paths  # noqa: PLC0415 -- explicit repo bridge, as path_tiers does
-    except ImportError:  # pragma: no cover -- only if the repo is not importable
-        return root
-    paths.set_comfy_dir(root)
     return root
 
 
@@ -607,7 +576,7 @@ def build_services(
         database = SqliteDatabase(project_root / "test-settings.db")
         database.initialize()
         settings_store = SqliteSettingsStore(database, project_root)
-    layout = WorkspaceLayout(
+    layout = WorkspacePaths(
         project_root, runs_dir=runs_dir, settings_kv=settings_store.get
     )
     image_libraries = FsImageLibraries(layout)

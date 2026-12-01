@@ -59,38 +59,12 @@ HERMETICITY_SENTINEL = "/nonexistent/hermeticity-probe/comfy"
 def hermeticity_selfcheck(scratch_root: str) -> list[str]:
     """Run two files under ComfyUI settings a fresh clone cannot have.
 
-    Round-4 R4-03, second item: "run_all.py already scrubs the environment
-    per file; add a final self-check that runs two representative files
-    with no COMFY_DIR anywhere and fails the run if either errors."
+    A suite must not depend on the machine it runs on, so each probe file runs twice: with no ``COMFY_DIR`` at all, and with one that points at
+    a path that does not exist. The second makes the import-time fixture of ``support.py`` observable: with it the variable names the
+    throwaway ComfyUI and resolves; a file that missed it would raise "Cannot find ComfyUI directory", which is what the fixture prevents.
+    ``scripts/check_bare_checkout.sh`` is the thorough version (a ``git archive`` of HEAD); this one is cheap enough for every gate run.
 
-    Two variants are run, and the second is the one that actually bites.
-
-    **`COMFY_DIR` removed** is the review's wording and the weaker of the
-    two. `.env` is resolved relative to `paths.py`, not to the working
-    directory (`paths.py:32`), so on a checkout that has one the file still
-    finds a valid ComfyUI whether or not the import-time fixture ran.
-    Changing cwd cannot hide `.env`, and moving a developer's `.env` out of
-    the tree mid-run is not a thing a test should do to their checkout.
-
-    **`COMFY_DIR` pointing at a path that does not exist** makes the fixture
-    observable. Without it a file gets the temp ComfyUI that
-    `support.use_temporary_comfy_dir()` installs at import, and with it the
-    path resolves to a real directory; a file that somehow missed the
-    fixture would fall through to `get_comfy_dir()` and raise, which is
-    precisely the failure the fixture exists to prevent. Both halves of
-    that are measured, not assumed:
-
-        no fixture   -> RuntimeError: Cannot find ComfyUI directory
-        with fixture -> /tmp/backend-suite-comfy-XXXX, exists: True
-
-    So the second variant fails where the first cannot, and costs one extra
-    subprocess per file. `scripts/check_bare_checkout.sh` is the version
-    that gets it right outright, by running a `git archive` of HEAD with no
-    `.env` in it at all; that is the thorough check, and it is too slow for
-    every gate run, which is what this one is for.
-
-    Returns a list of failure descriptions -- empty means it passed. It
-    raises nothing: a self-check that crashes the run tells you less than
+    Returns a list of failure descriptions -- empty means it passed. It raises nothing: a self-check that crashes the run tells you less than
     one that reports why it could not run.
     """
     failures: list[str] = []

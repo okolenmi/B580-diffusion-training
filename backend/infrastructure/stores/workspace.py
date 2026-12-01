@@ -1,74 +1,42 @@
-"""WorkspaceLayout -- repo conventions (dirs, venv, run artifacts).
+"""WorkspacePaths -- where things are: the one place that answers it.
 
-Path *policy* lives in ``path_tiers``; this class binds it to the
-process's project root and adds the run-artifact conventions.
+The server, the launch path, the asset and dataset stores and the settings page all ask this class, so they cannot disagree about the same
+machine. It reads three inputs and never writes any: ``env`` (the process environment, with ``.env`` already filled in at start-up, see
+``environment/env_file.py``), ``settings_kv`` (the settings store's raw getter, read fresh on every access so a change shows at once; without it,
+as in tests, only environment and defaults resolve) and the process's working directory.
 
-Bridging note (deliberate, not laziness): production paths are
-delegated to the repo's ``paths`` module, so the server and the
-tools that read its folders cannot drift. Importing ``paths`` performs its
-documented .env fill-on-import (the same thing ``run_server_linux.sh``
-does for the shell); this happens once at composition time, never as
-an accidental import side effect of a backend module.
+Tier order, deliberate:
 
-``settings_kv=`` is the settings store's raw getter: with it, the
-DB-tier overrides join path resolution (getters read it fresh on
-every access, so a settings change is visible immediately, with no
-cache to invalidate). Without it (tests), only env + defaults
-resolve.
+* ``comfy_dir`` / ``venv_python``: environment and workspace conventions first, the stored setting last -- a freshly edited ``.env`` must win
+  over a value somebody chose in the UI months ago.
+* ``checkpoints_dir`` / ``loras_dir``: the stored setting first -- it exists to point somewhere other than the detected layout.
+* ``models_dir``: one key for the whole model tree, consulted only when neither specific setting is set. It is the knob for "this app does not
+  live inside a ComfyUI checkout"; ComfyUI's layout is the default, not an assumption baked in.
 
-``runs_dir=`` overrides the artifact root for tests: paths are then
-computed locally (same convention: ``run_<id>/log.txt`` +
-``log.progress.jsonl``) without touching the real ``runs/`` folder or
-importing the repo module.
+``comfy_dir`` is the only resolver that can fail (``RuntimeError`` when nothing identifies a ComfyUI install). The model directories derive from
+it and raise the same way rather than invent ``<project>/checkpoints``: a directory nobody chose reads as configured when nothing is. Callers
+that merely benefit from a ComfyUI checkout use ``comfy_dir_or_none``.
 
-``dirs=`` is the answer to "where does model data live, if not in the
-place ComfyUI keeps it" -- see :class:`WorkspaceDirs`. It is the
-supported seam for pointing the whole app somewhere else, and every
-field is optional, so a caller that names one directory does not have
-to name the rest.
+``runs_dir=`` moves the run artifacts (tests). ``dirs=`` pins directories in code, see :class:`WorkspaceDirs`.
 """
 
 from __future__ import annotations
 
+import os
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Callable
-
-from . import path_tiers
 
 GetSetting = Callable[[str, str], str]
 
 
 @dataclass(frozen=True, slots=True)
 class WorkspaceDirs:
-    """Every directory model data is read from or written to.
+    """Directories pinned in code, each ``None`` meaning "resolve as usual".
 
-    **Why this exists.** This app reads and writes inside another
-    project's directory layout -- ComfyUI's ``models/checkpoints``,
-    ``models/loras``, and the repository's ``datasets/``. That is a real
-    and currently-correct dependency, but it is not a universal one:
-    anything that is not ComfyUI (a different model manager, a mounted
-    volume, a container with its own layout) needs those directories
-    pointed somewhere else, and until now the only way to do that was to
-    know three independent settings keys *and* the relationship between
-    them. That knowledge was then duplicated in every test that needed a
-    temporary layout.
-
-    So: one object, passed to one constructor, naming every directory.
-    Each field left ``None`` resolves as usual, which means
-      * ComfyUI's layout stays the default and nothing about normal
-        operation changes;
-      * a caller can override exactly one directory without restating
-        the others;
-      * a caller that needs the whole layout redirected says so in one
-        call instead of three string keys.
-
-    ``comfy`` is here too, because it is the trainer's working directory
-    and is coupled to the rest in exactly the same way.
-
-    Not in this class: ``runs``. Run artifacts are ours alone rather than
-    borrowed from another project, and ``runs_dir=`` already overrides
-    them.
+    This app reads and writes inside another project's layout (ComfyUI's ``models/``) and the repository's ``datasets/``. Anything that is not
+    that layout (a mounted volume, a container) names the directories here in one call instead of knowing three setting keys and how they
+    relate. ``comfy`` is the trainer's working directory and is coupled to the rest the same way. Run artifacts are ours alone: ``runs_dir=``.
     """
 
     comfy: Path | None = None
@@ -77,7 +45,7 @@ class WorkspaceDirs:
     datasets: Path | None = None
 
 
-class WorkspaceLayout:
+class WorkspacePaths:
     def __init__(
         self,
         project_root: Path,
@@ -85,47 +53,56 @@ class WorkspaceLayout:
         runs_dir: Path | None = None,
         settings_kv: GetSetting | None = None,
         dirs: WorkspaceDirs | None = None,
+        env: Mapping[str, str] | None = None,
+        cwd: Path | None = None,
     ) -> None:
         self._root = project_root
         self._runs_dir = runs_dir
         self._settings_kv = settings_kv
         self._dirs = dirs or WorkspaceDirs()
+        self._env = os.environ if env is None else env  # the live process environment unless a caller gives its own
+        self._cwd = cwd
 
-    # -- settings tier -------------------------------------------------
+    def _setting(self, key: str) -> str:
+        return "" if self._settings_kv is None else self._settings_kv(key, "")
 
-    def _setting(self, key: str, default: str = "") -> str:
-        if self._settings_kv is None:
-            return default
-        return self._settings_kv(key, default)
-
-    # -- dirs ----------------------------------------------------------
+    def _stored_dir(self, key: str) -> Path | None:
+        value = self._setting(key)
+        return Path(value) if value and Path(value).is_dir() else None
 
     @property
     def project_root(self) -> Path:
         return self._root
 
+    # -- ComfyUI and the interpreter -------------------------------------
+
     @property
     def comfy_dir(self) -> Path:
-        """Working directory for the trainer (cwd of the subprocess).
-
-        May raise ``RuntimeError`` when no ComfyUI install can be
-        identified and no setting overrides one -- reported as
-        ``null`` by the settings endpoint rather than hidden.
-        """
+        """The trainer's working directory. Raises ``RuntimeError`` when no install can be identified (the settings page reports that as null)."""
         if self._dirs.comfy is not None:
             return self._dirs.comfy
-        return path_tiers.comfy_dir(self._root, self._setting)
+        try:
+            return self._detected_comfy()
+        except RuntimeError:
+            stored = self._stored_dir("comfy_dir")
+            if stored is None:
+                raise
+            return stored
+
+    def _detected_comfy(self) -> Path:
+        configured = self._env.get("COMFY_DIR")
+        if configured and Path(configured).resolve().exists():
+            return Path(configured).resolve()
+        cwd = Path.cwd() if self._cwd is None else self._cwd
+        if (cwd / "comfy").exists():
+            return cwd.resolve()
+        beside = self._root.parent / "ComfyUI"  # the original layout: ComfyUI and this project side by side
+        if beside.exists():
+            return beside.resolve()
+        raise RuntimeError("Cannot find ComfyUI directory. Set COMFY_DIR (environment or .env), choose it in Settings, or run from the ComfyUI directory.")
 
     @property
     def comfy_dir_or_none(self) -> Path | None:
-        """The ComfyUI directory, or None when nothing identifies one.
-
-        Consumers that merely benefit from a ComfyUI checkout -- passing
-        its path to a child as an optional tokenizer fallback, say -- must
-        not fail an otherwise valid run when none is configured. They ask
-        here; code that genuinely needs the directory keeps asking
-        :attr:`comfy_dir` and gets the loud error.
-        """
         try:
             return self.comfy_dir
         except RuntimeError:
@@ -133,44 +110,60 @@ class WorkspaceLayout:
 
     @property
     def venv_python(self) -> str:
-        return path_tiers.venv_python(self._root, self._setting)
+        # A *configured* interpreter is used as-is, never silently substituted: a stale value fails loudly at spawn instead of the trainer
+        # quietly running under another Python than asked. Convention only fills in when nothing was chosen.
+        configured = self._env.get("VENV_PYTHON", "") or self._setting("venv_python")
+        if configured:
+            return configured
+        relative = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        for folder in (self._root / "venv", self._root.parent / "venv"):
+            if (folder / relative).exists():
+                return str(folder / relative)
+        return "python"
+
+    # -- model and data directories --------------------------------------
+
+    @property
+    def models_dir(self) -> Path | None:
+        """The stored "model files live over here" root, or None (the caller decides what unset means)."""
+        return self._stored_dir("models_dir")
 
     @property
     def checkpoints_dir(self) -> Path:
-        if self._dirs.checkpoints is not None:
-            return self._dirs.checkpoints
-        return path_tiers.checkpoints_dir(self._root, self._setting)
+        return self._model_dir("checkpoints", self._dirs.checkpoints)
 
     @property
     def loras_dir(self) -> Path:
-        if self._dirs.loras is not None:
-            return self._dirs.loras
-        return path_tiers.loras_dir(self._root, self._setting)
+        return self._model_dir("loras", self._dirs.loras)
+
+    def _model_dir(self, name: str, pinned: Path | None) -> Path:
+        if pinned is not None:
+            return pinned
+        stored = self._stored_dir(f"{name}_dir")
+        if stored is not None:
+            return stored
+        models = self.models_dir
+        return (models if models is not None else self.comfy_dir / "models") / name
 
     @property
     def datasets_dir(self) -> Path:
-        if self._dirs.datasets is not None:
-            return self._dirs.datasets
-        return path_tiers.datasets_dir(self._root)
+        return self._dirs.datasets if self._dirs.datasets is not None else self._root / "datasets"
 
     @property
     def artifacts_dir(self) -> Path:
-        return path_tiers.artifacts_dir(self._root)
+        """The pictures nodes leave for pages."""
+        return self._root / "artifacts"
 
-    # -- run artifacts -------------------------------------------------
+    # -- run artifacts ---------------------------------------------------
 
     @property
     def runs_dir(self) -> Path:
-        if self._runs_dir is not None:
-            return self._runs_dir
-        return path_tiers.import_paths(self._root).get_runs_dir()
+        return self._runs_dir if self._runs_dir is not None else self._root / "runs"
 
     def run_dir(self, run_id: int) -> Path:
         return self.runs_dir / f"run_{run_id}"
 
     def log_path(self, run_id: int) -> Path:
-        if self._runs_dir is None:
-            return path_tiers.import_paths(self._root).get_log_path(run_id)  # mkdirs itself
         path = self.run_dir(run_id) / "log.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
         return path

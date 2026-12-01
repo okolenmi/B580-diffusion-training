@@ -20,9 +20,10 @@ from pathlib import Path
 from .bootstrap import build_container
 from .infrastructure.environment.console_reveal import ConsoleReveal
 from .infrastructure.environment.console_reveal import install as install_console_reveal
+from .infrastructure.environment.env_file import fill_environment
 from .infrastructure.journal_log_handler import install as install_journal_handler
 from .infrastructure.graph_run.planned_runs_pump import PlannedRunsPump
-from .config import Settings
+from .config import PROJECT_ROOT, Settings
 from .presentation.app import create_app
 from .python_floor import require_python
 
@@ -71,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
 
     set_perf_env()
 
+    # Before anything reads the environment: what the real environment leaves unset comes from the project's .env.
+    fill_environment(PROJECT_ROOT / ".env", os.environ)
     settings = Settings.load(os.environ)
     overrides = {}
     if args.host is not None:

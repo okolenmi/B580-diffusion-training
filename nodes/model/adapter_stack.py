@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 from families.api.parts import AdapterMerge, DenoiserPart
-from graph import Node, Port
+from graph import Inputs, Node, Port
 
 
 def parse_stack(text: str) -> list[tuple[str, float]]:

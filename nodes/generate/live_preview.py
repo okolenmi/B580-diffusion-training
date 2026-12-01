@@ -9,7 +9,6 @@ from typing import Any
 import torch
 
 from engine.devices import Accelerator
-from engine.generate.artifacts import ArtifactFolder
 from engine.generate.preview import LatentRGB, LivePreview, PreviewDecoder, PreviewUnavailable, VAEPreview
 from families.api.parts import VAEPart
 from graph import Addon, Group, Inputs, Port

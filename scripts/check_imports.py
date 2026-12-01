@@ -168,7 +168,7 @@ def check_backend_file(path: Path) -> list[str]:
         return []  # a root module: only its own importers are constrained
     allowed = BACKEND_LAYERS[layer]
     problems: list[str] = []
-    for lineno, relative, parts in imports_of(path):
+    for lineno, _relative, parts in imports_of(path):
         if parts and parts[0] == "..":
             problems.append(f"{rel}:{lineno}: relative import leaves its package; import the other package by its name")
         elif parts[0] == "backend":

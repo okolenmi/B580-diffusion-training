@@ -117,6 +117,8 @@ explanation is needed to understand the code, simplify the code. `scripts/check_
   `python run_tests.py trainer -- <name-part>` one. Run the group that matches what changed, not everything after a docs edit.
 - Every file's docstring says its purpose. A bug fix gets the test that fails without it. Remove tests that guard nothing.
 - Deterministic: seeded, no wall-clock assertions. Fixtures hold no weights; tiny random models are built in the test. Do not mock the layer under test.
+- `scripts/check_quality.py` holds ruff (and mypy, when installed) for `backend`, `graph`, `nodes`, `engine`, `data` and `families` to `scripts/quality_baseline.json`:
+  a count may fall, never rise; re-record with `--update` only for a deliberate reason, named in the commit message.
 - Everything must run on CPU. A behaviour that needs the card goes into `TESTING.md` with how to check it, and is marked `untested` in `manual/`.
 
 ## Changing a public contract

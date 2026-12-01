@@ -26,7 +26,7 @@ import threading
 from pathlib import Path
 
 from ..domain.graph import GraphDefinition, NodeResult
-from ..domain.value_objects import ExecutionId, GraphStatus
+from ..domain.value_objects import ExecutionId
 from .memory_admission import LedgerSource
 from .ports.journal import Journal
 from .ports.graph_task_stream import EventKind

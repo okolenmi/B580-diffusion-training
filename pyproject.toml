@@ -66,6 +66,8 @@ ignore = [
 # route that does not read it yet still must accept it. Dropping the
 # parameters would make the next person re-add them.
 "backend/presentation/*" = ["ARG001"]
+# A package's __init__ re-exports its public names; unused-import is the point there.
+"**/__init__.py" = ["F401"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12

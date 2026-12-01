@@ -3,7 +3,8 @@
 
    A chart can show the last 50 / 100 / 250 / 1000 / all records, freeze the picture while a run keeps going, and drag a slider back
    through history. The model is independent of any chart: it works over `xs`, the ascending x value of every record the stream holds,
-   and answers with the x-range to show.
+   and answers with the x-range to show. `xs` only needs `length` and `at(i)`, so a page that keeps its records elsewhere can pass a
+   view of them instead of copying them on every report.
 
    State:
      count        records shown: a number, or "all" (no window, no panning)
@@ -43,13 +44,13 @@ export class ViewWindow {
     let range;
     if (this.live) {
       range = (!total || this.count === "all") ? null
-        : { min: xs[total - n], max: xs[total - 1] };
+        : { min: xs.at(total - n), max: xs.at(total - 1) };
       this.startIdx = Math.max(0, total - n);
     } else {
       range = this.lockedRange;
     }
     const maxIdx = Math.max(0, total - n);
-    const latest = total ? xs[total - 1] : null;
+    const latest = total ? xs.at(total - 1) : null;
     return {
       range,
       n,
@@ -57,7 +58,7 @@ export class ViewWindow {
       startIdx: Math.min(this.startIdx, maxIdx),
       sliderDisabled: this.count === "all",
       frozen: !this.live,
-      first: total ? (range ? range.min : xs[0]) : null,
+      first: total ? (range ? range.min : xs.at(0)) : null,
       last: total ? (range ? range.max : latest) : null,
       latest,
     };
@@ -67,7 +68,7 @@ export class ViewWindow {
   toggleFreeze(xs) {
     if (this.live) {
       this.live = false;
-      this.relockAt(xs, xs.length ? xs[xs.length - 1] : null);
+      this.relockAt(xs, xs.length ? xs.at(xs.length - 1) : null);
     } else {
       this.live = true;
       this.lockedRange = null;
@@ -82,15 +83,15 @@ export class ViewWindow {
       return;
     }
     let endIdx = xs.length - 1;
-    while (endIdx > 0 && xs[endIdx] > endX) endIdx--;
+    while (endIdx > 0 && xs.at(endIdx) > endX) endIdx--;
     if (this.count === "all") {
       this.startIdx = 0;
-      this.lockedRange = { min: xs[0], max: xs[endIdx] };
+      this.lockedRange = { min: xs.at(0), max: xs.at(endIdx) };
       return;
     }
     const startIdx = Math.max(0, endIdx - this.count + 1);
     this.startIdx = startIdx;
-    this.lockedRange = { min: xs[startIdx], max: xs[endIdx] };
+    this.lockedRange = { min: xs.at(startIdx), max: xs.at(endIdx) };
   }
 
   /** Resizing a held window keeps its END anchored, so widening 50 -> 100
@@ -116,7 +117,7 @@ export class ViewWindow {
       this.lockedRange = null;
     } else {
       this.live = false;
-      this.relockAt(xs, xs[Math.min(at + n - 1, xs.length - 1)]);
+      this.relockAt(xs, xs.at(Math.min(at + n - 1, xs.length - 1)));
     }
   }
 

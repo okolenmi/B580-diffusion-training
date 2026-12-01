@@ -98,3 +98,14 @@ test("after a clear a stream has no series at all (what the chart must redraw as
   assert.equal(seriesFor(mod, s).length, 0, "premise of the stale-chart fix");
   assert.equal(chartRows(s, mod, []).length, 0);
 });
+
+test("the window reads any object with length and at(i), so a page can pass its own records without copying", () => {
+  const points = Array.from({ length: 300 }, (_, i) => ({ step: i * 10 }));
+  const steps = { length: points.length, at: (i) => points[i].step };
+  const v = new ViewWindow();
+  v.setCount(100, steps);
+  assert.deepEqual(v.apply(steps).range, { min: 2000, max: 2990 });
+  v.toggleFreeze(steps);
+  v.pan(50, steps);
+  assert.deepEqual(v.apply(steps).range, { min: 500, max: 1490 });
+});

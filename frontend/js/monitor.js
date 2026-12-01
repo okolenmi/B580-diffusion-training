@@ -15,6 +15,7 @@
    --------------------------------------------------------------------------- */
 
 import { fmt, fmtDuration, fmtMB, toCsv } from "./lib/monitor_format.js";
+import { ViewWindow } from "./board/view.js";
 import { LossChart } from "./lib/loss_chart.js";
 import { nonfiniteText, setValue } from "./lib/value.js";
 import { el } from "./lib/dom.js";
@@ -78,14 +79,8 @@ class MonitorDashboard {
     this.rawHistory = [];     // every step report this session saw -- the CSV export
     this.budget = null;       // vram_budget_mb, once a report states one
     this.bucketLast = {};     // loss_t_* -> {v, step}: latest measured per range
-    // One view window shared by all three charts (all plot against
-    // step): count = records shown, live = window follows newest,
-    // startIdx = slider position, lockedRange = window captured when
-    // follow stopped, dragging/frozenMax = pointer holds on the thumb.
-    this.view = {
-      count: "all", live: true, startIdx: 0, lockedRange: null,
-      dragging: false, frozenMax: null,
-    };
+    // One window shared by all three charts (all plot against step).
+    this.view = new ViewWindow();
     this.countDefs = [
       [els.count50, 50], [els.count100, 100], [els.count250, 250],
       [els.count1000, 1000], [els.countAll, "all"],
@@ -157,9 +152,7 @@ class MonitorDashboard {
       this.rawHistory = [];
       this.budget = null;
       this.bucketLast = {};
-      this.view.live = true;
-      this.view.lockedRange = null;
-      this.view.startIdx = 0;
+      this.view.restart();
       this.runEnded = null;
       this.stats = { best: null, bestStep: null, peakVram: null };
       this.resetReadouts();
@@ -457,130 +450,55 @@ class MonitorDashboard {
 
   /* ---- graph view: one window shared by all three charts ---- */
 
-  /* Recompute the window and push it to every chart, the slider and
-     the readout. Live + "all" = no window; live + count = last N;
-     frozen/panned = the locked range captured when follow stopped, so
-     incoming reports can never move a held view. */
-  applyView() {
-    const e = this.els, pts = this.chart.points;
-    const n = this.view.count === "all" ? pts.length : Math.min(this.view.count, pts.length);
-    let range;
-    if (this.view.live) {
-      range = (!pts.length || this.view.count === "all")
-        ? null
-        : { min: pts[pts.length - n].step, max: pts[pts.length - 1].step };
-      this.view.startIdx = Math.max(0, pts.length - n);
-    } else {
-      range = this.view.lockedRange;
-    }
-    this.chart.setViewRange(range);
-    this.vramChart.setViewRange(range);
-    if (this.timingChart) this.timingChart.setViewRange(range);
+  /* The window reads steps off the chart's points in place: it needs no copy of up to 100k records per report. */
+  steps() {
+    const points = this.chart.points;
+    return { length: points.length, at: (i) => points[i].step };
+  }
 
-    const maxIdx = Math.max(0, pts.length - n);
+  /* Push the window to every chart, the slider and the readout. */
+  applyView() {
+    const e = this.els, v = this.view.apply(this.steps());
+    this.chart.setViewRange(v.range);
+    this.vramChart.setViewRange(v.range);
+    if (this.timingChart) this.timingChart.setViewRange(v.range);
+
     // While the pointer holds the thumb, leave the slider alone:
     // rewriting max/value under the finger fights the browser's drag
     // tracking and teleports the thumb. Resync on release.
     if (!this.view.dragging) {
-      e.slider.max = String(maxIdx);
-      e.slider.disabled = this.view.count === "all";
-      e.slider.value = String(Math.min(this.view.startIdx, maxIdx));
+      e.slider.max = String(v.maxIdx);
+      e.slider.disabled = v.sliderDisabled;
+      e.slider.value = String(v.startIdx);
     }
-
-    if (!pts.length) {
-      e.windowReadout.textContent = "steps \u2014";
-    } else {
-      const latest = pts[pts.length - 1].step;
-      const a = range ? range.min : pts[0].step;
-      const b = range ? range.max : latest;
-      // "/ latest" only when the window ends short of the newest
-      // record, so a held view visibly reports newer data exists.
-      e.windowReadout.textContent = `steps ${a}\u2013${b}` + (b < latest ? ` / ${latest}` : "");
-    }
-    const frozen = !this.view.live;
-    e.freeze.textContent = frozen ? "Resume" : "Freeze";
-    e.freeze.classList.toggle("mon-freeze-on", frozen);
+    // "/ latest" only when the window ends short of the newest
+    // record, so a held view visibly reports newer data exists.
+    e.windowReadout.textContent = v.latest === null ? "steps \u2014"
+      : `steps ${v.first}\u2013${v.last}` + (v.last < v.latest ? ` / ${v.latest}` : "");
+    e.freeze.textContent = v.frozen ? "Resume" : "Freeze";
+    e.freeze.classList.toggle("mon-freeze-on", v.frozen);
   }
 
   /* Pointer holds the slider thumb: while held, applyView stops
      rewriting the slider geometry. On release, applyView resyncs. */
   setDragging(on) {
-    on = !!on;
-    if (this.view.dragging === on) return;
-    this.view.dragging = on;
-    if (on) {
-      this.view.frozenMax = this.els.slider.max;
-    } else {
-      this.view.frozenMax = null;
-      this.applyView();
-    }
+    this.view.setDragging(on, parseInt(this.els.slider.max, 10) || 0);
+    if (!on) this.applyView();
   }
 
-  /* Freeze/resume: lock the window exactly where it is, or release it
-     back to following the newest records. */
   toggleFreeze() {
-    if (this.view.live) {
-      this.view.live = false;
-      const pts = this.chart.points;
-      this.relockAt(pts.length ? pts[pts.length - 1].step : null);
-    } else {
-      this.view.live = true;
-      this.view.lockedRange = null;
-    }
+    this.view.toggleFreeze(this.steps());
     this.applyView();
   }
 
-  /* Lock the window so it ENDS at endStep: keeps the current count,
-     positions the slider index, stores the concrete step range that
-     follow will no longer touch. */
-  relockAt(endStep) {
-    const pts = this.chart.points;
-    if (!pts.length || endStep == null) {
-      this.view.lockedRange = null;
-      this.view.startIdx = 0;
-      return;
-    }
-    let endIdx = pts.length - 1;
-    while (endIdx > 0 && pts[endIdx].step > endStep) endIdx--;
-    if (this.view.count === "all") {
-      this.view.startIdx = 0;
-      this.view.lockedRange = { min: pts[0].step, max: pts[endIdx].step };
-      return;
-    }
-    const startIdx = Math.max(0, endIdx - this.view.count + 1);
-    this.view.startIdx = startIdx;
-    this.view.lockedRange = { min: pts[startIdx].step, max: pts[endIdx].step };
-  }
-
   setCount(v) {
-    this.view.count = v;
-    // Resizing a held window keeps its END anchored, so widening
-    // 50 -> 100 while frozen reveals earlier records instead of
-    // jumping past the freeze point.
-    if (!this.view.live && this.view.lockedRange) this.relockAt(this.view.lockedRange.max);
+    this.view.setCount(v, this.steps());
     for (const [node, val] of this.countDefs) node.classList.toggle("active", val === v);
     this.applyView();
   }
 
-  /* Slider: index into recorded records. Dragging to the far end
-     returns to live; anywhere else locks the window there. While held,
-     the far end is the frozen max the thumb was grabbed with. */
   pan(idx) {
-    const pts = this.chart.points;
-    if (this.view.count === "all" || !pts.length) return;
-    const n = Math.min(this.view.count, pts.length);
-    const maxIdx = Math.max(0, pts.length - n);
-    const frozen = this.view.dragging && this.view.frozenMax != null
-      ? Math.min(parseInt(this.view.frozenMax, 10) || 0, maxIdx)
-      : maxIdx;
-    idx = Math.max(0, Math.min(idx, maxIdx));
-    if (idx >= frozen) {
-      this.view.live = true;
-      this.view.lockedRange = null;
-    } else {
-      this.view.live = false;
-      this.relockAt(pts[Math.min(idx + n - 1, pts.length - 1)].step);
-    }
+    this.view.pan(idx, this.steps());
     this.applyView();
   }
 }

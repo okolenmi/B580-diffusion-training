@@ -1,7 +1,7 @@
 # Frontend
 
 Plain JS modules and CSS served by the backend, no build step (`frontend/`); checked with `node --test` and `python -m tests.browser`
-(`check_pages`, `check_editor`, `check_apps`) against the real backend.
+(`check_pages`, `check_editor`, `check_apps`, `check_monitor`) against the real backend.
 
 ## Pages
 
@@ -10,6 +10,7 @@ Plain JS modules and CSS served by the backend, no build step (`frontend/`); che
 | `/graph` | the editor, with views and a monitor, the run mode switch and the instance view |
 | `/apps` | the Apps page (`apps-page.md`) |
 | `/datasets` | image libraries |
+| `/monitor/<id>` | the standalone training monitor (`monitor.html`, `js/monitor.js`): charts of one run's step reports; its last-N / freeze / slider window is the same `board/view.js` model the board charts use |
 | `/` (start) | server, card, PyTorch and node-library status; a getting-started list; latest runs; card memory |
 | settings | sections: folders, Python environment (with a live check and prompt-file downloads), interface, housekeeping, server |
 | setup | locks the rest of the app until finished; reopens when the chosen environment is gone |

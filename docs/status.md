@@ -18,7 +18,7 @@ Hardware results are not guessed here: `TESTING.md` (root) lists what still has 
 | Nodes: Load Model (a dtype for the file and one per part it holds), Inject/Load/Save/Merge Adapter, Adapter EMA, Conditioner, Blend Conditioning, optimizers, schedules, Resume, triggers, constants | built |
 | Addons on the trainer and noiser: anchor, cleaner, self-perceptual loss, aligned start, trend weighting, gradient policy, region ladder, batch ramp | built, CPU-tested |
 | Backend: graphs in a child process, memory admission, parallel runs, run history, the server journal, image libraries, settings, installer (`internals/backend.md`) | built; the backend suite needs Python 3.14 |
-| Frontend: `/graph` editor, `/apps`, `/datasets`, start page, settings, setup, help (`internals/frontend.md`) | built; browser-checked against the real backend (`python -m tests.browser`: `check_pages`, `check_editor`, `check_apps`) |
+| Frontend: `/graph` editor, `/apps`, `/datasets`, start page, settings, setup, help, `/monitor` (`internals/frontend.md`) | built; browser-checked against the real backend (`python -m tests.browser`: `check_pages`, `check_editor`, `check_apps`, `check_monitor`, which feeds the page a fake stream) |
 | Labs: `perf` (profile, matrix, micro-benchmarks, hardware bundle), `accept` (automatic verdicts for hardware runs), `lab` (train variants, render, measure) | built, CPU-tested |
 | Apps (`/apps`, `contracts/apps.md`): a versioned page of cards over a graph the app owns, with a card editor, action, status, history and queue cards (`internals/apps-page.md`) | built, CPU-tested (`test_apps.py`), browser-checked on tiny CPU stand-ins (`check_apps`, `check_board`, `check_runs`, `check_generation`); a real SDXL training through the page is `TESTING.md` Critical C.2 |
 | Command line: `python -m run sdxl-lora` and `anima-lora` | built |
@@ -33,7 +33,6 @@ Hardware results are not guessed here: `TESTING.md` (root) lists what still has 
 - Event-trigger buttons in views (they need a control channel).
 - Block swap (denoiser blocks held on the host; Anima may need it, SDXL does not): no setting, no family block layout, no engine code (`internals/memory.md`, "Open").
 - Keeping the text encoders and the VAE between runs: only the denoiser stays (`internals/standby-worker.md`, "Not kept").
-- The standalone `/monitor` page (`frontend/js/monitor.js`) still carries its own copy of the chart window logic that `frontend/js/board/view.js` holds as a pure model; the page should use the model.
 - One `WorkspacePaths` value object in place of `paths.py`, `path_tiers.py`, `workspace.py` and `config.py` answering "where is X": needs a test comparing old and new results over the same `.env` files first.
 - `lab/`, `perf/`, `accept/` and `scripts/` are outside the ruff/mypy baseline (`scripts/check_quality.py`).
 - Weights shared between processes: measured not possible with plain torch (`internals/parallel-runs.md`); every run holds its own copy.

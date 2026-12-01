@@ -1,13 +1,9 @@
 /* ---------------------------------------------------------------------------
    board/view.js -- the window a chart shows over a long run, as a pure model.
 
-   The old Monitor page let you look at "the last 50 / 100 / 250 / 1000 /
-   all" records, freeze the picture while a run kept going, and drag a slider
-   back through history. The board's chart block lost all of that; this is the
-   same logic, ported from monitor.js (applyView / toggleFreeze / relockAt /
-   setCount / pan) and made independent of any chart: it works over `xs`, the
-   ascending x value of every record the stream holds, and answers with the
-   x-range to show.
+   A chart can show the last 50 / 100 / 250 / 1000 / all records, freeze the picture while a run keeps going, and drag a slider back
+   through history. The model is independent of any chart: it works over `xs`, the ascending x value of every record the stream holds,
+   and answers with the x-range to show.
 
    State:
      count        records shown: a number, or "all" (no window, no panning)

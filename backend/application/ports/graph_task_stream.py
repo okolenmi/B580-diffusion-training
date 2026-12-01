@@ -5,7 +5,7 @@ supervisor needs to know that a ``node`` record means "a node finished"
 and an ``outcome`` record means "the run ended and here is how", and it
 must be able to say so without importing a file reader.
 
-`infrastructure/graph_event_stream.py` implements this over an append-only
+`infrastructure/graph_run/graph_event_stream.py` implements this over an append-only
 JSONL file and is what the composition root hands in. Anything else that
 can carry the same records -- a socket, a pipe, a database table -- is a
 different implementation of this and nothing above it would change.

@@ -14,7 +14,7 @@ from backend.domain.value_objects import GraphStatus
 from backend.infrastructure.graph.runtime import ContractGraphRuntime
 from backend.infrastructure.persistence.graph_execution_repository import SqliteGraphExecutionRepository
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
-from backend.infrastructure.planned_runs_pump import PlannedRunsPump
+from backend.infrastructure.graph_run.planned_runs_pump import PlannedRunsPump
 from backend.tests.support import build_services, check, finish, fixture_tree_registry, gdef, gnode, wait_until
 
 BUDGET = {"vram_max_mb": 4096.0, "strict": False}  # two fit beside each other on the 11,192 MB test ledger, three do not

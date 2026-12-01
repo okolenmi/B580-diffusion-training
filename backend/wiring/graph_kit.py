@@ -15,18 +15,18 @@ from ..application.use_cases import (
     StartGraphExecution,
 )
 from ..config import GRAPH_EXECUTION_CHILD
-from ..infrastructure.host_memory import ProcHostMemory
+from ..infrastructure.environment.host_memory import ProcHostMemory
 from ..infrastructure.graph.contract_catalog import ContractNodeCatalog
 from ..infrastructure.graph.memory_fields import memory_fields_resolver
 from ..infrastructure.graph.runtime import ContractGraphRuntime
-from ..infrastructure.execution_metrics import FileExecutionMetrics
-from ..infrastructure.graph_event_stream import ExecutionEventTail
-from ..infrastructure.graph_task_gateway import (
+from ..infrastructure.graph_run.execution_metrics import FileExecutionMetrics
+from ..infrastructure.graph_run.graph_event_stream import ExecutionEventTail
+from ..infrastructure.graph_run.graph_task_gateway import (
     InProcessGraphTaskGateway,
     SubprocessGraphTaskGateway,
 )
 from ..application.ports.graph_task_gateway import GraphTaskGateway
-from ..infrastructure.memory_peak_store import SqlitePeakStore
+from ..infrastructure.stores.memory_peak_store import SqlitePeakStore
 from ..infrastructure.persistence.graph_library import SqliteGraphLibrary
 from ..infrastructure.persistence.app_library import SqliteAppLibrary
 
@@ -80,7 +80,7 @@ class GraphKit:
         scratch_dir = infra.database.path.parent / "graph_executions"
         scratch_dir.mkdir(parents=True, exist_ok=True)
         # The run happens somewhere other than here. Both gateways run the *same* producer
-        # (graph_task_worker.run_execution) and both report through the same event file, so choosing between them is
+        # (graph_worker.execution.run_execution) and both report through the same event file, so choosing between them is
         # a choice of where the interpreter state lives and nothing else. The child gets no registry -- it discovers
         # its own, which costs a few seconds of node discovery once per run and buys an isolation boundary the
         # server's already-warm registry cannot cross.

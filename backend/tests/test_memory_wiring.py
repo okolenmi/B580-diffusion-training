@@ -70,16 +70,16 @@ from backend.domain.value_objects import ExecutionId
 from backend.infrastructure.graph import tree
 from backend.infrastructure.graph.memory_fields import memory_fields_resolver
 from backend.infrastructure.graph.runtime import ContractGraphRuntime
-from backend.infrastructure.graph_event_stream import (
+from backend.infrastructure.graph_run.graph_event_stream import (
     ExecutionEventTail,
     ExecutionEventWriter,
 )
-from backend.infrastructure.memory_peak_store import SqlitePeakStore
+from backend.infrastructure.stores.memory_peak_store import SqlitePeakStore
 from backend.infrastructure.persistence.graph_execution_repository import (
     SqliteGraphExecutionRepository,
 )
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
-from backend.infrastructure.workspace import WorkspaceLayout
+from backend.infrastructure.stores.workspace import WorkspaceLayout
 from backend.presentation.app import create_app
 from backend.tests.support import (
     fixture_tree_registry,
@@ -922,7 +922,7 @@ class _MemoryReportChild(GraphTaskGateway):
         "import sys\n"
         "sys.path.insert(0, {root!r})\n"
         "from pathlib import Path\n"
-        "from backend.infrastructure.graph_event_stream import ExecutionEventWriter\n"
+        "from backend.infrastructure.graph_run.graph_event_stream import ExecutionEventWriter\n"
         "w = ExecutionEventWriter(Path({event!r}))\n"
         "w.memory(reserved_mb=5000.0, allocated_mb=4000.0, peak_mb=6000.0, budget_mb=None)\n"
         "w.memory(reserved_mb=5000.0, allocated_mb=4500.0, peak_mb=7200.0, budget_mb=None)\n"
@@ -1278,8 +1278,8 @@ def test_a_launch_without_a_row_names_its_unknown_memory_numbers() -> None:
 
 def test_argv_carries_the_memory_numbers_to_the_child() -> None:
     print("-- argv: known numbers travel as pairs, unknown ones are omitted --")
-    from backend.infrastructure.graph_task_gateway import SubprocessGraphTaskGateway
-    from backend.infrastructure.graph_task_worker import _build_parser
+    from backend.infrastructure.graph_run.graph_task_gateway import SubprocessGraphTaskGateway
+    from backend.infrastructure.graph_worker.cli import build_parser
 
     def _pair(command: list[str], flag: str) -> str | None:
         return command[command.index(flag) + 1] if flag in command else None
@@ -1320,7 +1320,7 @@ def test_argv_carries_the_memory_numbers_to_the_child() -> None:
         f"unknown numbers are omitted, not sent as zero (got {command})",
     )
 
-    parsed = _build_parser().parse_args(
+    parsed = build_parser().parse_args(
         [
             "--execution", "7",
             "--graph", "g.json",
@@ -1334,7 +1334,7 @@ def test_argv_carries_the_memory_numbers_to_the_child() -> None:
         f"the worker's parser reads both flags back "
         f"(got {parsed.memory_budget_mb}, {parsed.memory_grant_mb})",
     )
-    plain = _build_parser().parse_args(
+    plain = build_parser().parse_args(
         ["--execution", "7", "--graph", "g.json", "--events", "e.jsonl"]
     )
     check(
@@ -1349,7 +1349,7 @@ def test_physical_check_refuses_shortfall_and_continues_on_unknown() -> None:
           "and continue --")
     import logging
 
-    from backend.infrastructure.graph_task_worker import (
+    from backend.infrastructure.graph_worker.memory_guard import (
         physical_check_or_refuse,
     )
     from backend.infrastructure.admission.graph_memory import GraphMemory
@@ -1373,7 +1373,7 @@ def test_physical_check_refuses_shortfall_and_continues_on_unknown() -> None:
             return self.free_mb
 
     worker_logger = logging.getLogger(
-        "backend.infrastructure.graph_task_worker"
+        "backend.infrastructure.graph_worker"
     )
     warnings: list[str] = []
 
@@ -1458,7 +1458,7 @@ def test_allocator_backstop_cases_and_their_warnings() -> None:
     print("-- backstop: the case is named, and the warning says why --")
     import logging
 
-    from backend.infrastructure.graph_task_worker import (
+    from backend.infrastructure.graph_worker.memory_guard import (
         BACKSTOP_ENFORCED,
         BACKSTOP_UNKNOWN_BUDGET,
         BACKSTOP_UNKNOWN_TOTAL,
@@ -1493,7 +1493,7 @@ def test_allocator_backstop_cases_and_their_warnings() -> None:
             return self.total_mb
 
     worker_logger = logging.getLogger(
-        "backend.infrastructure.graph_task_worker"
+        "backend.infrastructure.graph_worker"
     )
     warnings: list[str] = []
 
@@ -1591,7 +1591,7 @@ def test_memory_telemetry_writes_frames_on_a_schedule() -> None:
     import threading
     import time
 
-    from backend.infrastructure.graph_task_worker import MemoryTelemetry
+    from backend.infrastructure.graph_worker.telemetry import MemoryTelemetry
     from backend.infrastructure.admission.graph_memory import GraphMemory
 
     class _Device:
@@ -1732,7 +1732,7 @@ def test_bad_budget_numbers_never_reach_the_ledger() -> None:
 def test_auto_budget_adapts_to_the_free_memory_instead_of_refusing() -> None:
     print("-- adaptive run: 'auto' shrinks to what is free; a stated budget "
           "stays exact --")
-    from backend.infrastructure.graph_task_worker import (
+    from backend.infrastructure.graph_worker.memory_guard import (
         ADAPTIVE_FLOOR_MB,
         ADAPTIVE_MARGIN_MB,
         physical_check_or_refuse,
@@ -1822,15 +1822,15 @@ def test_adaptive_flag_travels_in_argv() -> None:
     from pathlib import Path
 
     from backend.application.ports.graph_task_gateway import GraphTaskLaunch
-    from backend.infrastructure.graph_task_worker import _build_parser
+    from backend.infrastructure.graph_worker.cli import build_parser
 
-    args = _build_parser().parse_args([
+    args = build_parser().parse_args([
         "--execution", "1", "--graph", "g.json", "--events", "e.jsonl",
         "--memory-adaptive", "--vram-min-mb", "4096",
     ])
     check(args.memory_adaptive is True and args.vram_min_mb == 4096.0,
           f"parsed (got {args.memory_adaptive}, {args.vram_min_mb})")
-    plain = _build_parser().parse_args(
+    plain = build_parser().parse_args(
         ["--execution", "1", "--graph", "g.json", "--events", "e.jsonl"])
     check(plain.memory_adaptive is False and plain.vram_min_mb == 0.0,
           "absent flags default to exact + no floor")

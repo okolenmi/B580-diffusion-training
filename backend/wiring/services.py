@@ -51,12 +51,12 @@ from ..application.use_cases import (
     PreviewGraphMemory,
     ValidateGraph,
 )
-from ..infrastructure.server_restart import ExecServerRestarter
-from ..infrastructure.file_artifact_store import FileArtifactStore
-from ..infrastructure.execution_logs import FileExecutionLogs
-from ..infrastructure.file_command_channel import FileCommandChannel
-from ..infrastructure.image_libraries import FsImageLibraries
-from ..infrastructure.file_asset_store import FileSystemAssetStore
+from ..infrastructure.environment.server_restart import ExecServerRestarter
+from ..infrastructure.stores.file_artifact_store import FileArtifactStore
+from ..infrastructure.graph_run.execution_logs import FileExecutionLogs
+from ..infrastructure.graph_run.file_command_channel import FileCommandChannel
+from ..infrastructure.stores.image_libraries import FsImageLibraries
+from ..infrastructure.stores.file_asset_store import FileSystemAssetStore
 from ..application.use_cases.image_libraries import (
     AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, LibraryReport, ListImageIds, ListImages, ListImports,
     ListLibraries, ReadImage, RemoveImages, StartImport,
@@ -65,9 +65,9 @@ from ..application.use_cases.node_shapes import GetNodeCatalog, ListImageLibrari
 from ..application.use_cases.list_devices import ListDevices
 from ..application.use_cases.starters import BuildStarter, ListStarters
 from ..infrastructure.graph.next_starters import NextStarters
-from ..infrastructure.hub_tokenizer_files import HubTokenizerFiles
-from ..infrastructure.local_venv_inspector import LocalVenvInspector
-from ..infrastructure.pip_installer import PipInstaller
+from ..infrastructure.environment.hub_tokenizer_files import HubTokenizerFiles
+from ..infrastructure.environment.local_venv_inspector import LocalVenvInspector
+from ..infrastructure.environment.pip_installer import PipInstaller
 
 from .graph_kit import GraphKit
 from .infrastructure import Infrastructure

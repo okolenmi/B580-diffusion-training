@@ -78,7 +78,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TARGETS = [
     "backend/domain/graph.py",
     "backend/domain/lifecycle.py",
-    "backend/infrastructure/graph_event_stream.py",
+    "backend/infrastructure/graph_run/graph_event_stream.py",
     "backend/json_safe.py",
 ]
 

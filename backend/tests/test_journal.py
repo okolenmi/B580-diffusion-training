@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.application.execution_recorder import ExecutionRecorder
-from backend.infrastructure.file_journal import FileJournal
+from backend.infrastructure.stores.file_journal import FileJournal
 from backend.infrastructure.journal_log_handler import JournalLogHandler
 from backend.presentation.app import create_app
 from backend.tests.support import asgi_request, build_services, check, finish

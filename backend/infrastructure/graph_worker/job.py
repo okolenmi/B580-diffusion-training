@@ -6,7 +6,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from ..application.ports.graph_task_gateway import GraphTaskLaunch
+from ...application.ports.graph_task_gateway import GraphTaskLaunch
 
 
 @dataclass(frozen=True)

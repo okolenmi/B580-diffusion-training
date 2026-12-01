@@ -3,7 +3,7 @@
 The dataset-task gateway is the template and this is deliberately the same
 shape: build a command, spawn it into its own session so one signal reaches
 the whole group, and answer liveness through the *shared* marker check in
-``infrastructure/process_identity.py`` rather than a fourth copy of it.
+``infrastructure/graph_run/process_identity.py`` rather than a fourth copy of it.
 
 What is different is stop. The dataset gateway kills outright because a
 task either finished ingesting or did not. A graph execution can be
@@ -24,14 +24,14 @@ import subprocess
 import threading
 from pathlib import Path
 
-from ..application.ports.graph_task_gateway import (
+from ...application.ports.graph_task_gateway import (
     GraphLaunchError,
     GraphTaskGateway,
     GraphTaskLaunch,
 )
 from .process_identity import cmdline_mentions, find_by_argv
 from .standby_pool import StandbyPool
-from .workspace import WorkspaceLayout
+from ..stores.workspace import WorkspaceLayout
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 #: be a module path rather than a flag, because a flag value could
 #: coincidentally appear in an unrelated process's argv while a module
 #: path of ours essentially cannot.
-CMDLINE_MARKER = "backend.infrastructure.graph_task_worker"
+CMDLINE_MARKER = "backend.infrastructure.graph_worker"
 
 
 class SubprocessGraphTaskGateway(GraphTaskGateway):
@@ -291,11 +291,11 @@ class InProcessGraphTaskGateway(GraphTaskGateway):
 
     def spawn(self, launch: GraphTaskLaunch) -> int:
         from backend.domain.graph import GraphDefinition
-        from .admission.graph_memory import GraphMemory
+        from ..admission.graph_memory import GraphMemory
 
         from .graph_event_stream import ExecutionEventWriter
         from graph import ActionDispatcher
-        from .graph_task_worker import _commands_for, _EventReporter, build_runtime, run_execution
+        from ..graph_worker.execution import EventReporter, build_runtime, commands_for, run_execution
 
         # A pid, because the port says so and because every caller above
         # (stop, reconcile, the API) speaks in pids. Negative and
@@ -324,7 +324,7 @@ class InProcessGraphTaskGateway(GraphTaskGateway):
                 # the worker, where "exit cleanly" means a process
                 # ending), and this path runs inside the admission
                 # process, where the ledger's own check just answered.
-                dispatcher = ActionDispatcher(_EventReporter(writer))
+                dispatcher = ActionDispatcher(EventReporter(writer))
                 make = self._runtime_factory or (
                     lambda w: build_runtime(
                         w, self._registry, memory=memory,
@@ -332,7 +332,7 @@ class InProcessGraphTaskGateway(GraphTaskGateway):
                         commands=dispatcher,
                     )
                 )
-                with _commands_for(launch.command_dir, dispatcher):
+                with commands_for(launch.command_dir, dispatcher):
                     run_execution(graph, writer, cancel, make(writer))
             except Exception as exc:  # noqa: BLE001 -- the watcher needs to hear
                 writer.outcome(error=f"{type(exc).__name__}: {exc}", results_count=0)

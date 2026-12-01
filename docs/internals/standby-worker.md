@@ -10,7 +10,7 @@ that long for the next run with the denoiser loaded, so the next image skips the
   makes the worker leave the card before that run starts.
 - **The worker exits by itself** when the time is up, on a stop, after an error, or when the run left nothing worth keeping. At server start,
   leftovers are asked to leave.
-- **A matching run** gets the worker through a folder protocol (`standby_channel.py`, `standby_pool.py`, `GraphWorker` in `graph_task_worker.py`)
+- **A matching run** gets the worker through a folder protocol (`graph_run/standby_channel.py`, `graph_run/standby_pool.py`, `GraphWorker` in `graph_worker/worker.py`)
   and a fresh runtime with its own settings. What the run did not use is dropped, not moved to the host (`engine/generate/warm.py`, `shelf.py`).
 - **The watcher** ends a run at the `released` record, not at the process's exit.
 

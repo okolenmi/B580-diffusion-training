@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from ..application.ports.venv_inspection import VenvDevice, VenvInventory, find_interpreter, VenvInspector
+from ...application.ports.venv_inspection import VenvDevice, VenvInventory, find_interpreter, VenvInspector
 
 _INVENTORY_CHILD = """
 import json, sys

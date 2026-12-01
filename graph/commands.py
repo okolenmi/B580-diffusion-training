@@ -1,6 +1,6 @@
 """Commands from outside a run: a page asks a node to do something while the graph is running.
 
-A command is ``{"id", "node", "action"}``. Whatever carries it to the run (the file inbox of ``backend/infrastructure/command_inbox``,
+A command is ``{"id", "node", "action"}``. Whatever carries it to the run (the file inbox of ``backend/infrastructure/graph_worker/command_inbox``,
 or a test) calls ``ActionDispatcher.dispatch`` from its own thread. The dispatcher builds the event from the node's declared
 ``ActionModule`` -- never from anything in the command -- and queues it on the run's hub, which delivers it at the next safe point on
 the run thread. Every command is answered with ``node:<uid>`` frames ``{"kind": "action", "id", "action", "status", "detail"}``:

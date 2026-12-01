@@ -45,12 +45,12 @@ from backend.application.ports.graph_task_gateway import (
 from backend.domain.graph import GraphDefinition, NodeSpec
 from graph.document import GraphDoc
 from backend.domain.value_objects import ExecutionId, GraphStatus
-from backend.infrastructure.graph_event_stream import (
+from backend.infrastructure.graph_run.graph_event_stream import (
     EventKind,
     ExecutionEventTail,
     ExecutionEventWriter,
 )
-from backend.infrastructure.graph_task_gateway import SubprocessGraphTaskGateway
+from backend.infrastructure.graph_run.graph_task_gateway import SubprocessGraphTaskGateway
 from backend.tests.support import (
     FakeClock,
     ThisInterpreterLayout,
@@ -455,7 +455,7 @@ def test_a_run_with_no_event_file_is_not_adopted() -> None:
 
 def test_an_in_process_run_is_never_adoptable() -> None:
     print("\n== adoption: a thread run cannot outlive the server, and says so ==")
-    from backend.infrastructure.graph_task_gateway import InProcessGraphTaskGateway
+    from backend.infrastructure.graph_run.graph_task_gateway import InProcessGraphTaskGateway
 
     check(InProcessGraphTaskGateway().find_running(ExecutionId(3)) is None,
           "the in-process gateway reports nothing to adopt, which is the "

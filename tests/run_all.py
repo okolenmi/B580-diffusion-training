@@ -36,7 +36,7 @@ class Outcome:
 
 
 class Timings:
-    """How long each script took last time; only used to start the slow ones first."""
+    """Each script's duration in the last run; it only decides which scripts start first."""
 
     def __init__(self, path: Path = HERE / ".timings.json") -> None:
         self.path = path

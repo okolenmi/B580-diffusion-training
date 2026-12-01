@@ -9,7 +9,7 @@ task writes progress straight into ``backend.db``, which WAL makes safe
 for a second writer. A graph execution cannot: its results are domain
 objects built by the runtime and its live monitor reports are in-memory
 per process, so neither survives being reconstructed from a row. Hence
-the event file (``infrastructure/graph_event_stream.py``) -- the child
+the event file (``infrastructure/graph_run/graph_event_stream.py``) -- the child
 appends, the parent tails.
 
 ``is_alive`` is PID-reuse aware for the reason it is on the dataset-task
@@ -17,7 +17,7 @@ port (docs 07 F-12, fixed in ``a1e0358``): ``kill(pid, 0)`` answers
 "does *a* process hold this number", and after a reboot it will happily
 answer yes about something else. The adapter therefore checks the child's
 cmdline against a marker, via the one implementation of that check in
-``infrastructure/process_identity.py``.
+``infrastructure/graph_run/process_identity.py``.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ class GraphTaskLaunch:
     vram_min_mb: float = 0.0
     #: Host-memory ceiling in MB (``memory.ram_max_mb`` when stated, else None): the child stops itself when it holds more.
     ram_max_mb: float | None = None
-    #: Folder the run reads a page's actions from (``infrastructure/command_inbox``); None = the run takes none.
+    #: Folder the run reads a page's actions from (``infrastructure/graph_worker/command_inbox``); None = the run takes none.
     command_dir: Path | None = None
     #: How long the worker may wait for another run after this one ended well, keeping its models loaded (0 = exits with the run).
     keep_warm_s: float = 0.0

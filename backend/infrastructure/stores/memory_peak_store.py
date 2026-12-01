@@ -29,7 +29,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from collections.abc import Iterator
 
-from ..application.ports.peak_store import PeakStore
+from ...application.ports.peak_store import PeakStore
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..application.ports.host_memory import HostMemory, HostRam
+from ...application.ports.host_memory import HostMemory, HostRam
 
 _KB_PER_MB = 1024.0
 

@@ -113,7 +113,7 @@ class TestServer:
         marker = str(self.home)
         for line in subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True).stdout.splitlines()[1:]:
             pid, _, args = line.strip().partition(" ")
-            if "graph_task_worker" in args and marker in args:
+            if "graph_worker" in args and marker in args:
                 try:
                     os.kill(int(pid), signal.SIGKILL)
                 except ProcessLookupError:
@@ -128,7 +128,7 @@ class TestServer:
         found = []
         for line in subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True).stdout.splitlines()[1:]:
             pid, _, args = line.strip().partition(" ")
-            if "graph_task_worker" in args and marker in args:
+            if "graph_worker" in args and marker in args:
                 found.append(int(pid))
         return found
 

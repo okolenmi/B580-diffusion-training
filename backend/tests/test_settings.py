@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.application.errors import SettingsInvalidError
 from backend.application.ports.settings_store import SettingsChanges
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
-from backend.infrastructure.settings_store import SqliteSettingsStore
-from backend.infrastructure.workspace import WorkspaceLayout
+from backend.infrastructure.stores.settings_store import SqliteSettingsStore
+from backend.infrastructure.stores.workspace import WorkspaceLayout
 from backend.presentation.app import create_app
 from backend.tests.support import (
     asgi_request,
@@ -251,8 +251,8 @@ def main() -> None:
     # when nobody uses them.
     print("\n== redirecting the whole layout ==")
 
-    from backend.infrastructure import path_tiers
-    from backend.infrastructure.workspace import WorkspaceDirs
+    from backend.infrastructure.stores import path_tiers
+    from backend.infrastructure.stores.workspace import WorkspaceDirs
 
     models_root = root / "elsewhere" / "models"
     (models_root / "checkpoints").mkdir(parents=True, exist_ok=True)

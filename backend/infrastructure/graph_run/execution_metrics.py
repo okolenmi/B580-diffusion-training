@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..application.ports.graph_task_stream import EventKind
+from ...application.ports.graph_task_stream import EventKind
 from .graph_event_stream import ExecutionEventTail
 
 logger = logging.getLogger(__name__)

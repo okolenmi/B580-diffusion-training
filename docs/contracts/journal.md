@@ -1,7 +1,7 @@
 # Journal (the system console)
 
 The console every page shows is one list kept by the server, so a reload, another tab or a restart of the server loses nothing. Code:
-`backend/application/ports/journal.py`, `backend/infrastructure/file_journal.py`, `journal_log_handler.py`, `backend/application/journal_listener.py`,
+`backend/application/ports/journal.py`, `backend/infrastructure/stores/file_journal.py`, `journal_log_handler.py`, `backend/application/journal_listener.py`,
 `backend/presentation/api/journal.py`; the page side is `frontend/js/console/` (`journal_client.js` keeps in step with the server, `console_view.js` draws,
 `journal_model.js` filters) and the window around it is `frontend/js/shell.js`.
 

@@ -23,15 +23,15 @@ import logging
 import os
 from pathlib import Path
 
-from ..application.errors import SettingsInvalidError
-from ..application.ports.settings_store import (
+from ...application.errors import SettingsInvalidError
+from ...application.ports.settings_store import (
     SETTINGS_KEYS,
     SettingsChanges,
     SettingsStore,
     SettingsView,
 )
 from . import path_tiers
-from .persistence.sqlite import SqliteDatabase
+from ..persistence.sqlite import SqliteDatabase
 
 logger = logging.getLogger(__name__)
 

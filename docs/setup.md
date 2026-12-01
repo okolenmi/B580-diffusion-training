@@ -95,7 +95,7 @@ that has torch. It filters by name part (`python run_tests.py memory`). Checks t
 | `BACKEND_LOG_LEVEL` | log level of the backend's own loggers (default `INFO`) |
 | `BACKEND_ACCESS_LOG` | `1` prints one uvicorn line per request (off by default) |
 
-`venv_python` and the model folders set in Settings are stored in the database (`backend/infrastructure/path_tiers.py` owns the order).
+`venv_python` and the model folders set in Settings are stored in the database (`backend/infrastructure/stores/path_tiers.py` owns the order).
 
 ## Where model files live
 

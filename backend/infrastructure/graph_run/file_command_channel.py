@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..application.ports.command_channel import CommandChannel
-from .command_inbox import CommandOutbox, commands_dir_for
+from ...application.ports.command_channel import CommandChannel
+from ..graph_worker.command_inbox import CommandOutbox, commands_dir_for
 
 
 class FileCommandChannel(CommandChannel):

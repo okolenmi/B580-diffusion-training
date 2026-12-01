@@ -7,7 +7,7 @@ can take a run. Two small files, each replaced whole (written aside, then rename
                 job it runs, the device and allocator cap it was set up with, when it gives up waiting.
 ``job.json``    written by the server: the next run. The worker takes it by deleting it, which is also the server's proof that it was taken.
 
-Nothing here knows what a run is; the worker (graph_task_worker) and the pool (standby_pool) decide.
+Nothing here knows what a run is; the worker (``graph_worker``) and the pool (standby_pool) decide.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .worker_job import WorkerJob
+from ..graph_worker.job import WorkerJob
 
 IDLE, BUSY, CLOSING = "idle", "busy", "closing"
 

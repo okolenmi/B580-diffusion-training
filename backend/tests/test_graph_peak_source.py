@@ -21,7 +21,7 @@ from backend.application.memory_fingerprint import MemoryField
 from backend.domain.graph import GraphDefinition, NodeSpec
 from backend.infrastructure.graph import tree
 from backend.infrastructure.graph.memory_fields import memory_fields_resolver
-from backend.infrastructure.memory_peak_store import SqlitePeakStore
+from backend.infrastructure.stores.memory_peak_store import SqlitePeakStore
 from backend.tests.support import check, finish
 from graph.document import GraphDoc
 

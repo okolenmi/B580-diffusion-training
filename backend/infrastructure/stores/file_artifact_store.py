@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..application.ports.artifact_store import ArtifactStore
+from ...application.ports.artifact_store import ArtifactStore
 
 _SERVED = {".png", ".jpg"}
 

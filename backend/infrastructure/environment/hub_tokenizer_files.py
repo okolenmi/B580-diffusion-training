@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from ..application.ports.tokenizer_files import TokenizerDownloadError, set_by_key, folder_of, check_content, TokenizerFiles
+from ...application.ports.tokenizer_files import TokenizerDownloadError, set_by_key, folder_of, check_content, TokenizerFiles
 
 
 class HubTokenizerFiles(TokenizerFiles):

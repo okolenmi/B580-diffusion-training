@@ -251,8 +251,8 @@ def _store(root: Path):
     reason. That knowledge is exactly what the seam exists to remove, so
     using the seam here is also what keeps the test honest.
     """
-    from backend.infrastructure.file_asset_store import FileSystemAssetStore
-    from backend.infrastructure.workspace import WorkspaceDirs, WorkspaceLayout
+    from backend.infrastructure.stores.file_asset_store import FileSystemAssetStore
+    from backend.infrastructure.stores.workspace import WorkspaceDirs, WorkspaceLayout
 
     comfy = root / "comfy"
     for kind in ("checkpoints", "loras"):

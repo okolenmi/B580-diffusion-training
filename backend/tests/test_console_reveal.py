@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.infrastructure.console_reveal import ConsoleReveal, RevealOnError
+from backend.infrastructure.environment.console_reveal import ConsoleReveal, RevealOnError
 
 PASSED = FAILED = 0
 

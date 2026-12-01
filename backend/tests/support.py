@@ -105,33 +105,33 @@ from backend.application.services import JournalServices
 from backend.application.use_cases.journal import ReadJournal, WriteJournal
 from backend.application.use_cases.list_devices import ListDevices
 from backend.infrastructure.events.callback_event_bus import CallbackEventBus
-from backend.infrastructure.file_journal import FileJournal
-from backend.infrastructure.file_asset_store import FileSystemAssetStore
+from backend.infrastructure.stores.file_journal import FileJournal
+from backend.infrastructure.stores.file_asset_store import FileSystemAssetStore
 from backend.infrastructure.graph.contract_catalog import ContractNodeCatalog
 from backend.infrastructure.graph.next_starters import NextStarters
 from backend.application.use_cases.starters import BuildStarter, ListStarters
 from backend.infrastructure.graph.memory_fields import memory_fields_resolver
 from backend.domain.graph import GraphDefinition
 from backend.infrastructure.graph.runtime import ContractGraphRuntime
-from backend.infrastructure.graph_event_stream import ExecutionEventTail
-from backend.infrastructure.execution_logs import FileExecutionLogs
-from backend.infrastructure.execution_metrics import FileExecutionMetrics
-from backend.infrastructure.graph_task_gateway import InProcessGraphTaskGateway
-from backend.infrastructure.memory_peak_store import SqlitePeakStore
+from backend.infrastructure.graph_run.graph_event_stream import ExecutionEventTail
+from backend.infrastructure.graph_run.execution_logs import FileExecutionLogs
+from backend.infrastructure.graph_run.execution_metrics import FileExecutionMetrics
+from backend.infrastructure.graph_run.graph_task_gateway import InProcessGraphTaskGateway
+from backend.infrastructure.stores.memory_peak_store import SqlitePeakStore
 from backend.infrastructure.monitor_bus import SharedMonitorBus
 from backend.infrastructure.persistence.graph_execution_repository import (
     SqliteGraphExecutionRepository,
 )
 from backend.infrastructure.persistence.graph_library import SqliteGraphLibrary
-from backend.infrastructure.file_artifact_store import FileArtifactStore
-from backend.infrastructure.file_command_channel import FileCommandChannel
+from backend.infrastructure.stores.file_artifact_store import FileArtifactStore
+from backend.infrastructure.graph_run.file_command_channel import FileCommandChannel
 from backend.infrastructure.persistence.app_library import SqliteAppLibrary
 from backend.application.services import AppServices, LibraryServices
 from backend.application.use_cases.image_libraries import (
     AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, LibraryReport, ListImageIds, ListImages, ListImports, ListLibraries, ReadImage,
     RemoveImages, StartImport,
 )
-from backend.infrastructure.image_libraries import FsImageLibraries
+from backend.infrastructure.stores.image_libraries import FsImageLibraries
 from backend.application.use_cases.graph_modules import DescribeGraphModules, ResolveBoard
 from backend.application.use_cases.run_app import RunApp
 from backend.application.use_cases.app_crud import (
@@ -143,8 +143,8 @@ from backend.application.use_cases.app_crud import (
     SaveAppValues,
 )
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
-from backend.infrastructure.settings_store import SqliteSettingsStore
-from backend.infrastructure.workspace import WorkspaceLayout
+from backend.infrastructure.stores.settings_store import SqliteSettingsStore
+from backend.infrastructure.stores.workspace import WorkspaceLayout
 
 FAILURES: list[str] = []
 #: Every message passed to `check`, in order. Counted so `finish` can refuse

@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.infrastructure.process_identity import (
+from backend.infrastructure.graph_run.process_identity import (
     _parent_pid,
     _read_cmdline,
     cmdline_mentions,

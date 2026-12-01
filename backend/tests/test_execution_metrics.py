@@ -15,8 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.application.use_cases import SweepExecutionScratch
-from backend.infrastructure.execution_metrics import MAX_FRAMES, FileExecutionMetrics, thin
-from backend.infrastructure.graph_event_stream import ExecutionEventWriter
+from backend.infrastructure.graph_run.execution_metrics import MAX_FRAMES, FileExecutionMetrics, thin
+from backend.infrastructure.graph_run.graph_event_stream import ExecutionEventWriter
 from backend.presentation.app import create_app
 from backend.tests.support import asgi_request, build_services, check, finish, gdoc, gnode, wait_until
 

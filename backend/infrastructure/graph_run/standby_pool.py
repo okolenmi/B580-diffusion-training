@@ -24,9 +24,9 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from ..application.ports.graph_task_gateway import GraphTaskLaunch
+from ...application.ports.graph_task_gateway import GraphTaskLaunch
 from .standby_channel import BUSY, IDLE, HolderState, StandbyChannel
-from .worker_job import WorkerJob
+from ..graph_worker.job import WorkerJob
 
 logger = logging.getLogger(__name__)
 

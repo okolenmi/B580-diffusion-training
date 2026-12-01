@@ -9,8 +9,8 @@ from __future__ import annotations
 import sys
 import threading
 
-from .. import first_run
-from ..application.ports.server_restart import ServerRestarter
+from ... import first_run
+from ...application.ports.server_restart import ServerRestarter
 
 #: Long enough for the response that asked for the restart to reach the browser.
 _DELAY_SECONDS = 1.5

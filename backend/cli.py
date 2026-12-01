@@ -18,10 +18,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from .bootstrap import build_container
-from .infrastructure.console_reveal import ConsoleReveal
-from .infrastructure.console_reveal import install as install_console_reveal
+from .infrastructure.environment.console_reveal import ConsoleReveal
+from .infrastructure.environment.console_reveal import install as install_console_reveal
 from .infrastructure.journal_log_handler import install as install_journal_handler
-from .infrastructure.planned_runs_pump import PlannedRunsPump
+from .infrastructure.graph_run.planned_runs_pump import PlannedRunsPump
 from .config import Settings
 from .presentation.app import create_app
 from .python_floor import require_python

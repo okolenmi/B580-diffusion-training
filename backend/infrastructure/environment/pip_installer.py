@@ -8,7 +8,7 @@ import tempfile
 from collections import deque
 from pathlib import Path
 
-from ..application.ports.package_installer import InstallError, InstallRequest, PackageInstaller
+from ...application.ports.package_installer import InstallError, InstallRequest, PackageInstaller
 
 
 class PipInstaller(PackageInstaller):

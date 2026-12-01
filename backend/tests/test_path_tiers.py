@@ -38,9 +38,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.application.ports.settings_store import SettingsChanges
-from backend.infrastructure import path_tiers
+from backend.infrastructure.stores import path_tiers
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
-from backend.infrastructure.settings_store import SqliteSettingsStore
+from backend.infrastructure.stores.settings_store import SqliteSettingsStore
 from backend.tests.support import check, finish
 
 

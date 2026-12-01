@@ -9,10 +9,10 @@ from ..application.event_publisher import EventPublisher
 from ..config import Settings
 from ..infrastructure.clock import SystemClock
 from ..infrastructure.events.callback_event_bus import CallbackEventBus
-from ..infrastructure.file_asset_store import FileSystemAssetStore
+from ..infrastructure.stores.file_asset_store import FileSystemAssetStore
 from ..infrastructure.graph.contract_catalog import model_environment
 from ..application.journal_listener import JournalListener
-from ..infrastructure.file_journal import FileJournal
+from ..infrastructure.stores.file_journal import FileJournal
 from ..infrastructure.monitor_bus import SharedMonitorBus
 from ..infrastructure.persistence.graph_execution_repository import (
     SqliteGraphExecutionRepository,
@@ -24,8 +24,8 @@ from ..application.limits import (
 )
 from ..infrastructure.environment.cached_probe import CachedDeviceProbe
 from ..infrastructure.environment.torch_probe import TorchDeviceProbe
-from ..infrastructure.settings_store import SqliteSettingsStore
-from ..infrastructure.workspace import WorkspaceLayout
+from ..infrastructure.stores.settings_store import SqliteSettingsStore
+from ..infrastructure.stores.workspace import WorkspaceLayout
 
 
 def node_environment(layout):

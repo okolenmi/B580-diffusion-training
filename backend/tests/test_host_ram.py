@@ -26,10 +26,12 @@ from backend.application.ports.graph_task_gateway import GraphTaskLaunch
 from backend.application.ports.host_memory import HostMemory, HostRam
 from backend.domain.entities.graph_execution import GraphExecution
 from backend.domain.memory_settings import EffectiveMemory
-from backend.infrastructure import graph_task_worker as worker
-from backend.infrastructure.graph_task_gateway import SubprocessGraphTaskGateway
-from backend.infrastructure.host_memory import parse_held_mb, parse_meminfo
-from backend.infrastructure.host_ram_guard import HostRamGuard
+from backend.infrastructure.graph_worker.cli import build_parser
+from backend.infrastructure.graph_worker.execution import run_execution
+from backend.infrastructure.graph_worker.telemetry import MemoryTelemetry
+from backend.infrastructure.graph_run.graph_task_gateway import SubprocessGraphTaskGateway
+from backend.infrastructure.environment.host_memory import parse_held_mb, parse_meminfo
+from backend.infrastructure.graph_worker.ram_guard import HostRamGuard
 from backend.tests.support import build_services, gdef, gedge, gnode, wait_until
 
 VALID = gdef(
@@ -181,7 +183,7 @@ class Recorder:
 
 cancel = threading.Event()
 guard = HostRamGuard(500.0, cancel, read=lambda: 900.0)
-with worker.MemoryTelemetry(FakeDevice(), Recorder(), SimpleNamespace(budget_mb=None), "unavailable", cancel, interval_s=0.02, guard=guard):
+with MemoryTelemetry(FakeDevice(), Recorder(), SimpleNamespace(budget_mb=None), "unavailable", cancel, interval_s=0.02, guard=guard):
     check(cancel.wait(2.0), "the telemetry thread stops a run over its ceiling even when the device reports nothing")
 
 class StoppedRuntime:
@@ -189,13 +191,13 @@ class StoppedRuntime:
         return SimpleNamespace(error=None, results=[])
 
 recorder = Recorder()
-worker.run_execution(None, recorder, threading.Event(), StoppedRuntime(), guard)
+run_execution(None, recorder, threading.Event(), StoppedRuntime(), guard)
 check(len(recorder.outcomes) == 1 and recorder.outcomes[0]["error"] == guard.breach, "the stop is written as the outcome's error, not as a quiet stop")
 recorder = Recorder()
-worker.run_execution(None, recorder, threading.Event(), StoppedRuntime(), None)
+run_execution(None, recorder, threading.Event(), StoppedRuntime(), None)
 check(recorder.outcomes[0]["error"] is None, "without a breach the outcome is unchanged")
-check(worker._build_parser().parse_args(["--execution", "1", "--graph", "g", "--events", "e", "--ram-max-mb", "4096"]).ram_max_mb == 4096.0, "the worker takes the ceiling")
-check(worker._build_parser().parse_args(["--execution", "1", "--graph", "g", "--events", "e"]).ram_max_mb is None, "and none without it")
+check(build_parser().parse_args(["--execution", "1", "--graph", "g", "--events", "e", "--ram-max-mb", "4096"]).ram_max_mb == 4096.0, "the worker takes the ceiling")
+check(build_parser().parse_args(["--execution", "1", "--graph", "g", "--events", "e"]).ram_max_mb is None, "and none without it")
 
 # ---- E ---------------------------------------------------------------------
 print("-- E: the launch --")

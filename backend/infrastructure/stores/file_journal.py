@@ -13,7 +13,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from ..application.ports.journal import LEVELS, Journal, JournalEntry
+from ...application.ports.journal import LEVELS, Journal, JournalEntry
 
 logger = logging.getLogger(__name__)
 

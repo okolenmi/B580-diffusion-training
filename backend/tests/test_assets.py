@@ -23,8 +23,8 @@ from backend.application.errors import (
 )
 from backend.application.ports.asset_store import MAX_UPLOAD_BYTES
 from backend.application.ports.settings_store import SettingsChanges
-from backend.infrastructure.file_asset_store import FileSystemAssetStore
-from backend.infrastructure.workspace import WorkspaceDirs, WorkspaceLayout
+from backend.infrastructure.stores.file_asset_store import FileSystemAssetStore
+from backend.infrastructure.stores.workspace import WorkspaceDirs, WorkspaceLayout
 from backend.presentation.app import create_app
 from backend.tests.support import asgi_request, build_services, check, finish
 

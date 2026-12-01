@@ -1,7 +1,7 @@
 """The child-process graph execution path, end to end.
 
 Everything here spawns a real ``python -m
-backend.infrastructure.graph_task_worker`` against the real ``nodes/``
+backend.infrastructure.graph_worker`` against the real ``nodes/``
 tree. That is the point of the file: the in-process gateway shares the
 producer, so a test that only exercised it would prove the producer works
 and say nothing about the isolation the child exists to provide -- which is
@@ -39,12 +39,12 @@ from backend.application.ports.graph_task_gateway import (
     GraphLaunchError,
 )
 from backend.domain.value_objects import ExecutionId
-from backend.infrastructure.graph_event_stream import (
+from backend.infrastructure.graph_run.graph_event_stream import (
     EventKind,
     ExecutionEventTail,
 )
-from backend.infrastructure.graph_task_gateway import SubprocessGraphTaskGateway
-from backend.infrastructure.process_identity import cmdline_mentions
+from backend.infrastructure.graph_run.graph_task_gateway import SubprocessGraphTaskGateway
+from backend.infrastructure.graph_run.process_identity import cmdline_mentions
 from backend.tests.support import (
     ThisInterpreterLayout,
     check,
@@ -203,13 +203,13 @@ def test_child_runs_a_graph_end_to_end() -> None:
     check(
         wait_until(
             lambda: cmdline_mentions(
-                pid, "backend.infrastructure.graph_task_worker"
+                pid, "backend.infrastructure.graph_worker"
             ) is True,
             timeout=WAIT,
         ),
         f"and /proc agrees it is one of ours -- the marker the liveness "
         f"check and the signals both depend on (got "
-        f"{cmdline_mentions(pid, 'backend.infrastructure.graph_task_worker')!r})",
+        f"{cmdline_mentions(pid, 'backend.infrastructure.graph_worker')!r})",
     )
     check(GATEWAY.is_alive(pid), "and it is alive")
 
@@ -447,7 +447,7 @@ def test_nothing_in_the_supervision_path_classifies_on_the_exit_code() -> None:
     repo = Path(__file__).resolve().parents[2]
     for relative in (
         "backend/application/graph_supervisor.py",
-        "backend/infrastructure/graph_task_gateway.py",
+        "backend/infrastructure/graph_run/graph_task_gateway.py",
     ):
         source = (repo / relative).read_text(encoding="utf-8")
         check(
@@ -640,7 +640,7 @@ def test_a_sigterm_stops_the_run_the_same_way_a_sigint_does() -> None:
     # assertion that matters is the one that must not fire: that the pid is
     # ours before it is signalled. See the pre-exec window noted above.
     check(
-        cmdline_mentions(pid, "backend.infrastructure.graph_task_worker")
+        cmdline_mentions(pid, "backend.infrastructure.graph_worker")
         is not False,
         f"and pid {pid} is still our graph child, so it is safe to signal "
         f"({_why_silent(launch)})",
@@ -674,7 +674,7 @@ def test_a_sigterm_stops_the_run_the_same_way_a_sigint_does() -> None:
     # whose cmdline reads as a definite no. What matters after a stop is
     # that the pid is no longer identified as a live graph child.
     check(
-        cmdline_mentions(pid, "backend.infrastructure.graph_task_worker") is not True,
+        cmdline_mentions(pid, "backend.infrastructure.graph_worker") is not True,
         f"and pid {pid} is no longer a live graph child, so the stop "
         f"reached the child rather than a recycled number",
     )
@@ -683,10 +683,10 @@ def test_a_sigterm_stops_the_run_the_same_way_a_sigint_does() -> None:
 def test_signals_are_refused_for_a_pid_that_is_not_ours() -> None:
     print("\n== PID reuse: refusing to signal somebody else's process ==")
     # Our own test process. It is alive, its pid is a valid one, and its
-    # cmdline says nothing about graph_task_worker -- exactly the state a
+    # cmdline says nothing about graph_worker -- exactly the state a
     # reused pid would be in. A bare kill(pid, 0) would call that alive.
     own = os.getpid()
-    check(cmdline_mentions(own, "backend.infrastructure.graph_task_worker") is False,
+    check(cmdline_mentions(own, "backend.infrastructure.graph_worker") is False,
           "the marker check says this pid is not a graph child")
     check(not GATEWAY.is_alive(own), "so liveness is False despite the process "
           "being very much alive")

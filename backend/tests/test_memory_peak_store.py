@@ -24,7 +24,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from backend.infrastructure.memory_peak_store import SqlitePeakStore
+from backend.infrastructure.stores.memory_peak_store import SqlitePeakStore
 
 #: How long the concurrency workers may take to reach (and be released
 #: from) their barrier. Generous next to the real cost -- six processes

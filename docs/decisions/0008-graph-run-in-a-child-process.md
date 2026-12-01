@@ -13,7 +13,7 @@ A fresh process per run has one cost the in-process design did not: a model left
 
 ## Decision
 
-Each execution runs in its own child process (`graph_task_worker.py`) started by `SubprocessGraphTaskGateway`. The server never executes node code.
+Each execution runs in its own child process (`graph_worker/`) started by `SubprocessGraphTaskGateway`. The server never executes node code.
 
 After a clean run that left a denoiser on the card, the worker may **stay** for `runtime.keep_warm_min` minutes (default 5) as a holder: it publishes its state in
 a holder folder, takes the next job from a file, and keeps the denoiser in a `WarmStore`. A job that does not match (another device, a budget above the

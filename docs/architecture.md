@@ -26,7 +26,7 @@ mechanisms in `internals/`.
 1. A **graph document** (`contracts/graph-json.md`) lists nodes, data wires, event wires, addons, settings and views. Starters build one
    (`starters.sdxl_lora`, `starters.anima_lora`); the editor, `python -m run` and the server all use the same document.
 2. `graph.validate` checks it; `graph.runtime` / `graph.run` build the nodes in dependency order. The server does this in a **child process**
-   (`backend/infrastructure/graph_task_worker.py`) so a crash or an out-of-memory cannot take the server down; progress comes back as
+   (`backend/infrastructure/graph_worker/`) so a crash or an out-of-memory cannot take the server down; progress comes back as
    an event file and per-node frames (`contracts/runs.md`).
 3. Memory **admission** (`backend/infrastructure/admission/graph_memory.py`, `internals/memory.md`) decides whether the run fits next to the other runs;
    inside the run, `engine/runtime` keeps residents and levers within the budget.
@@ -53,6 +53,17 @@ Graph worker (child process, one per run)
 The server *starts* with torch, numpy, PIL and safetensors absent, so the setup page can install them (`backend/tests/test_server_imports.py`). After the
 install, building the node catalog and resolving a node import the node modules, which import `engine` and torch: the server process then holds the ML stack
 (about 0.5 GB resident, 1.4 s to load on a warm disk, measured on a CPU build). Execution stays in the child (`decisions/0008`).
+
+`backend/infrastructure/` is grouped by concern:
+
+| Package | Holds |
+|---|---|
+| `graph_worker/` | the child process: `cli`, `worker` (`GraphWorker`), `execution`, `memory_guard`, `telemetry`, and what only it uses (`job`, `ram_guard`, `command_inbox`) |
+| `graph_run/` | the server's side of a run: spawning (`graph_task_gateway`), the event file, standby channel and pool, process identity, run logs and metrics, the planned-runs pump |
+| `graph/` | the node tree as the server sees it: catalog, runtime, starters |
+| `admission/`, `persistence/`, `events/` | memory admission, SQLite repositories and migrations, the event bus |
+| `stores/` | the workspace layout, settings, assets, artifacts, journal, image libraries, remembered peaks |
+| `environment/` | what this machine has and how to change it: probes, package inventory, pip, virtualenv inspection, tokenizer files, host memory, server restart |
 
 Backend layers: `domain` imports no other layer; `application` (use cases and one-file ports) imports `domain` only; `infrastructure` and `presentation` import
 `application` and `domain`; `wiring` composes them. `scripts/check_imports.py` enforces this.

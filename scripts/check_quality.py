@@ -38,12 +38,10 @@ ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = ROOT / "scripts" / "quality_baseline.json"
 # Only `backend/`, which is what the review measured and what this
 # project owns outright. The other packages are deliberately NOT in the
-# baseline: nodes/ and manager/ have their own conventions (lazy imports
-# inside functions are load-bearing there, for instance), and core/ is
-# being retired -- so their 700-odd findings would sit in the baseline
-# forever, which is the same as having no gate at all. Widen this
-# deliberately, one package at a time, when a package has an owner for
-# driving its own count down.
+# baseline: a package whose findings would sit in the baseline forever
+# is the same as having no gate at all. Widen this deliberately, one
+# package at a time, when a package has an owner for driving its own
+# count down.
 RUFF_TARGETS = ["backend"]
 
 

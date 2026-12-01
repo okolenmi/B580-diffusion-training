@@ -1,4 +1,4 @@
-# 0005 — The first-run installer is a browser surface, not a shell gate
+# 0007 — The first-run installer is a browser surface, not a shell gate
 
 ## Context
 

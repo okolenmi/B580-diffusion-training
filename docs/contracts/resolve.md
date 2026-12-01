@@ -6,7 +6,7 @@ Python:
 A node whose ports depend on its params declares `DYNAMIC = DynamicShape(depends_on,
 debounce_ms)` and overrides `resolve`. All other nodes use the default, which returns
 the static ports. `resolve` runs in the **server process**, while a person edits; it is
-pure, fast (about 100 ms), imports no torch, reads at most one bounded file header
+pure, fast (about 100 ms once the node modules are loaded), reads at most one bounded file header
 through the shared cache, and never raises for bad input: it returns an `error` state.
 
 `POST /api/v1/graphs/nodes/{class_name}/resolve` (404 `node_class_not_found` for an unknown class), body `{ "params": {...}, "settings": {...} }`:

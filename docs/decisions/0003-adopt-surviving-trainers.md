@@ -1,5 +1,8 @@
 # 0003 — Trainers that outlive a server restart are adopted
 
+**Status: accepted; the names have moved on.** "Trainer" is now the graph worker of an execution (`backend/infrastructure/graph_task_worker.py`), the
+supervisor is `GraphExecutionSupervisor.adopt`, and the progress file is the execution's event file. The reasoning below still holds.
+
 ## Context
 
 A training run is a child process that writes its own progress file. The

@@ -1,15 +1,8 @@
 /* ---------------------------------------------------------------------------
-   Monitor page entry (M6) -- ES-module port of the legacy
-   server/static/monitor_dashboard.js. The visualization is pinned by
-   archive/old-documentation/design/backend/03-migration-strategy.md section 1 (keep what the
-   legacy dashboard did): same frame handling, same readouts, same
-   window/freeze/CSV controls. What changed:
-
-   - the stream is the new backend: /api/v1/monitor/{id}/stream (frame
-     contract byte-identical -- connected / raw step reports / clear /
-     run_end);
-   - LossChart is imported instead of loaded as a page global;
-   - boot runs at module evaluation (type=module is deferred).
+   Monitor page entry: the stream is /api/v1/monitor/{id}/stream (connected /
+   raw step reports / clear / run_end), the loss chart is imported, and boot
+   runs at module evaluation (type=module is deferred). Same frame handling,
+   readouts and window/freeze/CSV controls.
 
    Frame rules that must survive any future edit (they are the contract):
 

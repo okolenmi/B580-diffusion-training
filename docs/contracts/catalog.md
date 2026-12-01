@@ -76,7 +76,9 @@ Rules:
    an output satisfies an input when the input's type name is in the output's
    `type_mro`.
 3. Order of `inputs` and `groups` is display order.
-4. The catalog never instantiates a node and never imports torch.
+4. The catalog never instantiates a node. It does import the node modules, and those import `engine` and torch: it needs the ML stack, so it is
+   built on the first catalog request after the install, not when the server starts (the server itself starts without it,
+   `backend/tests/test_server_imports.py`).
 5. A port with `picker: "model_file"` lists the files of the folder named by its `ui.picker_scope`, else by the node's `scope` value (`checkpoints`, `loras`, ...) from
    `GET /api/v1/catalog/models/{scope}` -> `{scope, files: [relative names]}`; `picker: "dataset"` lists the dataset names
    of `GET /api/v1/assets/dataset`.

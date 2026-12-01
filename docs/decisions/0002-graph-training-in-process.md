@@ -1,5 +1,7 @@
 # 0002 — Graph training runs in the API process
 
+**Status: superseded by [0008](0008-graph-run-in-a-child-process.md).** Kept because it records why the first version was built that way.
+
 ## Context
 
 A saved graph runs arbitrary node code: LoRA merge, dataset ingest,

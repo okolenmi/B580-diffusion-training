@@ -15,7 +15,7 @@ mechanisms in `internals/`.
 | `engine/` | the training step (`engine/step`: phases, loss, regions, EMA, graph capture) and runtime services (`engine/runtime`: residency, budget, planner, allocator cap, profiler); optimizers (`engine/optim`) | below |
 | `nodes/` | thin node classes by domain: `model`, `conditioning`, `dataset`, `optimizer`, `train`, `primitive` | graph, engine, data, families api/registry |
 | `perf/`, `accept/`, `lab/` | the performance lab, the acceptance lab, the experiment lab (each has `python -m <name>`) | see `scripts/check_imports.py --list` |
-| `backend/` | the web server: `domain`, `application` (use cases, ports), `infrastructure` (adapters, the graph child process), `presentation` (FastAPI routes) | its own layers; torch never at import |
+| `backend/` | the web server: `domain`, `application` (use cases, ports), `infrastructure` (adapters, the graph child process), `presentation` (FastAPI routes) | its own layers; starts without torch (the catalog loads it, see below) |
 | `frontend/` | plain JS pages: `/graph` (editor and monitor), `/datasets`, `/apps`, settings, setup | talks to `/api/v1` only |
 | root modules | `run.py` (command line), `console.py`, `starters.py` (the graphs the line and the editor start from), `paths.py` | |
 
@@ -32,6 +32,30 @@ mechanisms in `internals/`.
    inside the run, `engine/runtime` keeps residents and levers within the budget.
 4. The trainer node (`nodes/train/trainer.py`) hands the built model, batches, optimizer and addons to `engine/step`, which runs the phases.
    A run saves adapters through the Save Adapter node, triggered by events.
+
+## Processes
+
+```
+Browser (frontend ES modules)
+   |  HTTP /api/v1 + server-sent events
+Server process (FastAPI, SQLite, starts without torch)
+   |-- use cases -> ports -> infrastructure adapters (files, SQLite, pip, probes)
+   |-- GraphExecutionSupervisor: launch, watch the event file, cancel, adopt after a restart
+   |-- memory admission and the ledger (RAM and VRAM; peaks remembered in SQLite)
+   |-- StandbyPool: claims or dismisses a waiting worker before a spawn
+   v  files: job, events (per-node frames), commands, log, holder state
+Graph worker (child process, one per run)
+   |-- graph.runtime builds the nodes in dependency order and calls make(inp)
+   |-- nodes -> engine, data, families (torch, XPU); telemetry thread, allocator cap, host-RAM guard
+   '-- after a good run that left a denoiser on the card it waits `runtime.keep_warm_min` for the next job
+```
+
+The server *starts* with torch, numpy, PIL and safetensors absent, so the setup page can install them (`backend/tests/test_server_imports.py`). After the
+install, building the node catalog and resolving a node import the node modules, which import `engine` and torch: the server process then holds the ML stack
+(about 0.5 GB resident, 1.4 s to load on a warm disk, measured on a CPU build). Execution stays in the child (`decisions/0008`).
+
+Backend layers: `domain` imports no other layer; `application` (use cases and one-file ports) imports `domain` only; `infrastructure` and `presentation` import
+`application` and `domain`; `wiring` composes them. `scripts/check_imports.py` enforces this.
 
 ## The ideas and where they live
 

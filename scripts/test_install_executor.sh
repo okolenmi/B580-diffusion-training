@@ -3,7 +3,7 @@
 #
 #   bash scripts/test_install_executor.sh
 #
-# `backend/tests/test_install.py` proves the executor's *rules* -- the
+# `backend/tests/test_installer.py` proves the executor's *rules* -- the
 # refusals, the job states, the concurrency guard, the command line -- with
 # a scripted fake pip. This proves the thing a fake cannot: that a venv is
 # really created and pip really runs and the packages really land.

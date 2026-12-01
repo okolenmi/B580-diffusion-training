@@ -795,7 +795,7 @@ def test_a_watcher_that_cannot_continue_stops_the_child_it_was_watching() -> Non
 
     sup = _supervisor(gw, executions=executions, poll=0.01, stop_grace=0.05,
                       scratch_dir=scratch)
-    sup._max_poll_failures = 2
+    sup._watcher.max_poll_failures = 2
     check(sup.adopt(1) == 4343, "adopted the live child")
 
     finalised = _wait_for(lambda: executions._execution.status.is_terminal)

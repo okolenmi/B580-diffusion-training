@@ -40,7 +40,7 @@ Browser (frontend ES modules)
    |  HTTP /api/v1 + server-sent events
 Server process (FastAPI, SQLite, starts without torch)
    |-- use cases -> ports -> infrastructure adapters (files, SQLite, pip, probes)
-   |-- GraphExecutionSupervisor: launch, watch the event file, cancel, adopt after a restart
+   |-- GraphExecutionSupervisor: launch, cancel, adopt after a restart; one ExecutionWatcher thread per run tails its event file
    |-- memory admission and the ledger (RAM and VRAM; peaks remembered in SQLite)
    |-- StandbyPool: claims or dismisses a waiting worker before a spawn
    v  files: job, events (per-node frames), commands, log, holder state

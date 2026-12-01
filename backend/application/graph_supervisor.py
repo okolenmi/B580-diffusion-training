@@ -11,8 +11,8 @@ the supervisor's job is the same for both:
 4. escalate a stop the child ignored to a hard kill after the grace period, then fail the row rather than leaving it
    ``running`` (which blocks the single-active check until the next restart).
 
-The record handling, the process stopping and the terminal write are collaborators (``ExecutionRecorder``,
-``ChildStopper``, ``ExecutionFinisher``); this class owns the pid table and the watcher loop. Everything durable goes
+The record handling, the process stopping, the watcher loop and the terminal write are collaborators (``ExecutionRecorder``,
+``ChildStopper``, ``ExecutionWatcher``, ``ExecutionFinisher``); this class owns the pid table and starts a watcher thread per run. Everything durable goes
 through the repository CAS, so races resolve deterministically: a stop that wins the row first means the watcher finds
 it terminal and publishes nothing. The admission claim goes back exactly when the child actually stops, because every
 watcher path funnels through ``_finish`` and ``_release``.
@@ -35,6 +35,7 @@ from .child_stopper import ChildStopper
 from .event_publisher import EventPublisher
 from .execution_finisher import ExecutionFinisher
 from .execution_recorder import ExecutionRecorder
+from .execution_watcher import ExecutionWatcher
 from .lifecycle_writer import ExecutionLifecycleWriter
 from .ports.clock import Clock
 from .ports.execution_launcher import ExecutionLauncher, RecordedOutcome
@@ -69,11 +70,6 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         self._gateway = gateway
         self._clock = clock
         self._scratch_dir = scratch_dir
-        self._poll_interval = poll_interval
-        # How many consecutive poll failures the watcher rides out before giving up on a run it is otherwise watching.
-        # One transient error (a locked database) must not cost the run its supervisor; a persistent one must not
-        # cost the server a thread that retries forever.
-        self._max_poll_failures = max_poll_failures
         # How to open a reader over a run's event file. Injected because "a file" is infrastructure and this is
         # application, which must not import infrastructure.
         self._make_tail = make_tail
@@ -85,6 +81,10 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         self._finisher = ExecutionFinisher(
             executions=executions, writer=writer, clock=clock, memory_ledger=memory_ledger,
             log_path_for=lambda execution_id: self._paths_for(execution_id)["log"],
+        )
+        self._watcher = ExecutionWatcher(
+            executions=executions, writer=writer, clock=clock, gateway=gateway, recorder=self._recorder, stopper=self._stopper,
+            on_end=self._finish, on_caught_up=self._caught_up, poll_interval=poll_interval, max_poll_failures=max_poll_failures,
         )
         self._lock = threading.Lock()
         self._pids: dict[ExecutionId, int] = {}
@@ -131,7 +131,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
             "graph execution %s running as pid %s (%s)", execution_id, pid, paths["events"],
         )
         threading.Thread(
-            target=self._watch,
+            target=self._watcher.watch,
             args=(execution_id, pid, self._make_tail(paths["events"])),
             name=f"backend-graph-watch-{execution_id}",
             daemon=True,
@@ -319,7 +319,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
             execution_id, pid,
         )
         threading.Thread(
-            target=self._watch,
+            target=self._watcher.watch,
             args=(execution_id, pid, tail, True),
             name=f"backend-graph-adopt-{execution_id}",
             daemon=True,
@@ -347,141 +347,12 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         return bool(pids)
 
     # ------------------------------------------------------------------
-    # The watcher
+    # Finalising
     # ------------------------------------------------------------------
 
-    def _claim(self, execution_id: ExecutionId) -> bool:
-        """``queued -> running``, or lose the race and do nothing.
-
-        Same CAS the old in-process thread performed, at the same point in
-        the sequence, so the ordering the stop use case documents still
-        holds: it signals before it CASes, and if it wins the row from
-        ``queued`` the child is killed here rather than left building a
-        graph nobody is waiting for.
-        """
-        execution = self._executions.get(execution_id)
-        if execution is None or execution.status is not GraphStatus.QUEUED:
-            return False  # stopped/reconciled before the claim; that writer won
-        execution.mark_running(at=self._clock.now())
-        return self._writer.commit(execution, expected=GraphStatus.QUEUED)
-
-    def _watch(
-        self,
-        execution_id: ExecutionId,
-        pid: int,
-        tail,
-        catch_up: bool = False,
-    ) -> None:
-        """Tail one run's event file until it ends, then finalise.
-
-        The mirror image of the in-process callback loop this replaced,
-        with the same two properties: re-reads the row rather than
-        trusting its own memory (the authoritative status lives there),
-        and contains its own exceptions (losing progress reporting must
-        never lose the run -- the final write carries the results anyway).
-
-        ``catch_up`` is set only by ``adopt``: the file is being read from
-        the top over a span that already happened, and node records in
-        that span must not be recorded again.
-        """
-        outcomes: list[dict] = []
-        abandoned = False
-        consecutive_failures = 0
-        try:
-            if not catch_up and not self._claim(execution_id):
-                # A stop won the row while the child was still starting.
-                # It never wrote anything, and nothing is going to read
-                # its event file, so it goes now.
-                self._gateway.kill(pid)
-                return
-            while True:
-                # The body is guarded per iteration rather than around the
-                # whole loop. A single failed poll must not end the
-                # supervision of a healthy run: the
-                # `finally` would then write it off as a dead process while the
-                # child carried on: no stop, no kill, a terminal row that
-                # released the single-active check, and two trainers on one
-                # card. Most poll failures are transient -- a locked
-                # database during someone else's transaction -- so they are
-                # ridden out; only a run of them means the watcher really
-                # cannot continue.
-                try:
-                    # `tail.poll()` advances its offset as it hands a batch
-                    # over, so from that moment the batch lives only in this
-                    # frame and a retry cannot re-read it. Nothing here
-                    # depends on being able to: every path inside `_apply`
-                    # is guarded per record -- `_record_node` retries its own
-                    # write, `_republish_monitor` swallows its failure -- so a
-                    # cycle that fails loses no records, and the row read
-                    # below happens after the batch has been applied rather
-                    # than before it, which makes no difference to that.
-                    outcomes += self._recorder.apply(execution_id, tail.poll(), catch_up)
-                    execution = self._executions.get(execution_id)
-                    if catch_up and tail.caught_up:
-                        # Exactly caught up, not "a poll came back empty": a
-                        # poll is also empty while the child is mid-line, and
-                        # treating that as caught-up would start recording
-                        # node results the row already has.
-                        catch_up = False
-                        with self._lock:
-                            self._replaying.discard(execution_id)
-                    # A worker that stays alive for another run says so with a `released` record, last in the file: this
-                    # run is over for the watcher although the process is not.
-                    if self._recorder.released(execution_id) or not self._gateway.is_alive(pid):
-                        # A final drain, and this is a correctness fix rather
-                        # than tidiness. The child writes its outcome record
-                        # and *then* exits, so everything it ever said is on
-                        # disk by the time liveness says no. A watcher that
-                        # was mid-batch when that happened -- persisting one
-                        # node result per CAS is slow enough on a long graph
-                        # that a fast child finishes underneath it -- would
-                        # otherwise break without ever reading the outcome,
-                        # and report a successful run as "exited without
-                        # reporting an outcome". Observed live on a
-                        # 3000-node graph: the event file ended with a clean
-                        # outcome, and the row said the process crashed.
-                        outcomes += self._recorder.apply(execution_id, tail.poll(), catch_up)
-                        break
-                    if execution is None or execution.status.is_terminal:
-                        # The stop path owns the outcome now; its writer said
-                        # how this run ended, and re-deciding would overwrite
-                        # a terminal row with a second, different ending.
-                        break
-                    consecutive_failures = 0
-                except Exception:  # noqa: BLE001 -- one bad poll, not the run
-                    consecutive_failures += 1
-                    logger.warning(
-                        "polling graph execution %s failed (%d in a row)",
-                        execution_id, consecutive_failures, exc_info=True,
-                    )
-                    if consecutive_failures >= self._max_poll_failures:
-                        raise
-                threading.Event().wait(self._poll_interval)
-        except Exception:  # noqa: BLE001 -- the thread must not die silently
-            logger.exception(
-                "watcher for graph execution %s can no longer continue",
-                execution_id,
-            )
-            abandoned = self._stopper.abandon(execution_id, pid)
-            if abandoned:
-                # The child may well have finished as it was being stopped,
-                # and its own record is better evidence than our failure to
-                # watch it -- the same reasoning as the drain above.
-                try:
-                    outcomes += self._recorder.apply(execution_id, tail.poll(), catch_up)
-                except Exception:  # noqa: BLE001 -- already giving up
-                    logger.exception(
-                        "final drain after abandoning execution %s failed",
-                        execution_id,
-                    )
-        finally:
-            self._finish(
-                execution_id,
-                pid,
-                bool(outcomes),
-                outcomes[-1].get("error") if outcomes else None,
-                abandoned=abandoned,
-            )
+    def _caught_up(self, execution_id: ExecutionId) -> None:
+        with self._lock:
+            self._replaying.discard(execution_id)
 
     def _finish(
         self,

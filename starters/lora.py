@@ -1,35 +1,14 @@
-"""Ready-made graphs. Each returns a ``GraphDoc`` that the editor, the headless runner and the tests all use."""
+"""LoRA training graphs for SDXL and Anima."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 
-from graph import AddonSpec, Edge, GraphDoc, NodeSpec
+from graph import GraphDoc
 
-
-@dataclass
-class _Builder:
-    nodes: list[tuple[str, str, dict]] = field(default_factory=list)
-    wires: list[tuple[str, str, str, str]] = field(default_factory=list)
-    events: list[tuple[str, str, str, str]] = field(default_factory=list)
-    addons: list[tuple[str, str, str, dict]] = field(default_factory=list)  # (host label or "graph", id, kind, params)
-
-    def add(self, label: str, class_name: str, **params) -> None:
-        self.nodes.append((label, class_name, params))
-
-    def addon(self, host: str, addon_id: str, kind: str, **params) -> None:
-        self.addons.append((host, addon_id, kind, params))
-
-    def uid(self, name: str) -> str:
-        return "n_" + "abcdefghijklmnopqrstuvwxyz"[[n for n, _, _ in self.nodes].index(name)] * 6
-
-    def doc(self, settings: dict) -> GraphDoc:
-        edge = lambda w: Edge(self.uid(w[0]), w[1], self.uid(w[2]), w[3])  # noqa: E731
-        on = lambda host: tuple(AddonSpec(i, kind, True, params) for h, i, kind, params in self.addons if h == host)  # noqa: E731
-        specs = tuple(NodeSpec(self.uid(n), cls, params, title=n, addons=on(n)) for n, cls, params in self.nodes)
-        return GraphDoc(specs, tuple(map(edge, self.wires)), tuple(map(edge, self.events)), settings, addons=on("graph"))
+from .builder import Builder
 
 
 @dataclass(frozen=True)
@@ -149,7 +128,7 @@ class _SdxlLora:
 
     def __init__(self, model: str, dataset: str, output: str, options: SdxlLoraOptions, source: tuple[str, dict] | None):
         self.o, self.dataset, self.output, self.source, self.model = options, dataset, output, source, model
-        self.b = _Builder()
+        self.b = Builder()
         self.prompts = "tag_swap" if options.tag_swap else "captions"
         self.stages = parse_stages(options.stages)
         if self.stages and options.clean:
@@ -334,90 +313,3 @@ def anima_lora(*, model: str, dataset: str, output: str, settings: dict | None =
 
     ``model`` is the DiT file; ``options`` (``text_encoder``, ``vae`` and the rest of ``AnimaLoraOptions``) as for ``sdxl_lora``."""
     return _AnimaLora(model, dataset, output, AnimaLoraOptions(**options), source).build(settings, overrides)
-
-
-@dataclass(frozen=True)
-class SdxlImageOptions:
-    """The choices of the SDXL image starter."""
-
-    prompt: str = ""
-    negative: str = ""
-    adapters: tuple = ()  # (file, strength) pairs or {file, strength, on} rows, under the loras folder
-    seed: int = 0
-    steps: int = 25
-    cfg: float = 6.0
-    sampler: str = "dpmpp_2m"
-    scheduler: str = "normal"
-    width: int = 1024
-    height: int = 1024
-    batch: int = 1
-
-
-def _adapter_row(item) -> dict:
-    if isinstance(item, dict):
-        return item
-    file, strength = (item, 1.0) if isinstance(item, str) else item
-    return {"file": file, "strength": strength, "on": True}
-
-
-def _image_graph(b: _Builder, o: SdxlImageOptions, output: str, *, encoder_wires: list[tuple[str, str, str, str]], vae_node: str,
-                 settings: dict | None, overrides: dict[str, dict] | None) -> GraphDoc:
-    """The generation graph both image starters share: the loaders are already in ``b`` (a node named ``model`` holds the denoiser)."""
-    b.add("adapters", "AdapterStackNode", adapters=[_adapter_row(a) for a in o.adapters])
-    b.add("prompt", "EncodePromptNode", prompt=o.prompt, negative=o.negative)
-    b.add("sampler", "SamplerNode", seed=o.seed, steps=o.steps, cfg=o.cfg, sampler=o.sampler, scheduler=o.scheduler,
-          width=o.width, height=o.height, batch=o.batch)
-    b.addon("sampler", "preview", "LivePreviewAddon")
-    b.add("decode", "DecodeImageNode")
-    b.add("preview", "PreviewImageNode")
-    b.add("save", "SaveImageNode", directory=output)
-    b.wires += [("model", "denoiser", "adapters", "denoiser"), ("adapters", "denoiser", "sampler", "denoiser"), *encoder_wires,
-                ("prompt", "encoding", "sampler", "encoding"), (vae_node, "vae", "decode", "vae"),
-                ("sampler", "latents", "decode", "latents"), ("decode", "images", "preview", "images"), ("decode", "images", "save", "images")]
-    for name, extra in (overrides or {}).items():
-        b.nodes = [(n, c, {**ps, **extra} if n == name else ps) for n, c, ps in b.nodes]
-    return b.doc(settings or {})
-
-
-def sdxl_image(*, model: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
-               overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
-    """SDXL text to image: model, adapter stack, prompt encoding, sampler, VAE decode, a preview for pages and saved PNGs that carry their recipe.
-
-    ``source`` and ``overrides`` as for ``sdxl_lora``."""
-    o, b = SdxlImageOptions(**options), _Builder()
-    src_class, src_params = source or ("LoadModelNode", {"file": model})
-    b.add("model", src_class, **src_params)
-    return _image_graph(b, o, output, encoder_wires=[("model", "clip_l", "prompt", "encoders"), ("model", "clip_g", "prompt", "encoders")],
-                        vae_node="model", settings=settings, overrides=overrides)
-
-
-@dataclass(frozen=True)
-class AnimaImageOptions(SdxlImageOptions):
-    """The Anima image starter: the SDXL choices with Anima's usual sampling (Euler on the shifted flow line) and its two other files."""
-
-    text_encoder: str = ""
-    vae: str = ""
-    steps: int = 30
-    cfg: float = 4.0
-    sampler: str = "euler"
-    scheduler: str = "simple"
-
-
-def anima_image(*, model: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
-                overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
-    """Anima text to image: the DiT, Qwen3 and VAE as three Load Model nodes (or one ``source`` that provides all three), then the SDXL graph.
-
-    ``model`` is the DiT file; widths and heights must be multiples of 16."""
-    o, b = AnimaImageOptions(**options), _Builder()
-    if source:
-        b.add("model", source[0], **source[1])
-        text_node = vae_node = "model"
-    else:
-        if not (o.text_encoder and o.vae):
-            raise ValueError("the Anima starter needs the text encoder (Qwen3) and VAE files beside the DiT")
-        b.add("model", "LoadModelNode", scope="diffusion_models", file=model)
-        b.add("text", "LoadModelNode", scope="text_encoders", file=o.text_encoder)
-        b.add("vae", "LoadModelNode", scope="vae", file=o.vae)
-        text_node, vae_node = "text", "vae"
-    return _image_graph(b, o, output, encoder_wires=[(text_node, "qwen3", "prompt", "encoders")], vae_node=vae_node,
-                        settings=settings, overrides=overrides)

@@ -1,5 +1,5 @@
-"""Import-boundary check for the trainer tree (``accept data engine families graph lab nodes perf tests`` plus
-``console.py``, ``run.py`` and ``starters.py`` at the repository root) and for the backend's own layers.
+"""Import-boundary check for the trainer tree (``accept data engine families graph lab nodes perf starters tests`` plus
+``console.py`` and ``run.py`` at the repository root) and for the backend's own layers.
 
     python scripts/check_imports.py            # exit 1 on any violation
     python scripts/check_imports.py --list     # print the layer table
@@ -25,8 +25,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf", "tests")
-MODULES = ("console", "run", "starters")
+PACKAGES = ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf", "starters", "tests")
+MODULES = ("console", "run")
 NOT_OURS = {"backend", "frontend", "scripts", "paths"}
 #: The only files that import ComfyUI, and what they must do to keep our folders from shadowing it.
 COMFY_SCRIPTS = {"accept/comfy_forward.py", "accept/comfy_render.py"}
@@ -44,6 +44,7 @@ LAYERS: dict[str, tuple[set[str], bool]] = {
     "perf": ({"perf", "graph", "families.api", "families.registry", "families.general", "data", "engine"}, False),
     "accept": ({"accept", "perf", "graph", "families.<name>", "families.api", "families.registry", "families.general", "data", "engine"}, False),
     "nodes": ({"nodes", "perf", "graph", "families.api", "families.registry", "data", "engine"}, False),
+    "starters": ({"starters", "graph"}, True),  # graphs are written with class names, so no node module is imported
     "tests": (set(), False),  # may import anything in the trainer tree
 }
 

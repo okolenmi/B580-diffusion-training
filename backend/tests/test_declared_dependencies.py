@@ -94,8 +94,8 @@ LOCAL = frozenset({
 #: environment, which is the wrong dependency direction. The trainer
 #: reaches its training deps only through the manifest below.
 #: The trainer tree: what the backend is built on top of.
-TRAINER_PREFIXES = tuple(f"{d}/" for d in ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf")) + (
-    "console.py", "run.py", "starters.py")
+TRAINER_PREFIXES = tuple(f"{d}/" for d in ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf", "starters")) + (
+    "console.py", "run.py")
 
 EXCLUDED_PREFIXES = (
     "archive",

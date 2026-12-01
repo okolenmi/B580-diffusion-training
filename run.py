@@ -128,6 +128,123 @@ def _regions_preset(regions: int) -> list[str]:
     return [f"noiser.regions={regions}", "noiser.layout=strata"] if regions > 1 else []
 
 
+def _add_model_files(p: argparse.ArgumentParser, anima: bool) -> None:
+    """The model files a starter graph loads; Anima takes its own text encoder and VAE."""
+    p.add_argument("--file", required=True, help="checkpoint file, relative to the checkpoints folder (or to --models when it has no checkpoints subfolder); "
+                   "for anima-lora the DiT file, relative to the diffusion_models folder")
+    if anima:
+        p.add_argument("--text-encoder", required=True, help="the Qwen3 file, relative to the text_encoders folder")
+        p.add_argument("--vae", required=True, help="the Wan 2.1 / Qwen-Image VAE file, relative to the vae folder")
+        p.add_argument("--sampler", default=AnimaLoraOptions.sampler, choices=("uniform", "sigmoid", "logit_normal", "cosmap"), help="how timesteps are drawn")
+        p.add_argument("--shift", type=float, default=None, help="pushes the drawn timesteps toward noise (default 3.0, the value ComfyUI samples with)")
+
+
+def _add_run_options(p: argparse.ArgumentParser) -> None:
+    """What is trained on, where it goes and how long, with the learning rate and the saves."""
+    p.add_argument("--dataset", required=True)
+    p.add_argument("--output", required=True)
+    p.add_argument("--name", default=DEFAULTS.name)
+    p.add_argument("--resolution", type=int, default=DEFAULTS.resolution)
+    p.add_argument("--batch", dest="batch_size", type=int, default=DEFAULTS.batch_size)
+    p.add_argument("--accumulation", type=int, default=DEFAULTS.accumulation)
+    p.add_argument("--steps", type=int, default=None, help="optimizer steps (default 1000, or no limit when --epochs is given)")
+    p.add_argument("--epochs", type=int, default=DEFAULTS.epochs, help="passes over the data; with --steps the run ends at whichever limit comes first")
+    p.add_argument("--auto-caption", action="store_true", help="caption images that have no caption first (settings: --param autocaption.model_id=...)")
+    p.add_argument("--save-every-epoch", type=int, default=DEFAULTS.save_every_epoch, help="also save after every this many epochs (0 = off)")
+    p.add_argument("--lr", type=float, default=DEFAULTS.lr)
+    p.add_argument("--schedule", default=DEFAULTS.schedule, choices=("constant", "cosine"), help="learning rate over the run: constant, or a cosine decay to 5%% of --lr over the whole run")
+    p.add_argument("--save-probe", action="store_true", help="before each save, run one forward with the live adapter and keep it in <file>.probe.safetensors "
+                   "(python -m accept save-probe checks the saved file against it)")
+    p.add_argument("--warmup", type=int, default=DEFAULTS.warmup, help="optimizer steps over which the learning rate ramps up linearly from 0 (0 = off)")
+
+
+def _add_step_shaping(p: argparse.ArgumentParser) -> None:
+    """How one step is made: timesteps per image, resuming, a smaller first batch, LoRA+."""
+    p.add_argument("--regions", type=int, default=1, help="timesteps per image in one step, one from each equal part of the range, gradients of the parts "
+                   "scaled to equal length before they are averaged (N times the batch per step; see manual/quality.md, 'Timesteps per image')")
+    p.add_argument("--regions-from", type=int, default=DEFAULTS.regions_from, help="with --regions: start with this many timesteps per image and fall to --regions over --regions-span batches "
+                   "(the first updates set the direction; see manual/quality.md)")
+    p.add_argument("--regions-span", type=int, default=DEFAULTS.regions_span, help="batches over which --regions-from falls to --regions")
+    p.add_argument("--resume-every", type=int, default=DEFAULTS.resume_every, help="save the training state (adapter, optimizer, step, data position) to <output>/resume every N steps, "
+                   "writing it so a power cut cannot damage it; running the same command again continues from the newest state (0 = off)")
+    p.add_argument("--batch-first", type=int, default=DEFAULTS.batch_first, help="a smaller batch size for the first --batch-first-steps batches (e.g. 1 with --batch 4: one picture per update at the start, four at the end); 0 = off")
+    p.add_argument("--batch-first-steps", type=int, default=DEFAULTS.batch_first_steps, help="batches that use the --batch-first size")
+    p.add_argument("--lora-plus", type=float, default=DEFAULTS.lora_plus, help="LoRA+: the up-projection factor (B) learns this many times faster than the down-projection (A); 1 = off, 16 is the usual suggestion")
+
+
+def _add_cleaning(p: argparse.ArgumentParser) -> None:
+    """The LoRA cleaner and staged runs."""
+    p.add_argument("--clean", type=float, default=DEFAULTS.clean, help="LoRA cleaner (0 = off): the share of the adapter to keep (e.g. 0.15). Gates on the adapter's weights train with the loss "
+                   "(and --anchor when on); the highest gates stay and, unless --clean-no-freeze, are frozen while the rest trains from zero. Writes <output>/clean/lora_cleaned.safetensors")
+    p.add_argument("--clean-at", type=int, default=DEFAULTS.clean_at, help="step the cleaning happens before (0 with --init-adapter)")
+    p.add_argument("--clean-steps", type=int, default=DEFAULTS.clean_steps, help="gate training steps")
+    p.add_argument("--clean-mode", choices=("element", "component", "magnitude", "product", "singular"), default=DEFAULTS.clean_mode,
+                   help="element / component: gates per weight / per singular direction, trained with the loss. Without training: magnitude (the largest weights stay), product (the weights "
+                        "contributing most to the change), singular (the largest singular directions of each layer)")
+    p.add_argument("--clean-scope", choices=("global", "layer", "part"), default=DEFAULTS.clean_scope, help="what --clean counts over: the whole adapter, each layer, or each kind of layer")
+    p.add_argument("--clean-drop", default=DEFAULTS.clean_drop, help="comma-separated parts (attn1, attn2, ff, proj_in, proj_out, ...) or regions (input_blocks, middle_block, output_blocks) removed completely")
+    p.add_argument("--clean-rescale", action="store_true", default=DEFAULTS.clean_rescale, help="scale each layer after the cut so its change keeps its size")
+    p.add_argument("--lr-region", dest="lr_regions", action="append", metavar="PREFIX=MULTIPLIER",
+                   help="the learning rate of the adapter modules under a network prefix times a factor, repeated (e.g. --lr-region middle_block=0.3 --lr-region output_blocks.0=0.5); "
+                        "the longest prefix decides, LoRA+ multiplies on top")
+    p.add_argument("--stage", dest="stages", action="append", metavar="STEPS[@LR][:KEEP[/MODE]]",
+                   help="one stage of a staged run, repeated: STEPS at learning rate LR (default --lr), then cleaned to KEEP of the adapter (MODE magnitude unless given) "
+                        "and what is kept stays frozen. KEEP is the frozen share of the whole adapter in total. The run's steps are the sum "
+                        "(e.g. --stage 600:0.08 --stage 400@5e-5:0.15 --stage 300@2e-5:0.3)")
+    p.add_argument("--stage-warmup", type=int, default=DEFAULTS.stage_warmup, help="steps each stage after the first ramps its rate up from zero")
+    p.add_argument("--clean-lr", type=float, default=DEFAULTS.clean_lr, help="learning rate of the gates")
+    p.add_argument("--clean-sparsity", type=float, default=DEFAULTS.clean_sparsity, help="pull toward closed gates (0 = only the loss)")
+    p.add_argument("--clean-no-freeze", dest="clean_freeze", action="store_false", default=DEFAULTS.clean_freeze, help="train everything after cleaning instead of freezing the kept part")
+
+
+def _add_guidance(p: argparse.ArgumentParser) -> None:
+    """Anchor loss, region policy, trend weights, initialisation and the tag swap."""
+    p.add_argument("--anchor", type=float, default=DEFAULTS.anchor, help="anchor loss weight (0 = off): the adapter is penalised for changing the base model's prediction under prompts "
+                   "unrelated to the dataset (needs the plain optimizer and no graph; about one more forward and backward per anchor step)")
+    p.add_argument("--anchor-every", type=int, default=DEFAULTS.anchor_every, help="steps between anchor passes")
+    p.add_argument("--anchor-prompts", default=DEFAULTS.anchor_prompts, help="anchor prompts separated by | (default: a built-in list of eight)")
+    p.add_argument("--init-adapter", default=DEFAULTS.init_adapter, help="continue an adapter made earlier (an absolute path, or a name under the loras folder): same rank, targets and kind; the "
+                   "optimizer, schedule and step count start fresh")
+    p.add_argument("--ema", default=DEFAULTS.ema, help="Adapter EMA window widths, comma-separated (e.g. 0.05,0.1): besides each saved file, one more per width with _emaW in the name")
+    p.add_argument("--gradient-policy", choices=("mean", "equal", "project", "common"), default=None,
+                   help="how the regions of a batch are reconciled: mean (one loss), equal (unit-length gradients, the default with --regions >= 2), project, common")
+    p.add_argument("--policy-floor", type=float, default=DEFAULTS.policy_floor, help="with common: skip the update when the regions' shared direction keeps less than this share (0 = never)")
+    p.add_argument("--policy-calibrate-every", type=int, default=DEFAULTS.policy_calibrate_every,
+                   help="with equal, --time-balance gradnorm and 3 regions: run the regions alone only every Nth step (0 = every step)")
+    p.add_argument("--policy-no-normalize", dest="policy_normalize", action="store_false", help="do not scale each region's gradient to unit length first")
+    p.add_argument("--trend-boost", type=float, default=DEFAULTS.trend_boost, help="Weight 1 + B * z on a region whose part of the timestep range is doing better than usual (needs --regions >= 2; 0 = off)")
+    p.add_argument("--trend-mode", choices=("trend", "current"), default=DEFAULTS.trend_mode, help="trend: the loss of the region's bins has recently been falling; current: the region's own loss is below the slow average")
+    p.add_argument("--trend-penalty", type=float, default=DEFAULTS.trend_penalty, help="Also lower the weight of a region doing worse than usual (0 = nothing is taken away)")
+    p.add_argument("--aligned-init", type=int, default=DEFAULTS.aligned_init, help="Set the adapter's A factors from the loss gradient of the first N batches before training (LoRA-GA style; those batches are consumed); 0 = off")
+    p.add_argument("--tag-swap", action="store_true", help="train each epoch on one random tag of every caption instead of the whole caption (an experiment)")
+
+
+def _add_batching(p: argparse.ArgumentParser) -> None:
+    """Adapter size, optimizer, shapes and padding, packing, graph replay, time balance, dump."""
+    p.add_argument("--rank", type=int, default=DEFAULTS.rank)
+    p.add_argument("--optimizer", default=DEFAULTS.optimizer, choices=("AdamWNode", "AdafactorNode", "CAMENode"))
+    p.add_argument("--fused", action="store_true")
+    p.add_argument("--save-every", type=int, default=DEFAULTS.save_every)
+    p.add_argument("--no-checkpointing", dest="checkpointing", action="store_false")
+    p.add_argument("--persist-conditioning", action="store_true",
+                   help="keep text encodings of stable prompts on disk next to the dataset's latents")
+    p.add_argument("--max-shapes", type=int, default=DEFAULTS.max_shapes,
+                   help="most distinct padded shapes the model will see (0 = no limit); each new shape costs seconds and driver memory")
+    p.add_argument("--batch-area", type=float, default=DEFAULTS.batch_area,
+                   help="a batch holds at most batch size times this many base-resolution areas in total (e.g. 1.5), so bigger samples run in smaller batches; 0 = no limit")
+    p.add_argument("--pad-fill", dest="fill", default=DEFAULTS.fill, choices=FILLS,
+                   help="what the padded part of the network input holds: a blank strip (zero), a reflection of the sample's own noisy input (mirror), "
+                        "or a reflection of the clean sample noised separately (mirror-signal)")
+    p.add_argument("--pack", type=float, default=DEFAULTS.pack,
+                   help="fill short batches by moving left-over samples into larger shapes when no sample is more than this share padding; 0 = off")
+    p.add_argument("--graph", action="store_true", help="replay forward and backward from captured device graphs (XPU; needs no dropout, no fused optimizer)")
+    p.add_argument("--time-balance", default=DEFAULTS.time_balance, choices=("off", "normalize", "speed", "dro", "gradnorm"),
+                   help="weight the loss by how each third of the timestep range is improving; gradnorm: by the inverse of the typical gradient norm of the third (batch 1, one timestep per step)")
+    p.add_argument("--balance-sampling", type=float, default=DEFAULTS.balance_sampling,
+                   help="draw timesteps more often from the thirds that are behind (power of loss/baseline; needs tracking, 1 is a start)")
+    p.add_argument("--dump", help="write the graph here instead of running it")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m run")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -151,99 +268,12 @@ def _parser() -> argparse.ArgumentParser:
         if name == "graph":
             p.add_argument("graph")
         else:
-            p.add_argument("--file", required=True, help="checkpoint file, relative to the checkpoints folder (or to --models when it has no checkpoints subfolder); "
-                           "for anima-lora the DiT file, relative to the diffusion_models folder")
-            if name == "anima-lora":
-                p.add_argument("--text-encoder", required=True, help="the Qwen3 file, relative to the text_encoders folder")
-                p.add_argument("--vae", required=True, help="the Wan 2.1 / Qwen-Image VAE file, relative to the vae folder")
-                p.add_argument("--sampler", default=AnimaLoraOptions.sampler, choices=("uniform", "sigmoid", "logit_normal", "cosmap"), help="how timesteps are drawn")
-                p.add_argument("--shift", type=float, default=None, help="pushes the drawn timesteps toward noise (default 3.0, the value ComfyUI samples with)")
-            p.add_argument("--dataset", required=True)
-            p.add_argument("--output", required=True)
-            p.add_argument("--name", default=DEFAULTS.name)
-            p.add_argument("--resolution", type=int, default=DEFAULTS.resolution)
-            p.add_argument("--batch", dest="batch_size", type=int, default=DEFAULTS.batch_size)
-            p.add_argument("--accumulation", type=int, default=DEFAULTS.accumulation)
-            p.add_argument("--steps", type=int, default=None, help="optimizer steps (default 1000, or no limit when --epochs is given)")
-            p.add_argument("--epochs", type=int, default=DEFAULTS.epochs, help="passes over the data; with --steps the run ends at whichever limit comes first")
-            p.add_argument("--auto-caption", action="store_true", help="caption images that have no caption first (settings: --param autocaption.model_id=...)")
-            p.add_argument("--save-every-epoch", type=int, default=DEFAULTS.save_every_epoch, help="also save after every this many epochs (0 = off)")
-            p.add_argument("--lr", type=float, default=DEFAULTS.lr)
-            p.add_argument("--schedule", default=DEFAULTS.schedule, choices=("constant", "cosine"), help="learning rate over the run: constant, or a cosine decay to 5%% of --lr over the whole run")
-            p.add_argument("--save-probe", action="store_true", help="before each save, run one forward with the live adapter and keep it in <file>.probe.safetensors "
-                           "(python -m accept save-probe checks the saved file against it)")
-            p.add_argument("--warmup", type=int, default=DEFAULTS.warmup, help="optimizer steps over which the learning rate ramps up linearly from 0 (0 = off)")
-            p.add_argument("--regions", type=int, default=1, help="timesteps per image in one step, one from each equal part of the range, gradients of the parts "
-                           "scaled to equal length before they are averaged (N times the batch per step; see manual/quality.md, 'Timesteps per image')")
-            p.add_argument("--regions-from", type=int, default=DEFAULTS.regions_from, help="with --regions: start with this many timesteps per image and fall to --regions over --regions-span batches "
-                           "(the first updates set the direction; see manual/quality.md)")
-            p.add_argument("--regions-span", type=int, default=DEFAULTS.regions_span, help="batches over which --regions-from falls to --regions")
-            p.add_argument("--resume-every", type=int, default=DEFAULTS.resume_every, help="save the training state (adapter, optimizer, step, data position) to <output>/resume every N steps, "
-                           "writing it so a power cut cannot damage it; running the same command again continues from the newest state (0 = off)")
-            p.add_argument("--batch-first", type=int, default=DEFAULTS.batch_first, help="a smaller batch size for the first --batch-first-steps batches (e.g. 1 with --batch 4: one picture per update at the start, four at the end); 0 = off")
-            p.add_argument("--batch-first-steps", type=int, default=DEFAULTS.batch_first_steps, help="batches that use the --batch-first size")
-            p.add_argument("--lora-plus", type=float, default=DEFAULTS.lora_plus, help="LoRA+: the up-projection factor (B) learns this many times faster than the down-projection (A); 1 = off, 16 is the usual suggestion")
-            p.add_argument("--clean", type=float, default=DEFAULTS.clean, help="LoRA cleaner (0 = off): the share of the adapter to keep (e.g. 0.15). Gates on the adapter's weights train with the loss "
-                           "(and --anchor when on); the highest gates stay and, unless --clean-no-freeze, are frozen while the rest trains from zero. Writes <output>/clean/lora_cleaned.safetensors")
-            p.add_argument("--clean-at", type=int, default=DEFAULTS.clean_at, help="step the cleaning happens before (0 with --init-adapter)")
-            p.add_argument("--clean-steps", type=int, default=DEFAULTS.clean_steps, help="gate training steps")
-            p.add_argument("--clean-mode", choices=("element", "component", "magnitude", "product", "singular"), default=DEFAULTS.clean_mode,
-                           help="element / component: gates per weight / per singular direction, trained with the loss. Without training: magnitude (the largest weights stay), product (the weights "
-                                "contributing most to the change), singular (the largest singular directions of each layer)")
-            p.add_argument("--clean-scope", choices=("global", "layer", "part"), default=DEFAULTS.clean_scope, help="what --clean counts over: the whole adapter, each layer, or each kind of layer")
-            p.add_argument("--clean-drop", default=DEFAULTS.clean_drop, help="comma-separated parts (attn1, attn2, ff, proj_in, proj_out, ...) or regions (input_blocks, middle_block, output_blocks) removed completely")
-            p.add_argument("--clean-rescale", action="store_true", default=DEFAULTS.clean_rescale, help="scale each layer after the cut so its change keeps its size")
-            p.add_argument("--lr-region", dest="lr_regions", action="append", metavar="PREFIX=MULTIPLIER",
-                           help="the learning rate of the adapter modules under a network prefix times a factor, repeated (e.g. --lr-region middle_block=0.3 --lr-region output_blocks.0=0.5); "
-                                "the longest prefix decides, LoRA+ multiplies on top")
-            p.add_argument("--stage", dest="stages", action="append", metavar="STEPS[@LR][:KEEP[/MODE]]",
-                           help="one stage of a staged run, repeated: STEPS at learning rate LR (default --lr), then cleaned to KEEP of the adapter (MODE magnitude unless given) "
-                                "and what is kept stays frozen. KEEP is the frozen share of the whole adapter in total. The run's steps are the sum "
-                                "(e.g. --stage 600:0.08 --stage 400@5e-5:0.15 --stage 300@2e-5:0.3)")
-            p.add_argument("--stage-warmup", type=int, default=DEFAULTS.stage_warmup, help="steps each stage after the first ramps its rate up from zero")
-            p.add_argument("--clean-lr", type=float, default=DEFAULTS.clean_lr, help="learning rate of the gates")
-            p.add_argument("--clean-sparsity", type=float, default=DEFAULTS.clean_sparsity, help="pull toward closed gates (0 = only the loss)")
-            p.add_argument("--clean-no-freeze", dest="clean_freeze", action="store_false", default=DEFAULTS.clean_freeze, help="train everything after cleaning instead of freezing the kept part")
-            p.add_argument("--anchor", type=float, default=DEFAULTS.anchor, help="anchor loss weight (0 = off): the adapter is penalised for changing the base model's prediction under prompts "
-                           "unrelated to the dataset (needs the plain optimizer and no graph; about one more forward and backward per anchor step)")
-            p.add_argument("--anchor-every", type=int, default=DEFAULTS.anchor_every, help="steps between anchor passes")
-            p.add_argument("--anchor-prompts", default=DEFAULTS.anchor_prompts, help="anchor prompts separated by | (default: a built-in list of eight)")
-            p.add_argument("--init-adapter", default=DEFAULTS.init_adapter, help="continue an adapter made earlier (an absolute path, or a name under the loras folder): same rank, targets and kind; the "
-                           "optimizer, schedule and step count start fresh")
-            p.add_argument("--ema", default=DEFAULTS.ema, help="Adapter EMA window widths, comma-separated (e.g. 0.05,0.1): besides each saved file, one more per width with _emaW in the name")
-            p.add_argument("--gradient-policy", choices=("mean", "equal", "project", "common"), default=None,
-                           help="how the regions of a batch are reconciled: mean (one loss), equal (unit-length gradients, the default with --regions >= 2), project, common")
-            p.add_argument("--policy-floor", type=float, default=DEFAULTS.policy_floor, help="with common: skip the update when the regions' shared direction keeps less than this share (0 = never)")
-            p.add_argument("--policy-calibrate-every", type=int, default=DEFAULTS.policy_calibrate_every,
-                           help="with equal, --time-balance gradnorm and 3 regions: run the regions alone only every Nth step (0 = every step)")
-            p.add_argument("--policy-no-normalize", dest="policy_normalize", action="store_false", help="do not scale each region's gradient to unit length first")
-            p.add_argument("--trend-boost", type=float, default=DEFAULTS.trend_boost, help="Weight 1 + B * z on a region whose part of the timestep range is doing better than usual (needs --regions >= 2; 0 = off)")
-            p.add_argument("--trend-mode", choices=("trend", "current"), default=DEFAULTS.trend_mode, help="trend: the loss of the region's bins has recently been falling; current: the region's own loss is below the slow average")
-            p.add_argument("--trend-penalty", type=float, default=DEFAULTS.trend_penalty, help="Also lower the weight of a region doing worse than usual (0 = nothing is taken away)")
-            p.add_argument("--aligned-init", type=int, default=DEFAULTS.aligned_init, help="Set the adapter's A factors from the loss gradient of the first N batches before training (LoRA-GA style; those batches are consumed); 0 = off")
-            p.add_argument("--tag-swap", action="store_true", help="train each epoch on one random tag of every caption instead of the whole caption (an experiment)")
-            p.add_argument("--rank", type=int, default=DEFAULTS.rank)
-            p.add_argument("--optimizer", default=DEFAULTS.optimizer, choices=("AdamWNode", "AdafactorNode", "CAMENode"))
-            p.add_argument("--fused", action="store_true")
-            p.add_argument("--save-every", type=int, default=DEFAULTS.save_every)
-            p.add_argument("--no-checkpointing", dest="checkpointing", action="store_false")
-            p.add_argument("--persist-conditioning", action="store_true",
-                           help="keep text encodings of stable prompts on disk next to the dataset's latents")
-            p.add_argument("--max-shapes", type=int, default=DEFAULTS.max_shapes,
-                           help="most distinct padded shapes the model will see (0 = no limit); each new shape costs seconds and driver memory")
-            p.add_argument("--batch-area", type=float, default=DEFAULTS.batch_area,
-                           help="a batch holds at most batch size times this many base-resolution areas in total (e.g. 1.5), so bigger samples run in smaller batches; 0 = no limit")
-            p.add_argument("--pad-fill", dest="fill", default=DEFAULTS.fill, choices=FILLS,
-                           help="what the padded part of the network input holds: a blank strip (zero), a reflection of the sample's own noisy input (mirror), "
-                                "or a reflection of the clean sample noised separately (mirror-signal)")
-            p.add_argument("--pack", type=float, default=DEFAULTS.pack,
-                           help="fill short batches by moving left-over samples into larger shapes when no sample is more than this share padding; 0 = off")
-            p.add_argument("--graph", action="store_true", help="replay forward and backward from captured device graphs (XPU; needs no dropout, no fused optimizer)")
-            p.add_argument("--time-balance", default=DEFAULTS.time_balance, choices=("off", "normalize", "speed", "dro", "gradnorm"),
-                           help="weight the loss by how each third of the timestep range is improving; gradnorm: by the inverse of the typical gradient norm of the third (batch 1, one timestep per step)")
-            p.add_argument("--balance-sampling", type=float, default=DEFAULTS.balance_sampling,
-                           help="draw timesteps more often from the thirds that are behind (power of loss/baseline; needs tracking, 1 is a start)")
-            p.add_argument("--dump", help="write the graph here instead of running it")
+            _add_model_files(p, name == "anima-lora")
+            _add_run_options(p)
+            _add_step_shaping(p)
+            _add_cleaning(p)
+            _add_guidance(p)
+            _add_batching(p)
     return parser
 
 

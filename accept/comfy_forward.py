@@ -49,7 +49,7 @@ def main() -> int:
     from safetensors.torch import save_file
 
     with safe_open(args.probe, framework="pt") as handle:
-        tensors = {k: handle.get_tensor(k) for k in handle.keys()}
+        tensors = {k: handle.get_tensor(k) for k in handle.keys()}  # noqa: SIM118 -- a safetensors handle, not a dict
         meta = handle.metadata() or {}
     cases, size = json.loads(meta["cases"]), json.loads(meta["size"])
     base_patcher, clip = comfy.sd.load_checkpoint_guess_config(args.checkpoint, output_vae=False, output_clip=True)[:2]

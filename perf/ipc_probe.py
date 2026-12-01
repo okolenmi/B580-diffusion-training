@@ -33,7 +33,7 @@ def _pattern(torch, device: str, mb: int):
     return (torch.arange(n, device=device, dtype=torch.float32) % 251).contiguous()
 
 
-def _free_mb(torch, mod) -> float | None:
+def _free_mb(mod) -> float | None:
     info = getattr(mod, "mem_get_info", None)
     return info()[0] / MB if info else None
 
@@ -44,14 +44,14 @@ def _owner(device: str, send, ready, release, done) -> None:
     try:
         t = _pattern(torch, device, PATTERN_MB)
         mod.synchronize()
-        before = _free_mb(torch, mod)
+        before = _free_mb(mod)
         send.put(t)
         ready.set()
         release.wait(120)
         del t
         getattr(mod, "empty_cache", lambda: None)()
         mod.synchronize()
-        done.put({"free_mb_with_tensor": before, "free_mb_after_release": _free_mb(torch, mod)})
+        done.put({"free_mb_with_tensor": before, "free_mb_after_release": _free_mb(mod)})
     except Exception:
         done.put({"error": traceback.format_exc(limit=3)})
         ready.set()

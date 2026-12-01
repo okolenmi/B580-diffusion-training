@@ -36,10 +36,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = ROOT / "scripts" / "quality_baseline.json"
-# The packages this project owns outright and whose findings are in the baseline. `lab`, `perf`, `accept` and `scripts` are not
-# here yet: their findings are mostly loop-variable closures in measurement scripts, and a baseline that never goes down is the
-# same as no gate. Widen this one package at a time, when a package has an owner for driving its own count down.
-RUFF_TARGETS = ["backend", "graph", "nodes", "engine", "data", "families"]
+# The code this project owns outright; every finding in it is in the baseline. The measurement code (`perf`, `lab`, `accept`, `scripts`) is in too,
+# with its structural false alarms recorded as per-file ignores in pyproject.toml, not as baseline noise.
+RUFF_TARGETS = ["backend", "graph", "nodes", "engine", "data", "families", "lab", "perf", "accept", "scripts", "starters", "run.py", "console.py"]
 
 
 def _run(cmd: list[str]) -> tuple[int, str]:

@@ -164,14 +164,14 @@ def text_encoder(parts, dev: Device):
     ref = family.load_text_encoder(parts, device="cpu", dtype=torch.float32)
     full = ref.encode_text(prompts)
     worst = 0.0
-    for a, b in zip(one_by_one, full):
+    for a, b in zip(one_by_one, full, strict=True):
         a_, b_ = a.ctx.float().cpu(), b.ctx.float()
         worst = max(worst, ((a_ - b_).norm() / b_.norm()).item())
     check(worst < 0.05, "fp16 on device agrees with fp32 on CPU", worst_relative_error=round(worst, 5))
     batched = ref.batch_size
     ref.batch_size = len(prompts)
     together = ref.encode_text(prompts)
-    gap = max(((x.ctx - y.ctx).norm() / y.ctx.norm()).item() for x, y in zip(together, full))
+    gap = max(((x.ctx - y.ctx).norm() / y.ctx.norm()).item() for x, y in zip(together, full, strict=True))
     check(gap < 1e-4, "fp32 batched equals one at a time", relative_error=gap, batch=batched)
     del ref
     return half, one_by_one

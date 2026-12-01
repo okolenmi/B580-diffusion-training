@@ -59,9 +59,8 @@ class ReportBuilder:
             span = (r.forward_ms / n, r.recompute_ms / n, r.backward_ms / n, (r.self_forward_ms + r.self_recompute_ms + r.self_backward_ms) / n)
             if device is not None:
                 phases = device.get(r.path, {})
-                part = lambda phase, index: phases.get(phase, (0.0, 0.0))[index] / 1000.0 / n  # noqa: E731
-                fwd, rec, bwd = part("forward", 1), part("recompute", 1), part("backward", 1)
-                own = sum(part(phase, 0) for phase in ("forward", "recompute", "backward"))
+                fwd, rec, bwd = (_phase_ms(phases, phase, 1, n) for phase in ("forward", "recompute", "backward"))
+                own = sum(_phase_ms(phases, phase, 0, n) for phase in ("forward", "recompute", "backward"))
             else:
                 fwd, rec, bwd, own = span
             row = {"path": r.path, "kind": r.kind, "region": r.region, "role": r.role, "int8": r.int8, "calls": r.calls / n,
@@ -143,6 +142,10 @@ class ReportBuilder:
 
 def _fmt(value, spec: str = ".1f", empty: str = "-") -> str:
     return empty if value is None else format(value, spec)
+
+
+def _phase_ms(phases: dict, phase: str, index: int, n: int) -> float:
+    return phases.get(phase, (0.0, 0.0))[index] / 1000.0 / n
 
 
 def _percent(ratio) -> str:

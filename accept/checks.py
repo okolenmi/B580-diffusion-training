@@ -259,4 +259,4 @@ class NumbersShown(Check):
         peaks = [max((getattr(s, self.field) for s in r.steps if getattr(s, self.field) is not None), default=None) for r in runs]
         if None in peaks:
             return self.result(Status.SKIP, f"no {self.field} in one of the logs")
-        return self.result(Status.LOOK, f"{self.field} peaks {', '.join(f'{n} {p} MB' for n, p in zip(self.scenarios, peaks))}. {self.question}")
+        return self.result(Status.LOOK, f"{self.field} peaks {', '.join(f'{n} {p} MB' for n, p in zip(self.scenarios, peaks, strict=True))}. {self.question}")

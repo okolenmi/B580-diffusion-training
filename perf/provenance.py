@@ -32,6 +32,10 @@ def compact(shapes: list) -> str:
     return ", ".join("x".join(str(d) for d in s) if s else "-" for s in shapes)
 
 
+def _share(part: float, total: float) -> float:
+    return part / total if total else 0.0
+
+
 @dataclass
 class Provenance:
     rows: list[dict] = field(default_factory=list)                              # one per (kernel, operator, shapes, dtypes, module, phase), totals over the window
@@ -107,7 +111,6 @@ class ProvenanceBuilder:
             kind["device_us"] += launch.duration_us
         rows = sorted(groups.values(), key=lambda r: -r["device_us"])
         summary = sorted(kinds.values(), key=lambda r: -r["device_us"])
-        share = (lambda part: part / total if total else 0.0)
-        return Provenance(rows, summary, modules, {"operator": share(with_op), "module": share(with_module), "kernel_ms": total / 1000.0, "shape_errors": self.shape_errors,
-                                                                      "no_link": share(no_link), "link_to_unknown_operator": share(lost)}, dict(self.table.kinds))
+        return Provenance(rows, summary, modules, {"operator": _share(with_op, total), "module": _share(with_module, total), "kernel_ms": total / 1000.0, "shape_errors": self.shape_errors,
+                                                                      "no_link": _share(no_link, total), "link_to_unknown_operator": _share(lost, total)}, dict(self.table.kinds))
 

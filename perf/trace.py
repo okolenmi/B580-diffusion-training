@@ -113,7 +113,7 @@ class KernelTrace:
             row[1] += us
         host: dict[str, list[float]] = {}
         host_us = 0.0
-        for op, own in zip(tree.ops, tree.own_us):
+        for op, own in zip(tree.ops, tree.own_us, strict=True):
             row = host.setdefault(op.name, [0, 0.0])
             own = max(own, 0.0)
             row[0] += 1

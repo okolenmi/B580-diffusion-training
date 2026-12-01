@@ -122,7 +122,7 @@ class NodeTrace:
         self.accelerator, self.sampler = accelerator, sampler
         self.t0 = time.monotonic()
 
-    def node_state(self, uid: str, state: str, detail: dict) -> None:
+    def node_state(self, uid: str, state: str, detail: dict) -> None:  # noqa: ARG002 -- the observer interface
         if self.sampler is not None:
             self.sampler.label = f"{self.names.get(uid, uid)} {state}"
 

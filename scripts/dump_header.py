@@ -37,7 +37,7 @@ def verdicts(index) -> dict:
     for family, match in matchers().items():
         try:
             result = match(index)
-        except Exception as exc:  # a detector refusing is an answer too
+        except Exception as exc:  # noqa: BLE001 -- a detector refusing is an answer too
             out[family] = f"rejected: {exc}"
             continue
         out[family] = "no match" if result is None else (

@@ -83,7 +83,7 @@ def apply(template: dict, setup: dict) -> dict:
         if key in setup:
             pattern = rf"(?<=\s){re.escape(flag)}\s+\S+"
             if re.search(pattern, command):
-                command = re.sub(pattern, lambda _: f"{flag} {setup[key]}", command, count=1)
+                command = re.sub(pattern, f"{flag} {setup[key]}".replace("\\", "\\\\"), command, count=1)
     out["train_command"] = command
     return _fill(out, loras)
 

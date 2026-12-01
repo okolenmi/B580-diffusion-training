@@ -66,6 +66,16 @@ ignore = [
 # route that does not read it yet still must accept it. Dropping the
 # parameters would make the next person re-add them.
 "backend/presentation/*" = ["ARG001"]
+# The benchmarks time a closure the moment it is built, inside the loop iteration that owns the variables it reads, before the next
+# assignment: B023's worry (a closure outliving its iteration) does not apply.
+"perf/bench.py" = ["B023"]
+"scripts/bench_int8_layer.py" = ["B023"]
+# Forward hooks have torch's signature (module, args, output); not every probe reads all of them.
+"perf/modules.py" = ["ARG"]
+"perf/cost.py" = ["ARG"]
+"accept/recorder.py" = ["ARG"]
+# The probes run in a child and report whatever went wrong as their result; catching narrower would lose the report.
+"perf/ipc_probe.py" = ["BLE"]
 # A package's __init__ re-exports its public names; unused-import is the point there.
 "**/__init__.py" = ["F401"]
 

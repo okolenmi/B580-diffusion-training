@@ -72,8 +72,8 @@ def main():
         key=natural_sort_key,
     )
 
-    missing_from_b = sorted(k for k in a.keys() if ("lora_down" in k or "lora_up" in k) and k not in b)
-    missing_from_a = sorted(k for k in b.keys() if ("lora_down" in k or "lora_up" in k) and k not in a)
+    missing_from_b = sorted(k for k in a if ("lora_down" in k or "lora_up" in k) and k not in b)
+    missing_from_a = sorted(k for k in b if ("lora_down" in k or "lora_up" in k) and k not in a)
 
     if not lora_keys:
         print("No lora_down/lora_up keys found in common between the two files.")

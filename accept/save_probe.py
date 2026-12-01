@@ -41,7 +41,7 @@ class Probe:
     def read(path: str) -> Probe:
         with safe_open(path, framework="pt") as handle:
             raw = handle.metadata() or {}
-            tensors = {k: handle.get_tensor(k) for k in handle.keys()}
+            tensors = {k: handle.get_tensor(k) for k in handle.keys()}  # noqa: SIM118 -- a safetensors handle, not a dict
         meta = {}
         for key, value in raw.items():
             try:
@@ -181,7 +181,7 @@ class ComfyRun:
         if not Path(self.out).exists():
             return None
         with safe_open(self.out, framework="pt") as handle:
-            return {k: handle.get_tensor(k) for k in handle.keys()}, dict(handle.metadata() or {})
+            return {k: handle.get_tensor(k) for k in handle.keys()}, dict(handle.metadata() or {})  # noqa: SIM118 -- a safetensors handle, not a dict
 
 
 class SaveFidelity:

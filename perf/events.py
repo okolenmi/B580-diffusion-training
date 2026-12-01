@@ -42,12 +42,10 @@ def read_events(events, *, keep_raw: bool = False) -> EventTable:
         table.kinds[key] = table.kinds.get(key, 0) + 1
         if not on_cpu:
             table.kernels.append((event.name(), event.start_ns(), event.duration_ns() / 1000.0, event.linked_correlation_id()))
-        elif activity == "cpu_op":
-            if not event.is_hidden_event():
-                table.ops.append(Op(event.start_thread_id(), event.start_ns(), event.end_ns(), event.name(), event.correlation_id(), event if keep_raw else None))
-        elif activity == "user_annotation":
-            if event.name().startswith(ANNOTATION):
-                table.ranges.append((event.start_thread_id(), event.start_ns(), event.end_ns(), event.name()))
+        elif activity == "cpu_op" and not event.is_hidden_event():
+            table.ops.append(Op(event.start_thread_id(), event.start_ns(), event.end_ns(), event.name(), event.correlation_id(), event if keep_raw else None))
+        elif activity == "user_annotation" and event.name().startswith(ANNOTATION):
+            table.ranges.append((event.start_thread_id(), event.start_ns(), event.end_ns(), event.name()))
     return table
 
 

@@ -122,6 +122,8 @@
     "nodes/train/addons.py|ARG002": 5,
     "nodes/train/resume.py|ARG002": 2,
     "nodes/train/trainer.py|ARG002": 2,
-    "nodes/train/triggers.py|ARG002": 2
+    "nodes/train/triggers.py|ARG002": 2,
+    "scripts/check_doc_links.py|C901": 1,
+    "scripts/compare_lora_checkpoints.py|C901": 1
   }
 }

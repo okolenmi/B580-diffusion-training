@@ -65,7 +65,7 @@ class Judge:
         for check in suite.checks:
             needed = [runs.get(n) for n in check.scenarios]
             if any(r is None for r in needed):
-                absent = [n for n, r in zip(check.scenarios, needed) if r is None]
+                absent = [n for n, r in zip(check.scenarios, needed, strict=True) if r is None]
                 verdict.results.append(Result(check.name, Status.SKIP, "no run for " + ", ".join(absent), check.reason))
                 continue
             try:

@@ -51,7 +51,7 @@ class LossWindows:
         self.all.append(loss)
         if found := THIRDS_LINE.search(line):
             parts = found.group(1).split()
-            for name, value in zip(parts[::2], parts[1::2]):
+            for name, value in zip(parts[::2], parts[1::2], strict=False):
                 self.thirds[name].append((len(self.all), float(value)))
 
     @staticmethod

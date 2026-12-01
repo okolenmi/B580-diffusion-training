@@ -198,7 +198,7 @@ class _SdxlLora:
                     rescale=o.clean_rescale)
         if any(stage.keep for stage in self.stages):
             ends = [sum(stage.steps for stage in self.stages[:i + 1]) for i in range(len(self.stages))]
-            events = ",".join(f"{end}:{stage.keep:g}:{stage.mode}" for end, stage in zip(ends, self.stages) if stage.keep)
+            events = ",".join(f"{end}:{stage.keep:g}:{stage.mode}" for end, stage in zip(ends, self.stages, strict=True) if stage.keep)
             b.addon("trainer", "cleaner", "CleanerAddon", keep=next(s.keep for s in self.stages if s.keep), events=events, steps=o.clean_steps, lr=o.clean_lr,
                     sparsity=o.clean_sparsity, freeze=o.clean_freeze, directory=f"{self.output}/clean", scope=o.clean_scope, drop=o.clean_drop, rescale=o.clean_rescale)
         if o.anchor:

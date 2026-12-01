@@ -79,7 +79,7 @@ class MatrixSpec:
         if axes:
             names = list(axes)
             for combo in itertools.product(*[list(axes[n].items()) for n in names]):
-                label = ",".join(f"{n}={value}" for n, (value, _) in zip(names, combo))
+                label = ",".join(f"{n}={value}" for n, (value, _) in zip(names, combo, strict=True))
                 scenarios.append(Scenario(label, tuple(a for _, args in combo for a in args)))
         for entry in data.get("scenario") or []:
             scenarios.append(Scenario(entry["name"], tuple(entry.get("args", ())), tuple((entry.get("env") or {}).items())))

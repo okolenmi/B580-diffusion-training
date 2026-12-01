@@ -7,6 +7,10 @@ from .markdown import table
 BUDGET_KEYS = ("wall_ms", "eager_ms", "replayed_ms", "device_ms", "launches", "utilisation", "peak_mb")
 
 
+def _format(value, spec: str) -> str:
+    return "-" if value is None else format(value, spec)
+
+
 def _delta(a, b):
     return None if a is None or b is None else b - a
 
@@ -50,9 +54,8 @@ class Comparison:
             if r["baseline"] is None and r["other"] is None:
                 continue
             spec = ".0%" if r["key"] == "utilisation" else ".0f"
-            fmt = lambda v: "-" if v is None else format(v, spec)  # noqa: E731
             change = "-" if r["delta"] is None else (f"{r['delta'] * 100:+.0f} points" if r["key"] == "utilisation" else f"{r['delta']:+.0f}")
-            steps.append([r["key"], fmt(r["baseline"]), fmt(r["other"]), change])
+            steps.append([r["key"], _format(r["baseline"], spec), _format(r["other"], spec), change])
         out = [f"## {b} against {a}", "", *table(["step", a, b, "change"], steps, "lrrr")]
         out += ["", "Device time by category (per step):", "",
                 *table(["category", f"{a} ms", f"{b} ms", "change ms", f"calls {a} to {b}"],

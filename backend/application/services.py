@@ -23,7 +23,6 @@ from dataclasses import dataclass
 from .event_publisher import EventPublisher
 from .memory_admission import LedgerSource
 from .ports.artifact_store import ArtifactStore
-from .ports.environment import DeviceProbe
 from .ports.event_bus import EventBus
 from .use_cases.apply_installation import ApplyInstallation
 from .use_cases.browse_assets import BrowseAssets
@@ -61,6 +60,7 @@ from .use_cases.send_execution_action import SendExecutionAction
 from .use_cases.stop_graph_execution import StopGraphExecution
 from .use_cases.update_settings import UpdateSettings
 from .use_cases.upload_asset import UploadAsset
+from .use_cases.list_devices import ListDevices
 from .use_cases.preview_graph_memory import PreviewGraphMemory
 from .use_cases.validate_graph import ValidateGraph
 
@@ -84,7 +84,7 @@ class InstallerServices:
     #: Which of the project's packages an environment has; never writes.
     inspect: InspectEnvironment
     #: The graphics cards the system lists, for the first step. Not tied to any environment: torch may not exist yet.
-    device_probe: DeviceProbe
+    devices: ListDevices
     #: ``install_status`` reads the same job dict ``install`` writes, so a job can be polled.
     install: StartInstall
     install_status: GetInstall

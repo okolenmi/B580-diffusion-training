@@ -454,6 +454,20 @@ def test_the_probe_is_admitted_and_refused_with_the_breakdown() -> None:
     check(status == 200 and body["devices"], f"an admitted probe is asked and answers ({status})")
     check(ledger.held_mb() == before, f"the probe's claim is released when it returns (held {ledger.held_mb()}, before {before})")
 
+    class _Remembering(FakeDeviceProbe):
+        dropped = 0
+
+        def invalidate(self) -> bool:
+            self.dropped += 1
+            return True
+
+    remembering = _Remembering()
+    refreshed = build_services(project_root=Path(tempfile.mkdtemp(prefix="backend-mem-refresh-")), device_probe=remembering)
+    asgi_request(create_app(refreshed), "/api/v1/installer/devices")
+    check(remembering.dropped == 0, "a plain request leaves the probe's memory alone")
+    asgi_request(create_app(refreshed), "/api/v1/installer/devices?refresh=true")
+    check(remembering.dropped == 1, "refresh=true asks the probe to drop what it remembers")
+
     probe2 = FakeDeviceProbe()
     services2 = build_services(project_root=Path(tempfile.mkdtemp(prefix="backend-mem-probe-")), device_probe=probe2)
     ledger2 = services2.memory_ledger()

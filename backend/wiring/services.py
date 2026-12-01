@@ -62,6 +62,7 @@ from ..application.use_cases.image_libraries import (
     ListLibraries, ReadImage, RemoveImages, StartImport,
 )
 from ..application.use_cases.node_shapes import GetNodeCatalog, ListImageLibraries, ListModelFiles, ResolveNode
+from ..application.use_cases.list_devices import ListDevices
 from ..application.use_cases.starters import BuildStarter, ListStarters
 from ..infrastructure.graph.next_starters import NextStarters
 from ..infrastructure.hub_tokenizer_files import HubTokenizerFiles
@@ -74,7 +75,7 @@ from .infrastructure import Infrastructure
 
 def build_services(infra: Infrastructure, kit: GraphKit) -> ApplicationServices:
     return ApplicationServices(
-        installer=_installer(infra),
+        installer=_installer(infra, kit),
         settings=SettingsServices(
             read=GetSettings(settings=infra.settings_store),
             update=UpdateSettings(settings=infra.settings_store),
@@ -92,14 +93,14 @@ def build_services(infra: Infrastructure, kit: GraphKit) -> ApplicationServices:
     )
 
 
-def _installer(infra: Infrastructure) -> InstallerServices:
+def _installer(infra: Infrastructure, kit: GraphKit) -> InstallerServices:
     root = infra.settings.project_root
     inspect_environment = InspectEnvironment(LocalVenvInspector(), root)
     # One job dict, shared: `install` writes it and `install_status` reads it. New environments are made with the
     # interpreter running the server, the only one known to work here.
     install_jobs: dict[str, InstallJob] = {}
     return InstallerServices(
-        device_probe=infra.device_probe,
+        devices=ListDevices(probe=infra.device_probe, ledger=kit.memory_ledger),
         apply=ApplyInstallation(settings=infra.settings_store, project_root=root, restarter=ExecServerRestarter()),
         manifest=DescribeRequirements(),
         inspect=inspect_environment,

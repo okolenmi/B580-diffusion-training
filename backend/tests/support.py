@@ -103,6 +103,7 @@ from backend.domain.events import DomainEvent
 from backend.application.journal_listener import JournalListener
 from backend.application.services import JournalServices
 from backend.application.use_cases.journal import ReadJournal, WriteJournal
+from backend.application.use_cases.list_devices import ListDevices
 from backend.infrastructure.events.callback_event_bus import CallbackEventBus
 from backend.infrastructure.file_journal import FileJournal
 from backend.infrastructure.file_asset_store import FileSystemAssetStore
@@ -718,7 +719,7 @@ def build_services(
     resolve_board = ResolveBoard(describe=describe_modules, runtime=graph_runtime)
     return ApplicationServices(
         installer=InstallerServices(
-            device_probe=shared_probe,
+            devices=ListDevices(probe=shared_probe, ledger=memory_ledger),
             apply=ApplyInstallation(settings=settings_store, project_root=project_root),
             manifest=DescribeRequirements(),
             inspect=inspect_environment,

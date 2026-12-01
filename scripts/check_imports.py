@@ -1,5 +1,5 @@
 """Import-boundary check for the trainer tree (``accept data engine families graph lab nodes perf tests`` plus
-``console.py``, ``run.py`` and ``starters.py`` at the repository root).
+``console.py``, ``run.py`` and ``starters.py`` at the repository root) and for the backend's own layers.
 
     python scripts/check_imports.py            # exit 1 on any violation
     python scripts/check_imports.py --list     # print the layer table
@@ -8,6 +8,10 @@ Rules come from docs/developing.md. Each file belongs to one layer, decided by i
 import only the layers listed for it, and a *pure* layer may import nothing outside the standard library. Inside one
 top-level package imports are relative; between packages they are absolute. A relative import that climbs out of its
 package is refused, and so is an import of the backend, the old trees or the root helpers the backend uses.
+
+The backend (tests excluded) is checked against ``BACKEND_LAYERS``: ``domain`` imports no other layer, ``application`` only ``domain``,
+``infrastructure`` and ``presentation`` both only ``domain`` and ``application`` (never each other), and only ``wiring``, ``bootstrap``
+and ``cli`` put the concrete layers together. Below ``infrastructure`` the trainer tree is reachable only through its pure packages.
 
 ComfyUI has top-level modules whose names ours share (``nodes.py``, ``utils``, ``server``, ...). Production code never imports
 ComfyUI: only the two scripts that run as separate processes do, and each must take the repository root off ``sys.path``
@@ -42,6 +46,27 @@ LAYERS: dict[str, tuple[set[str], bool]] = {
     "nodes": ({"nodes", "perf", "graph", "families.api", "families.registry", "data", "engine"}, False),
     "tests": (set(), False),  # may import anything in the trainer tree
 }
+
+#: Backend layer -> the backend layers it may import besides itself.
+BACKEND_LAYERS: dict[str, set[str]] = {
+    "domain": set(),
+    "application": {"domain"},
+    "infrastructure": {"domain", "application"},
+    "presentation": {"domain", "application"},
+    "wiring": {"domain", "application", "infrastructure", "presentation"},
+    "bootstrap": {"domain", "application", "infrastructure", "presentation", "wiring"},
+    "cli": {"domain", "application", "infrastructure", "presentation", "wiring", "bootstrap"},
+}
+#: Backend modules at the package root, and the layers that may import them. ``domain`` and ``application`` need none of them.
+BACKEND_ROOT: dict[str, set[str]] = {
+    "json_safe": {"infrastructure", "presentation", "wiring", "bootstrap", "cli"},
+    "python_floor": {"infrastructure", "wiring", "bootstrap", "cli"},
+    "first_run": {"infrastructure", "wiring", "bootstrap", "cli"},
+    "__version__": {"presentation", "wiring", "bootstrap", "cli"},
+    "config": {"wiring", "bootstrap", "cli"},
+}
+#: Trainer packages the layers below ``infrastructure`` may name: the ones that import no torch.
+BACKEND_PURE_TRAINER = (("graph",), ("families", "api"), ("families", "registry"))
 
 
 def layer_of_parts(parts: tuple[str, ...]) -> tuple[str, str | None] | None:
@@ -129,6 +154,49 @@ def check_file(path: Path) -> list[str]:
     return problems
 
 
+def backend_layer_of(parts: tuple[str, ...]) -> str | None:
+    """The backend layer of module parts like ``("backend", "application", "x")``; a root module such as ``config`` is its own name."""
+    if len(parts) < 2 or parts[0] != "backend":
+        return None
+    return parts[1]
+
+
+def check_backend_file(path: Path) -> list[str]:
+    rel = path.relative_to(ROOT)
+    layer = backend_layer_of(rel.with_suffix("").parts)
+    if layer not in BACKEND_LAYERS:
+        return []  # a root module: only its own importers are constrained
+    allowed = BACKEND_LAYERS[layer]
+    problems: list[str] = []
+    for lineno, relative, parts in imports_of(path):
+        if parts and parts[0] == "..":
+            problems.append(f"{rel}:{lineno}: relative import leaves its package; import the other package by its name")
+        elif parts[0] == "backend":
+            target = backend_layer_of(parts) if len(parts) > 1 else None
+            if target is None:
+                continue
+            if target in BACKEND_LAYERS:
+                if target != layer and target not in allowed:
+                    problems.append(f"{rel}:{lineno}: backend layer {layer} may not import {target}")
+            elif target in BACKEND_ROOT and layer not in BACKEND_ROOT[target]:
+                problems.append(f"{rel}:{lineno}: backend layer {layer} may not import backend.{target}")
+        elif layer in {"domain", "application", "presentation"} and _is_trainer(parts) and not _is_pure_trainer(parts):
+            problems.append(f"{rel}:{lineno}: backend layer {layer} imports {'.'.join(parts[:2])}; only {', '.join(_pure_names())} are reachable here")
+    return problems
+
+
+def _is_trainer(parts: tuple[str, ...]) -> bool:
+    return layer_of_parts(parts) is not None or parts[0] in MODULES or parts[0] == "paths"
+
+
+def _is_pure_trainer(parts: tuple[str, ...]) -> bool:
+    return any(parts[: len(k)] == k for k in BACKEND_PURE_TRAINER)
+
+
+def _pure_names() -> list[str]:
+    return [".".join(k) for k in BACKEND_PURE_TRAINER]
+
+
 def check_comfy_guard() -> list[str]:
     problems = []
     for name in sorted(COMFY_SCRIPTS):
@@ -147,16 +215,26 @@ def tracked_files() -> list[Path]:
     return sorted(files)
 
 
+def backend_files() -> list[Path]:
+    return sorted(p for p in (ROOT / "backend").rglob("*.py") if "__pycache__" not in p.parts and "tests" not in p.parts)
+
+
 def main(argv: list[str]) -> int:
     if "--list" in argv:
         for name, (allowed, pure) in LAYERS.items():
             print(f"{name:20} pure={pure!s:5} may import: {', '.join(sorted(allowed)) or 'anything in the trainer tree'}")
+        for name, allowed in BACKEND_LAYERS.items():
+            print(f"backend.{name:12} may import backend: {', '.join(sorted(allowed)) or 'nothing'}")
         return 0
     files = tracked_files()
     problems: list[str] = []
     for path in files:
         problems.extend(check_file(path))
+    backend = backend_files()
+    for path in backend:
+        problems.extend(check_backend_file(path))
     problems.extend(check_comfy_guard())
+    files = files + backend
     for line in problems:
         print(line)
     print(f"check_imports: {len(files)} files, {len(problems)} violation(s)")

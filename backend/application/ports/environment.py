@@ -105,6 +105,10 @@ class DeviceProbe(ABC):
     def report(self) -> DeviceReport:
         raise NotImplementedError
 
+    def invalidate(self) -> bool:
+        """Drop anything remembered and ask again; whether the card was asked. A probe that remembers nothing has nothing to drop."""
+        return False
+
     def devices(self) -> tuple[DeviceReport, ...]:
         """Every device, not just the current one.
 

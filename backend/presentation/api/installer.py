@@ -11,12 +11,9 @@ State-changing routes sit under the Host/Origin guard (ADR 0001). The two that r
 from __future__ import annotations
 
 from typing import Any
-from uuid import uuid4
 
 from fastapi import APIRouter, Depends
 
-from ...application.memory_admission import admit
-from ...infrastructure.environment.cached_probe import CachedDeviceProbe
 from ...application.services import ApplicationServices
 from ...application.use_cases.install_packages import JobNotFound, InstallJobNotFound
 from ..deps import get_services
@@ -91,34 +88,10 @@ def get_devices(
 
     Cached and single-flight: a plain GET is outside the Origin guard, so an uncached probe would be a torch import per request.
     """
-    probe = services.installer.device_probe
-    if refresh and isinstance(probe, CachedDeviceProbe):
-        probe.invalidate()
-    ledger = services.memory_ledger()
-    if ledger is None:
-        rows, reason = probe.devices_with_reason()
-    else:
-        # Enumerating the card runs the same subprocess the readiness
-        # probe does, so it is admitted on the same terms (MEM-03:
-        # "and the probe"). A refusal is a 409 `memory_unavailable`
-        # carrying the breakdown -- an API caller can be told exactly
-        # who holds the device, where the wizard degrades to
-        # "not checked" instead.
-        owner = f"probe:{uuid4().hex}"
-        try:
-            admit(
-                ledger,
-                owner,
-                ledger.process_overhead_mb,
-                exploratory=False,
-                what="device enumeration",
-            )
-            rows, reason = probe.devices_with_reason()
-        finally:
-            ledger.release(owner)
+    listing = services.installer.devices.execute(refresh=refresh)
     return InstallerDevicesOut(
-        enumerated=bool(probe.enumerate_all) and reason is None,
-        backend=getattr(probe, "backend", "xpu"),
+        enumerated=listing.enumerated,
+        backend=listing.backend,
         devices=[
             InstallerDeviceOut(
                 index=index,
@@ -128,9 +101,9 @@ def get_devices(
                 reason=row.reason,
                 note=row.detail,
             )
-            for index, row in enumerate(rows)
+            for index, row in enumerate(listing.devices)
         ],
-        reason=reason,
+        reason=listing.reason,
     )
 
 

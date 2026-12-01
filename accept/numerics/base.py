@@ -14,6 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from perf.markdown import table
+
 PASS, FAIL, WARN, INFO, SKIP = "PASS", "FAIL", "WARN", "INFO", "SKIP"
 ORDER = {FAIL: 0, WARN: 1, INFO: 2, PASS: 3, SKIP: 4}
 
@@ -85,10 +87,8 @@ def markdown(findings: list[Finding], header: str) -> str:
     tally = counts(findings)
     lines = ["# Numerics report", "", header, "", ", ".join(f"{n} {s}" for s, n in tally.items() if n), "",
              "PASS/FAIL are for checks that must be bit-exact. INFO lines are measurements of two valid computations that may differ; "
-             "WARN means the difference is past what rounding explains.", "",
-             "| status | check | what | result |", "|---|---|---|---|"]
-    for f in sorted(findings, key=lambda f: ORDER[f.status]):
-        lines.append(f"| {f.status} | {f.check} | {f.name} | {f.detail.replace('|', '/')} |")
+             "WARN means the difference is past what rounding explains.", ""]
+    lines += table(["status", "check", "what", "result"], ([f.status, f.check, f.name, f.detail.replace("|", "/")] for f in sorted(findings, key=lambda f: ORDER[f.status])))
     for f in findings:
         if "traceback" in f.numbers:
             lines += ["", f"### {f.check} crashed", "```", f.numbers["traceback"].rstrip(), "```"]

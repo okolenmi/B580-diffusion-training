@@ -10,7 +10,13 @@ import torch
 from torch import Tensor
 
 from engine.generate.recipe import Image, Recipe
-from engine.generate.sampling import SAMPLERS, GuidedDenoiser, NoiseTable, SigmaSchedule, initial_noise
+from engine.generate.sampling import (
+    SAMPLERS,
+    GuidedDenoiser,
+    NoiseTable,
+    SigmaSchedule,
+    initial_noise,
+)
 
 
 @dataclass(frozen=True)

@@ -7,8 +7,22 @@ from dataclasses import dataclass, field
 
 from perf.hwcheck import default_scenarios
 from perf.matrix import Scenario
-from .checks import (AdaptersIdentical, Check, GraphDecided, LinesAbsent, LinesPresent, LossCurveClose, LossFinite, NumbersShown, PeakAtLeast, PeakBelow, PeakLower,
-                     RunFinished, StepTimeWithin)
+
+from .checks import (
+    AdaptersIdentical,
+    Check,
+    GraphDecided,
+    LinesAbsent,
+    LinesPresent,
+    LossCurveClose,
+    LossFinite,
+    NumbersShown,
+    PeakAtLeast,
+    PeakBelow,
+    PeakLower,
+    RunFinished,
+    StepTimeWithin,
+)
 
 NATIVE, INT8 = "native eager", "int8 eager"
 NATIVE_G, INT8_G = "native graph", "int8 graph"

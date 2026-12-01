@@ -35,13 +35,12 @@ def main() -> int:
     sys.argv = ["comfy"] + (["--cpu"] if args.device == "cpu" else []) + ([] if args.unet_dtype == "auto" else [f"--{args.unet_dtype}-unet"])
     import comfy.options
     comfy.options.enable_args_parsing()
-    import numpy as np
-    import torch
-    from PIL import Image
-
     import comfy.sample
     import comfy.sd
     import comfy.utils
+    import numpy as np
+    import torch
+    from PIL import Image
 
     with open(args.recipes, encoding="utf8") as handle:
         recipes = json.loads(handle.read())

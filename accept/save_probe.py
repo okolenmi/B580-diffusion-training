@@ -11,8 +11,8 @@ from __future__ import annotations
 import gc
 import json
 import subprocess
-import time
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,10 +21,12 @@ from safetensors import safe_open
 from torch import Tensor
 
 from families.api.adapters import TrainableSelection
-from families.general.ldm_unet.fused import FusedGeglu
 from families.general.adapters.schemes import read_adapter
+from families.general.ldm_unet.fused import FusedGeglu
 from families.registry import get_family
 from families.sdxl.adapters import inject_denoiser
+from perf.markdown import table
+
 from .loading import checkpoint_path, load_denoiser
 
 PASS_COSINE, PASS_RATIO, FAIL_COSINE, FAIL_RATIO = 0.98, 0.05, 0.8, 0.3
@@ -98,15 +100,17 @@ class Comparison:
 
     def markdown(self) -> str:
         floored = any(f is not None for _, _, f in self.rows)
-        lines = [f"### {self.title}: {self.worst()}", "", self.note, "",
-                 "| prompt | t | verdict | identical | error / prediction | error / adapter effect | effect cosine | effect size ratio | adapter effect / prediction |"
-                 + (" error / the engines' difference without the adapter |" if floored else ""),
-                 "|---|---|---|---|---|---|---|---|---|" + ("---|" if floored else "")]
+        headers = ["prompt", "t", "verdict", "identical", "error / prediction", "error / adapter effect", "effect cosine", "effect size ratio", "adapter effect / prediction"]
+        if floored:
+            headers.append("error / the engines' difference without the adapter")
+        rows = []
         for case, d, floor in self.rows:
-            prompt = (case["prompt"] or "(empty)")[:40]
-            lines.append(f"| {prompt} | {case['t']:.0f} | {d.verdict()} | {'yes' if d.exact else 'no'} | {d.relative:.2e} | {d.of_effect:.3f} | "
-                         f"{d.effect_cosine:.4f} | {d.effect_ratio:.4f} | {d.effect:.3f} |" + (f" {d.relative / floor:.2f} |" if floored and floor else ""))
-        return "\n".join(lines)
+            cells = [(case["prompt"] or "(empty)")[:40], f"{case['t']:.0f}", d.verdict(), "yes" if d.exact else "no", f"{d.relative:.2e}", f"{d.of_effect:.3f}",
+                     f"{d.effect_cosine:.4f}", f"{d.effect_ratio:.4f}", f"{d.effect:.3f}"]
+            if floored:
+                cells.append(f"{d.relative / floor:.2f}" if floor else "")
+            rows.append(cells)
+        return "\n".join([f"### {self.title}: {self.worst()}", "", self.note, "", *table(headers, rows)])
 
 
 class OurReload:
@@ -146,6 +150,11 @@ class OurReload:
 
 def _relative(a: Tensor, b: Tensor) -> float:
     return float((a - b).norm() / b.norm().clamp(min=1e-20))
+
+
+def _facts(heading: str, pairs) -> str:
+    """A section of name/value lines."""
+    return "\n".join([heading, "", *table(["", ""], pairs)])
 
 
 @dataclass
@@ -195,7 +204,7 @@ class SaveFidelity:
                 ("probe names this file", probe.meta.get("adapter")), ("format, rank, alpha", f"{header.get('scheme')}, {header.get('rank')}, {header.get('alpha')}"),
                 ("tensors", len(state)), ("factor dtypes in the file", ", ".join(dtypes)), ("tensors with NaN/inf", bad), ("layers whose up factor is all zero", zero_up),
                 ("training state recorded", f"compute {probe.meta.get('compute')}, fused GEGLU {probe.meta.get('fused_geglu')}, base {probe.meta.get('base_precision')}")]
-        return "\n".join(["## The files", "", "| | |", "|---|---|", *[f"| {k} | {v} |" for k, v in rows]])
+        return _facts("## The files", rows)
 
     def run(self) -> str:
         probe = Probe.read(self.probe_path)
@@ -204,7 +213,7 @@ class SaveFidelity:
         reload = OurReload(probe, self.adapter, self.models, self.file, self.device)
         ours = reload.run()
         self.free_device()
-        sections.append("\n".join(["## This project's model, loaded from the file", "", "| | |", "|---|---|", *[f"| {k} | {v} |" for k, v in reload.report.items()]]))
+        sections.append(_facts("## This project's model, loaded from the file", reload.report.items()))
         reloaded = Comparison("2. Training forward against this project's model with the saved file",
                               "Same code, same weights if the file holds what training had: the prediction should be identical.")
         for n, case in enumerate(probe.cases):
@@ -220,7 +229,7 @@ class SaveFidelity:
             sections.append("## ComfyUI\n\nNot run: give --comfy <ComfyUI folder> (and --comfy-python for ComfyUI's own Python), or put its output next to the probe.")
         else:
             data, header = answer
-            sections.append("\n".join(["## ComfyUI", "", "| | |", "|---|---|", *[f"| {k} | {v} |" for k, v in header.items()]]))
+            sections.append(_facts("## ComfyUI", header.items()))
             with_ours = Comparison("3a. Training forward against ComfyUI (model, LoRA loader) fed this project's conditioning",
                                    "Only the UNet and the way the file is applied differ. The difference between the two models without the adapter is "
                                    "the engines' own noise (precision, attention kernels). The last column is the error divided by that noise: near 1 means the adapter adds nothing to the difference.")
@@ -235,7 +244,7 @@ class SaveFidelity:
             summary += [("training forward = ComfyUI + saved file (our conditioning)", with_ours.worst()),
                         ("training forward = ComfyUI + saved file (its own conditioning)", with_own.worst())]
             sections.append(self.floor_section(probe, data, live))
-        head = ["# Save fidelity", "", "| comparison | verdict |", "|---|---|", *[f"| {k} | {v} |" for k, v in summary], "",
+        head = ["# Save fidelity", "", *table(["comparison", "verdict"], summary), "",
                 f"PASS: effect cosine at least {PASS_COSINE} and effect size within {PASS_RATIO:.0%}; FAIL: cosine below {FAIL_COSINE} or size off by more than {FAIL_RATIO:.0%}; "
                 "WARN in between. Identical predictions pass whatever their size.", ""]
         return "\n".join(head + [s + "\n" for s in sections])
@@ -249,21 +258,20 @@ class SaveFidelity:
 
     @staticmethod
     def text_section(probe: Probe, data: dict[str, Tensor]) -> str:
-        lines = ["### Text conditioning: this project's against ComfyUI's", "", "| prompt | context error | pooled vector error | size embedding error |", "|---|---|---|---|"]
-        seen = set()
+        rows, seen = [], set()
         for n, case in enumerate(probe.cases):
             if case["prompt"] in seen:
                 continue
             seen.add(case["prompt"])
             ctx, y = probe.tensors[f"ctx{n}"], probe.tensors[f"y{n}"]
             cc, cy = data[f"comfy_ctx{n}"], data[f"comfy_y{n}"]
-            lines.append(f"| {(case['prompt'] or '(empty)')[:40]} | {_relative(ctx.float(), cc):.2e} | {_relative(y[:, :1280], cy[:, :1280]):.2e} | {_relative(y[:, 1280:], cy[:, 1280:]):.2e} |")
-        return "\n".join(lines)
+            rows.append([(case["prompt"] or "(empty)")[:40], f"{_relative(ctx.float(), cc):.2e}", f"{_relative(y[:, :1280], cy[:, :1280]):.2e}", f"{_relative(y[:, 1280:], cy[:, 1280:]):.2e}"])
+        return "\n".join(["### Text conditioning: this project's against ComfyUI's", "", *table(["prompt", "context error", "pooled vector error", "size embedding error"], rows)])
 
     @staticmethod
     def floor_section(probe: Probe, data: dict[str, Tensor], live: dict[str, Tensor]) -> str:
-        lines = ["### The engines' own difference (no adapter)", "", "| prompt | t | base prediction: ComfyUI against this project's (relative) |", "|---|---|---|"]
+        rows = []
         for n, case in enumerate(probe.cases):
             a, b = data[f"comfy_base{n}"], live[f"base{n}"]
-            lines.append(f"| {(case['prompt'] or '(empty)')[:40]} | {case['t']:.0f} | {float((a - b).norm() / b.norm()):.2e} |")
-        return "\n".join(lines)
+            rows.append([(case["prompt"] or "(empty)")[:40], f"{case['t']:.0f}", f"{float((a - b).norm() / b.norm()):.2e}"])
+        return "\n".join(["### The engines' own difference (no adapter)", "", *table(["prompt", "t", "base prediction: ComfyUI against this project's (relative)"], rows)])

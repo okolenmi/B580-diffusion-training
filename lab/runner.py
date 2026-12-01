@@ -25,9 +25,10 @@ from datetime import datetime
 from pathlib import Path
 
 from engine.devices import Accelerator
-from families.general.adapters.schemes import read_adapter
-from .experiment import Arm, Experiment
 from engine.generate.recipe import ImageStore
+from families.general.adapters.schemes import read_adapter
+
+from .experiment import Arm, Experiment
 from .render import Renderer
 
 LOSS_LINE = re.compile(r"^step (\d+)/(\d+)\s+loss ([0-9.eE+-]+)(?:\s+(\d+) ms)?")

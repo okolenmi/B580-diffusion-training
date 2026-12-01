@@ -34,7 +34,6 @@ Hardware results are not guessed here: `TESTING.md` (root) lists what still has 
 - Block swap (denoiser blocks held on the host; Anima may need it, SDXL does not): no setting, no family block layout, no engine code (`internals/memory.md`, "Open").
 - Keeping the text encoders and the VAE between runs: only the denoiser stays (`internals/standby-worker.md`, "Not kept").
 - The standalone `/monitor` page (`frontend/js/monitor.js`) still carries its own copy of the chart window logic that `frontend/js/board/view.js` holds as a pure model; the page should use the model.
-- The lab report writers (`perf/`, `accept/`, `lab/`) each format their own markdown tables (about 35 places); one `markdown_table` helper in `perf/` would serve all three.
 - One `WorkspacePaths` value object in place of `paths.py`, `path_tiers.py`, `workspace.py` and `config.py` answering "where is X": needs a test comparing old and new results over the same `.env` files first.
 - `lab/`, `perf/`, `accept/` and `scripts/` are outside the ruff/mypy baseline (`scripts/check_quality.py`).
 - Weights shared between processes: measured not possible with plain torch (`internals/parallel-runs.md`); every run holds its own copy.

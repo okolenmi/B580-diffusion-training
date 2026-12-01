@@ -8,8 +8,8 @@ under ``/sys/class/drm``; where there is none the meter reports nothing.
 from __future__ import annotations
 
 import time
-from pathlib import Path
 from collections.abc import Callable
+from pathlib import Path
 
 INTEL_VENDOR = "0x8086"
 

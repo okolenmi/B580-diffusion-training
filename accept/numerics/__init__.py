@@ -4,12 +4,25 @@ from __future__ import annotations
 
 from .base import Finding, NumericCheck, NumericsRunner, counts, markdown, write
 from .context import Context
-from .hardware import DeviceMemoryPattern, GraphReplay, OpRepeatability, TransferRoundtrip
+from .hardware import (
+    DeviceMemoryPattern,
+    GraphReplay,
+    OpRepeatability,
+    TransferRoundtrip,
+)
 from .merge import MergeEffect
-from .model import (AttentionModes, CheckpointingEquality, ComputeDtype, ChunkedGradients, FusedGegluEquality, ModelInt8, ModelOffload,
-                    ModelRepeat)
-from .trace import BackwardBisect
+from .model import (
+    AttentionModes,
+    CheckpointingEquality,
+    ChunkedGradients,
+    ComputeDtype,
+    FusedGegluEquality,
+    ModelInt8,
+    ModelOffload,
+    ModelRepeat,
+)
 from .state import AdapterFile, FrozenWeights, MergeLoss, OptimizerRoundtrip
+from .trace import BackwardBisect
 
 
 def all_checks() -> list[NumericCheck]:

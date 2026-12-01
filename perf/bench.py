@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Callable
 
 import torch
 from torch.nn import functional as F
@@ -19,6 +19,7 @@ from torch.nn import functional as F
 from .ceilings import Ceilings, load_or_measure
 from .clock import DeviceClock
 from .cost import Cost
+from .markdown import table
 from .rating import Rating
 
 
@@ -177,6 +178,7 @@ class AttentionBench(Bench):
     @staticmethod
     def scopes() -> list[tuple[str, Callable | None]]:
         from torch.nn.attention import SDPBackend, sdpa_kernel
+
         from families.general.ldm_unet.attention_modes import MODES
         stock = [(label, (lambda b=backend: sdpa_kernel(b))) for label, backend in
                  (("math", SDPBackend.MATH), ("flash", SDPBackend.FLASH_ATTENTION), ("efficient", SDPBackend.EFFICIENT_ATTENTION))]
@@ -341,11 +343,12 @@ class BenchReport:
                f"Ceilings: gemm {c['gemm_tflops']:.1f} TFLOPS, int8 {c['int8_tops']:.1f} TOPS, copy {c['copy_gbps']:.0f} GB/s. "
                "Efficiency is ideal time over measured time, ideal from the ceiling of whatever bounds the operation.", ""]
         for group in dict.fromkeys(r.group for r in self.rows):
-            out += [f"## {group}", "", "| operation | shape | ms | ideal ms | efficiency | bound | note |", "|---|---|---:|---:|---:|---|---|"]
-            for r in sorted((r for r in self.rows if r.group == group), key=lambda r: (r.efficiency is None, r.efficiency or 0.0)):
-                f = lambda v, s=".3f": "-" if v is None else format(v, s)  # noqa: E731
-                out.append(f"| {r.name} | {r.shape} | {f(r.ms)} | {f(r.ideal_ms)} | {'-' if r.efficiency is None else format(r.efficiency, '.0%')} | {r.bound or '-'} | {r.note} |")
-            out.append("")
+            f = lambda v, s=".3f": "-" if v is None else format(v, s)  # noqa: E731
+            rows = sorted((r for r in self.rows if r.group == group), key=lambda r: (r.efficiency is None, r.efficiency or 0.0))
+            out += [f"## {group}", "",
+                    *table(["operation", "shape", "ms", "ideal ms", "efficiency", "bound", "note"],
+                           ([r.name, r.shape, f(r.ms), f(r.ideal_ms), "-" if r.efficiency is None else format(r.efficiency, ".0%"), r.bound or "-", r.note] for r in rows), "llrrrll"),
+                    ""]
         if self.errors:
             out += ["## Suites that failed", ""] + [f"- {k}: {v}" for k, v in self.errors.items()]
         return "\n".join(out) + "\n"

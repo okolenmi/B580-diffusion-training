@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .comparison import Comparison
+from .markdown import table
 
 
 @dataclass(frozen=True)
@@ -152,18 +153,18 @@ class Matrix:
 
     def summary(self) -> str:
         done = [o for o in self.outcomes if o.report]
-        out = ["# Matrix summary", "", "| scenario | status | wall ms | eager ms | replayed ms | device ms | utilisation | power W | peak MB | top finding |",
-               "|---|---|---:|---:|---:|---:|---:|---:|---:|---|"]
+        rows: list[list[object]] = []
         for o in self.outcomes:
             if not o.report:
-                out.append(f"| {o.scenario.name} | FAILED: {o.error} | | | | | | | | log: {o.log} |")
+                rows.append([o.scenario.name, f"FAILED: {o.error}", "", "", "", "", "", "", "", f"log: {o.log}"])
                 continue
             b = o.report["budget"]
             unsteady = f" ({o.report.get('meta', {}).get('unsteady_steps')} unsteady steps)" if o.report.get("meta", {}).get("unsteady_steps") else ""
             finding = o.report["findings"][0]["title"] if o.report["findings"] else "-"
             f = lambda v, s=".0f": "-" if v is None else format(v, s)  # noqa: E731
-            out.append(f"| {o.scenario.name} | ok{unsteady} | {f(b['wall_ms'])} | {f(b['eager_ms'])} | {f(b['replayed_ms'])} | {f(b['device_ms'])} | "
-                       f"{'-' if b['utilisation'] is None else format(b['utilisation'], '.0%')} | {f(o.report.get('meta', {}).get('power_w'))} | {f(b.get('peak_mb'))} | {finding} |")
+            rows.append([o.scenario.name, f"ok{unsteady}", f(b["wall_ms"]), f(b["eager_ms"]), f(b["replayed_ms"]), f(b["device_ms"]),
+                         "-" if b["utilisation"] is None else format(b["utilisation"], ".0%"), f(o.report.get("meta", {}).get("power_w")), f(b.get("peak_mb")), finding])
+        out = ["# Matrix summary", "", *table(["scenario", "status", "wall ms", "eager ms", "replayed ms", "device ms", "utilisation", "power W", "peak MB", "top finding"], rows, "llrrrrrrrl")]
         if len(done) > 1:
             first = done[0]
             out += ["", f"Every other scenario below is compared with the first, `{first.scenario.name}`.", ""]

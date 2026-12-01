@@ -10,6 +10,7 @@ import torch
 from torch.autograd.profiler import record_function
 
 from .events import ANNOTATION
+from .markdown import table
 from .trace import KernelTrace
 
 FIELDS = ("name", "device_type", "activity_type", "start_ns", "duration_ns", "start_thread_id", "correlation_id", "linked_correlation_id",
@@ -63,9 +64,9 @@ class EventsProbe:
         cov = data["coverage"]
         lines = [f"# Profiler event probe ({data['device']})", "",
                  f"Kernel time tied to an operator: {cov['operator']:.0%}; to a module range: {cov['module']:.0%} (of {cov['kernel_ms']:.2f} ms).", "",
-                 "Event kinds: " + ", ".join(f"{k} x{v}" for k, v in sorted(data["kinds"].items())), "",
-                 "| kernel | operator | dtypes | shapes | module | calls | us |", "|---|---|---|---|---|---:|---:|"]
-        lines += [f"| `{r['kernel'][:50]}` | {r['op']} | {r['dtypes']} | {r['shapes']} | {r['module']} | {r['calls']} | {r['device_us']:.0f} |" for r in data["rows"]]
+                 "Event kinds: " + ", ".join(f"{k} x{v}" for k, v in sorted(data["kinds"].items())), ""]
+        lines += table(["kernel", "operator", "dtypes", "shapes", "module", "calls", "us"],
+                       ([f"`{r['kernel'][:50]}`", r["op"], r["dtypes"], r["shapes"], r["module"], r["calls"], f"{r['device_us']:.0f}"] for r in data["rows"]), "lllllrr")
         path = folder / "events.md"
         path.write_text("\n".join(lines) + "\n", encoding="utf8")
         return path

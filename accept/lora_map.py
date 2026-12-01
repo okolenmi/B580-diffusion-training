@@ -11,6 +11,7 @@ from safetensors import safe_open
 from torch import Tensor
 
 from families.general.adapters.schemes import read_adapter
+from perf.markdown import table
 
 _REGION = re.compile(r"(input_blocks|middle_block|output_blocks)(?:[._](\d+))?")
 _KINDS = (("attn1", "self attention"), ("attn2", "cross attention"), ("ff", "feed-forward"), ("proj_in", "projection in"), ("proj_out", "projection out"),
@@ -106,28 +107,26 @@ class LoraMap:
             out.setdefault(key(update.name), []).append(update)
         return dict(sorted(out.items()))
 
-    def _row(self, label: str, members: list[Update], total: float) -> str:
+    def _row(self, label: str, members: list[Update], total: float) -> list[object]:
         energy = [u.energy() for u in members]
         size = [e ** 0.5 for e in energy]
         median = statistics.median(size)
         dead = sum(1 for s in size if s <= 1e-6 * max(max(size), 1e-30))
         relative = [s / self.norms[u.name] for s, u in zip(size, members, strict=True) if u.name in self.norms]
-        rel = f" | {statistics.median(relative):.2e} | {max(relative):.2e}" if relative else " | - | -"
-        return f"| {label} | {len(members)} | {sum(energy) / total:.1%} | {median:.3e} | {dead}{rel} |"
+        rel = [f"{statistics.median(relative):.2e}", f"{max(relative):.2e}"] if relative else ["-", "-"]
+        return [label, len(members), f"{sum(energy) / total:.1%}", f"{median:.3e}", dead, *rel]
 
     def markdown(self, title: str) -> str:
         total = sum(u.energy() for u in self.updates.values()) or 1.0
-        header = "| group | layers | share of total update energy | median update size | layers with no update | median update / weight | largest update / weight |\n|---|---|---|---|---|---|---|"
+        header = ["group", "layers", "share of total update energy", "median update size", "layers with no update", "median update / weight", "largest update / weight"]
         ranks = sorted({u.rank for u in self.updates.values()})
         lines = [f"# LoRA map: {title}", "", f"{len(self.updates)} layers, rank {', '.join(map(str, ranks))}. Update size is the Frobenius norm of `scale * up @ down`; energy is its square."
                  + ("" if self.norms else " (No checkpoint given, so no sizes relative to the weights.)"), ""]
         for name, key in (("by part of the network", lambda n: _coarse(_region(n))), ("by kind of layer", _kind), ("by block", lambda n: _region(n))):
-            lines += [f"## {name}", "", header]
-            lines += [self._row(label, members, total) for label, members in self.groups(key).items()]
-            lines.append("")
+            lines += [f"## {name}", "", *table(header, (self._row(label, members, total) for label, members in self.groups(key).items())), ""]
         ranked = sorted(self.updates.values(), key=lambda u: -u.energy())
-        lines += ["## The ten layers that changed most", "", "| layer | share of energy | size |", "|---|---|---|"]
-        lines += [f"| `{u.name}` | {u.energy() / total:.1%} | {u.energy() ** 0.5:.3e} |" for u in ranked[:10]]
+        lines += ["## The ten layers that changed most", ""]
+        lines += table(["layer", "share of energy", "size"], ([f"`{u.name}`", f"{u.energy() / total:.1%}", f"{u.energy() ** 0.5:.3e}"] for u in ranked[:10]))
         top = sum(u.energy() for u in ranked[: max(len(ranked) // 10, 1)]) / total
         lines += ["", f"The most-changed tenth of the layers holds {top:.0%} of the energy."]
         return "\n".join(lines) + "\n"
@@ -142,13 +141,14 @@ def agreement(a: dict[str, Update], b: dict[str, Update], names: tuple[str, str]
     for key in shared:
         denom = (a[key].energy() * b[key].energy()) ** 0.5
         cos[key] = a[key].dot(b[key]) / denom if denom else 0.0
-    lines = [f"# Agreement: {names[0]} against {names[1]}", "", f"{len(shared)} shared layers ({len(a) - len(shared)} only in the first, {len(b) - len(shared)} only in the second).", "",
-             "| group | layers | median cosine | lowest | highest |", "|---|---|---|---|---|"]
+    lines = [f"# Agreement: {names[0]} against {names[1]}", "", f"{len(shared)} shared layers ({len(a) - len(shared)} only in the first, {len(b) - len(shared)} only in the second).", ""]
+    rows = []
     for key in (lambda _: "all", lambda n: _coarse(_region(n)), _kind):
         groups: dict[str, list[float]] = {}
         for name, value in cos.items():
             groups.setdefault(key(name), []).append(value)
-        lines += [f"| {g} | {len(v)} | {statistics.median(v):.3f} | {min(v):.3f} | {max(v):.3f} |" for g, v in sorted(groups.items())]
+        rows += [[g, len(v), f"{statistics.median(v):.3f}", f"{min(v):.3f}", f"{max(v):.3f}"] for g, v in sorted(groups.items())]
+    lines += table(["group", "layers", "median cosine", "lowest", "highest"], rows)
     ea, eb = sum(a[k].energy() for k in shared), sum(b[k].energy() for k in shared)
     dot = sum(a[k].dot(b[k]) for k in shared)
     lines += ["", f"Over all shared layers together the cosine is {dot / (ea * eb) ** 0.5:.3f}; the two adapters' total update sizes are {ea ** 0.5:.3e} and {eb ** 0.5:.3e}.",

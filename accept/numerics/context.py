@@ -15,6 +15,7 @@ from families.general.ldm_unet.unet import UNetModel
 from families.registry import get_family
 from families.sdxl.adapters import inject_denoiser
 from families.sdxl.denoiser import SDXLDenoiser
+
 from ..fixtures import DenoiserInputs
 from ..loading import load_denoiser
 from .measure import digest

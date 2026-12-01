@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .markdown import table
+
 BUDGET_KEYS = ("wall_ms", "eager_ms", "replayed_ms", "device_ms", "launches", "utilisation", "peak_mb")
 
 
@@ -43,18 +45,21 @@ class Comparison:
 
     def markdown(self, top: int = 12) -> str:
         a, b = self.names
-        out = [f"## {b} against {a}", "", "| step | " + a + " | " + b + " | change |", "|---|---:|---:|---:|"]
+        steps = []
         for r in self.budget():
             if r["baseline"] is None and r["other"] is None:
                 continue
             spec = ".0%" if r["key"] == "utilisation" else ".0f"
             fmt = lambda v: "-" if v is None else format(v, spec)  # noqa: E731
             change = "-" if r["delta"] is None else (f"{r['delta'] * 100:+.0f} points" if r["key"] == "utilisation" else f"{r['delta']:+.0f}")
-            out.append(f"| {r['key']} | {fmt(r['baseline'])} | {fmt(r['other'])} | {change} |")
-        out += ["", "Device time by category (per step):", "", f"| category | {a} ms | {b} ms | change ms | calls {a} to {b} |", "|---|---:|---:|---:|---|"]
-        out += [f"| {r['category']} | {r['baseline_ms']:.1f} | {r['other_ms']:.1f} | {r['delta_ms']:+.1f} | {r['baseline_calls']:.0f} to {r['other_calls']:.0f} |"
-                for r in self.categories() if abs(r["delta_ms"]) >= 0.05]
-        out += ["", "Piece groups that changed most:", "", f"| group | {a} ms | {b} ms | change ms |", "|---|---:|---:|---:|"]
-        out += [f"| {r['group']}{' (only in ' + r['only_in'] + ')' if r['only_in'] else ''} | {r['baseline_ms']:.1f} | {r['other_ms']:.1f} | {r['delta_ms']:+.1f} |"
-                for r in self.groups()[:top]]
+            steps.append([r["key"], fmt(r["baseline"]), fmt(r["other"]), change])
+        out = [f"## {b} against {a}", "", *table(["step", a, b, "change"], steps, "lrrr")]
+        out += ["", "Device time by category (per step):", "",
+                *table(["category", f"{a} ms", f"{b} ms", "change ms", f"calls {a} to {b}"],
+                       ([r["category"], f"{r['baseline_ms']:.1f}", f"{r['other_ms']:.1f}", f"{r['delta_ms']:+.1f}", f"{r['baseline_calls']:.0f} to {r['other_calls']:.0f}"]
+                        for r in self.categories() if abs(r["delta_ms"]) >= 0.05), "lrrrl")]
+        out += ["", "Piece groups that changed most:", "",
+                *table(["group", f"{a} ms", f"{b} ms", "change ms"],
+                       ([r["group"] + (f" (only in {r['only_in']})" if r["only_in"] else ""), f"{r['baseline_ms']:.1f}", f"{r['other_ms']:.1f}", f"{r['delta_ms']:+.1f}"]
+                        for r in self.groups()[:top]), "lrrr")]
         return "\n".join(out) + "\n"

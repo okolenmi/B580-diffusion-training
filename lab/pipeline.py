@@ -8,12 +8,12 @@ import torch
 from torch import Tensor
 
 from accept.loading import load_parts
+from engine.generate.tiling import TiledDecoder
 from engine.runtime.memory import is_out_of_memory
 from families.api.adapters import TrainableSelection
 from families.general.adapters.schemes import read_adapter
 from families.sdxl.adapters import inject_denoiser
 from families.sdxl.conditioning import SDXLConditioning
-from engine.generate.tiling import TiledDecoder
 
 
 class SDXLBackend:

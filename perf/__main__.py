@@ -7,15 +7,15 @@ import argparse
 import json
 from pathlib import Path
 
-from .ceilings import load_or_measure
-from .findings import findings_for
-from .comparison import Comparison
 from .bench import SUITES, BenchRunner, context_for
+from .ceilings import load_or_measure
+from .comparison import Comparison
+from .findings import findings_for
 from .hardware import AllocatorProbe, HardwareReport
-from .ipc_probe import IpcProbe
 from .hwcheck import HwCheck, TrainArguments
-from .probe import EventsProbe
+from .ipc_probe import IpcProbe
 from .matrix import Matrix, MatrixSpec, SubprocessRunner
+from .probe import EventsProbe
 from .report import ReportWriter
 
 

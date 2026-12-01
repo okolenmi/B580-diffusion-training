@@ -6,6 +6,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from perf.markdown import table
+
 from .artifacts import RunArtifacts
 from .checks import Result, Status
 from .suites import Suite
@@ -36,11 +38,12 @@ class SuiteVerdict:
                f"{self.count(Status.PASS)} passed, {self.count(Status.FAIL)} failed, {self.count(Status.LOOK)} to look at, {self.count(Status.SKIP)} skipped."]
         if self.missing:
             out += ["", "No folder for: " + ", ".join(self.missing) + " (not run, or not in this bundle)."]
-        out += ["", "| check | result | detail |", "|---|---|---|"]
         order = {Status.FAIL: 0, Status.LOOK: 1, Status.SKIP: 2, Status.PASS: 3}
+        rows = []
         for r in sorted(self.results, key=lambda r: order[r.status]):
             detail = r.message.replace("\n", " / ").replace("|", "/")
-            out.append(f"| {r.name} | {r.status.value} | {detail}{f' (from: {r.reason})' if r.reason and r.status is Status.FAIL else ''} |")
+            rows.append([r.name, r.status.value, detail + (f" (from: {r.reason})" if r.reason and r.status is Status.FAIL else "")])
+        out += ["", *table(["check", "result", "detail"], rows)]
         return "\n".join(out)
 
 
@@ -77,9 +80,7 @@ def write_verdict(verdicts: list[SuiteVerdict], folder: str | Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     total = {s: sum(v.count(s) for v in verdicts) for s in Status}
     out = ["# Acceptance verdict", "", f"{total[Status.PASS]} passed, {total[Status.FAIL]} failed, {total[Status.LOOK]} for your eyes, {total[Status.SKIP]} skipped.", "",
-           "| suite | TESTING | result |", "|---|---|---|"]
-    out += [f"| {v.suite.title} | {v.suite.item} | {v.status.value} |" for v in verdicts]
-    out.append("")
+           *table(["suite", "TESTING", "result"], ([v.suite.title, v.suite.item, v.status.value] for v in verdicts)), ""]
     for v in verdicts:
         out += [v.markdown(), ""]
     looks = [(v.suite.title, r) for v in verdicts for r in v.results if r.status is Status.LOOK]

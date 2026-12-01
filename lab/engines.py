@@ -11,8 +11,10 @@ import torch
 from PIL import Image
 
 from accept.visual import ImageSheet
-from .metrics import Change, Detail
 from engine.generate.recipe import Recipe
+from perf.markdown import table
+
+from .metrics import Change, Detail
 from .report import read_pixels
 
 
@@ -39,7 +41,7 @@ class EngineComparison:
             raise SystemExit("the ComfyUI render failed (see its output above)")
 
     def markdown(self) -> str:
-        rows = ["| image | PSNR | mean abs difference | coarse change | fine change | finest octave: ComfyUI / ours | spectral slope ours / ComfyUI |", "|---|---|---|---|---|---|---|"]
+        rows = []
         sheet = ImageSheet((384, 384), columns=2, title="left: this project, right: ComfyUI")
         psnrs = []
         for recipe in self.recipes:
@@ -50,11 +52,12 @@ class EngineComparison:
             change = Change.between(a, b)
             psnrs.append(psnr(a, b))
             da, db = Detail.of(a), Detail.of(b)
-            rows.append(f"| {(recipe.prompt or '(empty)')[:30]} seed {recipe.seed} x{recipe.strength:g} | {psnrs[-1]:.1f} dB | {float((a.float() - b.float()).abs().mean()):.2f} | {change.coarse:.4f} | "
-                        f"{change.fine:.4f} | {1 / max(change.top_band_ratio, 1e-9):.2f} | {da.slope:.2f} / {db.slope:.2f} |")
+            rows.append([f"{(recipe.prompt or '(empty)')[:30]} seed {recipe.seed} x{recipe.strength:g}", f"{psnrs[-1]:.1f} dB", f"{float((a.float() - b.float()).abs().mean()):.2f}",
+                         f"{change.coarse:.4f}", f"{change.fine:.4f}", f"{1 / max(change.top_band_ratio, 1e-9):.2f}", f"{da.slope:.2f} / {db.slope:.2f}"])
             sheet.add(Image.open(mine).convert("RGB"), f"ours seed {recipe.seed}")
             sheet.add(Image.open(theirs).convert("RGB"), "ComfyUI")
         sheet.save(self.ours.parent / "engines-sheet.png")
         head = ["# Renderer against ComfyUI", "", f"{len(psnrs)} images, mean PSNR {sum(psnrs) / max(len(psnrs), 1):.1f} dB (above ~35 dB the images are hard to tell apart; ComfyUI runs the UNet in "
                 f"{self.dtype if self.dtype != 'auto' else 'its own choice of precision'}, this project in bf16).", ""]
-        return "\n".join(head + rows)
+        headers = ["image", "PSNR", "mean abs difference", "coarse change", "fine change", "finest octave: ComfyUI / ours", "spectral slope ours / ComfyUI"]
+        return "\n".join([*head, *table(headers, rows)])

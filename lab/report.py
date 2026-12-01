@@ -12,11 +12,13 @@ import torch
 from PIL import Image
 
 from accept.visual import ImageSheet
+from engine.generate.recipe import Recipe
+from families.general.adapters.schemes import read_adapter
+from perf.markdown import table
+
 from .experiment import Experiment
 from .metrics import Change, Detail, mean
-from engine.generate.recipe import Recipe
 from .runner import newest_adapter
-from families.general.adapters.schemes import read_adapter
 
 DETAIL_FIELDS = ("slope", "fine_share", "sharpness")
 CHANGE_FIELDS = ("coarse", "fine", "fine_to_coarse", "top_band_ratio", "sharpness_ratio")
@@ -76,14 +78,16 @@ class Report:
         return json.loads(path.read_text()) if path.exists() else {}
 
     def arms_table(self) -> list[str]:
-        rows = ["| arm | arguments | steps | minutes | mean loss, last 100 steps | low / mid / high third |", "|---|---|---|---|---|---|"]
+        nan, rows = float("nan"), []
         for arm in self.experiment.arms:
             train = self._json(arm.name, "train.json")
             recent = train.get("recent") or {}
-            rows.append(f"| {arm.name} | `{arm.describe()}` | {train.get('steps', '-')} | {train.get('seconds', 0) / 60:.1f} | {recent.get('loss', float('nan')):.4f} | "
-                        f"{recent.get('low', float('nan')):.4f} / {recent.get('mid', float('nan')):.4f} / {recent.get('high', float('nan')):.4f} |" if train
-                        else f"| {arm.name} | `{arm.describe()}` | - | - | - | - |")
-        return rows
+            if train:
+                rows.append([arm.name, f"`{arm.describe()}`", train.get("steps", "-"), f"{train.get('seconds', 0) / 60:.1f}", f"{recent.get('loss', nan):.4f}",
+                             f"{recent.get('low', nan):.4f} / {recent.get('mid', nan):.4f} / {recent.get('high', nan):.4f}"])
+            else:
+                rows.append([arm.name, f"`{arm.describe()}`", "-", "-", "-", "-"])
+        return table(["arm", "arguments", "steps", "minutes", "mean loss, last 100 steps", "low / mid / high third"], rows)
 
     def adapter_table(self) -> list[str]:
         """Weight-by-weight distance of every trained arm's adapter from the first arm's: what a cut arm must not change."""
@@ -91,31 +95,30 @@ class Report:
         found = [(name, path) for name, path in found if path]
         if len(found) < 2:
             return []
-        first, rows = read_adapter(str(found[0][1]))[0], ["| arm | largest weight difference | relative to the adapter's size | identical files |", "|---|---|---|---|"]
+        first, rows = read_adapter(str(found[0][1]))[0], []
         for name, path in found[1:]:
             other = read_adapter(str(path))[0]
             if other.keys() != first.keys():
-                rows.append(f"| {name} | different layers | - | no |")
+                rows.append([name, "different layers", "-", "no"])
                 continue
             diff = max(float((first[k].float() - other[k].float()).abs().max()) for k in first)
             size = sum(float(first[k].float().pow(2).sum()) for k in first) ** 0.5
             gap = sum(float((first[k].float() - other[k].float()).pow(2).sum()) for k in first) ** 0.5
-            rows.append(f"| {name} | {diff:.3e} | {gap / size:.3e} | {'yes' if diff == 0 else 'no'} |")
-        return rows
+            rows.append([name, f"{diff:.3e}", f"{gap / size:.3e}", "yes" if diff == 0 else "no"])
+        return table(["arm", "largest weight difference", "relative to the adapter's size", "identical files"], rows)
 
     def detail_table(self, strength: float) -> list[str]:
         reference = self.measure.by_strength("reference").get(0.0) if (self.root / "reference").exists() else None
-        head = ["| arm | spectral slope | fine-power share | sharpness | finest octave vs reference | sharpness vs reference | coarse change | fine change | fine / coarse |",
-                "|---|---|---|---|---|---|---|---|---|"]
+        headers = ["arm", "spectral slope", "fine-power share", "sharpness", "finest octave vs reference", "sharpness vs reference", "coarse change", "fine change", "fine / coarse"]
         rows = []
         if reference:
-            rows.append(f"| reference (no adapter) | {reference['slope']:.2f} | {reference['fine_share']:.4f} | {reference['sharpness']:.5f} | 1 | 1 | - | - | - |")
+            rows.append(["reference (no adapter)", f"{reference['slope']:.2f}", f"{reference['fine_share']:.4f}", f"{reference['sharpness']:.5f}", "1", "1", "-", "-", "-"])
         for arm in self.trained:
             m = self.measure.by_strength(arm.name).get(strength)
             if m:
-                rows.append(f"| {arm.name} | {m['slope']:.2f} | {m['fine_share']:.4f} | {m['sharpness']:.5f} | {m['top_band_ratio']:.2f} | {m['sharpness_ratio']:.2f} | "
-                            f"{m['coarse']:.4f} | {m['fine']:.4f} | {m['fine_to_coarse']:.2f} |")
-        return head + rows
+                rows.append([arm.name, f"{m['slope']:.2f}", f"{m['fine_share']:.4f}", f"{m['sharpness']:.5f}", f"{m['top_band_ratio']:.2f}", f"{m['sharpness_ratio']:.2f}",
+                             f"{m['coarse']:.4f}", f"{m['fine']:.4f}", f"{m['fine_to_coarse']:.2f}"])
+        return table(headers, rows)
 
     def loss_table(self) -> list[str]:
         tables = {arm.name: self._json(arm.name, "timestep_loss.json") for arm in self.trained}
@@ -123,8 +126,8 @@ class Report:
             return []
         splits = [s for s in ("train", "holdout") if any(s in t for t in tables.values())]
         steps = sorted({int(t) for tab in tables.values() for s in splits for t in tab.get(s, {})})
-        head = "| t | " + " | ".join(f"{arm} {s}" for arm in tables for s in splits if s in tables[arm]) + " |"
-        rows = [head, "|" + "---|" * (head.count("|") - 1)]
+        headers = ["t", *(f"{arm} {s}" for arm in tables for s in splits if s in tables[arm])]
+        rows = []
         for t in steps:
             cells = []
             for tab in tables.values():
@@ -132,19 +135,17 @@ class Report:
                     if s in tab:
                         base, lora = tab[s][str(t)]
                         cells.append(f"{lora / base:.3f}")
-            rows.append(f"| {t} | " + " | ".join(cells) + " |")
-        return rows
+            rows.append([t, *cells])
+        return table(headers, rows, "r" * len(headers))
 
     def probe_table(self) -> list[str]:
-        rows = ["| arm | step | adapter/base loss low / mid / high third | worst |", "|---|---|---|---|"]
-        found = False
+        rows = []
         for arm in self.experiment.arms:
             probes = self._json(arm.name, "train.json").get("probes") or []
             if probes:
-                found = True
                 last = probes[-1]
-                rows.append(f"| {arm.name} | {last['step']} | {last['low']:.3f} / {last['mid']:.3f} / {last['high']:.3f} | {last['worst']:.3f} |")
-        return rows if found else []
+                rows.append([arm.name, last["step"], f"{last['low']:.3f} / {last['mid']:.3f} / {last['high']:.3f}", f"{last['worst']:.3f}"])
+        return table(["arm", "step", "adapter/base loss low / mid / high third", "worst"], rows) if rows else []
 
     def sheets(self) -> list[Path]:
         """One overview per prompt, seed and strength (reference first, then the arms) and one native-size crop sheet per prompt and seed."""

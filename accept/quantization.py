@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import gc
 import statistics
-from dataclasses import dataclass, field
 from collections.abc import Callable
+from dataclasses import dataclass, field
 
 import torch
 from torch import Tensor, nn
 
 from families.general.adapters.layers import AdaptedLinear
 from families.general.quantize.frozen import FrozenQuantizer, QuantizeReport
+from perf.markdown import table
+
 from .recorder import BlockRecorder, Recording, is_block
 from .regions import Regions
 
@@ -62,10 +64,10 @@ class ProbeResult:
             values = list(self.weights.values())
             out += [f"Weight error over {len(values)} layers: median {statistics.median(values):.4f}, worst {max(values):.4f}.", ""]
             worst = sorted(self.weights.items(), key=lambda kv: -kv[1])[:top]
-            out += ["| layer | weight error |", "|---|---:|"] + [f"| {p} | {e:.4f} |" for p, e in worst] + [""]
-        out += ["## By region (blocks' outputs and the gradient arriving at them)", "",
-                "| region | blocks | output mean | output worst | gradient mean | gradient worst | worst block |", "|---|---:|---:|---:|---:|---:|---|"]
-        out += [f"| {r.region} | {r.blocks} | {r.output_mean:.4f} | {r.output_worst:.4f} | {r.grad_mean:.4f} | {r.grad_worst:.4f} | {r.worst_module} |" for r in self.regions]
+            out += [*table(["layer", "weight error"], ([p, f"{e:.4f}"] for p, e in worst), "lr"), ""]
+        out += ["## By region (blocks' outputs and the gradient arriving at them)", ""]
+        out += table(["region", "blocks", "output mean", "output worst", "gradient mean", "gradient worst", "worst block"],
+                     ([r.region, r.blocks, f"{r.output_mean:.4f}", f"{r.output_worst:.4f}", f"{r.grad_mean:.4f}", f"{r.grad_worst:.4f}", r.worst_module] for r in self.regions), "lrrrrrl")
         if self.dropped:
             out += ["", f"{self.dropped} blocks were not recorded (memory limit)."]
         return "\n".join(out) + "\n"

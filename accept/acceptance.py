@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 from collections.abc import Callable
+from pathlib import Path
 
 from perf.bundle import pack
 from perf.matrix import Matrix, MatrixSpec, Runner, Scenario, SubprocessRunner
+
 from .suites import Suite, SuiteBook
 from .verdict import Judge, SuiteVerdict, write_verdict
 

@@ -14,13 +14,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .experiment import Experiment
-from . import setup as lab_setup
-from .templates import TEMPLATES
 from engine.generate.recipe import ImageStore
+
+from . import setup as lab_setup
+from .experiment import Experiment
 from .render import Grid, Renderer
 from .report import Report
 from .runner import REPO_ROOT, Lab
+from .templates import TEMPLATES
 
 PHASES = ("train", "render", "report")
 
@@ -101,6 +102,7 @@ def render(args) -> int:
 
 def engines(args) -> int:
     from accept.loading import checkpoint_path
+
     from .engines import EngineComparison
     from .pipeline import SDXLBackend
 

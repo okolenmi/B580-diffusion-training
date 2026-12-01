@@ -6,13 +6,13 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Callable
 
 from .bundle import pack
+from .markdown import table
 from .matrix import Matrix, MatrixSpec, Scenario, SubprocessRunner
-
 
 
 class TrainArguments:
@@ -183,8 +183,8 @@ class HwCheck:
         self.say(f"    {'ok' if result.ok else 'FAILED: ' + result.error} in {result.seconds:.0f} s")
 
     def _index(self) -> Path:
-        rows = ["# Hardware check bundle", "", "| step | result | seconds |", "|---|---|---:|"]
-        rows += [f"| {r.name} | {'ok' if r.ok else 'FAILED: ' + r.error} | {r.seconds:.0f} |" for r in self.results]
+        rows = ["# Hardware check bundle", "",
+                *table(["step", "result", "seconds"], ([r.name, "ok" if r.ok else "FAILED: " + r.error, f"{r.seconds:.0f}"] for r in self.results), "llr")]
         rows += ["", "Send `bundle.zip` (text files only), or these files: `hardware/hardware.md`, `bench/bench.md`, `matrix/summary.md`, the `report.md` inside each `matrix/<scenario>/` folder,",
                  "`verdict/verdict.md` (the acceptance lab's pass/fail per check) and `logs/` for anything that failed. The allocator steps print one JSON line each (in `logs/`): equal numbers between the two mean the allocator setting changes nothing."]
         path = self.out / "README.md"

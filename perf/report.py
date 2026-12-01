@@ -8,6 +8,7 @@ from pathlib import Path
 from .budget import StepRecord, build_budget
 from .ceilings import Ceilings
 from .findings import findings_for
+from .markdown import table
 from .modules import ModuleRecord
 from .rating import BACKWARD_FACTOR, Rating
 from .trace import TraceResult
@@ -144,6 +145,10 @@ def _fmt(value, spec: str = ".1f", empty: str = "-") -> str:
     return empty if value is None else format(value, spec)
 
 
+def _percent(ratio) -> str:
+    return "-" if ratio is None else f"{_fmt(ratio * 100, '.0f')}%"
+
+
 class ReportWriter:
     def __init__(self, folder: str | Path):
         self.folder = Path(folder)
@@ -164,14 +169,17 @@ class ReportWriter:
         out = ["", "## Where device time comes from", "",
                f"Kernels tied to the operator that launched them: {cov.get('operator', 0):.0%} of kernel time; to a module: {cov.get('module', 0):.0%} (replayed graph steps launch nothing, so they stay unattributed; the profiler gave no link for {cov.get('no_link', 0):.0%} and a link to an unknown operator for {cov.get('link_to_unknown_operator', 0):.0%}). "
                "Times are per eager step.", "",
-               "### By kind of work (all shapes together), largest first", "", "| ms | calls | category | phase | operator | dtypes | module |", "|---:|---:|---|---|---|---|---|"]
-        out += [f"| {r['device_ms']:.2f} | {r['calls']:.0f} | {r['category']} | {r['phase']} | {r['op']} | {r['dtypes']} | {r['module']} |" for r in summary[:PROVENANCE_SHOWN]]
-        out += ["", "### Everything except matrix products, by shape, largest first", "", "| ms | calls | category | operator | dtypes | shapes | module | kernel |", "|---:|---:|---|---|---|---|---|---|"]
+               "### By kind of work (all shapes together), largest first", ""]
+        out += table(["ms", "calls", "category", "phase", "operator", "dtypes", "module"],
+                     ([f"{r['device_ms']:.2f}", f"{r['calls']:.0f}", r["category"], r["phase"], r["op"], r["dtypes"], r["module"]] for r in summary[:PROVENANCE_SHOWN]), "rr")
+        out += ["", "### Everything except matrix products, by shape, largest first", ""]
         rest = [r for r in rows if r["tflops"] is None][:PROVENANCE_SHOWN]
-        out += [f"| {r['device_ms']:.2f} | {r['calls']:.0f} | {r['category']} | {r['op'] or '?'} | {r['dtypes']} | {r['shapes']} | {r['module']} | `{r['kernel'][:60]}` |" for r in rest]
-        out += ["", "### Matrix products by shape", "", "| ms | calls | operator | shapes | module | TFLOPS | of ceiling |", "|---:|---:|---|---|---|---:|---:|"]
+        out += table(["ms", "calls", "category", "operator", "dtypes", "shapes", "module", "kernel"],
+                     ([f"{r['device_ms']:.2f}", f"{r['calls']:.0f}", r["category"], r["op"] or "?", r["dtypes"], r["shapes"], r["module"], f"`{r['kernel'][:60]}`"] for r in rest), "rr")
+        out += ["", "### Matrix products by shape", ""]
         mm = [r for r in rows if r["tflops"] is not None][:PROVENANCE_SHOWN]
-        out += [f"| {r['device_ms']:.2f} | {r['calls']:.0f} | {r['op']} | {r['shapes']} | {r['module']} | {r['tflops']:.1f} | {_fmt(None if r['efficiency'] is None else r['efficiency'] * 100, '.0f')}% |" for r in mm]
+        out += table(["ms", "calls", "operator", "shapes", "module", "TFLOPS", "of ceiling"],
+                     ([f"{r['device_ms']:.2f}", f"{r['calls']:.0f}", r["op"], r["shapes"], r["module"], f"{r['tflops']:.1f}", f"{_fmt(None if r['efficiency'] is None else r['efficiency'] * 100, '.0f')}%"] for r in mm), "rrlllrr")
         return out
 
     def markdown(self, report: dict) -> str:
@@ -200,30 +208,30 @@ class ReportWriter:
         out += ["", "## Findings, largest first", ""]
         out += [f"{i}. **{f['title']}** ({f['severity_ms']:.0f} ms)\n   - {f['evidence']}\n   - lever: {f['lever']}" for i, f in enumerate(report["findings"], 1)] \
             or ["Nothing crossed a rule's threshold."]
-        out += ["", "## Device time by category", "", "| category | calls | ms | share |", "|---|---:|---:|---:|"]
-        out += [f"| {c['category']} | {c['calls']:.0f} | {c['device_ms']:.1f} | {c['share']:.0%} |" for c in report["categories"]]
+        out += ["", "## Device time by category", ""]
+        out += table(["category", "calls", "ms", "share"], ([c["category"], f"{c['calls']:.0f}", f"{c['device_ms']:.1f}", f"{c['share']:.0%}"] for c in report["categories"]), "lrrr")
         c = meta["ceilings"]
         out += ["", "## Measured ceilings (what 'ideal' means here)", "",
                 f"gemm {_fmt(c.get('gemm_tflops'))} TFLOPS, int8 {_fmt(c.get('int8_tops'))} TOPS, copy {_fmt(c.get('copy_gbps'))} GB/s, "
                 f"dispatch {_fmt(c.get('dispatch_us'))} us, queued launch {_fmt(c.get('launch_us'))} us. Backward costs are estimates (see perf/rating.py).",
-                "", "## Device time by model region", "", "| region | ms | share | ideal ms (rated modules) | efficiency |", "|---|---:|---:|---:|---:|"]
-        out += [f"| {g['region']} | {g['self_ms']:.1f} | {g['share']:.0%} | {g['ideal_ms']:.1f} | {_fmt(None if g['efficiency'] is None else g['efficiency'] * 100, '.0f')}{'' if g['efficiency'] is None else '%'} |"
-                for g in report["regions"]]
+                "", "## Device time by model region", ""]
+        out += table(["region", "ms", "share", "ideal ms (rated modules)", "efficiency"],
+                     ([g["region"], f"{g['self_ms']:.1f}", f"{g['share']:.0%}", f"{g['ideal_ms']:.1f}", _percent(g["efficiency"])] for g in report["regions"]), "lrrrr")
         out += self._provenance_markdown(report)
-        out += ["", "## Slowest piece groups by recoverable time", "",
-                "| kind | role | region | layers | ms | ideal ms | efficiency | bound | recoverable ms |", "|---|---|---|---:|---:|---:|---:|---|---:|"]
-        out += [f"| {g['kind']}{' int8' if g['int8'] else ''} | {g['role']} | {g['region']} | {g['count']} | {g['total_ms']:.1f} | {g['ideal_ms']:.1f} | "
-                f"{g['efficiency']:.0%} | {g['bound']} | {g['recoverable_ms']:.1f} |" for g in report["groups"][:TOP_MODULES]]
-        out += ["", "## Slowest modules (own time, nested modules excluded)", "",
-                "| module | kind | calls | fwd | recompute | bwd | own ms | ideal | efficiency |", "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
-        out += [f"| {m['path']} | {m['kind']} | {m['calls']:.0f} | {m['fwd_ms']:.1f} | {m['recompute_ms']:.1f} | {m['bwd_ms']:.1f} | {m['self_ms']:.1f} | "
-                f"{_fmt(m['ideal_ms'])} | {_fmt(None if m['efficiency'] is None else m['efficiency'] * 100, '.0f')}{'' if m['efficiency'] is None else '%'} |"
-                for m in report["modules"][:TOP_MODULES]]
+        out += ["", "## Slowest piece groups by recoverable time", ""]
+        out += table(["kind", "role", "region", "layers", "ms", "ideal ms", "efficiency", "bound", "recoverable ms"],
+                     ([g["kind"] + (" int8" if g["int8"] else ""), g["role"], g["region"], g["count"], f"{g['total_ms']:.1f}", f"{g['ideal_ms']:.1f}",
+                       f"{g['efficiency']:.0%}", g["bound"], f"{g['recoverable_ms']:.1f}"] for g in report["groups"][:TOP_MODULES]), "lllrrrrlr")
+        out += ["", "## Slowest modules (own time, nested modules excluded)", ""]
+        out += table(["module", "kind", "calls", "fwd", "recompute", "bwd", "own ms", "ideal", "efficiency"],
+                     ([m["path"], m["kind"], f"{m['calls']:.0f}", f"{m['fwd_ms']:.1f}", f"{m['recompute_ms']:.1f}", f"{m['bwd_ms']:.1f}", f"{m['self_ms']:.1f}",
+                       _fmt(m["ideal_ms"]), _percent(m["efficiency"])] for m in report["modules"][:TOP_MODULES]), "llrrrrrrr")
         r = report["reconciliation"]
         out += ["", "## Reconciliation", "",
                 f"device {r['device_ms']:.0f} ms; modules {_fmt(r['module_ms'], '.0f')} ms (unrated {_fmt(r['unrated_ms'], '.0f')} ms). "
                 "Module times need eager steps: a window with replayed steps has no module table." if r["module_ms"] is None else
                 f"device {r['device_ms']:.0f} ms; modules' own time {r['module_ms']:.0f} ms, of which {r['unrated_ms']:.0f} ms is in modules with no cost model; wall {r['wall_ms']:.0f} ms.",
-                "", "## Slowest kernels", "", "| kernel | category | calls | ms | us per call |", "|---|---|---:|---:|---:|"]
-        out += [f"| `{k['name'][:90]}` | {k['category']} | {k['calls']:.0f} | {k['device_ms']:.2f} | {k['us_per_call']:.0f} |" for k in report["kernels"]]
+                "", "## Slowest kernels", ""]
+        out += table(["kernel", "category", "calls", "ms", "us per call"],
+                     ([f"`{k['name'][:90]}`", k["category"], f"{k['calls']:.0f}", f"{k['device_ms']:.2f}", f"{k['us_per_call']:.0f}"] for k in report["kernels"]), "llrrr")
         return "\n".join(out) + "\n"

@@ -39,15 +39,14 @@ def main() -> int:
     sys.argv = ["comfy"] + (["--cpu"] if args.device == "cpu" else []) + ([] if args.unet_dtype == "auto" else [f"--{args.unet_dtype}-unet"])
     import comfy.options
     comfy.options.enable_args_parsing()
-    import torch
-    from safetensors import safe_open
-    from safetensors.torch import save_file
-
     import comfy.lora
     import comfy.lora_convert
     import comfy.model_management as management
     import comfy.sd
     import comfy.utils
+    import torch
+    from safetensors import safe_open
+    from safetensors.torch import save_file
 
     with safe_open(args.probe, framework="pt") as handle:
         tensors = {k: handle.get_tensor(k) for k in handle.keys()}

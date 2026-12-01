@@ -13,7 +13,7 @@ Four systems, split by what they can see; `python run_tests.py` runs all of them
 
 A check that needs both the trainer and the server belongs in `backend/tests`, because that is the side allowed to import both.
 
-Plain scripts (`python -m tests.<name>`), grouped by what they protect. Each file's docstring states its purpose. Run only the group that matches what changed; nothing here needs a GPU. `python -m tests.run_all [name-part]` runs every `check_*` script (or the ones matching) in its own process and prints one line each; the whole set takes about five minutes, `check_resume` and `check_accept` being the slowest.
+Plain scripts (`python -m tests.<name>`), grouped by what they protect. Each file's docstring states its purpose. Run only the group that matches what changed; nothing here needs a GPU. `python -m tests.run_all [name-part] [-j N]` runs every `check_*` script (or the ones matching) in its own process, a few at a time (the cores, at most four), and prints one line each; the slowest of the last run start first (`tests/.timings.json`, not tracked), so the whole set takes about as long as `check_resume` or `check_accept`, the slowest. A script must therefore keep its scratch in its own temporary folders.
 
 | group | files | protects |
 |---|---|---|

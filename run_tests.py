@@ -3,9 +3,10 @@
     python run_tests.py                      # all suites
     python run_tests.py trainer backend      # only these suites
     python run_tests.py trainer -- memory    # name parts after -- go to the trainer checks
+    python run_tests.py trainer -- -j 1      # ... and so does -j N, the number of checks run at once
 
 Suites: ``imports`` (layer rules and the ComfyUI guard), ``trainer`` (``tests/check_*.py``), ``backend``
-(``backend/tests``), ``frontend`` (``node --test``) and ``browser`` (a real server and Chromium on tiny CPU stand-ins, ``tests/browser``;
+(``backend/tests``; both run their files in a pool), ``frontend`` (``node --test``) and ``browser`` (a real server and Chromium on tiny CPU stand-ins, ``tests/browser``;
 skipped without playwright). The Python suites need torch, so they run with the first
 interpreter that has it: this one, then ``$VENV_PYTHON``, then ``VENV_PYTHON`` from ``.env``, then ``../venv``.
 Hardware checks are not here; they are listed in TESTING.md.

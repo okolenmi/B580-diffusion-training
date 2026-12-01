@@ -240,3 +240,6 @@ __marimo__/
 # name and edit it locally; the example is what gets committed.
 config.toml
 /artifacts/
+
+# Test run timings
+tests/.timings.json

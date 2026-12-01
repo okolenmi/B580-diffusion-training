@@ -11,7 +11,7 @@ Start with [`status.md`](status.md): what exists, what does not, and what waits 
 | [`MANUAL.md`](MANUAL.md) and `manual/` | using the trainer: settings, what to run for speed, VRAM, quality, data |
 | [`contracts/`](contracts/) | the stable formats: graph JSON, catalog, resolve, events, runs, settings, datasets |
 | [`decisions/`](decisions/) | decision records, each with its cost and the test that pins it |
-| [`internals/`](internals/README.md) | how the harder parts work: memory, kernels, capture, addons, perf and acceptance labs, parallel runs, Anima facts |
+| [`internals/`](internals/README.md) | how the harder parts work: generation, standby worker, backend and frontend features, memory, kernels, capture, addons, perf and acceptance labs, parallel runs, Anima facts |
 | [`experiment-results.md`](experiment-results.md), [`research-2026-11.md`](research-2026-11.md) | what was measured and what was read; code comments cite these instead of copying numbers |
 | [`tester-brief.md`](tester-brief.md) | the brief for the AI that runs hardware checks; the items themselves are in `TESTING.md` at the root |
 

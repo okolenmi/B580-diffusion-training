@@ -4,6 +4,10 @@ How the harder parts work. Each page describes the code as it is; open questions
 
 | Page | Covers |
 |---|---|
+| [`generation.md`](generation.md) | the sampler, live preview, the adapter stack, the denoiser shelf |
+| [`standby-worker.md`](standby-worker.md) | keeping the denoiser on the card between runs |
+| [`backend.md`](backend.md) | what the server does, by feature |
+| [`frontend.md`](frontend.md), [`apps-page.md`](apps-page.md) | the pages, the graph editor, the Apps page |
 | [`memory.md`](memory.md) | budget, residency, levers, the ledger, admission |
 | [`addons.md`](addons.md) | optional parts of a node, event scopes |
 | [`parallel-runs.md`](parallel-runs.md) | modes, planned runs, why weights are not shared |

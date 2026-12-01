@@ -1,0 +1,16 @@
+# Backend features
+
+What the server does, by feature. Layers and processes: `../architecture.md`; the numbers behind its constants: `backend-measurements.md`.
+
+- **Graphs:** validated and run in a child process (`decisions/0008-graph-run-in-a-child-process.md`).
+- **Memory admission** and **parallel runs** (`auto`, `parallel`, `queue`), planned runs: `memory.md`, `parallel-runs.md`.
+- **Runs:** history and per-run curves.
+- **Journal:** the system console is the server's journal (`contracts/journal.md`). It is kept across reloads, tabs and restarts and holds the
+  server's warnings and errors, how every run began and ended and why, node warnings, and the pages' own lines.
+- **Console window:** it is restored when an error is logged while it is minimised (Windows; `TESTING.md` 102).
+- **Image libraries and settings.**
+- **Installer:** graphics card, a new or an existing virtualenv with a pinned install of torch from the Intel XPU index, tokenizer files, the
+  models folder; ComfyUI is optional. The server restarts into the chosen environment, and setup reopens when that environment is deleted
+  (`decisions/0007-installer-as-browser-surface.md`).
+
+The backend suite needs Python 3.14.

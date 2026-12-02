@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
@@ -87,11 +88,28 @@ class DeviceMemoryPattern(NumericCheck):
         return [first, second]
 
 
+@dataclass(frozen=True)
+class RepeatShapes:
+    """Operand sizes of the repeat check: ``DEVICE`` is a feed-forward and attention block of SDXL, where a library's scheduling shows;
+    ``HOST`` only exercises the check on a CPU, where the same sizes in bf16 take longer than the check is worth (minutes on a CPU with
+    vector units, the better part of an hour on one without)."""
+
+    gemm: tuple[int, int, int]  # rows, reduction, columns
+    gemm32: tuple[int, int, int]
+    batched: tuple[int, int, int, int]  # batch, rows, reduction, columns
+    conv: tuple[int, int, int]  # batch, channels, side
+    group_norm: tuple[int, int, int]  # batch, channels (a multiple of 32), side
+    layer_norm: tuple[int, int]  # rows, width
+    attention: tuple[int, int, int, int]  # batch, heads, tokens, head size
+
+
 class OpRepeatability(NumericCheck):
     name = "repeat"
     purpose = "the same operation on the same inputs, launched again and again, gives the same bits"
 
     REPEATS = 25
+    DEVICE = RepeatShapes((4096, 1280, 5120), (2048, 1280, 1280), (20, 1024, 64, 1024), (2, 320, 64), (2, 640, 32), (4096, 1280), (2, 10, 1024, 64))
+    HOST = RepeatShapes((256, 160, 320), (128, 160, 160), (4, 128, 32, 128), (1, 32, 16), (1, 64, 8), (256, 160), (1, 2, 128, 32))
 
     def run(self, ctx) -> list[Finding]:
         device, dtype = ctx.device, torch.bfloat16
@@ -100,14 +118,20 @@ class OpRepeatability(NumericCheck):
         def rnd(*shape, grad=False, dt=dtype):
             return (torch.randn(*shape, generator=gen) * 0.5).to(device, dt).requires_grad_(grad)
 
-        a, b = rnd(4096, 1280), rnd(1280, 5120)
-        a32, b32 = rnd(2048, 1280, dt=torch.float32), rnd(1280, 1280, dt=torch.float32)
-        bx, by = rnd(20, 1024, 64), rnd(20, 64, 1024)
-        x, w = rnd(2, 320, 64, 64, grad=True), rnd(320, 320, 3, 3, grad=True)
-        gx, gw, gb = rnd(2, 640, 32, 32, grad=True), rnd(640), rnd(640)
-        ln_x, ln_w = rnd(4096, 1280, grad=True), rnd(1280)
-        q, k, v = rnd(2, 10, 1024, 64, grad=True), rnd(2, 10, 1024, 64, grad=True), rnd(2, 10, 1024, 64, grad=True)
-        sm = rnd(2, 10, 1024, 1024)
+        size = self.HOST if device.type == "cpu" else self.DEVICE
+        (m, kk, n), (m32, k32, n32), (bt, br, bk, bc) = size.gemm, size.gemm32, size.batched
+        a, b = rnd(m, kk), rnd(kk, n)
+        a32, b32 = rnd(m32, k32, dt=torch.float32), rnd(k32, n32, dt=torch.float32)
+        bx, by = rnd(bt, br, bk), rnd(bt, bk, bc)
+        cb, cc, cs = size.conv
+        x, w = rnd(cb, cc, cs, cs, grad=True), rnd(cc, cc, 3, 3, grad=True)
+        gb_, gc, gs = size.group_norm
+        gx, gw, gb = rnd(gb_, gc, gs, gs, grad=True), rnd(gc), rnd(gc)
+        lrows, lwidth = size.layer_norm
+        ln_x, ln_w = rnd(lrows, lwidth, grad=True), rnd(lwidth)
+        ab, ah, at, ad = size.attention
+        q, k, v = rnd(ab, ah, at, ad, grad=True), rnd(ab, ah, at, ad, grad=True), rnd(ab, ah, at, ad, grad=True)
+        sm = rnd(ab, ah, at, at)
         dy = {}
 
         def with_grad(fn, *leaves):
@@ -126,11 +150,11 @@ class OpRepeatability(NumericCheck):
             with sdpa_kernel(SDPBackend.MATH):
                 return F.scaled_dot_product_attention(q, k, v)
 
-        forward = {"gemm bf16 4096x1280x5120": lambda: [a @ b], "gemm fp32 2048x1280x1280": lambda: [a32 @ b32],
+        forward = {f"gemm bf16 {m}x{kk}x{n}": lambda: [a @ b], f"gemm fp32 {m32}x{k32}x{n32}": lambda: [a32 @ b32],
                    "batched gemm bf16": lambda: [bx @ by], "softmax bf16": lambda: [sm.softmax(-1)]}
         backward = {"conv3x3 forward+backward": with_grad(lambda: F.conv2d(x, w, padding=1), x, w),
                     "group norm forward+backward": with_grad(lambda: F.group_norm(gx, 32, gw, gb), gx),
-                    "layer norm forward+backward": with_grad(lambda: F.layer_norm(ln_x, (1280,), ln_w), ln_x),
+                    "layer norm forward+backward": with_grad(lambda: F.layer_norm(ln_x, (lwidth,), ln_w), ln_x),
                     "attention (default kernel) forward+backward": with_grad(lambda: F.scaled_dot_product_attention(q, k, v), q, k, v),
                     "attention (math backend) forward+backward": with_grad(math_attention, q, k, v)}
         found = []

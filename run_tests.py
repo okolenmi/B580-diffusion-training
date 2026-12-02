@@ -4,6 +4,7 @@
     python run_tests.py trainer backend      # only these suites
     python run_tests.py trainer -- memory    # name parts after -- go to the trainer checks
     python run_tests.py trainer -- -j 1      # ... and so does -j N, the number of checks run at once
+    python run_tests.py -v                   # show every line the suites print (by default only failures and a progress line)
 
 Suites: ``imports`` (layer rules and the ComfyUI guard), ``trainer`` (``tests/check_*.py``), ``backend``
 (``backend/tests``; both run their files in a pool), ``frontend`` (``node --test``) and ``browser`` (a real server and Chromium on tiny CPU stand-ins, ``tests/browser``;
@@ -11,22 +12,27 @@ skipped without playwright). The Python suites need torch, so they run with the 
 interpreter that has it: this one, then ``$VENV_PYTHON``, then ``VENV_PYTHON`` from ``.env``, then ``../venv``.
 Hardware checks are not here; they are listed in TESTING.md.
 
-Each suite's whole output is also written to ``.test-logs/<suite>.log``, and what failed is repeated at the very end, below the table, so a
-long run's failure is not lost in what came after it. A trainer check or a browser check still running after its limit is killed and reported.
+The console stays quiet: a failure is shown the moment it appears, and every 20 s one line says how long the suite has run and what it printed
+last. Each suite's whole output is written to ``.test-logs/<suite>.log``, and what failed is repeated at the very end, below the table. A trainer
+check or a browser check still running after its limit is killed and reported with its last lines.
 """
 
 from __future__ import annotations
 
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 LOGS = ROOT / ".test-logs"
+HEARTBEAT = 20.0
+FAILURE = re.compile(r"\s*(FAIL|not ok)\b|FILE\(S\) FAILED|scripts passed.*failed:|TIMED OUT")
 
 
 def has_torch(python: str) -> bool:
@@ -78,23 +84,46 @@ def suites(python: str, trainer_filters: list[str]) -> dict[str, list[str] | Non
     }
 
 
-def run_suite(name: str, command: list[str]) -> tuple[int, list[str]]:
-    """Runs one suite, showing its output as it comes and keeping it in ``.test-logs/<name>.log``."""
+def run_suite(name: str, command: list[str], verbose: bool) -> tuple[int, list[str]]:
+    """Runs one suite and keeps its whole output in ``.test-logs/<name>.log``; the console gets failures and a progress line, or everything with ``verbose``."""
     LOGS.mkdir(exist_ok=True)
     lines: list[str] = []
+    feed: queue.Queue[str | None] = queue.Queue()
     env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    started = shown = time.perf_counter()
+    last = ""
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf8", errors="replace", env=env) as process, \
             (LOGS / f"{name}.log").open("w", encoding="utf8") as log:
-        for line in process.stdout:
-            print(line, end="", flush=True)
-            log.write(line)
-            lines.append(line.rstrip("\n"))
+        def pump() -> None:
+            for line in process.stdout:
+                feed.put(line)
+            feed.put(None)
+
+        threading.Thread(target=pump, daemon=True).start()
+        while True:
+            try:
+                line = feed.get(timeout=HEARTBEAT)
+            except queue.Empty:
+                line = ""
+            if line is None:
+                break
+            if line:
+                log.write(line)
+                text = line.rstrip("\n")
+                lines.append(text)
+                last = text.strip() or last
+                if verbose or FAILURE.match(text):
+                    print(line, end="", flush=True)
+                    shown = time.perf_counter()
+            if not verbose and time.perf_counter() - shown >= HEARTBEAT:
+                print(f"   {name} {time.perf_counter() - started:.0f}s, last output: {last[:100]}", flush=True)
+                shown = time.perf_counter()
     return process.returncode, lines
 
 
 def failures(lines: list[str]) -> list[str]:
-    """The lines of a suite's output that name what failed (each runner ends with such lines; this does not interpret them further)."""
-    found, after_summary = [], False
+    """The lines of a suite's output that name what failed, with the indented lines a runner prints under a failed check (each runner ends with such lines)."""
+    found, after_summary, under = [], False, 0
     for line in lines:
         if "FILE(S) FAILED" in line:
             after_summary = True
@@ -103,16 +132,24 @@ def failures(lines: list[str]) -> list[str]:
             found.append(line.strip())
         elif re.match(r"\s*(FAIL|not ok)\b", line) or re.search(r"scripts passed.*failed:", line):
             found.append(line.strip())
-    return found[:40]
+            under = 12
+        elif under and line.startswith("       "):
+            found.append("    " + line.strip())
+            under -= 1
+        else:
+            under = 0
+    return found[:60]
 
 
 def main(argv: list[str]) -> int:
     filters: list[str] = []
+    verbose = any(a in ("-v", "--verbose") for a in argv[: argv.index("--") if "--" in argv else len(argv)])
     if "--" in argv:
         cut = argv.index("--")
         argv, filters = argv[:cut], argv[cut + 1:]
     python = resolve_interpreter()
     table = suites(python, filters)
+    argv = [a for a in argv if a not in ("-v", "--verbose")]
     unknown = [a for a in argv if a not in table]
     if unknown:
         print(f"unknown suite {unknown}; choose from {', '.join(table)}")
@@ -127,7 +164,7 @@ def main(argv: list[str]) -> int:
             continue
         started = time.perf_counter()
         print(f"\n== {name} ==", flush=True)
-        code, lines = run_suite(name, command)
+        code, lines = run_suite(name, command, verbose)
         if code != 0:
             failed[name] = failures(lines)
         results.append((name, "ok" if code == 0 else f"FAILED (exit {code})", time.perf_counter() - started))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -11,6 +12,8 @@ from torch.profiler import ProfilerActivity, profile
 from .categories import Categorizer
 from .events import OpTree, read_events
 from .provenance import Provenance, ProvenanceBuilder
+
+DRIVER_CALL = re.compile(r"^ze[A-Z]")  # a Level Zero API call: the table lists it among the CPU events, but it is not an operator
 
 
 @dataclass
@@ -137,6 +140,8 @@ class KernelTrace:
             host_us = float(getattr(event, "self_cpu_time_total", 0.0) or 0.0)
             if on_device:
                 device_rows.append(KernelRow(event.key, self.categorizer.category(event.key), event.count, device_us, host_us))
+            elif DRIVER_CALL.match(event.key):
+                continue
             else:
                 result.ops += event.count
                 result.host_op_us += host_us

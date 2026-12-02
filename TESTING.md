@@ -5,7 +5,7 @@ server and Chromium on tiny CPU stand-ins; see `tests/README.md`). What is left 
 wrong, not by when it was written. Do **Critical** and stop; the rest is optional and nothing is blocked by it. Delete an entry when it passes; if one fails, keep it
 and paste the console lines. An AI on the PC can run most of it: `docs/tester-brief.md`.
 
-`python run_tests.py trainer -- card` runs `tests/check_card.py` on the XPU (tiny models, a few minutes at most, first run on the card still to be done): if a line there fails, send it; a `FAIL` from its numeric part is a finding of the acceptance lab, not a broken test.
+`python run_tests.py trainer -- card` runs `tests/check_card.py` on the XPU: `engine` and `profile`; `python -m tests.check_card graph numerics` adds the other two parts (a `FAIL` from `numerics` is a finding of the acceptance lab, not a broken test). After the first full run (2026-12-02) ComfyUI rendered only black images until a reboot. To find out whether a part leaves the card in a bad state: reboot, run one part (`python -m tests.check_card engine`, then `profile`, `graph`, `numerics`, one at a time), render a picture in ComfyUI after each, and say which part, if any, is followed by black images.
 
 ## Critical (about 1 hour of your attention, plus one unattended run)
 

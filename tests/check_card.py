@@ -1,16 +1,21 @@
-"""What the CPU stand-ins cannot say, on the real card: the engine, graph replay, the profiler and the numeric checks, all on tiny models.
+"""What the CPU stand-ins cannot say, on the real card, with tiny models.
 
-    python -m tests.check_card               # on the XPU when there is one; without it the script says so and passes
-    TESTS_CARD=off python run_tests.py       # leave the card alone
-    TESTS_CARD=cpu python -m tests.check_card   # try the checks on the host (no graph, no kernels)
+    python -m tests.check_card                    # the default parts: engine, profile
+    python -m tests.check_card graph numerics     # the named parts instead
+    TESTS_CARD=off python run_tests.py            # leave the card alone
+    TESTS_CARD=cpu python -m tests.check_card engine profile graph numerics   # try the parts on the host (no graph, no kernels)
 
-It asks whether the code paths work and agree with the host, not how fast they are (timings are in ``TESTING.md``). ``tests.run_all`` runs it
-alone, after the other scripts, because the numeric checks fill the card's memory.
+Parts: ``engine`` (steps, and the losses against the host's), ``profile`` (a profiled window with real kernels), ``graph`` (capture and replay
+against eager), ``numerics`` (the acceptance lab's checks, ``python -m accept numerics --tiny``). ``graph`` and ``numerics`` are not in the default
+run: they change the card's state the most (a captured graph's memory pool, a pattern over a block of device memory, pinned transfers), and
+nothing yet shows that a run of each leaves the card as it was; the owner names them. A machine without a card passes, saying so.
+It asks whether the code paths work and agree with the host, not how fast they are. ``tests.run_all`` runs it alone, after the other scripts.
 """
 
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 from pathlib import Path
 
@@ -113,9 +118,16 @@ def numerics():
     check(not tally[FAIL], "no numeric check failed (" + ", ".join(f"{n} {s}" for s, n in tally.items() if n) + ")")
 
 
+PARTS = {"engine": engine, "profile": profiled_window, "graph": graph_replay, "numerics": numerics}
+DEFAULT = ("engine", "profile")
+
+
 if __name__ == "__main__":
+    wanted = sys.argv[1:] or list(DEFAULT)
+    if unknown := [name for name in wanted if name not in PARTS]:
+        sys.exit(f"unknown part {unknown}; choose from {', '.join(PARTS)}")
     if DEVICE is None:
         print("no card here (no XPU, or TESTS_CARD=off): skipped")
     else:
-        print(f"device: {DEVICE}")
-        run(engine, graph_replay, profiled_window, numerics)
+        print(f"device: {DEVICE}; parts: {', '.join(wanted)}")
+        run(*[PARTS[name] for name in wanted])

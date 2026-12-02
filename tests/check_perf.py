@@ -120,6 +120,12 @@ def raw_events():
     check(fast.device_is_host and fast.ops > 0 and {"aten::addmm", "aten::sum"} <= set(names), "a CPU run reports host operators")
     agree = abs(fast.host_op_us - averaged.host_op_us) <= 0.01 * averaged.host_op_us + 1.0
     check(agree, "operator self time agrees with the averaged table" + ("" if agree else f" ({disagreement(trace, fast, averaged)})"))
+    stub = KernelTrace("cpu")
+    stub._profiler = SimpleNamespace(key_averages=lambda: [
+        SimpleNamespace(key="aten::add", count=2, device_type="DeviceType.CPU", self_cpu_time_total=5.0, self_device_time_total=0.0),
+        SimpleNamespace(key="zeCommandListCreateImmediate", count=1, device_type="DeviceType.CPU", self_cpu_time_total=900.0, self_device_time_total=0.0)])
+    listed = stub._collect_averaged()
+    check(listed.ops == 2 and listed.host_op_us == 5.0 and [r.name for r in listed.rows] == ["aten::add"], "the averaged table does not count driver calls as operators")
     check(set(trace.result.seconds) >= {"profiler stop", "events to rows"}, "the cost of reading the profile is recorded")
 
 

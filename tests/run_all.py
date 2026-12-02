@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -72,6 +73,15 @@ def failure_lines(stdout: str, stderr: str) -> tuple[str, ...]:
     return tuple(failed + crash)
 
 
+def ending(code: int) -> str:
+    if code < 0:
+        try:
+            return signal.Signals(-code).name
+        except ValueError:
+            return f"signal {-code}"
+    return f"exit {code}"
+
+
 def run_check(name: str, threads: int | None, limit: float, running: dict[str, float]) -> Outcome:
     env = {**os.environ, "PYTHONUNBUFFERED": "1"}  # a killed script must still have said where it was
     if threads is not None:
@@ -95,8 +105,12 @@ def run_check(name: str, threads: int | None, limit: float, running: dict[str, f
     verdict = (counted or spoken or lines or ["(no output)"])[-1].strip()
     if timed_out:
         verdict = f"TIMED OUT after {limit:.0f}s; its last output is below"
-    tail = tuple(lines[-12:]) if timed_out else failure_lines(stdout, stderr) or tuple(lines[-12:])
-    return Outcome(name, process.returncode == 0 and not timed_out, time.perf_counter() - started, verdict, tail)
+    ok = process.returncode == 0 and not timed_out
+    tail = tuple(lines[-12:]) if timed_out else failure_lines(stdout, stderr)
+    if not ok and not timed_out and not tail:  # no check failed and nothing was raised: the process itself ended badly, whatever the checks said
+        verdict = f"{verdict}, but the process ended with {ending(process.returncode)}"
+        tail = tuple(line.strip() for line in stderr.splitlines() if line.strip())[-4:] or tuple(lines[-4:])
+    return Outcome(name, ok, time.perf_counter() - started, verdict, tail)
 
 
 def parse(argv: list[str]) -> tuple[int, float, list[str]]:

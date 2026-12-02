@@ -551,36 +551,35 @@ def sampling():
 
 def xpu_environment():
     import os
+    from unittest import mock
 
     from engine import xpu_env
 
     check(xpu_env.capacity_for_shapes(20) == 4096 and xpu_env.capacity_for_shapes(100) == 14000
           and xpu_env.capacity_for_shapes(None) is None and xpu_env.capacity_for_shapes(0) is None,
           "the primitive cache is sized to the shape count, never below the default, and unknown counts get no number")
-    saved = {k: os.environ.pop(k, None) for k in (xpu_env.CACHE_VAR, "PYTORCH_ALLOC_CONF", "PYTORCH_XPU_ALLOC_CONF")}
-    try:
-        xpu_env._explicit = False
-        xpu_env.set_perf_env()
-        check(os.environ[xpu_env.CACHE_VAR] == "4096" and xpu_env.size_cache_for_shapes(100) == 14000 and os.environ[xpu_env.CACHE_VAR] == "14000",
-              "the default capacity grows to fit a dataset's shapes")
-        check(os.environ["PYTORCH_ALLOC_CONF"] == "expandable_segments:True", "the allocator uses expandable segments unless told otherwise")
-        os.environ["PYTORCH_ALLOC_CONF"] = "expandable_segments:False"
-        xpu_env.set_perf_env()
-        check(os.environ["PYTORCH_ALLOC_CONF"] == "expandable_segments:False", "an exported allocator setting wins")
-        os.environ[xpu_env.CACHE_VAR] = "512"
-        xpu_env._explicit = False
-        xpu_env.set_perf_env()
-        check(xpu_env.size_cache_for_shapes(100) == 512 and os.environ[xpu_env.CACHE_VAR] == "512", "an exported capacity is kept even when too small")
-        os.environ[xpu_env.CACHE_VAR] = "0"
-        xpu_env._explicit = False
-        xpu_env.set_perf_env()
-        check(os.environ[xpu_env.CACHE_VAR] == "4096", "an unusable exported capacity falls back to the default")
-    finally:
-        xpu_env._explicit = False
-        for key, value in saved.items():
+    with mock.patch.dict(os.environ):  # set_perf_env sets SYCL and driver variables that must not outlive this check
+        for key in (xpu_env.CACHE_VAR, "PYTORCH_ALLOC_CONF", "PYTORCH_XPU_ALLOC_CONF"):
             os.environ.pop(key, None)
-            if value is not None:
-                os.environ[key] = value
+        try:
+            xpu_env._explicit = False
+            xpu_env.set_perf_env()
+            check(os.environ[xpu_env.CACHE_VAR] == "4096" and xpu_env.size_cache_for_shapes(100) == 14000 and os.environ[xpu_env.CACHE_VAR] == "14000",
+                  "the default capacity grows to fit a dataset's shapes")
+            check(os.environ["PYTORCH_ALLOC_CONF"] == "expandable_segments:True", "the allocator uses expandable segments unless told otherwise")
+            os.environ["PYTORCH_ALLOC_CONF"] = "expandable_segments:False"
+            xpu_env.set_perf_env()
+            check(os.environ["PYTORCH_ALLOC_CONF"] == "expandable_segments:False", "an exported allocator setting wins")
+            os.environ[xpu_env.CACHE_VAR] = "512"
+            xpu_env._explicit = False
+            xpu_env.set_perf_env()
+            check(xpu_env.size_cache_for_shapes(100) == 512 and os.environ[xpu_env.CACHE_VAR] == "512", "an exported capacity is kept even when too small")
+            os.environ[xpu_env.CACHE_VAR] = "0"
+            xpu_env._explicit = False
+            xpu_env.set_perf_env()
+            check(os.environ[xpu_env.CACHE_VAR] == "4096", "an unusable exported capacity falls back to the default")
+        finally:
+            xpu_env._explicit = False
 
 
 def denoiser_shelf():

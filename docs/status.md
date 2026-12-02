@@ -41,7 +41,7 @@ Hardware results are not guessed here: `TESTING.md` (root) lists what still has 
 
 First acceptance run on the card: `internals/acceptance-lab.md`, "First run on the card" (memory, nf4, features pass; determinism diagnostics, the quantization probe and the padding comparison are waiting for a retest).
 
-`tests/check_card.py` (the engine, graph replay, a profiled window and the numeric checks on an XPU, tiny models) is built and dry-run on the host only; its first run on the card is the owner's (`TESTING.md`, top). `TESTING.md`: the Critical list (the unattended lab, the quantization probe, real weights through the apps page), then the optional items; research runs are in `experiments-to-run.md`. The suites that cannot pass without Python 3.14 or an XPU are `test_environment_port`, `test_event_contract` and two checks of `test_memory_wiring`; everything else should be green (`python run_tests.py`).
+`tests/check_card.py` (the engine, a profiled window, graph replay and the numeric checks on an XPU, tiny models): all four parts passed once on the card (2026-12-02); ComfyUI then rendered only black images until a reboot, a link to the parts that is neither shown nor ruled out (`TESTING.md`, top), so `graph` and `numerics` run only when named. `TESTING.md`: the Critical list (the unattended lab, the quantization probe, real weights through the apps page), then the optional items; research runs are in `experiments-to-run.md`. The suites that cannot pass without Python 3.14 or an XPU are `test_environment_port`, `test_event_contract` and two checks of `test_memory_wiring`; everything else should be green (`python run_tests.py`).
 
 ## Keeping this page true
 

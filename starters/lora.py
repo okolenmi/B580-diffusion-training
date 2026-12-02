@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from graph import GraphDoc
 
 from .builder import Builder
+from .recipes import recipe_options
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class SdxlLoraOptions:
     tag_swap: bool = False
     time_balance: str = "off"
     balance_sampling: float = 0.0
+    regions: int = 1
     regions_from: int = 0
     regions_span: int = 120
     resume_every: int = 0
@@ -67,13 +69,14 @@ class SdxlLoraOptions:
     batch_first_steps: int = 200
     ema: str = ""
     aligned_init: int = 0
-    gradient_policy: str = "mean"
+    gradient_policy: str | None = None  # None: equal with several regions, mean otherwise
     policy_normalize: bool = True
     policy_floor: float = 0.0
     policy_calibrate_every: int = 0
     trend_boost: float = 0.0
     trend_mode: str = "trend"
     trend_penalty: float = 0.0
+    recipe: str = ""
 
 
 @dataclass(frozen=True)
@@ -154,7 +157,7 @@ class _SdxlLora:
         if o.tag_swap:  # reduces every caption to one random tag per epoch: an experiment, not a default
             b.add("tag_swap", "TagSwapNode")
         b.add("buckets", "BucketerNode", multiple=4, max_shapes=o.max_shapes, batch_area=o.batch_area, pack=o.pack, fill=o.fill, keep_incomplete=True)  # 32 px steps, padded and masked
-        b.add("noiser", "NoiserNode", **self._noiser_params())
+        b.add("noiser", "NoiserNode", **self._noiser_params(), **({"regions": o.regions, "layout": "strata"} if o.regions > 1 else {}))
         b.add("batcher", "BatcherNode", batch_size=o.batch_size)
         b.add("blend", "BlendConditioningNode")  # identity until its strength is raised
         b.add("conditioner", "ConditionerNode", persist=o.persist_conditioning, **({"dataset": dataset} if o.persist_conditioning else {}))
@@ -174,6 +177,8 @@ class _SdxlLora:
         b.add("adapter", "InjectAdapterNode", rank=o.rank, alpha=float(o.alpha if o.alpha is not None else o.rank), checkpointing=o.checkpointing, lora_plus=o.lora_plus,
               **({"init_adapter": o.init_adapter} if o.init_adapter else {}), **({"lr_regions": o.lr_regions} if o.lr_regions else {}))
         b.add("optimizer", o.optimizer, fused=o.fused)
+        if o.schedule not in self.SCHEDULES:
+            raise ValueError(f"no schedule called {o.schedule!r}; choose from {', '.join(self.SCHEDULES)}")
         b.add("schedule", self.SCHEDULES[o.schedule], lr=o.lr)
         if o.warmup:
             b.addon("schedule", "warmup", "WarmupAddon", steps=o.warmup)
@@ -187,8 +192,9 @@ class _SdxlLora:
     def _training_and_saving(self) -> None:
         o, b = self.o, self.b
         b.add("trainer", "DiffusionTrainerNode", steps=sum(stage.steps for stage in self.stages) if self.stages else o.steps, epochs=o.epochs, accumulation=o.accumulation, graph=o.graph)
-        if o.gradient_policy != "mean":
-            b.addon("trainer", "policy", "GradientPolicyAddon", policy=o.gradient_policy, normalize=o.policy_normalize, floor=o.policy_floor,
+        policy = o.gradient_policy or ("equal" if o.regions > 1 else "mean")
+        if policy != "mean":
+            b.addon("trainer", "policy", "GradientPolicyAddon", policy=policy, normalize=o.policy_normalize, floor=o.policy_floor,
                     calibrate_every=o.policy_calibrate_every)
         if o.trend_boost:
             b.addon("trainer", "trend", "TrendWeightingAddon", boost=o.trend_boost, mode=o.trend_mode, penalty=o.trend_penalty)
@@ -302,8 +308,9 @@ def sdxl_lora(*, model: str, dataset: str, output: str, settings: dict | None = 
               overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
     """SDXL LoRA training: dataset, latent cache, prompts, buckets, conditioner, adapter, optimizer, trainer, saver.
 
-    ``options`` are the fields of ``SdxlLoraOptions``. ``source`` replaces Load Model (tests hand in a stand-in); ``overrides`` sets
-    extra parameters by node name."""
+    ``options`` are the fields of ``SdxlLoraOptions``; a ``recipe`` fills the ones not given. ``source`` replaces Load Model (tests hand in a
+    stand-in); ``overrides`` sets extra parameters by node name."""
+    options = {**recipe_options(options.get("recipe", "")), **options}
     return _SdxlLora(model, dataset, output, SdxlLoraOptions(**options), source).build(settings, overrides)
 
 
@@ -312,4 +319,6 @@ def anima_lora(*, model: str, dataset: str, output: str, settings: dict | None =
     """Anima LoRA training: the SDXL starter's graph with Anima's three model files and its flow-matching noiser.
 
     ``model`` is the DiT file; ``options`` (``text_encoder``, ``vae`` and the rest of ``AnimaLoraOptions``) as for ``sdxl_lora``."""
+    if options.get("recipe"):
+        raise ValueError("the recipes were tested on SDXL; Anima has none yet")
     return _AnimaLora(model, dataset, output, AnimaLoraOptions(**options), source).build(settings, overrides)

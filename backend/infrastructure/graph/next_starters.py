@@ -23,7 +23,7 @@ _COMMON = (
     ("steps", "Steps", "int", {}, "Optimizer steps."),
     ("lr", "Learning rate", "float", {}, "Peak learning rate."),
     ("rank", "Rank", "int", {}, "LoRA rank."),
-    ("schedule", "Schedule", "string", {"choices": ["constant", "cosine", "linear"]}, "Learning-rate schedule."),
+    ("schedule", "Schedule", "string", {"choices": ["constant", "cosine"]}, "Learning-rate schedule."),
     ("save_every", "Save every", "int", {}, "A checkpoint every N steps."),
 )
 
@@ -42,7 +42,9 @@ class _Starter:
 _SDXL = _Starter(
     "sdxl-lora", "SDXL LoRA training",
     "Dataset, latent cache, prompts, buckets, conditioner, adapter, optimizer, trainer and saver, ready to run.",
-    (("model", "Checkpoint", "string", {"picker": "model_file", "scope": "checkpoints"}, "The SDXL checkpoint to train on."), *_COMMON),
+    (("model", "Checkpoint", "string", {"picker": "model_file", "scope": "checkpoints"}, "The SDXL checkpoint to train on."), *_COMMON,
+     ("recipe", "Recipe", "string", {"choices": ["", *tree.RECIPES]}, "A tested combination of options, added to the graph as nodes and addons you can edit on the canvas. "
+      + " ".join(f"{recipe.name}: {recipe.doc}" for recipe in tree.RECIPES.values()) + " Empty: none.")),
     ("model", "dataset", "output"), tree.SdxlLoraOptions, lambda values: tree.sdxl_lora(**values).as_dict())
 
 _ANIMA = _Starter(

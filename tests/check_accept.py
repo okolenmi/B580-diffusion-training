@@ -451,6 +451,32 @@ def training_signal_instruments() -> None:
     raises(ValueError, lambda: nodes(init_adapter="/x/a.safetensors", aligned_init=4), "continuing an adapter and a gradient-aligned start cannot be combined", "fresh adapter")
     raises(TypeError, lambda: nodes(tag_swapp=True), "a misspelt starter option is refused instead of ignored", "tag_swapp")
 
+    def parts(**kw):
+        doc = sdxl_lora(model="m.safetensors", dataset="d", output="o", **kw)
+        found = {(n.class_name, a.kind): a.params for n in doc.nodes for a in n.addons}
+        found.update({(n.class_name, ""): n.params for n in doc.nodes})
+        return found
+
+    best = parts(recipe="best-so-far")
+    check(best[("NoiserNode", "")]["regions"] == 3 and best[("NoiserNode", "")]["layout"] == "strata" and best[("NoiserNode", "RegionLadderAddon")] == {"start": 9, "span": 120}
+          and best[("ConstantLRNode", "WarmupAddon")]["steps"] == 50 and best[("DiffusionTrainerNode", "AlignedInitAddon")]["batches"] == 4
+          and best[("DiffusionTrainerNode", "GradientPolicyAddon")]["policy"] == "equal" and best[("InjectAdapterNode", "")]["lora_plus"] == 4.0,
+          "the best-so-far recipe is the regions, ladder, warmup, aligned start, equal policy and LoRA+ 4 as nodes and addons")
+    check(parts(recipe="best-so-far", warmup=80)[("ConstantLRNode", "WarmupAddon")]["steps"] == 80 and parts(recipe="best-so-far", regions_from=0).get(("NoiserNode", "RegionLadderAddon")) is None,
+          "an option given with a recipe wins over the recipe's")
+    check(("NoiserNode", "RegionLadderAddon") not in parts() and parts()[("NoiserNode", "")].get("regions") is None, "no recipe, no regions: the plain starter")
+    raises(ValueError, lambda: nodes(recipe="nope"), "an unknown recipe is refused", "choose from best-so-far")
+    from starters import anima_lora
+    raises(ValueError, lambda: anima_lora(model="m", dataset="d", output="o", text_encoder="t", vae="v", recipe="best-so-far"), "Anima has no recipe", "SDXL")
+    raises(ValueError, lambda: nodes(schedule="linear"), "a schedule with no node is refused with the choices", "constant, cosine")
+
+    import run
+    from lab.templates import RECIPE
+    cli = run._starter(run._parser().parse_args(["sdxl-lora", "--models", "m", "--datasets", "d", "--file", "m.safetensors", "--dataset", "d", "--output", "o",
+                                                 *RECIPE, "--aligned-init", "4", "--lora-plus", "4"]), [], [])
+    check(cli.as_dict() == sdxl_lora(model="m.safetensors", dataset="d", output="o", recipe="best-so-far").as_dict(),
+          "the recipe is the graph the command line builds from the lab's recipe flags")
+
 
 def save_probe_instrument() -> None:
     """The save probe records the adapter as trained; a file written from it reloads to an identical prediction, and a damaged file is told apart."""

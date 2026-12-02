@@ -68,6 +68,17 @@ status, _, _ = asgi_request(app, "/api/v1/starters/sdxl-lora", method="POST", js
 check(status == 422, "missing model, dataset and output are refused")
 status, _, _ = asgi_request(app, "/api/v1/starters/sdxl-lora", method="POST", json_body={"options": {"model": "m", "dataset": "d", "output": "o", "warp": 1}})
 check(status == 422, "an option the form does not have is refused")
+status, _, recipe = asgi_request(app, "/api/v1/starters/sdxl-lora", method="POST", json_body={"options": {"model": "m", "dataset": "d", "output": "o", "recipe": "best-so-far", "lr": 2e-4, "schedule": "constant"}})
+kinds = {a["kind"] for n in recipe["nodes"] for a in n.get("addons", [])} if status == 200 else set()
+check(status == 200 and {"RegionLadderAddon", "WarmupAddon", "AlignedInitAddon", "GradientPolicyAddon"} <= kinds, "a recipe chosen in the form puts its addons into the graph")
+status, _, _ = asgi_request(app, "/api/v1/starters/sdxl-lora", method="POST", json_body={"options": {"model": "m", "dataset": "d", "output": "o", "recipe": "nope"}})
+check(status == 422, "an unknown recipe is refused, not a server error")
+status, _, _ = asgi_request(app, "/api/v1/starters/sdxl-lora", method="POST", json_body={"options": {"model": "m", "dataset": "d", "output": "o", "schedule": "linear"}})
+check(status == 422, "a schedule the starter does not have is refused, not a server error")
+status, _, listed = asgi_request(app, "/api/v1/starters")
+recipe_field = next((o for o in listed["starters"][0]["options"] if o["name"] == "recipe"), {})
+check(recipe_field.get("choices", [])[:2] == ["", "best-so-far"] and "linear" not in next(o for o in listed["starters"][0]["options"] if o["name"] == "schedule")["choices"],
+      "the form lists the recipes and only the schedules that exist")
 by_name = {s["name"]: s for s in listed["starters"]}
 check("anima-image" in by_name and [o["name"] for o in by_name["anima-image"]["options"]][:3] == ["model", "text_encoder", "vae"], "the Anima image starter is offered with its three model pickers first")
 status, _, built = asgi_request(app, "/api/v1/starters/anima-image", method="POST", json_body={"options": {"model": "d", "text_encoder": "q", "vae": "v", "output": "o"}})

@@ -113,19 +113,12 @@ def _starter(args, settings: list[str], params: list[str]):
     """The starter graph from the command line: every argument whose destination is a field of ``SdxlLoraOptions`` is passed on."""
     anima = args.command == "anima-lora"
     options = {k: v for k, v in vars(args).items() if k in {f.name for f in fields(AnimaLoraOptions if anima else SdxlLoraOptions)}}
-    if options.get("gradient_policy") is None:
-        options["gradient_policy"] = "equal" if args.regions > 1 else "mean"
     options["stages"] = tuple(args.stages or ())
     options["lr_regions"] = ",".join(args.lr_regions or ())
     options["steps"] = args.steps if args.steps is not None else (0 if args.epochs else DEFAULTS.steps)
     build = starters.anima_lora if anima else starters.sdxl_lora
     return build(model=args.file, dataset=args.dataset, output=args.output, **options,
-                              settings=_settings(settings), overrides=_overrides([*_regions_preset(args.regions), *params, *(args.param or [])]))
-
-
-def _regions_preset(regions: int) -> list[str]:
-    """``--regions N``: every image at N timesteps spread over the range, each region's gradient scaled to the same length (settings given later win)."""
-    return [f"noiser.regions={regions}", "noiser.layout=strata"] if regions > 1 else []
+                              settings=_settings(settings), overrides=_overrides([*params, *(args.param or [])]))
 
 
 def _add_model_files(p: argparse.ArgumentParser, anima: bool) -> None:

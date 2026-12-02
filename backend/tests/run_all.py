@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -115,7 +116,26 @@ def hermeticity_selfcheck(scratch_root: str) -> list[str]:
     return failures
 
 
-def report(total: int, failed: list[str], unhermetic: list[str]) -> int:
+def why(rc: int, output: str) -> str:
+    """One line on why a file failed: how the process ended, and the exception or the failed checks it printed.
+
+    A file whose checks all passed but whose process still ended badly is said so: that is a crash outside the checks (at exit, in a
+    native library), not a failed assertion, and the exit code is the only trace of it.
+    """
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    how = "timed out" if rc == 124 else f"killed by signal {-rc}" if rc < 0 else f"exit {rc}"
+    errors = [line for line in lines if re.match(r"[A-Za-z_.]+(Error|Exception|Exit)\b", line)]
+    failed_checks = [line for line in lines if re.match(r"SMOKE TEST: \d+ of \d+ CHECK", line)]
+    if errors:
+        return f"{how}: {errors[-1][:150]}"
+    if failed_checks:
+        return f"{how}: {failed_checks[-1]}"
+    if any(re.match(r"SMOKE TEST: ALL \d+ CHECKS PASSED", line) for line in lines):
+        return f"{how} after every check passed, so the process ended badly outside the checks"
+    return how
+
+
+def report(total: int, failed: list[str], unhermetic: list[str], reasons: dict[str, str] | None = None) -> int:
     """Print the summary the gate greps for. Returns the exit code.
 
     Split out of main() so that adding the hermeticity self-check did not
@@ -137,7 +157,7 @@ def report(total: int, failed: list[str], unhermetic: list[str]) -> int:
     if failed:
         print(f"BACKEND TESTS: {len(failed)}/{total} FILE(S) FAILED")
         for name in failed:
-            print(f"  - {name}")
+            print(f"  - {name}" + (f" ({reasons[name]})" if reasons and name in reasons else ""))
         # Point at the kept output rather than at "run it again": a
         # load-sensitive flake will usually pass on the second attempt,
         # and a second attempt is evidence about the second attempt.
@@ -237,6 +257,7 @@ def main() -> int:
     scratch_root = tempfile.mkdtemp(prefix="backend-testrun-")
     jobs = [(p.name, scratch_root) for p in test_files]
     failed: list[str] = []
+    reasons: dict[str, str] = {}
     unhermetic: list[str] = []
     try:
         if args.jobs <= 1:
@@ -248,6 +269,7 @@ def main() -> int:
                 print(output.rstrip())
                 if rc:
                     failed.append(name)
+                    reasons[name] = why(rc, output)
         else:
             with ProcessPoolExecutor(max_workers=args.jobs) as pool:
                 # map() yields in submission order, which is the point:
@@ -257,6 +279,7 @@ def main() -> int:
                     print(output.rstrip())
                     if rc:
                         failed.append(name)
+                        reasons[name] = why(rc, output)
 
         # The hermeticity self-check runs last, and separately from the
         # files above, because it is a different question: not "do these
@@ -271,7 +294,7 @@ def main() -> int:
     finally:
         shutil.rmtree(scratch_root, ignore_errors=True)
 
-    return report(len(test_files), failed, unhermetic)
+    return report(len(test_files), failed, unhermetic, reasons)
 
 
 if __name__ == "__main__":

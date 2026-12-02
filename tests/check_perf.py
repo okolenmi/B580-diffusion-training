@@ -6,6 +6,7 @@ over the tiny trainer (CPU: kernel times are host operator times, so only the st
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import io
 import json
@@ -97,6 +98,15 @@ def rules():
     check("Some steps in the window were much slower than the rest" in {f.title for f in findings_for(outliers)}, "slow steps are reported")
 
 
+def disagreement(trace, fast, averaged) -> str:
+    """Where the two readings of one profile part: the totals, the row with the largest gap, and the kinds of events the profiler recorded."""
+    ours, theirs = {r.name: r.device_us for r in fast.rows}, {r.name: r.device_us for r in averaged.rows}
+    worst = max(ours.keys() | theirs.keys(), key=lambda n: abs(ours.get(n, 0.0) - theirs.get(n, 0.0)))
+    kinds = collections.Counter(f"{e.device_type()}/{e.activity_type()}" for e in trace._profiler.profiler.kineto_results.events())
+    return (f"{fast.host_op_us:.0f} us from events, {averaged.host_op_us:.0f} us averaged; largest gap {worst}: {ours.get(worst, 0.0):.0f} against "
+            f"{theirs.get(worst, 0.0):.0f} us; {fast.ops} operators against {averaged.ops}; events {dict(kinds)}")
+
+
 def raw_events():
     """The rows come from the profiler's raw events: counts, durations and operator self time agree with the averaged table."""
     x, lin = torch.randn(16, 16), nn.Linear(16, 16)
@@ -108,7 +118,8 @@ def raw_events():
     fast = trace.result
     names = {r.name: r for r in fast.rows}
     check(fast.device_is_host and fast.ops > 0 and {"aten::addmm", "aten::sum"} <= set(names), "a CPU run reports host operators")
-    check(abs(fast.host_op_us - averaged.host_op_us) <= 0.01 * averaged.host_op_us + 1.0, "operator self time agrees with the averaged table")
+    agree = abs(fast.host_op_us - averaged.host_op_us) <= 0.01 * averaged.host_op_us + 1.0
+    check(agree, "operator self time agrees with the averaged table" + ("" if agree else f" ({disagreement(trace, fast, averaged)})"))
     check(set(trace.result.seconds) >= {"profiler stop", "events to rows"}, "the cost of reading the profile is recorded")
 
 

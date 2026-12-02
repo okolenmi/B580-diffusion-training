@@ -243,3 +243,4 @@ config.toml
 
 # Test run timings
 tests/.timings.json
+.test-logs/

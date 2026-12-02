@@ -13,6 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+LIMIT = 600.0  # a check that needs longer is stuck, not slow
 
 
 def main(argv: list[str]) -> int:
@@ -26,7 +27,11 @@ def main(argv: list[str]) -> int:
     for name in chosen:
         print(f"\n===== browser: {name}", flush=True)
         began = time.monotonic()
-        code = subprocess.run([sys.executable, "-m", f"tests.browser.check_{name}"], cwd=ROOT).returncode
+        try:
+            code = subprocess.run([sys.executable, "-m", f"tests.browser.check_{name}"], cwd=ROOT, timeout=LIMIT).returncode
+        except subprocess.TimeoutExpired:
+            print(f"\n===== browser: {name} TIMED OUT after {LIMIT:.0f}s (the output above is where it stood)", flush=True)
+            code = 124
         results.append((name, code, time.monotonic() - began))
     print("\nbrowser checks:")
     for name, code, seconds in results:

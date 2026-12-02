@@ -115,6 +115,8 @@ explanation is needed to understand the code, simplify the code. `scripts/check_
 - Plain scripts with the `check()` helper of `tests/support.py` (no pytest in the trainer): `python -m tests.<name>`, grouped by what they protect
   (`tests/README.md`); backend suites in `backend/tests/`, frontend in `frontend/tests/` (`node --test`). `python run_tests.py` runs them all,
   `python run_tests.py trainer -- <name-part>` one. Run the group that matches what changed, not everything after a docs edit.
+  Every suite's output is kept in `.test-logs/<suite>.log` and what failed is repeated at the end; a trainer or browser check that runs
+  longer than its limit (900 s / 600 s) is killed and reported with its last output, and the trainer pool says every minute what is still running.
 - Every file's docstring says its purpose. A bug fix gets the test that fails without it. Remove tests that guard nothing.
 - Deterministic: seeded, no wall-clock assertions. Fixtures hold no weights; tiny random models are built in the test. Do not mock the layer under test.
 - `scripts/check_quality.py` holds ruff (and mypy, when installed) for `backend`, `graph`, `nodes`, `engine`, `data`, `families`, `lab`, `perf`, `accept`, `scripts`, `starters`, `run.py` and `console.py` to `scripts/quality_baseline.json`:

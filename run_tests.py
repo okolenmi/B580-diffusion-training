@@ -10,11 +10,15 @@ Suites: ``imports`` (layer rules and the ComfyUI guard), ``trainer`` (``tests/ch
 skipped without playwright). The Python suites need torch, so they run with the first
 interpreter that has it: this one, then ``$VENV_PYTHON``, then ``VENV_PYTHON`` from ``.env``, then ``../venv``.
 Hardware checks are not here; they are listed in TESTING.md.
+
+Each suite's whole output is also written to ``.test-logs/<suite>.log``, and what failed is repeated at the very end, below the table, so a
+long run's failure is not lost in what came after it. A trainer check or a browser check still running after its limit is killed and reported.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +26,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+LOGS = ROOT / ".test-logs"
 
 
 def has_torch(python: str) -> bool:
@@ -73,6 +78,34 @@ def suites(python: str, trainer_filters: list[str]) -> dict[str, list[str] | Non
     }
 
 
+def run_suite(name: str, command: list[str]) -> tuple[int, list[str]]:
+    """Runs one suite, showing its output as it comes and keeping it in ``.test-logs/<name>.log``."""
+    LOGS.mkdir(exist_ok=True)
+    lines: list[str] = []
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf8", errors="replace", env=env) as process, \
+            (LOGS / f"{name}.log").open("w", encoding="utf8") as log:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            log.write(line)
+            lines.append(line.rstrip("\n"))
+    return process.returncode, lines
+
+
+def failures(lines: list[str]) -> list[str]:
+    """The lines of a suite's output that name what failed (each runner ends with such lines; this does not interpret them further)."""
+    found, after_summary = [], False
+    for line in lines:
+        if "FILE(S) FAILED" in line:
+            after_summary = True
+            found.append(line.strip())
+        elif after_summary and re.match(r"\s+- \S", line):
+            found.append(line.strip())
+        elif re.match(r"\s*(FAIL|not ok)\b", line) or re.search(r"scripts passed.*failed:", line):
+            found.append(line.strip())
+    return found[:40]
+
+
 def main(argv: list[str]) -> int:
     filters: list[str] = []
     if "--" in argv:
@@ -86,6 +119,7 @@ def main(argv: list[str]) -> int:
         return 2
     print(f"interpreter: {python}")
     results: list[tuple[str, str, float]] = []
+    failed: dict[str, list[str]] = {}
     for name in argv or list(table):
         command = table[name]
         if command is None:
@@ -93,9 +127,14 @@ def main(argv: list[str]) -> int:
             continue
         started = time.perf_counter()
         print(f"\n== {name} ==", flush=True)
-        code = subprocess.run(command, cwd=ROOT).returncode
+        code, lines = run_suite(name, command)
+        if code != 0:
+            failed[name] = failures(lines)
         results.append((name, "ok" if code == 0 else f"FAILED (exit {code})", time.perf_counter() - started))
     print("\n" + "\n".join(f"{name:10} {verdict:30} {seconds:6.1f}s" for name, verdict, seconds in results))
+    for name, lines in failed.items():
+        print(f"\n{name} failed ({LOGS / (name + '.log')}):")
+        print("\n".join(f"  {line}" for line in lines) or "  (no failing name in its output; read the log)")
     return 0 if all(v == "ok" or v.startswith("skipped") for _, v, _ in results) else 1
 
 

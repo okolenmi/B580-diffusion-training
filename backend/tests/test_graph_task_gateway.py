@@ -81,6 +81,12 @@ WAIT = 90.0
 STARTUP_WAIT = 300.0
 
 
+#: The child compares the grant with the card's real free memory and refuses a run the card cannot give, so a test that must run its graph asks for
+#: less than any card has left, whatever else (ComfyUI, the desktop) holds of it.
+BUDGET_MB = 300.0
+GRANT_MB = 330.0
+
+
 def _launch(execution_id: int, nodes: list[dict], *, edges=None,
             budget_mb: float | None = None,
             grant_mb: float | None = None) -> GraphTaskLaunch:
@@ -271,8 +277,8 @@ def test_child_receives_the_memory_arguments() -> None:
     launch = _launch(
         12,
         [_float_node("a", 1.5), _float_node("b", 2.5)],
-        budget_mb=6000.0,
-        grant_mb=6300.0,
+        budget_mb=BUDGET_MB,
+        grant_mb=GRANT_MB,
     )
     pid = GATEWAY.spawn(launch)
     check(pid > 0, f"a real pid came back (got {pid})")
@@ -304,13 +310,16 @@ def test_child_receives_the_memory_arguments() -> None:
         f"and the child still runs the graph to a clean outcome, with the "
         f"backstop case on the start and final frames (got {kinds})",
     )
+    if not events or events[0].kind is not EventKind.MEMORY:
+        check(False, f"the first record is the start memory frame (got {[(e.kind.name, e.payload) for e in events]})")
+        return
     memory_frame = events[0].payload
     check(memory_frame["reserved_mb"] == 0.0
           and memory_frame["allocated_mb"] == 0.0
           and memory_frame["peak_mb"] == 0.0,
           f"the start frame reports nothing allocated yet "
           f"(got {memory_frame})")
-    check(memory_frame["budget_mb"] == 6000.0,
+    check(memory_frame["budget_mb"] == BUDGET_MB,
           f"the start frame carries the budget (got {memory_frame})")
     # The case is a property of the installed torch build and of the
     # machine, not of this test: this repo's pinned build has the
@@ -348,7 +357,7 @@ def test_child_receives_the_memory_arguments() -> None:
     )
     final_frame = memory_frames[-1].payload
     check(
-        final_frame["budget_mb"] == 6000.0
+        final_frame["budget_mb"] == BUDGET_MB
         and final_frame["backstop"] == expected_backstop,
         f"the final frame carries the same budget and case "
         f"(got {final_frame})",

@@ -5,6 +5,8 @@ server and Chromium on tiny CPU stand-ins; see `tests/README.md`). What is left 
 wrong, not by when it was written. Do **Critical** and stop; the rest is optional and nothing is blocked by it. Delete an entry when it passes; if one fails, keep it
 and paste the console lines. An AI on the PC can run most of it: `docs/tester-brief.md`.
 
+`python run_tests.py trainer -- card` runs `tests/check_card.py` on the XPU (tiny models, a few minutes at most, first run on the card still to be done): if a line there fails, send it; a `FAIL` from its numeric part is a finding of the acceptance lab, not a broken test.
+
 ## Critical (about 1 hour of your attention, plus one unattended run)
 
 A change that breaks these breaks the foundation: a wrong picture, a wrong loss, a run that eats the machine.

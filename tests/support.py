@@ -6,6 +6,7 @@ if anything failed.
 
 from __future__ import annotations
 
+import os
 import sys
 import traceback
 
@@ -32,6 +33,19 @@ def raises(exc_type: type, fn, label: str, contains: str | None = None) -> None:
         check(False, f"{label}: wrong exception {type(exc).__name__}: {exc}")
     else:
         check(False, f"{label}: nothing raised")
+
+
+def card() -> str | None:
+    """The device the card checks use: ``xpu`` when this machine has one, else None. ``TESTS_CARD=off`` leaves the card alone; any other
+    value names the device instead (``cpu`` tries the card checks on the host)."""
+    wanted = os.environ.get("TESTS_CARD", "auto")
+    if wanted == "off":
+        return None
+    if wanted != "auto":
+        return wanted
+    import torch
+
+    return "xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else None
 
 
 def section(title: str) -> None:

@@ -77,7 +77,7 @@ class FakeKit:
         return 5 * 48 * 4 + 40 * 4
 
 
-def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3, graph_api=None, graph_clock=None, **extra):
+def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3, graph_api=None, graph_clock=None, device: str = "cpu", **extra):
     folder = tmp / "images"
     if not folder.exists():
         folder.mkdir(parents=True)
@@ -94,7 +94,7 @@ def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3
     batcher = Batcher(cache.view(images, policy), PromptTable.from_images(images), Noiser(SDXLObjective()),
                       batch_size=2, keep_incomplete=True, seed=7)
     torch.manual_seed(0)
-    denoiser = SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32)
+    denoiser = SDXLDenoiser(UNetModel(**TINY_UNET), device=device, dtype=torch.float32)
     base = {k: v.clone() for k, v in denoiser.model.state_dict().items()}
     adapted = FAMILY.inject_denoiser(denoiser, TrainableSelection(), rank=4, alpha=4.0)
     with torch.no_grad():
@@ -105,14 +105,15 @@ def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3
     optimizer = (FusedOptimizer if fused else Optimizer)(AdamW(weight_decay=0.0), groups, 1e-3)
     events: list = []
     graph = None
+    synchronize = getattr(getattr(torch, torch.device(device).type), "synchronize", lambda: None) if device != "cpu" else (lambda: None)
     if graph_api is not None:
         optimizer.hold_grads()
         graph = lambda eager: GraphedCompute(eager=eager, denoiser=denoiser, weighting=Uniform(), balance=None, optimizer=optimizer,  # noqa: E731
-                                             accumulation=accumulation, graph_api=graph_api, synchronize=lambda: None, say=lambda text: None, clock=graph_clock)
-    trainer = Trainer(batches=batcher, denoiser=denoiser, conditioner=Conditioner(ConditioningCache(FakeKit()), dtype=torch.float32),
+                                             accumulation=accumulation, graph_api=graph_api, synchronize=synchronize, say=lambda text: None, clock=graph_clock)
+    trainer = Trainer(batches=batcher, denoiser=denoiser, conditioner=Conditioner(ConditioningCache(FakeKit()), device=device, dtype=torch.float32),
                       optimizer=optimizer, schedule=Constant(1e-3), weighting=Uniform(), steps=steps, accumulation=accumulation,
-                      gate=adapted.gate, emit=events.append, graph=graph, **extra)
-    if graph_api is not None:
+                      gate=adapted.gate, emit=events.append, graph=graph, device=device, **extra)
+    if isinstance(graph_api, FakeGraphs):
         graph_api.owner = trainer.graphed
     return trainer, adapted, denoiser, base, events, optimizer
 

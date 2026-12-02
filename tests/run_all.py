@@ -9,7 +9,8 @@ Exit status is non-zero when any script fails. ``check_perf`` and the reference 
 (they say so themselves). The scripts are independent (each builds its own scratch folders), so they run in a pool; the slowest of the
 last run start first, which is what keeps the whole run near its longest script. The timings are kept in ``tests/.timings.json``
 (not tracked). Each child gets its share of the cores for torch's own threads, so a pool does not oversubscribe the machine.
-A script's output is shown when it ends (a failed one with its last lines); while scripts run, a line every minute says which are still going.
+A script's output is shown when it ends (a failed one with what failed); while scripts run, a line every minute says which are still going.
+Scripts in ``ALONE`` need the whole card (timings, a memory pattern) and run one at a time after the pool.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ PACKAGE = "tests"
 MAX_JOBS = 4
 TIMEOUT = 900.0
 HEARTBEAT = 60.0
+ALONE = ("check_card",)
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,16 @@ class Timings:
             pass  # a read-only checkout only loses the ordering
 
 
+def failure_lines(stdout: str, stderr: str) -> tuple[str, ...]:
+    """What a failed script says about itself: the checks that failed (its summary lists them) and the end of the exception that stopped it.
+    Warnings and profiler messages share its stderr and say nothing about the failure."""
+    said = [line.strip() for line in stdout.splitlines() if line.strip()]
+    marks = [i for i, line in enumerate(said) if line == "FAILED:"]
+    failed = said[marks[-1] + 1:][:12] if marks else []
+    crash = ("Traceback (most recent call last):" + stderr.rsplit("Traceback (most recent call last):", 1)[1]).strip().splitlines()[-6:] if "Traceback (most" in stderr else []
+    return tuple(failed + crash)
+
+
 def run_check(name: str, threads: int | None, limit: float, running: dict[str, float]) -> Outcome:
     env = {**os.environ, "PYTHONUNBUFFERED": "1"}  # a killed script must still have said where it was
     if threads is not None:
@@ -83,7 +95,8 @@ def run_check(name: str, threads: int | None, limit: float, running: dict[str, f
     verdict = (counted or spoken or lines or ["(no output)"])[-1].strip()
     if timed_out:
         verdict = f"TIMED OUT after {limit:.0f}s; its last output is below"
-    return Outcome(name, process.returncode == 0 and not timed_out, time.perf_counter() - started, verdict, tuple(lines[-12:]))
+    tail = tuple(lines[-12:]) if timed_out else failure_lines(stdout, stderr) or tuple(lines[-12:])
+    return Outcome(name, process.returncode == 0 and not timed_out, time.perf_counter() - started, verdict, tail)
 
 
 def parse(argv: list[str]) -> tuple[int, float, list[str]]:
@@ -98,20 +111,11 @@ def parse(argv: list[str]) -> tuple[int, float, list[str]]:
     return jobs, limit, wanted
 
 
-def main(argv: list[str]) -> int:
-    jobs, limit, wanted = parse(argv[1:])
-    names = sorted(p.stem for p in HERE.glob("check_*.py") if not wanted or any(w in p.stem for w in wanted))
-    if not names:
-        print("no check script matches", wanted)
-        return 2
-    jobs = min(jobs, len(names))
-    threads = max(1, (os.cpu_count() or 1) // jobs) if jobs > 1 else None
-    timings = Timings()
-    outcomes: list[Outcome] = []
-    started = time.perf_counter()
+def run_batch(names: list[str], jobs: int, threads: int | None, limit: float, outcomes: list[Outcome]) -> None:
+    """Runs ``names`` ``jobs`` at a time and prints each script's line as it ends."""
     running: dict[str, float] = {}
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        pending = {pool.submit(run_check, n, threads, limit, running) for n in timings.slowest_first(names)}
+        pending = {pool.submit(run_check, n, threads, limit, running) for n in names}
         while pending:
             done, pending = wait(pending, timeout=HEARTBEAT, return_when=FIRST_COMPLETED)
             if not done:
@@ -123,6 +127,24 @@ def main(argv: list[str]) -> int:
                 print(f"{'ok  ' if outcome.ok else 'FAIL'} {outcome.name:<28} {outcome.seconds:5.1f}s  {outcome.verdict[:90]}", flush=True)
                 if not outcome.ok:
                     print("\n".join(f"       {line}" for line in outcome.tail), flush=True)
+
+
+def main(argv: list[str]) -> int:
+    jobs, limit, wanted = parse(argv[1:])
+    names = sorted(p.stem for p in HERE.glob("check_*.py") if not wanted or any(w in p.stem for w in wanted))
+    if not names:
+        print("no check script matches", wanted)
+        return 2
+    timings = Timings()
+    pooled = [n for n in timings.slowest_first(names) if n not in ALONE]
+    jobs = min(jobs, len(pooled)) or 1
+    threads = max(1, (os.cpu_count() or 1) // jobs) if jobs > 1 else None
+    outcomes: list[Outcome] = []
+    started = time.perf_counter()
+    if pooled:
+        run_batch(pooled, jobs, threads, limit, outcomes)
+    for name in (n for n in names if n in ALONE):
+        run_batch([name], 1, None, limit, outcomes)
     timings.record(outcomes)
     failed = [o.name for o in outcomes if not o.ok]
     print(f"\n{len(names) - len(failed)}/{len(names)} scripts passed in {time.perf_counter() - started:.0f}s ({jobs} at a time)"

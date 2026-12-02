@@ -13,7 +13,7 @@ Four systems, split by what they can see; `python run_tests.py` runs all of them
 
 A check that needs both the trainer and the server belongs in `backend/tests`, because that is the side allowed to import both.
 
-Plain scripts (`python -m tests.<name>`), grouped by what they protect. Each file's docstring states its purpose. Run only the group that matches what changed; nothing here needs a GPU. `python -m tests.run_all [name-part] [-j N]` runs every `check_*` script (or the ones matching) in its own process, a few at a time (the cores, at most four), and prints one line each; the slowest of the last run start first (`tests/.timings.json`, not tracked), so the whole set takes about as long as `check_resume` or `check_accept`, the slowest. A script must therefore keep its scratch in its own temporary folders.
+Plain scripts (`python -m tests.<name>`), grouped by what they protect. Each file's docstring states its purpose. Run only the group that matches what changed; only `check_card` uses the card (the rest run on the host, whatever machine they are on). `python -m tests.run_all [name-part] [-j N]` runs every `check_*` script (or the ones matching) in its own process, a few at a time (the cores, at most four), and prints one line each; the slowest of the last run start first (`tests/.timings.json`, not tracked), so the whole set takes about as long as `check_resume` or `check_accept`, the slowest. A script must therefore keep its scratch in its own temporary folders.
 
 | group | files | protects |
 |---|---|---|
@@ -23,6 +23,7 @@ Plain scripts (`python -m tests.<name>`), grouped by what they protect. Each fil
 | engine | `check_engine`, `check_memory` | training steps on a tiny UNet: only adapters train, accumulation, stopping, fused equals plain, checkpointing equals plain; budget, pressure levers, eviction order and refusals on a scripted fake device |
 | performance lab | `check_perf` | kernel categories, cost and rating arithmetic, findings rules, a profiling window over the tiny trainer |
 | acceptance lab | `check_accept` | regions, block recorder, quantization probe (a planted fault is found in its block), artifact parsing, every check passing and failing, suites and verdicts, the runner with a fake command, visual aids |
+| the card | `check_card` | on an XPU, tiny models: the engine's losses against the host's, graph replay against eager, a profiled window with real kernels, the acceptance lab's numeric checks (`python -m accept numerics --tiny`). Runs alone after the pool; without a card it says so and passes; `TESTS_CARD=off` leaves the card alone |
 | node surface | `check_node_surface` | field groups: nodes with many fields group them all, small groups, few fields visible before opening anything |
 | regions and lab | `check_regions`, `check_lab` | timesteps per image (draws, copies, policies, ladder, streaming, calibration, self-perceptual loss); the experiment lab (samplers, grid, templates, reports) |
 | generation | `check_generate` | the flow sampling scheme (shifted positions, exact recovery, refusals), the `sdxl-image` starter graph (prompt to saved PNG) on tiny stand-ins: adapter list syntax, seeds and the recipe inside each file, an image alone equals the same image in a batch, stopping, size refusal |

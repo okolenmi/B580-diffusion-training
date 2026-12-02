@@ -6,6 +6,8 @@ over the tiny trainer (CPU: kernel times are host operator times, so only the st
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import zipfile
@@ -428,7 +430,8 @@ def train_arguments():
     out = TrainArguments.from_args(args, rest)
     check(out == ["--models", "M", "--datasets", "D", "--dataset", "set", "--file", "f.safetensors", "--output", "O", "--batch", "2", "--param", "buckets.max_shapes=4"],
           f"named options and the extras after -- become the trainer's arguments ({out})")
-    raises(SystemExit, lambda: TrainArguments.parse(parser, ["--models", "M"]), "the options that say what to train are required")
+    with contextlib.redirect_stderr(io.StringIO()):  # argparse explains the refusal on stderr
+        raises(SystemExit, lambda: TrainArguments.parse(parser, ["--models", "M"]), "the options that say what to train are required")
     command = HwCheck(Path("x"), out, steps=12).train_command()
     check(command[-2:] == ["--steps", "12"] and command[1:4] == ["-m", "run", "sdxl-lora"], "the step count is added by hwcheck after the user's arguments")
     from accept.acceptance import Acceptance

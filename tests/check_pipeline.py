@@ -58,11 +58,11 @@ class Trace:
         return sum(1 for _, f in self.frames if f.get("name") == "step_finished")
 
 
-def execute(store: DatasetStore, doc: GraphDoc, stop_after: int | None = None, family=TinyFamily, on_step=None, commands=None):
+def execute(store: DatasetStore, doc: GraphDoc, stop_after: int | None = None, family=TinyFamily, on_step=None, commands=None, services: dict | None = None):
     cancel = threading.Event()
     trace = Trace(stop_after, cancel, on_step)
     node_trace = NodeTrace(doc, Accelerator("cpu"), None)
-    runner = GraphRunner(REGISTRY, reporter=trace, env=Environment(services={"datasets": store, "families": lambda _id: family()}), runtime_factory=make_runtime,
+    runner = GraphRunner(REGISTRY, reporter=trace, env=Environment(services={"datasets": store, "families": lambda _id: family(), **(services or {})}), runtime_factory=make_runtime,
                          observer=node_trace, commands=commands)
     validation = runner.validate(doc)
     outcome = runner.run(doc, cancel)

@@ -2,7 +2,7 @@
    board/displays.js -- how each display *kind* is drawn.
 
    The backend says what a live view *is* (nodes/ui.py: kind chart | scalar |
-   bars | text | progress | image | line | result, plus the graph's own `status`, `history` and `queue`, which board/runs.js draws); this file is the
+   bars | text | progress | image | compare | line | result, plus the graph's own `status`, `history` and `queue`, which board/runs.js draws); this file is the
    only place that knows what each looks like. A new module of an existing
    kind needs no change here; a new kind is one function below, and an
    unknown kind degrades to a labelled placeholder rather than a blank hole.
@@ -18,6 +18,7 @@ import {
   barsOf, chartRows, decimate, formatDuration, formatValue, lineOf, progressOf,
   referenceLines, resultOf, rowsToCsv, scalarOf, seriesFor, textOf,
 } from "./series.js";
+import { readGrid } from "./compare_grid.js";
 import { PictureSwap } from "./picture_swap.js";
 import { COUNTS, ViewWindow, rowsForWindow } from "./view.js";
 
@@ -479,11 +480,63 @@ function statusDisplay({ ctx }) {
   };
 }
 
+/* ---- compare ------------------------------------------------------------- */
+
+/**
+ * Pictures to compare: `module.value_key` of the newest frame holds `{columns: [step, ...], rows: [{label, cells: [path | null, ...]}]}`, one column
+ * for every round of training samples and one row for every prompt and seed. The labels stay in view while the grid scrolls; the newest column is
+ * marked, and a grid scrolled to its end follows it. Nothing is rebuilt unless a column or a path changed.
+ */
+function compareDisplay({ module, state }) {
+  const root = div("bd-compare");
+  let key = null;
+
+  const cell = (path) => {
+    if (typeof path !== "string") return div("bd-cell is-missing");
+    const link = document.createElement("a");
+    link.className = "bd-cell";
+    link.href = artifactUrl({ path });
+    link.target = "_blank";
+    link.rel = "noopener";
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.src = link.href;
+    img.alt = "";
+    link.append(img);
+    return link;
+  };
+
+  return {
+    el: root,
+    update() {
+      const { columns, rows, signature } = readGrid(state.latestFrame, module.value_key);
+      if (signature === key) return;
+      key = signature;
+      if (!columns.length || !rows.length) { root.replaceChildren(div("bd-empty", "No pictures yet")); return; }
+      const atEnd = root.scrollLeft + root.clientWidth >= root.scrollWidth - 4;
+      const at = root.scrollLeft;
+      const table = div("bd-compare-grid");
+      table.style.setProperty("--columns", String(columns.length));
+      table.append(div("bd-compare-corner"));
+      columns.forEach((step, i) => table.append(div(`bd-compare-step${i === columns.length - 1 ? " is-newest" : ""}`, `step ${step}`)));
+      for (const row of rows) {
+        const label = div("bd-compare-label", row.label || "");
+        label.title = row.label || "";
+        table.append(label);
+        for (let i = 0; i < columns.length; i++) table.append(cell(row.cells[i]));
+      }
+      root.replaceChildren(table);
+      root.scrollLeft = atEnd ? root.scrollWidth : at;
+    },
+    destroy() {},
+  };
+}
+
 /* ---- dispatch ------------------------------------------------------------ */
 
 const KINDS = {
   chart: chartDisplay, scalar: scalarDisplay, bars: barsDisplay,
-  text: textDisplay, progress: progressDisplay, image: imageDisplay, status: statusDisplay,
+  text: textDisplay, progress: progressDisplay, image: imageDisplay, compare: compareDisplay, status: statusDisplay,
   line: lineDisplay, result: resultDisplay,
 };
 

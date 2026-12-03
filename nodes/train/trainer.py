@@ -26,7 +26,7 @@ from engine.step.regional import RegionalUpdate
 from engine.step.trainer import Trainer
 from graph import AddonSlot, Completion, EventIn, EventOut, Group, Inputs, Node, Port
 from graph.modules import ActionModule, DisplayModule, Series
-from graph.events import CheckpointDue, SaveRequested, StepFinished
+from graph.events import CheckpointDue, RunStarted, SaveRequested, StepFinished
 from .addons import ConditionerBound, ModelBound, RegionPolicy
 
 
@@ -125,7 +125,8 @@ class DiffusionTrainerNode(Node):
                                      doc="Ask for a checkpoint after the current step (a page's \"Save now\" button sends it).")}
     EVENTS_OUT = {"step_finished": EventOut(StepFinished, doc="After every optimizer step."),
                   "ended": EventOut(CheckpointDue, doc="Once when training ends, finished or stopped: wire it to a saver for the final file."),
-                  "checkpoint": EventOut(CheckpointDue, doc="A checkpoint a person asked for while training: a Save Adapter in the graph writes it.")}
+                  "checkpoint": EventOut(CheckpointDue, doc="A checkpoint a person asked for while training: a Save Adapter in the graph writes it."),
+                  "started": EventOut(RunStarted, doc="Once, when the preparation is done and the first step is next: the model as the run starts.")}
     ACTIONS = (ActionModule("save_now", "Save now", "save_now", needs=CheckpointDue, needs_label="a Save Adapter node",
                             doc="Write the adapter as it is after the current step, without waiting for the next scheduled save."),)
 
@@ -176,6 +177,7 @@ class DiffusionTrainerNode(Node):
                           initializer=self._attached("initializer", model, inp), trend=self._attached("region_weights", model, inp),
                           anchor=self._anchored(model, inp), cleaner=self._attached("cleaner", model, inp),
                           say=lambda message: self.context.report("cleaning", {"node": self.uid, "message": message}),
+                          started=lambda: self.emit("started", RunStarted(inp.start_step)),
                           warn=lambda message: self.context.report("warning", {"node": self.uid, "message": message}))
         start = inp.start_step
         self._step = start

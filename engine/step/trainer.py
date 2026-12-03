@@ -40,7 +40,7 @@ class Trainer:
     """Runs optimizer steps over a batch source. Everything it needs arrives in the constructor; it owns none of it.
 
     ``emit`` receives a ``StepFinished`` after every optimizer step; ``should_stop`` is polled between steps, so
-    stopping always leaves the adapters at a step boundary.
+    stopping always leaves the adapters at a step boundary. ``started`` is called once, after the preparation and before the first step.
 
     With a memory controller the run starts with a probe (a sample and a few samples of the largest shape, gradients dropped)
     so the memory a batch needs is known before the first step, and every batch the controller predicts will not fit runs as
@@ -57,7 +57,8 @@ class Trainer:
                  timed: bool = False, residency=None, density=None, placement=None, balance=None, probe=None, task: Callable[[str], AbstractContextManager] | None = None,
                  graph: Callable[[list[StepPhase]], StepPhase] | None = None,
                  warn: Callable[[str], None] | None = None, plan_chunks: bool = True, perf=None, regional: RegionalUpdate | None = None,
-                 perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, say=None):
+                 perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, say=None,
+                 started: Callable[[], None] | None = None):
         if accumulation < 1 or steps < 0:
             raise ValueError("steps must not be negative and accumulation must be at least 1")
         self.optimizer, self.schedule, self.steps, self.accumulation = optimizer, schedule, steps, accumulation
@@ -87,6 +88,7 @@ class Trainer:
         if cleaner is not None and (graph is not None or isinstance(optimizer, FusedOptimizer)):
             raise ValueError("the LoRA cleaner trains gates through the normal step and keeps weights fixed after each update: it needs the plain optimizer (not fused) and no graph replay")
         self._cleaner, self.clean_summary, self._say = cleaner, {}, say
+        self._started = started
         self._perceptual, self._anchor = perceptual, anchor
         compute: list[StepPhase] = [Forward(denoiser), Loss(weighting, balance), *([perceptual] if perceptual else []), Backward(accumulation), *([anchor] if anchor else [])]
         self.graphed = graph(compute) if graph is not None else None  # replaces the three phases above, which it falls back to
@@ -108,6 +110,8 @@ class Trainer:
                 self._after_side_passes("initialisation")
         if self._cleaner is not None and self._cleaner.passed(start):
             self._cleaner.restore()
+        if self._started is not None:
+            self._started()  # the model as the first step will find it
         attach = getattr(self._perf, "attach_graph", None)
         if attach is not None and self.graphed is not None:
             attach(self.graphed)

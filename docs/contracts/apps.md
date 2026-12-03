@@ -123,5 +123,7 @@ bars, scalars, memory) and **Runs** (history, queue); a tab nothing belongs on i
 | `GET /api/v1/artifacts/{path}` | a PNG or JPEG a node left for the page (`Preview Image` writes them under `artifacts/<node uid>/`: finished PNGs, newest 48 kept, named by recipe and a digest of model, adapters and settings so a new picture never takes an old picture's address, and the one `live.jpg` of the Sampler's live preview, replaced whole at each look and told apart by the `v` the frame carries); 404 `artifact_not_found` for anything else, a path leaving the folder included |
 
 An `image` display module (`DisplayModule(kind="image", value_key=...)`) names the report key that holds `[{path, seed, width, height}]`; the page draws the pictures of the newest frame.
+A `compare` display module (`DisplayModule(kind="compare", value_key=...)`) names the report key that holds a grid, `{columns: [step, ...], rows: [{label, cells: [path | null, ...]}]}`: a column for every round of
+Training Samples, a row for every prompt and seed. The grid is reported whole, so the newest frame is enough to draw it; the page marks the newest column and a grid scrolled to its end follows it.
 
 Names are trimmed, 1..120 characters. A server started without app support answers 503 `apps_unavailable`.

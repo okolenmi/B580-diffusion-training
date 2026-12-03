@@ -25,6 +25,9 @@ _COMMON = (
     ("rank", "Rank", "int", {}, "LoRA rank."),
     ("schedule", "Schedule", "string", {"choices": ["constant", "cosine"]}, "Learning-rate schedule."),
     ("save_every", "Save every", "int", {}, "A checkpoint every N steps."),
+    ("samples_every", "Draw samples every", "int", {}, "Pictures of the sample prompts after every N steps, side by side on the Training Samples node and in the monitor. 0 is off."),
+    ("samples_prompts", "Sample prompts", "string", {"ui": {"widget": "textarea", "rows": 3}}, "What to draw, separated by |. Each is drawn with every seed, at the training resolution."),
+    ("samples_seeds", "Seeds per prompt", "int", {}, "Pictures of each sample prompt."),
 )
 
 

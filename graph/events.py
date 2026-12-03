@@ -65,7 +65,7 @@ class EventType:
 
 @dataclass(frozen=True)
 class RunStarted(EventType):
-    pass
+    step: int = 0  # the optimizer step the run begins at (not 0 when it resumes)
 
 
 @dataclass(frozen=True)

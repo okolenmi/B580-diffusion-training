@@ -20,6 +20,7 @@ class ArtifactFolder:
     included), so a picture never overwrites a different one and a page that caches by address cannot show an old picture."""
 
     KEEP = 48
+    THUMB_KEEP = 512
 
     def __init__(self, root: str | Path):
         self.root = Path(root)
@@ -37,6 +38,21 @@ class ArtifactFolder:
         made = json.dumps([asdict(image.recipe), image.meta.get("model"), image.meta.get("adapters")], sort_keys=True, default=str)
         return f"{image.recipe.stem}_{hashlib.md5(made.encode()).hexdigest()[:8]}"
 
+    def put_thumb(self, owner: str, stem: str, pixels: Any, side: int = 512) -> str:
+        """A JPEG of the picture (uint8 ``(3, H, W)``) fitted into ``side`` pixels, kept under ``owner`` as ``<stem>_<digest>.jpg``. The digest is
+        of the pixels, so a page that caches by address never shows an older picture under the same stem."""
+        from PIL import Image as PILImage
+
+        folder = self.root / owner
+        folder.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.md5(pixels.contiguous().numpy().tobytes()).hexdigest()[:8]
+        picture = PILImage.fromarray(pixels.permute(1, 2, 0).numpy())
+        picture.thumbnail((side, side))
+        path = folder / f"{stem}_{digest}.jpg"
+        picture.save(path, quality=85)
+        self._prune(folder, keep=self.THUMB_KEEP, pattern="*_*.jpg")
+        return f"{owner}/{path.name}"
+
     def put_live(self, owner: str, pixels: Any) -> str:
         """The newest look at a picture still forming (uint8 ``(3, H, W)``) as the one file ``live.jpg`` under ``owner``. It is written whole and then moved into
         place, so a page never reads half a file; if it cannot be moved (a reader holds it) this look is skipped, the next replaces it."""
@@ -53,7 +69,7 @@ class ArtifactFolder:
         return f"{owner}/{LIVE_NAME}"
 
     @staticmethod
-    def _prune(folder: Path, keep: int) -> None:
-        files = sorted(folder.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+    def _prune(folder: Path, keep: int, pattern: str = "*.png") -> None:
+        files = sorted(folder.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
         for stale in files[keep:]:
             stale.unlink(missing_ok=True)

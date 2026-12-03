@@ -196,6 +196,12 @@ def _add_guidance(p: argparse.ArgumentParser) -> None:
                    "unrelated to the dataset (needs the plain optimizer and no graph; about one more forward and backward per anchor step)")
     p.add_argument("--anchor-every", type=int, default=DEFAULTS.anchor_every, help="steps between anchor passes")
     p.add_argument("--anchor-prompts", default=DEFAULTS.anchor_prompts, help="anchor prompts separated by | (default: a built-in list of eight)")
+    p.add_argument("--samples-every", type=int, default=DEFAULTS.samples_every, help="draw the --samples-prompts after every this many steps (and the start) and keep the pictures "
+                   "side by side: <output>/samples/<name>/sheet.png and the monitor (0 = off)")
+    p.add_argument("--samples-prompts", default=DEFAULTS.samples_prompts, help="what to draw, separated by |; every prompt with --samples-seeds seeds, at the training resolution")
+    p.add_argument("--samples-negative", default=DEFAULTS.samples_negative, help="the negative prompt of the sample pictures")
+    p.add_argument("--samples-seeds", type=int, default=DEFAULTS.samples_seeds, help="pictures of each sample prompt (seeds 0, 1, ...)")
+    p.add_argument("--samples-steps", type=int, default=DEFAULTS.samples_steps, help="denoising steps of a sample picture")
     p.add_argument("--init-adapter", default=DEFAULTS.init_adapter, help="continue an adapter made earlier (an absolute path, or a name under the loras folder): same rank, targets and kind; the "
                    "optimizer, schedule and step count start fresh")
     p.add_argument("--ema", default=DEFAULTS.ema, help="Adapter EMA window widths, comma-separated (e.g. 0.05,0.1): besides each saved file, one more per width with _emaW in the name")

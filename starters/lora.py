@@ -77,6 +77,11 @@ class SdxlLoraOptions:
     trend_mode: str = "trend"
     trend_penalty: float = 0.0
     recipe: str = ""
+    samples_every: int = 0  # pictures of the samples_prompts after every this many steps, to compare the progress (0 = off)
+    samples_prompts: str = ""  # separated by |
+    samples_negative: str = ""
+    samples_seeds: int = 1
+    samples_steps: int = 20
 
 
 @dataclass(frozen=True)
@@ -117,6 +122,7 @@ class _SdxlLora:
     SCHEDULES = {"constant": "ConstantLRNode", "cosine": "CosineLRNode"}
     LATENT_STEP: dict = {}
     WEIGHTING = "min_snr"
+    SAMPLES_SAMPLER = "dpmpp_2m"
     vae_node = "model"
 
     def _load_models(self) -> None:
@@ -142,6 +148,7 @@ class _SdxlLora:
         self._model_and_optimizer()
         self._training_and_saving()
         self._extras()
+        self._samples()
         self._resume(settings, overrides)
         self._override(overrides or {})
         return self.b.doc(settings or {})
@@ -238,13 +245,30 @@ class _SdxlLora:
             b.add("balance", "TimeBalanceNode", mode=o.time_balance, sample_bias=o.balance_sampling)
             b.wires += [("balance", "balance", "trainer", "balance"), ("balance", "balance", "noiser", "balance")]
 
+    def _samples(self) -> None:
+        """Training Samples with one Encode Prompt for each prompt: the same pictures drawn every ``samples_every`` steps, side by side."""
+        o, b = self.o, self.b
+        if not o.samples_every:
+            return
+        prompts = [prompt.strip() for prompt in o.samples_prompts.split("|") if prompt.strip()]
+        if not prompts:
+            raise ValueError("samples_every needs samples_prompts: what to draw, separated by |")
+        b.add("samples", "TrainingSamplesNode", every=o.samples_every, seeds=o.samples_seeds, steps=o.samples_steps, width=o.resolution, height=o.resolution,
+              sampler=self.SAMPLES_SAMPLER, directory=f"{self.output}/samples", name=o.name)
+        b.wires += [("adapter", "model", "samples", "model"), (self.vae_node, "vae", "samples", "vae")]
+        for index, prompt in enumerate(prompts):
+            uid = f"sample_prompt_{index}"
+            b.add(uid, "EncodePromptNode", prompt=prompt, negative=o.samples_negative)
+            b.wires += [(source, port, uid, "encoders") for source, port, _, _ in self._encoder_wires()]
+            b.wires.append((uid, "encoding", "samples", "encodings"))
+
     def _resume(self, settings: dict | None, overrides: dict[str, dict] | None) -> None:
         """Periodic training states and continuing from the newest. The run's identity is a hash of everything that shapes it except how long it
         runs and when it saves, so a longer run may continue a shorter one and a different run never picks up this one's state."""
         o, b = self.o, self.b
         if not o.resume_every:
             return
-        shaping = {k: v for k, v in asdict(o).items() if k not in ("steps", "epochs", "save_every", "save_every_epoch", "resume_every", "name")}
+        shaping = {k: v for k, v in asdict(o).items() if k not in ("steps", "epochs", "save_every", "save_every_epoch", "resume_every", "name") and not k.startswith("samples_")}
         identity = hashlib.sha256(json.dumps([shaping, self.model, self.dataset, settings, overrides, self.source], sort_keys=True, default=str).encode()).hexdigest()[:16]
         b.add("resume", "ResumeNode", directory=f"{self.output}/resume", every=o.resume_every, identity=identity)
         b.wires += [("adapter", "model", "resume", "model"), ("optimizer", "optimizer", "resume", "optimizer"),
@@ -282,6 +306,7 @@ class _AnimaLora(_SdxlLora):
 
     LATENT_STEP = {"step": 16}
     WEIGHTING = "uniform"
+    SAMPLES_SAMPLER = "euler"
     vae_node = "vae"
 
     def _load_models(self) -> None:

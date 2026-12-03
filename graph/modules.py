@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-KINDS = ("chart", "scalar", "bars", "text", "progress", "image", "line", "result")
+VALUE_KEY_HOLDS = {"line": "the sentence", "image": "the list of pictures", "compare": "the grid of pictures"}
+KINDS = ("chart", "scalar", "bars", "text", "progress", "image", "compare", "line", "result")
 CADENCES = ("step", "run")
 SCALES = ("linear", "symlog")
 X_KEYS = ("step", "t")
@@ -92,18 +93,21 @@ class DisplayModule:
             raise ValueError(f"DisplayModule {self.name!r}: scale must be one of {SCALES}")
         if self.x not in X_KEYS:
             raise ValueError(f"DisplayModule {self.name!r}: x must be one of {X_KEYS}")
+        self._check_inputs()
+        if len(self.size) != 2 or any(not isinstance(v, int) or v < 1 for v in self.size):
+            raise ValueError(f"DisplayModule {self.name!r}: size must be two positive ints")
+
+    def _check_inputs(self) -> None:
+        """What each kind reads from the reports: Series or a pattern, the keys of one value, or the report key of a sentence, pictures or a grid."""
         if self.kind in ("chart", "bars", "scalar", "text") and not (self.series or self.pattern):
             raise ValueError(f"DisplayModule {self.name!r}: a {self.kind} module needs a Series or a pattern")
         if self.kind == "progress" and not (self.value_key and self.total_key):
             raise ValueError(f"DisplayModule {self.name!r}: progress needs value_key and total_key")
-        if self.kind == "line" and not self.value_key:
-            raise ValueError(f"DisplayModule {self.name!r}: line needs value_key, the report key that holds the sentence")
         if self.kind == "result" and not self.series:
             raise ValueError(f"DisplayModule {self.name!r}: result needs Series naming the report keys it lists")
-        if self.kind == "image" and not self.value_key:
-            raise ValueError(f"DisplayModule {self.name!r}: image needs value_key, the report key that holds the list of pictures")
-        if len(self.size) != 2 or any(not isinstance(v, int) or v < 1 for v in self.size):
-            raise ValueError(f"DisplayModule {self.name!r}: size must be two positive ints")
+        holds = VALUE_KEY_HOLDS.get(self.kind)
+        if holds and not self.value_key:
+            raise ValueError(f"DisplayModule {self.name!r}: {self.kind} needs value_key, the report key that holds {holds}")
 
     def as_dict(self) -> dict:
         return {

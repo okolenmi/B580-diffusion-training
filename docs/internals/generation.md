@@ -40,6 +40,22 @@ image in place of it.
 - `vae` decodes shrunk latents with a VAE loaded only while sampling.
 - Nothing is computed when no Preview Image is downstream. Any failure only stops previews for the run, with a warning.
 
+## Pictures while training
+
+Training Samples (`nodes/generate/progress.py`, `engine/generate/progress.py`) draws the same prompts and seeds with the model that trains, to see the progress side by side.
+It hears the trainer's events by scope, like Save Adapter, so it needs no event wires: `RunStarted` (once, after the preparation and before the first step: the start column,
+`baseline`) and `StepFinished` (every `every` steps and the last one). Wired in: the trainer's model (the same wire Save Adapter takes), the VAE, and one Encode Prompt per prompt;
+each prompt is drawn with `seeds` seeds, at the size and with the sampler it is given (the starters use the training resolution).
+
+- The adapter is at full strength everywhere (the timestep gate is overridden), as a saved file applies it. The denoiser is switched to `eval` and back, under `no_grad`.
+- It runs between two steps with the model where the trainer keeps it. The VAE is loaded only to decode; a picture that does not fit is decoded after making room (the residency lends the
+  model to the host for the decode and brings it back), then in tiles (`engine/generate/decoding.py`, shared with Decode Image). The residency's `after_side_passes` follows, so the next step is planned as before.
+- A round that fails (out of memory, anything else) stops the samples for the run with one warning; training goes on. A stop request abandons the round.
+- Files: `<directory>/<name>/step000250_00_seed0.png` (the recipe and the step inside) and `sheet.png`, the whole grid in one picture (steps across, prompts and seeds down), rewritten after every round.
+- The page: a `compare` display (`DisplayModule(kind="compare", value_key="grid")`), reported whole with every round as `{columns: [steps], rows: [{label, cells: [path]}]}`; cells are small JPEGs in
+  `artifacts/<node uid>/` (`ArtifactFolder.put_thumb`, named by a digest of the pixels). The node shows it in the editor too.
+- The LoRA starters add it with `samples_every` (0 = off), `samples_prompts` (separated by `|`), `samples_negative`, `samples_seeds` and `samples_steps`; the options do not enter the resume identity.
+
 ## Adapter Stack
 
 A list of LoRA files chosen with *Add* from a searchable picker over the loras folder, a strength and an on/off box each. The strengths are baked
@@ -56,4 +72,4 @@ in when the Sampler loads the denoiser.
 
 ## Checks
 
-CPU-tested on tiny stand-ins (`check_generate`). Not run on the card: `TESTING.md` 97 (SDXL), 105 (Anima), 107.2 (live preview).
+CPU-tested on tiny stand-ins (`check_generate`; Training Samples: `check_samples`). Not run on the card: `TESTING.md` 97 (SDXL), 105 (Anima), 107.2 (live preview), 109 (Training Samples).

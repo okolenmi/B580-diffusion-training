@@ -251,6 +251,16 @@ class Node(ABC):
         """Editing-time shape. Default: the static ports. Dynamic nodes override."""
         return Resolution("ready", dict(cls.INPUTS), dict(cls.OUTPUTS))
 
+    @classmethod
+    def runs(cls) -> bool:
+        """True when the node does long work after it is built, in ``run``, and hands out its ``final`` outputs then."""
+        return cls.run is not Node.run
+
+    def run(self) -> dict[str, Any]:
+        """The work that outlasts ``build``: called once, after every node that does not wait for this node's result has been built, so
+        the observers of a long run exist before it starts. Returns the node's ``final`` outputs."""
+        return {}
+
     def build(self, **given) -> dict[str, Any]:
         """What the runner calls; a node implements ``make``, not this: checks and completes the inputs against the declaration, then ``make``s."""
         return self.make(Inputs(type(self).__name__, self.INPUTS, given))

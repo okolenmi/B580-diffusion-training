@@ -4,10 +4,15 @@ Python: `graph/runtime.py`.
 
 ## Lifecycle
 
-`validate` -> `run`. A run executes the data plane once in topological order (ties
-broken by `uid`), retains reactive nodes, registers their event handlers, and ends
-when every node has built. `run` never raises for graph or node problems; it returns a
-`RunOutcome`.
+`validate` -> `run`. A run follows the schedule that `validate` returns (`graph/schedule.py`):
+every node is built once, in data order (ties broken by `uid`); a node that has long work
+(a `run` method: the Trainer) is built, and its `run` is delayed until no other node can be
+built, so the observers of that work exist when it starts. A node wired to one of its
+`when="final"` output ports waits for that run; a subscriber of a node's events is built
+before it when nothing prevents that. Reactive nodes are retained and their event handlers
+registered after their build. The run ends when every node has built and run. `run` never
+raises for graph or node problems; it returns a `RunOutcome`. A node's result and state
+(`running` from its build) are recorded when its run ends.
 
 ## Node states
 

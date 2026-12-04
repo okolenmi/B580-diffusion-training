@@ -12,6 +12,10 @@ A wire carries a **stage**: a value as it is at the node that produced it, and i
 
 Nothing in a stage is loaded onto the card until a node that needs weights loads it (Sampler, Inject Adapter): the base is read once from its file and the changes are applied in order, so a stage costs the size of its own change (an adapter), not of a model. `AdapterWeights` compare by identity, so a loader that caches by the part's changes never mixes two snapshots.
 
+## Nodes that run long
+
+A node may have a `run` after its `build` (`graph/schedule.py`). The Trainer builds (data, memory, the step) and gives its live outputs; its loop is `run`, started when no other node can be built, so its observers exist first; its `model`, `denoiser`, `adapter` and `adapters` are `when="final"` ports and the nodes wired to them are built after the training ended.
+
 ## The object that trains
 
 Inject Adapter loads the denoiser and puts the adapter on it, and gives `TrainableDenoiser`: the loaded model with its adapter, which the optimizer, the weight average and the trainer bind to at build time and which the trainer then changes in place. It is the one wire that is an object and not a stage. The trainer's `model` output is that same object after training.

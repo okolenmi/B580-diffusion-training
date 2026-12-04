@@ -12,6 +12,10 @@ from typing import Any
 NUMBER_TYPES = (int, float)
 
 
+#: An output is ``live`` when the node's ``build`` makes it, ``final`` when its ``run`` does: nodes wired to a final output wait for the run.
+WHEN = ("live", "final")
+
+
 @dataclass(frozen=True)
 class Port:
     """One named input or output slot.
@@ -29,6 +33,7 @@ class Port:
     visible_when: tuple[str, Any] | None = None
     widget_only: bool = False
     multi: bool = False
+    when: str = "live"
     picker: str | None = None
     label: str = ""
     group: str = ""
@@ -40,6 +45,19 @@ class Port:
     ui: dict = field(default_factory=dict, hash=False, compare=False)
 
     def __post_init__(self) -> None:
+        if self.when not in WHEN:
+            raise ValueError(f"Port {self.name!r}: when must be one of {WHEN}, got {self.when!r}")
+        self._check_numbers()
+        if self.multi and self.widget_only:
+            raise ValueError(f"Port {self.name!r}: a multi port needs a wire socket")
+        if self.choices is not None:
+            self._check_choices()
+        if self.visible_when is not None:
+            if not (isinstance(self.visible_when, tuple) and len(self.visible_when) == 2
+                    and isinstance(self.visible_when[0], str)):
+                raise TypeError(f"Port {self.name!r}: visible_when must be (port_name, value)")
+
+    def _check_numbers(self) -> None:
         for bound in ("minimum", "maximum", "step"):
             value = getattr(self, bound)
             if value is not None and (isinstance(value, bool) or not isinstance(value, NUMBER_TYPES)):
@@ -48,21 +66,14 @@ class Port:
             raise ValueError(f"Port {self.name!r}: minimum {self.minimum} exceeds maximum {self.maximum}")
         if self.step is not None and self.step <= 0:
             raise ValueError(f"Port {self.name!r}: step must be positive")
-        if self.multi and self.widget_only:
-            raise ValueError(f"Port {self.name!r}: a multi port needs a wire socket")
-        if self.choices is not None:
-            if self.type is not str:
-                raise TypeError(f"Port {self.name!r}: choices need a str port")
-            if not isinstance(self.choices, tuple) or not self.choices or not all(
-                isinstance(c, str) for c in self.choices
-            ):
-                raise TypeError(f"Port {self.name!r}: choices must be a non-empty tuple of str")
-            if self.default is not None and self.default not in self.choices:
-                raise ValueError(f"Port {self.name!r}: default {self.default!r} is not in choices")
-        if self.visible_when is not None:
-            if not (isinstance(self.visible_when, tuple) and len(self.visible_when) == 2
-                    and isinstance(self.visible_when[0], str)):
-                raise TypeError(f"Port {self.name!r}: visible_when must be (port_name, value)")
+
+    def _check_choices(self) -> None:
+        if self.type is not str:
+            raise TypeError(f"Port {self.name!r}: choices need a str port")
+        if not isinstance(self.choices, tuple) or not self.choices or not all(isinstance(c, str) for c in self.choices):
+            raise TypeError(f"Port {self.name!r}: choices must be a non-empty tuple of str")
+        if self.default is not None and self.default not in self.choices:
+            raise ValueError(f"Port {self.name!r}: default {self.default!r} is not in choices")
 
 
 @dataclass(frozen=True)

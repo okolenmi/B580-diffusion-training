@@ -17,6 +17,7 @@ from .events import EventError, EventHub, RunStopped, Reporter, Wire
 from .node import COMPLETE, Completion, Environment, ExecutionContext, Node
 from .registry import NodeRegistry
 from .settings import SettingsRegistry
+from .schedule import BUILD
 from .validate import Validation, validate
 
 logger = logging.getLogger(__name__)
@@ -98,9 +99,9 @@ class GraphRunner:
         execution = _Execution(self, doc, validation, cancel)
         execution.announce("run_started")
         try:
-            order = (validation.order or []) if execution.start() else []
-            for uid in order:
-                if not execution.execute(uid):
+            steps = (validation.steps or []) if execution.start() else []
+            for step in steps:
+                if not (execution.build(step.uid) if step.kind == BUILD else execution.run(step.uid)):
                     break
             return execution.finish()
         finally:
@@ -149,11 +150,11 @@ class GraphRunner:
         return inputs, addon_wired, slot_wired
 
     @staticmethod
-    def _check_outputs(uid: str, validation: Validation, outputs: dict) -> None:
-        expected = set(validation.resolutions[uid].outputs)
+    def _check_outputs(uid: str, validation: Validation, outputs: dict, when: str) -> None:
+        expected = {name for name, port in validation.resolutions[uid].outputs.items() if port.when == when}
         missing = expected - set(outputs)
         if missing:
-            raise ValueError(f"build() did not produce declared output(s) {sorted(missing)}")
+            raise ValueError(f"{'build' if when == 'live' else 'run'}() did not produce declared output(s) {sorted(missing)}")
 
     @staticmethod
     def _runs_after_stop(cls: type[Node], edges_in, upstream: dict, outputs_by: dict) -> bool:
@@ -210,6 +211,7 @@ class _Execution:
             self.context.runtime = runner.runtime_factory(self.context)
         self.outputs_by: dict[str, dict] = {}
         self.completion_by: dict[str, Completion] = {}
+        self.long: dict[str, tuple[Node, ExecutionContext, float]] = {}  # built nodes whose run is still to come
         self.retained: dict[str, Node] = {}  # nodes that listen to events stay alive until the run ends
         self.addons = AddonBuilder(self.addon_classes, self.hub)
         if runner.commands is not None:
@@ -235,8 +237,8 @@ class _Execution:
     def announce(self, state: str) -> None:
         self.runner._run_frame(state, self.error)
 
-    def execute(self, uid: str) -> bool:
-        """Build one node; False when the run has to stop here (the node failed)."""
+    def build(self, uid: str) -> bool:
+        """Build one node; False when the run has to stop here (the node failed). A node with a ``run`` waits for it to be recorded."""
         runner = self.runner
         cls = self.classes[self.doc.node(uid).class_name]
         edges_in = self.doc.edges_to(uid)
@@ -258,27 +260,60 @@ class _Execution:
                                                   self.doc.node(uid).addons, addon_wired, slot_wired)
             self.addons_built.extend(made)
             outputs = node.build(**inputs)
-            runner._check_outputs(uid, self.validation, outputs)
+            runner._check_outputs(uid, self.validation, outputs, "live")
             if cls.EVENTS_IN:
                 self.retained[uid] = node
                 self.hub.attach(uid, node)
             self.hub.drain()
         except Exception as exc:  # noqa: BLE001 -- a failing node is a normal outcome
-            message = f"{type(exc).__name__}: {exc}"
-            result = NodeResult(uid, False, {}, message, (time.monotonic() - started) * 1000, "failed")
-            self.results.append(result)
-            runner._state(uid, "failed", {"error": message})
-            runner._done(result)
-            self.error = message
-            return False
-        duration = (time.monotonic() - started) * 1000
+            return self._failed(uid, started, exc)
         self.outputs_by[uid] = outputs
         self.completion_by[uid] = node_context.reported_completion or node_context.any_upstream_unfinished() or COMPLETE
+        if cls.runs():
+            self.long[uid] = (node, node_context, started)
+            return True
+        self._done(uid, started, outputs)
+        return True
+
+    def run(self, uid: str) -> bool:
+        """Run the node that was built for it (its final outputs appear); False when the run has to stop here."""
+        entry = self.long.pop(uid, None)
+        if entry is None:
+            return True  # never built: skipped
+        node, node_context, started = entry
+        runner = self.runner
+        cls = type(node)
+        if self.cancel.is_set() and not cls.ACCEPTS_UNFINISHED:
+            runner._state(uid, "skipped", {})
+            self.results.append(NodeResult(uid, True, {}, None, 0.0, "skipped"))
+            return True
+        try:
+            finals = node.run()
+            runner._check_outputs(uid, self.validation, finals, "final")
+            self.hub.drain()
+        except Exception as exc:  # noqa: BLE001 -- a failing node is a normal outcome
+            return self._failed(uid, started, exc)
+        outputs = {**self.outputs_by[uid], **finals}
+        self.outputs_by[uid] = outputs
+        self.completion_by[uid] = node_context.reported_completion or node_context.any_upstream_unfinished() or COMPLETE
+        self._done(uid, started, outputs)
+        return True
+
+    def _done(self, uid: str, started: float, outputs: dict) -> None:
+        duration = (time.monotonic() - started) * 1000
         result = NodeResult(uid, True, {k: describe(v) for k, v in outputs.items()}, None, duration, "done")
         self.results.append(result)
-        runner._state(uid, "done", {"duration_ms": round(duration, 1)})
-        runner._done(result)
-        return True
+        self.runner._state(uid, "done", {"duration_ms": round(duration, 1)})
+        self.runner._done(result)
+
+    def _failed(self, uid: str, started: float, exc: Exception) -> bool:
+        message = f"{type(exc).__name__}: {exc}"
+        result = NodeResult(uid, False, {}, message, (time.monotonic() - started) * 1000, "failed")
+        self.results.append(result)
+        self.runner._state(uid, "failed", {"error": message})
+        self.runner._done(result)
+        self.error = message
+        return False
 
     def finish(self) -> RunOutcome:
         stopped = self.cancel.is_set()

@@ -15,7 +15,7 @@ from graph.document import FORMAT, new_uid
 from graph.events import (EventDeliveryError, EventHandlerError, EventLoopError, EventThreadError, Wire)
 from graph.catalog import node_info
 from graph.settings import SettingsError, SettingsRegistry
-from graph.validate import topological_order
+from graph.schedule import RUN, BUILD, Schedule
 from . import toy_nodes
 from .support import check, raises, run
 
@@ -93,8 +93,23 @@ def document():
     raises(GraphFormatError, lambda: parse({"format": FORMAT, "edges": [{"from_node": "a"}]}), "partial edge")
     u = new_uid(); check(len(u) == 8 and u.startswith("n_"), f"new_uid shape {u}")
     check(new_uid({u}) != u, "new_uid avoids existing")
-    raises(ValueError, lambda: topological_order(["a", "b"], [Edge("a", "p", "b", "q"), Edge("b", "p", "a", "q")]),
+    raises(ValueError, lambda: Schedule(["a", "b"], [Edge("a", "p", "b", "q"), Edge("b", "p", "a", "q")], lambda u: False, lambda e: False).steps(),
            "cycle raises", "cycle")
+
+
+def schedule():
+    """Observers of a long node are built before it runs; a node that needs its result waits for the run; a result that the long node's
+    own observer needs is a cycle."""
+    long_edge, result_edge = Edge("long", "live", "watch", "x"), Edge("long", "done", "after", "x")
+    plan = Schedule(["after", "long", "watch"], [long_edge, result_edge], lambda u: u == "long", lambda e: e is result_edge).steps()
+    check([(s.kind, s.uid) for s in plan] == [(BUILD, "long"), (BUILD, "watch"), (RUN, "long"), (BUILD, "after")],
+          f"the observer is built before the run, the node that needs the result after it ({[(s.kind[0], s.uid) for s in plan]})")
+    plan = Schedule(["a", "b", "c"], [Edge("a", "o", "b", "i"), Edge("b", "o", "c", "i")], lambda u: False, lambda e: False).steps()
+    check([s.uid for s in plan] == ["a", "b", "c"] and all(s.kind == BUILD for s in plan), "a graph without long nodes builds in data order")
+    plan = Schedule(["emit", "listen"], [], lambda u: False, lambda e: False, lambda u: {"listen"} if u == "emit" else set()).steps()
+    check([s.uid for s in plan] == ["listen", "emit"], "a subscriber of events is built before its emitter when nothing prevents it")
+    raises(ValueError, lambda: Schedule(["long", "x"], [Edge("long", "done", "x", "i"), Edge("x", "o", "long", "i")], lambda u: u == "long",
+                                        lambda e: e.from_node == "long").steps(), "a node that the long node needs cannot wait for its result", "cycle")
 
 
 def validation():
@@ -431,4 +446,4 @@ def resolved_inputs():
 
 
 if __name__ == "__main__":
-    run(declarations, document, validation, running, events, settings_checks, dynamic_and_catalog, named_tasks, displays, actions, resolved_inputs)
+    run(declarations, document, schedule, validation, running, events, settings_checks, dynamic_and_catalog, named_tasks, displays, actions, resolved_inputs)

@@ -99,11 +99,11 @@ class DiffusionTrainerNode(Node):
                        doc="Measure each phase of the step (synchronizes the device, so it slows training slightly)."),
     }
     OUTPUTS = {
-        "model": Port("model", TrainableDenoiser, doc="The model that was trained, as it is after training (or after stopping)."),
-        "denoiser": Port("denoiser", DenoiserPart, doc="The stage after training, as a denoiser part: the part the run started from with the trained adapter added to "
+        "model": Port("model", TrainableDenoiser, when="final", doc="The model that was trained, as it is after training (or after stopping)."),
+        "denoiser": Port("denoiser", DenoiserPart, when="final", doc="The stage after training, as a denoiser part: the part the run started from with the trained adapter added to "
                                                         "its changes. A Sampler loads it like any part, so the trained adapter can be tried without saving a file."),
-        "adapter": Port("adapter", AdapterWeights, doc="What was trained, alone: a snapshot of the adapter as it was when training ended."),
-        "adapters": Port("adapters", list, doc="Every adapter of the stage after training, in the order they apply: those the part already carried, then the trained one."),
+        "adapter": Port("adapter", AdapterWeights, when="final", doc="What was trained, alone: a snapshot of the adapter as it was when training ended."),
+        "adapters": Port("adapters", list, when="final", doc="Every adapter of the stage after training, in the order they apply: those the part already carried, then the trained one."),
     }
     # Every key is one of the step's metrics (engine/step/trainer.py); a key a step does not carry is a gap in the chart.
     MODULES = (
@@ -186,6 +186,11 @@ class DiffusionTrainerNode(Node):
                           say=lambda message: self.context.report("cleaning", {"node": self.uid, "message": message}),
                           started=lambda: self.emit("started", RunStarted(inp.start_step)),
                           warn=lambda message: self.context.report("warning", {"node": self.uid, "message": message}))
+        self._model, self._trainer, self._inp = model, trainer, inp
+        return {}
+
+    def run(self) -> dict[str, Any]:
+        model, trainer, inp = self._model, self._trainer, self._inp
         start = inp.start_step
         self._step = start
         with self._attention_for_determinism(model, inp):

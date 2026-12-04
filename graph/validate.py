@@ -12,6 +12,7 @@ from .document import UID_PATTERN, Edge, GraphDoc
 from .node import Environment, Node, Resolution
 from .ports import type_name, types_compatible
 from .registry import NodeRegistry
+from .schedule import BUILD, Schedule, Step
 from .settings import SettingsRegistry
 
 ERROR = "error"
@@ -40,6 +41,7 @@ class Validation:
     issues: list[Issue] = field(default_factory=list)
     resolutions: dict[str, Resolution] = field(default_factory=dict)
     order: list[str] | None = None
+    steps: list[Step] | None = None
 
     @property
     def errors(self) -> list[Issue]:
@@ -48,27 +50,6 @@ class Validation:
     @property
     def ok(self) -> bool:
         return not self.errors
-
-
-def topological_order(uids: list[str], edges: list[Edge], first: frozenset[str] = frozenset()) -> list[str]:
-    """Kahn's algorithm, ties broken by uid, with the nodes in ``first`` ahead of the others that are ready at the same
-    time. Raises ValueError naming the stuck nodes."""
-    known = set(uids)
-    depends: dict[str, set[str]] = {u: set() for u in uids}
-    for e in edges:
-        if e.from_node in known and e.to_node in known:
-            depends[e.to_node].add(e.from_node)
-    ordered: list[str] = []
-    placed: set[str] = set()
-    remaining = set(uids)
-    while remaining:
-        ready = sorted((u for u in remaining if depends[u] <= placed), key=lambda u: (u not in first, u))
-        if not ready:
-            raise ValueError(f"cycle among nodes: {sorted(remaining)}")
-        ordered.extend(ready)
-        placed.update(ready)
-        remaining.difference_update(ready)
-    return ordered
 
 
 def literal_mismatch(port_type: Any, value: Any) -> bool:
@@ -311,30 +292,30 @@ class _Validator:
             self.add(WARNING, "event_cycle", "the event wires form a cycle; the runtime stops a re-entrant loop", plane="event")
 
     def _order(self) -> None:
-        """The build order: data wires decide, and events only break ties; skipped while uids repeat."""
+        """The schedule of builds and runs (graph/schedule.py): data wires decide; event wires only ask that a subscriber is built before its
+        emitter; skipped while uids repeat."""
         doc = self.doc
         if self.unique_uids != len(doc.nodes):
             return
-        first = frozenset(u for u, cls in self.cls_of.items() if any(ev.scoped for ev in cls.EVENTS_IN.values()))
+        host = lambda address: address.partition(".")[0]  # noqa: E731 -- an addon is built with its host
+        subscribers: dict[str, set[str]] = {}
+        for e in doc.event_edges:
+            if host(e.to_node) != host(e.from_node):
+                subscribers.setdefault(host(e.from_node), set()).add(host(e.to_node))
+        resolutions = self.result.resolutions
+
+        def final(edge: Edge) -> bool:
+            port = resolutions[edge.from_node].outputs.get(edge.from_port) if edge.from_node in resolutions else None
+            return port is not None and port.when == "final"
+
+        runs = lambda uid: bool(self.cls_of.get(uid)) and self.cls_of[uid].runs()  # noqa: E731
         try:
-            data_order = topological_order(doc.uids, list(doc.edges), first)
+            steps = Schedule(doc.uids, list(doc.edges), runs, final, lambda uid: subscribers.get(uid, set())).steps()
         except ValueError as exc:
             self.add(ERROR, "cycle", str(exc))
             return
-        self.result.order = data_order
-        if not doc.event_edges:
-            return
-        # Prefer to build an event's subscriber before its emitter, so a handler is in place when the emitter first
-        # emits; data edges always win, so fall back when they disagree.
-        host = lambda address: address.partition(".")[0]  # noqa: E731 -- an addon is built with its host
-        reverse = [Edge(host(e.to_node), e.to_port, host(e.from_node), e.from_port) for e in doc.event_edges
-                   if host(e.to_node) != host(e.from_node)]
-        try:
-            self.result.order = topological_order(doc.uids, list(doc.edges) + reverse, first)
-        except ValueError:
-            self.add(WARNING, "event_order",
-                     "event wires cannot all be satisfied by build order; an event emitted before its "
-                     "subscriber is built fails the run", plane="event")
+        self.result.steps = steps
+        self.result.order = [step.uid for step in steps if step.kind == BUILD]
 
     def _settings(self) -> None:
         for severity, key, message in self.settings.validate(self.doc.settings):

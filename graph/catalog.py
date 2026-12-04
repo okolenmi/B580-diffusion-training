@@ -40,7 +40,7 @@ def port_info(port: Port) -> dict:
         "minimum": port.minimum, "maximum": port.maximum, "step": port.step,
         "choices": list(port.choices) if port.choices else None, "picker": port.picker,
         "visible_when": [port.visible_when[0], _json_value(port.visible_when[1])] if port.visible_when else None,
-        "widget_only": port.widget_only, "multi": port.multi, "field": is_field(port),
+        "widget_only": port.widget_only, "multi": port.multi, "when": port.when, "field": is_field(port),
         "ui": _json_value(dict(port.ui)),
     }
 

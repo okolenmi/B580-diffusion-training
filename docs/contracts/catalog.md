@@ -58,6 +58,7 @@ Python: `graph/catalog.py`.
   "visible_when": null,                   // [other_port, value | [values]]
   "widget_only": false,                   // no wire socket
   "multi": false,                         // several wires allowed; arrives as a list
+  "when": "live",                         // outputs: "live" = made by build, "final" = made by the node's run (wired nodes wait for it)
   "field": true,                          // primitive type: shown as a widget
   "ui": { "widget": "path", "rows": 3, "placeholder": "" }   // advisory hints only
 }

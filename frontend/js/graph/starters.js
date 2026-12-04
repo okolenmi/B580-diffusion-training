@@ -56,8 +56,10 @@ export class StarterDialog {
   }
 
   _draw(starter) {
-    const values = { ...Object.fromEntries(starter.options.filter((o) => o.default !== undefined).map((o) => [o.name, o.default])), ...remembered(starter.name) };
-    this.dialog.replaceChildren(make("h3", "", starter.label), make("p", "g2-insp-doc", starter.doc));
+    const known = new Set(starter.options.map((o) => o.name));
+    const kept = Object.fromEntries(Object.entries(remembered(starter.name)).filter(([name]) => known.has(name)));  // a field the starter no longer has is not sent
+    const values = { ...Object.fromEntries(starter.options.filter((o) => o.default !== undefined).map((o) => [o.name, o.default])), ...kept };
+    this.dialog.replaceChildren(this._chooser(starter), make("p", "g2-insp-doc", starter.doc));
     for (const spec of starter.options) {
       const row = make("div", "g2-dialog-row");
       const label = make("label", "gs-label", spec.required ? `${spec.label} *` : spec.label);
@@ -78,6 +80,18 @@ export class StarterDialog {
     create.addEventListener("click", () => this._create(starter, values));
     this.dialog.append(make("div", "g2-dialog-actions"));
     this.dialog.lastChild.append(cancel, create);
+  }
+
+  _chooser(current) {
+    const choose = make("select", "cfg-input");
+    for (const starter of this._starters) {
+      const option = make("option", "", starter.label);
+      option.value = starter.name;
+      option.selected = starter.name === current.name;
+      choose.append(option);
+    }
+    choose.addEventListener("change", () => this._draw(this._starters.find((s) => s.name === choose.value)));
+    return choose;
   }
 
   async _create(starter, values) {

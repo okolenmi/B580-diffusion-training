@@ -173,7 +173,8 @@ def execute(store: DatasetStore, art: ArtifactFolder, doc, stop_after: int | Non
 def files_and_frames() -> None:
     with workspace() as (tmp, store, art):
         doc = sampled(tmp)
-        check(sum(n.class_name == "EncodePromptNode" for n in doc.nodes) == 2, "the starter makes one Encode Prompt for each sample prompt")
+        check(sum(n.class_name == "EncodePromptNode" for n in doc.nodes) == 2 and sum(n.class_name == "SamplingSettingsNode" for n in doc.nodes) == 1,
+              "the starter makes one Encode Prompt for each sample prompt and one Sampling Settings")
         validation, outcome, trace = execute(store, art, doc)
         check(validation.ok and outcome.ok and not outcome.stopped, f"the graph with Training Samples validates and runs ({[i.message for i in validation.errors][:2]}, {outcome.error})")
         folder = tmp / "out" / "samples" / "toy"

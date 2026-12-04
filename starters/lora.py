@@ -251,9 +251,9 @@ class _SdxlLora:
         prompts = [prompt.strip() for prompt in o.samples_prompts.split("|") if prompt.strip()]
         if not prompts:
             raise ValueError("samples_every needs samples_prompts: what to draw, separated by |")
-        b.add("samples", "TrainingSamplesNode", every=o.samples_every, seeds=o.samples_seeds, steps=o.samples_steps, width=o.resolution, height=o.resolution,
-              sampler=self.SAMPLES_SAMPLER, directory=f"{self.output}/samples", name=o.name)
-        b.wires += [("adapter", "model", "samples", "model"), (self.vae_node, "vae", "samples", "vae")]
+        b.add("sampling", "SamplingSettingsNode", steps=o.samples_steps, width=o.resolution, height=o.resolution, sampler=self.SAMPLES_SAMPLER)
+        b.add("samples", "TrainingSamplesNode", every=o.samples_every, seeds=o.samples_seeds, directory=f"{self.output}/samples", name=o.name)
+        b.wires += [("adapter", "model", "samples", "model"), (self.vae_node, "vae", "samples", "vae"), ("sampling", "sampling", "samples", "sampling")]
         for index, prompt in enumerate(prompts):
             uid = f"sample_prompt_{index}"
             b.add(uid, "EncodePromptNode", prompt=prompt, negative=o.samples_negative)

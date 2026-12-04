@@ -15,16 +15,18 @@ def apply_merges(family: Any, denoiser: Any, merges: Sequence[AdapterMerge], mod
         scheme = family.schemes.get(merge.format)
         if scheme is None or not hasattr(scheme, "key"):
             raise ValueError(f"Merge Adapter: {family.id} cannot merge the {merge.format!r} format; choose from kohya")
-        path = models().resolve("loras", merge.file)
         if task is not None:
             with task(f"Merging {merge.file}"):
-                report = _merge(family, denoiser, scheme, path, merge)
+                report = _merge(family, denoiser, scheme, models, merge)
         else:
-            report = _merge(family, denoiser, scheme, path, merge)
+            report = _merge(family, denoiser, scheme, models, merge)
         if report.merged == 0:
             raise ValueError(f"Merge Adapter: nothing in {merge.file} matches this network (wrong family or key format?)")
 
 
-def _merge(family: Any, denoiser: Any, scheme: Any, path: Any, merge: AdapterMerge):
-    state, _ = family.read_adapter(str(path))
+def _merge(family: Any, denoiser: Any, scheme: Any, models: Callable[[], Any], merge: AdapterMerge):
+    if merge.weights is not None:
+        state = merge.weights.state
+    else:
+        state, _ = family.read_adapter(str(models().resolve("loras", merge.file)))
     return family.merge_adapter(denoiser.module(), scheme, state, merge.strength)

@@ -64,6 +64,7 @@ pick the graph) with your checkpoint and datasets.
   the card must not rise above the level before the round at any moment, the VAE decode included (it was 8.8 GB to 10.5 GB), and the step time and the step's peak after a round must equal those before it;
   (c) the round's time, which now holds the model's trip to the host and back, and whether the decode went whole or in tiles (the journal); (d) host RAM with two prompts against four (each Encode Prompt node keeps its own text encoders on the host); (e) the pictures look like what the saved
   `step000025` adapter makes in ComfyUI with the same prompt and seed (a different sampler or size will differ; only the trend must agree). Anima: the same with the starter's `euler`.
+- **110. A trained stage in a Sampler.** After a short training (any starter), wire the Trainer's `denoiser` output into a Sampler (with Encode Prompt, Decode Image, Save Image) in the same graph, or one after it. Check: the picture shows the trained adapter (compare with a Sampler on the saved file of the same step), and the run does not hold the adapter twice on the card at the end. The Sampling Settings starter wiring for Training Samples is part of 109.
 - **102.1 Windows only.** The server console restores without taking focus on an error, and not again within 30 seconds (classic console and Windows Terminal). Skip while Windows is not used.
 
 Experiments of the lab (hours each, research questions rather than checks) moved to `docs/experiments-to-run.md`.

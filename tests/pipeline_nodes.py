@@ -17,7 +17,7 @@ from families.anima.dit import AnimaDiT, DiTConfig
 from families.anima.family import AnimaFamily
 from families.anima.latents import LATENTS as ANIMA_LATENTS
 from families.anima.text import QwenConfig, QwenEncoder
-from families.api.parts import ClipGPart, ClipLPart, DenoiserPart, PartInfo, PartKind, PartSource, Qwen3Part, VAEPart
+from families.api.parts import AdapterWeights, ClipGPart, ClipLPart, DenoiserPart, PartInfo, PartKind, PartSource, Qwen3Part, VAEPart
 from families.general.vae.codec import VAECodec
 from families.general.vae.wan import WanImageVAE
 from families.general.ldm_unet.unet import UNetModel
@@ -95,6 +95,19 @@ class TinyModelSource(Node):
                 "clip_l": _part(ClipLPart, "clip_l", path, "cond_stage_model.", PartKind.TEXT_ENCODER),
                 "clip_g": _part(ClipGPart, "clip_g", path, "conditioner.", PartKind.TEXT_ENCODER),
                 "vae": _part(VAEPart, "vae", path, VAE_PREFIX, PartKind.VAE)}
+
+
+class StageSink(Node):
+    """Takes what a trainer hands out after training and keeps it in ``SEEN`` for the test to look at."""
+
+    CATEGORY = "Test"
+    SEEN: dict = {}
+    INPUTS = {"denoiser": Port("denoiser", DenoiserPart), "adapter": Port("adapter", AdapterWeights), "adapters": Port("adapters", list)}
+    OUTPUTS = {"taken": Port("taken", int)}
+
+    def make(self, inputs):
+        StageSink.SEEN = {name: inputs[name] for name in self.INPUTS}
+        return {"taken": len(StageSink.SEEN)}
 
 
 class _Words:

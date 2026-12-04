@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,38 +12,34 @@ from engine.generate.grid import ImageGrid, SheetPainter
 from engine.generate.progress import ProgressSampler, Subject
 from engine.generate.recipe import Recipe
 from engine.generate.round_files import RoundFiles
+from engine.generate.spec import SamplingSpec
 from engine.handles import PromptEncoding, TrainableDenoiser
 from engine.runtime.memory import is_out_of_memory
 from families.api.parts import VAEPart
 from graph import DisplayModule, EventIn, Inputs, Port
 from graph.events import RunStarted, StepFinished
 from nodes.base import EngineNode
-from .sampler import SamplerNode
-
-SAMPLING = ("seed", "steps", "cfg", "sampler", "scheduler", "width", "height", "eps_scale")
 
 
 class TrainingSamplesNode(EngineNode):
     DISPLAY_NAME = "Training Samples"
     CATEGORY = "Output"
     READS_SETTINGS = ("device.default", "precision.vae")
-    GROUPS = SamplerNode.GROUPS
     INPUTS = {
         "model": Port("model", TrainableDenoiser, doc="The model that trains: the same wire the Trainer and Save Adapter take."),
         "vae": Port("vae", VAEPart, doc="From Load Model."),
         "encodings": Port("encodings", PromptEncoding, multi=True, doc="One Encode Prompt for every prompt to draw; each is drawn with every seed."),
+        "sampling": Port("sampling", SamplingSpec, doc="From Sampling Settings: steps, guidance, sampler, size and the first seed."),
         "every": Port("every", int, required=False, default=250, minimum=1, unit="steps",
                       doc="Draw a round after every this many optimizer steps, and after the last one."),
         "baseline": Port("baseline", bool, required=False, default=True, label="Draw the start",
                          doc="Also draw before the first step: the column the later ones are compared with."),
-        "seeds": Port("seeds", int, required=False, default=1, minimum=1, maximum=8, group="image",
-                      doc="Pictures of each prompt: the seed, seed + 1, and so on."),
-        **{name: SamplerNode.INPUTS[name] for name in SAMPLING},
+        "seeds": Port("seeds", int, required=False, default=1, minimum=1, maximum=8,
+                      doc="Pictures of each prompt: the first seed of the settings, then +1, and so on."),
         "directory": Port("directory", str, required=False, default="output/samples"),
         "name": Port("name", str, required=False, default="samples",
                      doc="The folder of this experiment under the directory: every round's PNGs (with their recipe) and `sheet.png`, the grid in one picture."),
     }
-    INPUTS["steps"] = replace(INPUTS["steps"], default=20)
     OUTPUTS = {"drawn": Port("drawn", int, doc="Rounds drawn so far (0 at build time).")}
     EVENTS_IN = {"started": EventIn(RunStarted, handler="on_start", scoped=True), "step": EventIn(StepFinished, handler="on_step", scoped=True)}
     MODULES = (
@@ -56,7 +51,7 @@ class TrainingSamplesNode(EngineNode):
     def make(self, inp: Inputs) -> dict[str, Any]:
         model: TrainableDenoiser = inp.model
         denoising = Denoising(model.family, model.device, self.context.should_cancel)
-        subjects = Subject.lineup(self._encodings(inp, model), self._template(inp, model, denoising), inp.seeds)
+        subjects = Subject.lineup(self._encodings(inp, model), self._template(inp.sampling, model, denoising), inp.seeds)
         vae_part: VAEPart = inp.vae
         vae_family = self.family(vae_part.family_id)
         dtype = self.machine.dtype(vae_part.dtype, "precision.vae", torch.float32)
@@ -77,12 +72,11 @@ class TrainingSamplesNode(EngineNode):
             raise self.error("a prompt was encoded for a different model family than the one that trains")
         return encodings
 
-    def _template(self, inp: Inputs, model: TrainableDenoiser, denoising: Denoising) -> Recipe:
+    def _template(self, sampling: SamplingSpec, model: TrainableDenoiser, denoising: Denoising) -> Recipe:
+        template = sampling.template
         multiple = model.family.latent_spec.pixel_multiple
-        if inp.width % multiple or inp.height % multiple:
-            raise self.error(f"the size {inp.width}x{inp.height} must be a multiple of {multiple} for this model")
-        template = Recipe(prompt="", seed=inp.seed, steps=inp.steps, cfg=inp.cfg, sampler=inp.sampler, scheduler=inp.scheduler,
-                          width=inp.width, height=inp.height, eps_scale=inp.eps_scale)
+        if template.width % multiple or template.height % multiple:
+            raise self.error(f"the size {template.width}x{template.height} must be a multiple of {multiple} for this model")
         try:
             denoising.check(template)
         except ValueError as error:

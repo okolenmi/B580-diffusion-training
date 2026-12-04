@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import os
+from dataclasses import dataclass, field, replace
 from typing import Any
+
+from families.api.parts import AdapterMerge, AdapterWeights
 
 from .optim.handle import ParamGroup
 from .runtime.residents import DeviceResident, module_bytes
@@ -49,6 +52,21 @@ class TrainableDenoiser(DeviceResident):
 
     def param_groups(self) -> list[ParamGroup]:
         return [ParamGroup(g["params"], g["lr_mult"], g["name"]) for g in self.adapted.param_groups()]
+
+    def adapter_weights(self, step: int) -> AdapterWeights:
+        """The adapter as it is now, copied to the host: the kohya naming where it can hold this kind, the native one otherwise."""
+        scheme = self.family.schemes["kohya"]
+        if not scheme.can_write(self.kind):
+            scheme = self.family.schemes["native"]
+        state = {key: tensor.detach().to("cpu", copy=True) for key, tensor in scheme.export(self.adapted).items()}
+        return AdapterWeights(state, {"family": self.family.id, "kind": self.kind, "rank": str(self.rank), "alpha": str(self.alpha), "step": str(step),
+                                      "scheme": scheme.name, "base": os.path.basename(self.part.source.path)})
+
+    def stage_after(self, step: int) -> tuple[Any, AdapterWeights]:
+        """The denoiser part this model started from with what was trained added as one more change, and the trained adapter alone."""
+        weights = self.adapter_weights(step)
+        merge = AdapterMerge(f"trained@step{step:06d}", 1.0, weights.header["scheme"], weights)
+        return replace(self.part, merges=(*self.part.merges, merge)), weights
 
     def footprint_bytes(self) -> int:
         return module_bytes(self.denoiser.module())

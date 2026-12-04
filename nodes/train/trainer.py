@@ -24,6 +24,7 @@ from engine.step.probe import TimeProbe
 from engine.step.schedule import LRSchedule
 from engine.step.regional import RegionalUpdate
 from engine.step.trainer import Trainer
+from families.api.parts import AdapterWeights, DenoiserPart
 from graph import AddonSlot, Completion, EventIn, EventOut, Group, Inputs, Node, Port
 from graph.modules import ActionModule, DisplayModule, Series
 from graph.events import CheckpointDue, RunStarted, SaveRequested, StepFinished
@@ -97,7 +98,13 @@ class DiffusionTrainerNode(Node):
         "timing": Port("timing", bool, required=False, default=False, group="diagnostics",
                        doc="Measure each phase of the step (synchronizes the device, so it slows training slightly)."),
     }
-    OUTPUTS = {"model": Port("model", TrainableDenoiser, doc="The model after training (or after stopping).")}
+    OUTPUTS = {
+        "model": Port("model", TrainableDenoiser, doc="The model that was trained, as it is after training (or after stopping)."),
+        "denoiser": Port("denoiser", DenoiserPart, doc="The stage after training, as a denoiser part: the part the run started from with the trained adapter added to "
+                                                        "its changes. A Sampler loads it like any part, so the trained adapter can be tried without saving a file."),
+        "adapter": Port("adapter", AdapterWeights, doc="What was trained, alone: a snapshot of the adapter as it was when training ended."),
+        "adapters": Port("adapters", list, doc="Every adapter of the stage after training, in the order they apply: those the part already carried, then the trained one."),
+    }
     # Every key is one of the step's metrics (engine/step/trainer.py); a key a step does not carry is a gap in the chart.
     MODULES = (
         DisplayModule("progress", "progress", "Progress", value_key="step", total_key="total", size=(12, 2), doc="Optimizer step out of the run's total."),
@@ -192,7 +199,8 @@ class DiffusionTrainerNode(Node):
         self.emit("ended", CheckpointDue(final, "stopped" if result.stopped else "finished"))
         if result.stopped:
             self.report_completion(Completion.unfinished_at(start + result.steps_done, result.total))
-        return {"model": model}
+        denoiser, adapter = model.stage_after(final)
+        return {"model": model, "denoiser": denoiser, "adapter": adapter, "adapters": list(denoiser.merges)}
 
     def _anchored(self, model: TrainableDenoiser, inp: Inputs) -> Any:
         part = self.addons.one("anchor")

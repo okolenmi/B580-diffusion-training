@@ -40,13 +40,28 @@ class PartSource:
     prefix: str
 
 
+@dataclass(frozen=True, eq=False)
+class AdapterWeights:
+    """A trained adapter as a stage of its own: the factors in a scheme's naming, on the host, and the header a saved file would carry. It never
+    changes; a later stage is another instance. Two are equal only when they are the same one."""
+
+    state: Mapping[str, Any]
+    header: Mapping[str, str]
+
+    @property
+    def step(self) -> int:
+        return int(self.header.get("step", 0))
+
+
 @dataclass(frozen=True)
 class AdapterMerge:
-    """A saved adapter to bake into the weights when the part is loaded."""
+    """A saved adapter to bake into the weights when the part is loaded: a file under the loras folder, or ``weights`` of this run (then ``file``
+    only names them)."""
 
     file: str
     strength: float = 1.0
     format: str = "kohya"
+    weights: AdapterWeights | None = None
 
 
 @dataclass(frozen=True)

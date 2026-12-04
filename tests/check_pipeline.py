@@ -21,10 +21,12 @@ from data.store import DatasetStore
 from engine.devices import Accelerator
 from engine.runtime.factory import make_runtime
 from console import NodeTrace
-from graph import ActionDispatcher, GraphDoc, GraphRunner, NodeRegistry
+from dataclasses import replace
+
+from graph import ActionDispatcher, Edge, GraphDoc, GraphRunner, NodeRegistry, NodeSpec
 from graph.node import Environment
 from .check_data import make_images
-from .pipeline_nodes import TinyFamily
+from .pipeline_nodes import StageSink, TinyFamily
 import torch
 
 from .support import check, run
@@ -179,5 +181,38 @@ def full_run():
         check(not other.ok and "different run" in str(other.error), f"a state of another run (different learning rate) is refused ({other.error})")
 
 
+def trainer_stages() -> None:
+    """What the trainer hands out after training: the stage as a denoiser part, the adapter alone, and every adapter of the stage."""
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        folder = tmp / "images"
+        folder.mkdir()
+        make_images(folder)
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(folder)
+        library.close()
+        doc = graph(tmp, steps=4)
+        trainer = next(n.uid for n in doc.nodes if n.class_name == "DiffusionTrainerNode")
+        edges = tuple(Edge(trainer, port, "n_zzzzzz", port) for port in ("denoiser", "adapter", "adapters"))
+        _, outcome, _ = execute(store, replace(doc, nodes=(*doc.nodes, NodeSpec("n_zzzzzz", "StageSink", {}, title="sink")), edges=(*doc.edges, *edges)))
+        seen = StageSink.SEEN
+        adapter, stage = seen["adapter"], seen["denoiser"]
+        check(outcome.ok and adapter.step == 4 and adapter.header["kind"] == "lora" and adapter.header["rank"] == "4", f"the trainer hands out the adapter it trained ({outcome.error})")
+        check(len(stage.merges) == 1 and stage.merges[0].weights is adapter and seen["adapters"] == list(stage.merges),
+              "the stage after training is the part it started from with the trained adapter as one more change")
+        saved, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
+        check(saved.keys() == adapter.state.keys() and all(torch.equal(saved[key], adapter.state[key]) for key in saved), "the adapter handed out is what the saver wrote at the same step")
+
+        from unittest import mock
+
+        from nodes.model.merges import apply_merges
+        family = mock.Mock(schemes={"kohya": mock.Mock(key=lambda path: path)})
+        family.merge_adapter.return_value = mock.Mock(merged=3)
+        models = mock.Mock()
+        apply_merges(family, mock.Mock(), stage.merges, models)
+        check(family.merge_adapter.call_args.args[2] is adapter.state and not models.called, "a stage's own adapter is merged from memory, no file is looked for")
+
+
 if __name__ == "__main__":
-    run(full_run)
+    run(full_run, trainer_stages)

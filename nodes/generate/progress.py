@@ -8,9 +8,11 @@ from typing import Any
 
 import torch
 
-from engine.generate.progress import ProgressBoard, ProgressSampler, Subject
-from engine.generate.recipe import ImageStore, Recipe
-from engine.generate.scheme import scheme_for
+from engine.generate.denoising import Denoising
+from engine.generate.grid import ImageGrid, SheetPainter
+from engine.generate.progress import ProgressSampler, Subject
+from engine.generate.recipe import Recipe
+from engine.generate.round_files import RoundFiles
 from engine.handles import PromptEncoding, TrainableDenoiser
 from engine.runtime.memory import is_out_of_memory
 from families.api.parts import VAEPart
@@ -53,32 +55,39 @@ class TrainingSamplesNode(EngineNode):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         model: TrainableDenoiser = inp.model
+        denoising = Denoising(model.family, model.device, self.context.should_cancel)
+        subjects = Subject.lineup(self._encodings(inp, model), self._template(inp, model, denoising), inp.seeds)
+        vae_part: VAEPart = inp.vae
+        vae_family = self.family(vae_part.family_id)
+        dtype = self.machine.dtype(vae_part.dtype, "precision.vae", torch.float32)
+        residency = getattr(self.context.runtime, "residency", None)
+        artifacts = self.context.env.service("artifacts") if self.context.env.has("artifacts") else None
+        self.model, self.every, self.baseline = model, inp.every, inp.baseline
+        self.sampler = ProgressSampler(denoising, subjects, lambda: vae_family.load_vae(vae_part, device=model.device, dtype=dtype), residency)
+        self.grid, self.painter = ImageGrid([s.label for s in subjects]), SheetPainter()
+        self.files = RoundFiles(Path(inp.directory) / inp.name, artifacts, self.uid)
+        self.failed = False
+        return {"drawn": 0}
+
+    def _encodings(self, inp: Inputs, model: TrainableDenoiser) -> list[PromptEncoding]:
         encodings = list(inp.encodings)
         if not encodings:
             raise self.error("wire at least one Encode Prompt")
         if any(e.family.id != model.family.id for e in encodings):
             raise self.error("a prompt was encoded for a different model family than the one that trains")
+        return encodings
+
+    def _template(self, inp: Inputs, model: TrainableDenoiser, denoising: Denoising) -> Recipe:
         multiple = model.family.latent_spec.pixel_multiple
         if inp.width % multiple or inp.height % multiple:
             raise self.error(f"the size {inp.width}x{inp.height} must be a multiple of {multiple} for this model")
         template = Recipe(prompt="", seed=inp.seed, steps=inp.steps, cfg=inp.cfg, sampler=inp.sampler, scheduler=inp.scheduler,
                           width=inp.width, height=inp.height, eps_scale=inp.eps_scale)
         try:
-            scheme_for(model.family).check(template)
+            denoising.check(template)
         except ValueError as error:
             raise self.error(str(error)) from error
-        subjects = Subject.lineup(encodings, template, inp.seeds)
-        vae_part: VAEPart = inp.vae
-        vae_family = self.family(vae_part.family_id)
-        dtype = self.machine.dtype(vae_part.dtype, "precision.vae", torch.float32)
-        self.model, self.every, self.baseline = model, inp.every, inp.baseline
-        self.folder = Path(inp.directory) / inp.name
-        self.store: ImageStore | None = None
-        self.board = ProgressBoard([s.label for s in subjects])
-        self.sampler = ProgressSampler(model.family, subjects, lambda: vae_family.load_vae(vae_part, device=model.device, dtype=dtype), model.device,
-                                       getattr(self.context.runtime, "residency", None), self.context.should_cancel)
-        self.failed = False
-        return {"drawn": 0}
+        return template
 
     def on_start(self, event: RunStarted, _ctx) -> None:
         if self.baseline:
@@ -89,7 +98,7 @@ class TrainingSamplesNode(EngineNode):
             self._round(event.step, f"step {event.step}")
 
     def _round(self, step: int, when: str) -> None:
-        if self.failed or step in self.board.steps:
+        if self.failed or step in self.grid.steps:
             return
         try:
             with self.context.task("Drawing training samples"):
@@ -102,14 +111,7 @@ class TrainingSamplesNode(EngineNode):
             return
         if images is None:
             return  # stopped meanwhile: the trainer ends at its next check
-        if self.store is None:
-            self.store = ImageStore(self.folder)
-        for index, image in enumerate(images):
-            self.store.save(image, f"step{step:06d}_{index:02d}_seed{image.recipe.seed}")
-        has_page = self.context.env.has("artifacts")
-        paths = [self.context.env.service("artifacts").put_thumb(self.uid, f"step{step:06d}_{index:02d}", image.pixels) if has_page else None
-                 for index, image in enumerate(images)]
-        self.board.add(step, [image.pixels for image in images], paths)
-        self.board.sheet().save(self.folder / "sheet.png")
-        self.context.report(f"node:{self.uid}", {"step": step, "grid": self.board.payload(),
-                                                 "status": f"Drew {len(images)} at {when} ({len(self.board.steps)} rounds) in {self.folder}"})
+        self.grid.add(step, [image.pixels for image in images], self.files.write(step, images))
+        self.files.write_sheet(self.painter.paint(self.grid))
+        self.context.report(f"node:{self.uid}", {"step": step, "grid": self.grid.payload(),
+                                                 "status": f"Drew {len(images)} at {when} ({len(self.grid.steps)} rounds) in {self.files.folder}"})

@@ -42,14 +42,18 @@ image in place of it.
 
 ## Pictures while training
 
-Training Samples (`nodes/generate/progress.py`, `engine/generate/progress.py`) draws the same prompts and seeds with the model that trains, to see the progress side by side.
+Training Samples draws the same prompts and seeds with the model that trains, to see the progress side by side.
 It hears the trainer's events by scope, like Save Adapter, so it needs no event wires: `RunStarted` (once, after the preparation and before the first step: the start column,
 `baseline`) and `StepFinished` (every `every` steps and the last one). Wired in: the trainer's model (the same wire Save Adapter takes), the VAE, and one Encode Prompt per prompt;
 each prompt is drawn with `seeds` seeds, at the size and with the sampler it is given (the starters use the training resolution).
 
 - The adapter is at full strength everywhere (the timestep gate is overridden), as a saved file applies it. The denoiser is switched to `eval` and back, under `no_grad`.
-- It runs between two steps with the model where the trainer keeps it. The VAE is loaded only to decode; a picture that does not fit is decoded after making room (the residency lends the
-  model to the host for the decode and brings it back), then in tiles (`engine/generate/decoding.py`, shared with Decode Image). The residency's `after_side_passes` follows, so the next step is planned as before.
+- It runs between two steps and visits the card in two stages (`ResidencyManager.aside`, `internals/memory.md`): while the model draws, the optimizer's state is on the host; before the VAE is
+  loaded the model leaves as well, so the card holds least when the VAE is there, and everything is back before the next step (the round pays the model's trip both ways). The decode is whole, or in tiles
+  when even that does not fit (`LatentDecoder`, shared with Decode Image). The residency's `after_side_passes` follows, so the next step is planned as before.
+- The parts: `Denoising` (`engine/generate/denoising.py`, the loop to a latent, shared with Sampler), `ProgressSampler` (`engine/generate/progress.py`, one round: the visit and the decode),
+  `ImageGrid` and `SheetPainter` (`engine/generate/grid.py`, the pictures side by side and how the sheet is painted), `RoundFiles` (`engine/generate/round_files.py`, where a round is written).
+  The node (`nodes/generate/progress.py`) checks its inputs, builds these and answers the trainer's events.
 - A round that fails (out of memory, anything else) stops the samples for the run with one warning; training goes on. A stop request abandons the round.
 - Files: `<directory>/<name>/step000250_00_seed0.png` (the recipe and the step inside) and `sheet.png`, the whole grid in one picture (steps across, prompts and seeds down), rewritten after every round.
 - The page: a `compare` display (`DisplayModule(kind="compare", value_key="grid")`), reported whole with every round as `{columns: [steps], rows: [{label, cells: [path]}]}`; cells are small JPEGs in

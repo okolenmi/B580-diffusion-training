@@ -2,14 +2,17 @@
 
     python -m tests.check_samples
 
-The parts (the grid and its sheet, the decoder that falls back to tiles) and then a tiny training graph on the CPU with the node in it:
-what it writes, what the page is told, that training is not changed by being looked at, and that a failed round never ends the run.
+By part: the grid and its sheet, the decoder that falls back to tiles, the order in which the card is cleared for a round. Then a tiny training
+graph on the CPU with the node in it: what it writes, what the page is told, that training is not changed by being looked at, that a failed
+round never ends the run, and that a stop ends it cleanly.
 """
 
 from __future__ import annotations
 
 import shutil
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -19,8 +22,9 @@ from PIL import Image as PILImage
 from data.store import DatasetStore
 from engine.generate.artifacts import ArtifactFolder
 from engine.generate.decoding import LatentDecoder
-from engine.generate.progress import ProgressBoard, ProgressSampler
-from engine.generate.recipe import ImageStore
+from engine.generate.grid import ImageGrid, SheetPainter
+from engine.generate.progress import ProgressSampler, Subject
+from engine.generate.recipe import ImageStore, Recipe
 from .check_data import make_images
 from .check_pipeline import execute as pipeline_execute, graph
 from .pipeline_nodes import TinyFamily
@@ -29,21 +33,28 @@ from .support import check, raises, run
 PROMPTS = "a red fox|a blue cat"
 
 
-def grid() -> None:
-    def pixels(value: int) -> torch.Tensor:
-        return torch.full((3, 16, 24), value, dtype=torch.uint8)
+def filled(value: int) -> torch.Tensor:
+    return torch.full((3, 16, 24), value, dtype=torch.uint8)
 
-    board = ProgressBoard(["a red fox · seed 0", "a blue cat · seed 0"])
-    board.add(0, [pixels(10), pixels(20)], ["n/s0_0.jpg", "n/s0_1.jpg"])
-    board.add(5, [pixels(30), pixels(40)], ["n/s5_0.jpg", "n/s5_1.jpg"])
-    board.add(5, [pixels(31), pixels(41)], ["n/s5_0b.jpg", "n/s5_1b.jpg"])
+
+def grid_columns() -> None:
+    board = ImageGrid(["a red fox · seed 0", "a blue cat · seed 0"])
+    board.add(0, [filled(10), filled(20)], ["n/s0_0.jpg", "n/s0_1.jpg"])
+    board.add(5, [filled(30), filled(40)], ["n/s5_0.jpg", "n/s5_1.jpg"])
+    board.add(5, [filled(31), filled(41)], ["n/s5_0b.jpg", "n/s5_1b.jpg"])
     payload = board.payload()
     check(payload["columns"] == [0, 5] and [r["label"] for r in payload["rows"]] == ["a red fox · seed 0", "a blue cat · seed 0"],
           f"a column for every step and a row for every subject ({payload['columns']})")
     check([r["cells"] for r in payload["rows"]] == [["n/s0_0.jpg", "n/s5_0b.jpg"], ["n/s0_1.jpg", "n/s5_1b.jpg"]],
           "a step drawn again replaces its column instead of adding one")
-    sheet = board.sheet()
-    gap, head, wide = board.GAP, board.HEAD, board.LABEL_WIDTH
+
+
+def sheet_layout() -> None:
+    board = ImageGrid(["a red fox · seed 0", "a blue cat · seed 0"])
+    board.add(0, [filled(10), filled(20)], [None, None])
+    board.add(5, [filled(30), filled(41)], [None, None])
+    sheet = SheetPainter().paint(board)
+    gap, head, wide = SheetPainter.GAP, SheetPainter.HEAD, SheetPainter.LABEL_WIDTH
     check(sheet.size == (wide + 2 * (24 + gap) + gap, head + 2 * (16 + gap) + gap), f"the sheet holds every picture ({sheet.size})")
     check(sheet.getpixel((wide + gap + 1, head + gap + 1)) == (10, 10, 10) and sheet.getpixel((wide + 2 * gap + 24 + 1, head + 2 * gap + 16 + 1)) == (41, 41, 41),
           "each picture sits where its step and subject say")
@@ -79,11 +90,66 @@ def decoder() -> None:
     raises(ValueError, lambda: LatentDecoder(mock.Mock(side_effect=ValueError("bad latents")))(big), "an error that is not about memory is not hidden by tiles", "bad latents")
 
 
-def execute(store: DatasetStore, art: ArtifactFolder, doc, stop_after: int | None = None):
-    return pipeline_execute(store, doc, stop_after=stop_after, services={"artifacts": art})
+class RecordingResidency:
+    """Stands in for the residency: says when the card is cleared for a visit and when it is given back."""
+
+    def __init__(self, log: list[str]):
+        self.log = log
+
+    @contextmanager
+    def aside(self, why: str, *, lend: bool) -> Iterator[list[str]]:
+        self.log.append(f"aside {why} lend={lend}")
+        try:
+            yield []
+        finally:
+            self.log.append(f"back {why}")
+
+    def after_side_passes(self, why: str) -> None:
+        self.log.append("settled")
 
 
-def training_run() -> None:
+def visit_order() -> None:
+    """The model leaves the card before the VAE is loaded and returns after it is released, whatever happens in between."""
+    log: list[str] = []
+
+    class Vae:
+        def decode(self, latents: torch.Tensor) -> torch.Tensor:
+            log.append("decode")
+            return torch.zeros(1, 3, 16, 16, dtype=torch.uint8)
+
+        def release(self) -> None:
+            log.append("release")
+
+    def load_vae() -> Vae:
+        log.append("load vae")
+        return Vae()
+
+    def latents(denoiser, encoding, recipes) -> torch.Tensor:
+        log.append("denoise")
+        return torch.zeros(1, 4, 2, 2)
+
+    denoising = mock.Mock(device="cpu", latents=mock.Mock(side_effect=latents))
+    subjects = [Subject(mock.Mock(), Recipe(prompt="a red fox", seed=1))]
+    model = mock.MagicMock()
+    sampler = ProgressSampler(denoising, subjects, load_vae, RecordingResidency(log))
+    images = sampler.draw(model, 3)
+    check(images is not None and images[0].meta["step"] == 3 and images[0].pixels.shape == (3, 16, 16), "a round gives one picture for every subject")
+    check(log == ["aside drawing training samples lend=False", "denoise", "aside decoding training samples lend=True", "load vae", "decode", "release",
+                  "back decoding training samples", "back drawing training samples", "settled"],
+          f"the VAE is loaded only once the model has left the card, and everything is back after it is gone ({log})")
+
+    log.clear()
+    denoising.latents.side_effect = InterruptedError()
+    check(sampler.draw(model, 4) is None and log[-2:] == ["back drawing training samples", "settled"], f"a stop gives no round and still gives the card back ({log})")
+    log.clear()
+    denoising.latents.side_effect = latents
+    vae_failure = mock.Mock(side_effect=RuntimeError("no vae"))
+    raises(RuntimeError, lambda: ProgressSampler(denoising, subjects, vae_failure, RecordingResidency(log)).draw(model, 5), "a failing decode is passed on", "no vae")
+    check(log[-3:] == ["back decoding training samples", "back drawing training samples", "settled"], f"and the card is given back all the same ({log})")
+
+
+@contextmanager
+def workspace() -> Iterator[tuple[Path, DatasetStore, ArtifactFolder]]:
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
         folder = tmp / "images"
@@ -93,9 +159,20 @@ def training_run() -> None:
         library = store.library("toy", create=True)
         library.ingest(folder)
         library.close()
-        art = ArtifactFolder(tmp / "art")
-        samples = dict(samples_every=2, samples_prompts=PROMPTS, samples_seeds=2, samples_steps=2)
-        doc = graph(tmp, 4, **samples)
+        yield tmp, store, ArtifactFolder(tmp / "art")
+
+
+def sampled(tmp: Path):
+    return graph(tmp, 4, samples_every=2, samples_prompts=PROMPTS, samples_seeds=2, samples_steps=2)
+
+
+def execute(store: DatasetStore, art: ArtifactFolder, doc, stop_after: int | None = None):
+    return pipeline_execute(store, doc, stop_after=stop_after, services={"artifacts": art})
+
+
+def files_and_frames() -> None:
+    with workspace() as (tmp, store, art):
+        doc = sampled(tmp)
         check(sum(n.class_name == "EncodePromptNode" for n in doc.nodes) == 2, "the starter makes one Encode Prompt for each sample prompt")
         validation, outcome, trace = execute(store, art, doc)
         check(validation.ok and outcome.ok and not outcome.stopped, f"the graph with Training Samples validates and runs ({[i.message for i in validation.errors][:2]}, {outcome.error})")
@@ -106,7 +183,7 @@ def training_run() -> None:
         meta = ImageStore.read_meta(folder / pngs[0])
         check(meta["step"] == 0 and meta["recipe"]["prompt"] == "a red fox" and meta["recipe"]["seed"] == 0, "a picture carries the step and the recipe that made it")
         sheet = PILImage.open(folder / "sheet.png")
-        check(sheet.size[0] > ProgressBoard.LABEL_WIDTH + 3 * 64, f"the sheet holds the three columns ({sheet.size})")
+        check(sheet.size[0] > SheetPainter.LABEL_WIDTH + 3 * 64, f"the sheet holds the three columns ({sheet.size})")
         frames = [f for s, f in trace.frames if s.startswith("node:") and "grid" in f]
         last = frames[-1]["grid"]
         check([f["step"] for f in frames] == [0, 2, 4] and last["columns"] == [0, 2, 4] and len(last["rows"]) == 4 and all(len(r["cells"]) == 3 for r in last["rows"]),
@@ -114,26 +191,32 @@ def training_run() -> None:
         check(all((tmp / "art" / path).is_file() for r in last["rows"] for path in r["cells"]), "every cell of the grid is a picture the page can fetch")
         check(frames[0]["grid"]["columns"] == [0] and frames[1]["grid"]["columns"] == [0, 2], "an earlier frame holds only the rounds drawn by then")
 
-        shutil.rmtree(tmp / "out", ignore_errors=True)
+
+def training_unchanged() -> None:
+    with workspace() as (tmp, store, art):
         plain = execute(store, art, graph(tmp, 4))[1]
         unwatched, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
         shutil.rmtree(tmp / "out", ignore_errors=True)
-        execute(store, art, doc)
+        execute(store, art, sampled(tmp))
         watched, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
         check(plain.ok and unwatched.keys() == watched.keys() and all(torch.equal(unwatched[k], watched[k]) for k in unwatched),
               "drawing samples leaves training exactly as it was: the same adapter comes out")
 
-        shutil.rmtree(tmp / "out", ignore_errors=True)
+
+def failed_round() -> None:
+    with workspace() as (tmp, store, art):
         with mock.patch.object(ProgressSampler, "draw", side_effect=RuntimeError("XPU out of memory")) as draw:
-            _, failed, trace = execute(store, art, doc)
+            _, failed, trace = execute(store, art, sampled(tmp))
         said = [f["message"] for s, f in trace.frames if s == "warning" and "Training Samples" in f.get("message", "")]
         check(failed.ok and draw.call_count == 1 and len(said) == 1 and "Draw smaller" in said[0] and trace.steps() == 4,
               f"a round the card cannot draw ends the samples, not the run, and says why ({failed.error}, {draw.call_count} tries, {said})")
 
-        shutil.rmtree(tmp / "out", ignore_errors=True)
-        _, stopped, _ = execute(store, art, doc, stop_after=1)
+
+def stop_request() -> None:
+    with workspace() as (tmp, store, art):
+        _, stopped, _ = execute(store, art, sampled(tmp), stop_after=1)
         check(stopped.ok and stopped.stopped, f"a stop request during a run with samples ends it cleanly ({stopped.error})")
 
 
 if __name__ == "__main__":
-    run(grid, decoder, training_run)
+    run(grid_columns, sheet_layout, decoder, visit_order, files_and_frames, training_unchanged, failed_round, stop_request)

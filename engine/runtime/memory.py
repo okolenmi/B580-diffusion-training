@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import gc
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -239,6 +239,23 @@ class ResidencyManager:
                 f"allocator cap {self.cap.cap_mb or 0:.0f} MB; {self.breakdown()}). Raise memory.vram_max_mb, lower memory.margin_mb, "
                 "or train a smaller model state (rank, batch size, int8 base weights).")
         return moved
+
+    @contextmanager
+    def aside(self, why: str, *, lend: bool) -> Iterator[list[str]]:
+        """Work between steps that should find the card as empty as it can be, whatever it is known to need: everything unpinned leaves the device,
+        and with ``lend`` the lendable pinned residents too (never after a graph is captured). All of it returns when the work is done."""
+        self.give_back(why)
+        order = sorted(self._claims.items(), key=lambda kv: kv[1].rank)
+        leaving = [(name, claim) for name, claim in order if not claim.pinned]
+        if lend and not self.addresses_fixed:
+            leaving += [(name, claim) for name, claim in reversed(order) if claim.pinned and claim.lendable]  # the largest first, as make_room lends
+        moved = [name for name, claim in leaving if self._evict(name, claim)]
+        if moved:
+            self._note("evict", why=why, moved=moved, lent=[name for name in moved if self._claims[name].pinned])
+        try:
+            yield moved
+        finally:
+            self.restore(moved)
 
     def note_failure(self, why: str, err: BaseException) -> None:
         """Record where the memory was when something that passed the ledger still ran out in the allocator."""

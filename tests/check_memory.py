@@ -191,6 +191,41 @@ def borrowing_the_model():
     check(model.on_device, "the model is not borrowed when the room exists without it")
 
 
+def stepping_aside():
+    """Work between steps that wants the card as empty as possible: what may leave does, before the work, and all of it returns after."""
+    def setup():
+        device = FakeDevice(ours=6500)
+        model, grads, state = Blob(device, 5000), Blob(device, 1000), Blob(device, 500)
+        m = manager(device, limit_mb=12000, margin_mb=0)
+        m.claim("model", model, rank=10, pinned=True, lendable=True, purpose="test")
+        m.claim("gradients", grads, pinned=True, purpose="test")
+        m.claim("optimizer", state, rank=1, purpose="test")
+        m.start()
+        return device, m, model, grads, state
+
+    device, m, model, grads, state = setup()
+    with m.aside("sampling", lend=False) as moved:
+        check(moved == ["optimizer"] and model.on_device and not state.on_device and device.ours == 6000,
+              f"without lending only what is unpinned leaves, though the work would fit anyway ({moved}, {device.ours} MB left)")
+    check(state.on_device and device.ours == 6500, "and it returns afterwards")
+    device, m, model, grads, state = setup()
+    with m.aside("decoding", lend=True) as moved:
+        check(moved == ["optimizer", "model"] and not model.on_device and grads.on_device and device.ours == 1000,
+              f"with lending the model leaves too, and a pinned resident that is not lendable stays ({moved}, {device.ours} MB left)")
+    check(model.on_device and state.on_device and device.ours == 6500, "everything is back after the work")
+    device, m, model, grads, state = setup()
+    try:
+        with m.aside("decoding", lend=True):
+            raise RuntimeError("the work failed")
+    except RuntimeError:
+        pass
+    check(model.on_device and state.on_device, "what left comes back when the work fails")
+    device, m, model, grads, state = setup()
+    m.fix_addresses()
+    with m.aside("decoding", lend=True) as moved:
+        check(moved == ["optimizer"] and model.on_device, f"after a graph is captured the weights stay where it recorded them ({moved})")
+
+
 def room_by_physical_limit():
     """With plenty of card left, making room must not refuse because the safety margin is crossed."""
     device = FakeDevice(total=11930, foreign=4300, ours=5600)
@@ -908,4 +943,4 @@ def tuned_checkpointing():
 
 
 if __name__ == "__main__":
-    run(limits, pressure, making_room, borrowing_the_model, room_by_physical_limit, one_margin, footprints, cached_blocks_are_not_pressure, claims_and_ledger, planning, persistent_first, allocator_budget, allocator_cap, graph_room, out_of_memory_retry, breakdown, attribution, checkpoint_density, on_demand_encoders, sampling, xpu_environment, training, tuned_checkpointing, planning_with_fixed_cost, cache_thrash, measured_placement, measured_checkpointing_in_trainer, deterministic_mode, denoiser_shelf)
+    run(limits, pressure, making_room, borrowing_the_model, stepping_aside, room_by_physical_limit, one_margin, footprints, cached_blocks_are_not_pressure, claims_and_ledger, planning, persistent_first, allocator_budget, allocator_cap, graph_room, out_of_memory_retry, breakdown, attribution, checkpoint_density, on_demand_encoders, sampling, xpu_environment, training, tuned_checkpointing, planning_with_fixed_cost, cache_thrash, measured_placement, measured_checkpointing_in_trainer, deterministic_mode, denoiser_shelf)

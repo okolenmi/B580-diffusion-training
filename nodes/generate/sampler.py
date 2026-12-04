@@ -8,10 +8,10 @@ from typing import Any
 import torch
 
 from engine.devices import resolve_dtype
+from engine.generate.denoising import Denoising
 from engine.generate.preview import LivePreview
 from engine.generate.recipe import Recipe
 from engine.generate.sampling import SAMPLERS, SigmaSchedule
-from engine.generate.scheme import scheme_for
 from engine.handles import Latents, PromptEncoding
 from families.api.parts import DenoiserPart
 from graph import AddonSlot, DisplayModule, Group, Inputs, Port
@@ -61,9 +61,9 @@ class SamplerNode(EngineNode):
                                sampler=inp.sampler, scheduler=inp.scheduler, width=inp.width, height=inp.height, eps_scale=inp.eps_scale)
                         for i in range(inp.batch))
         first = recipes[0]
-        scheme = scheme_for(family)
+        denoising = Denoising(family, self.device, self.context.should_cancel)
         try:
-            scheme.check(first)
+            denoising.check(first)
         except ValueError as error:
             raise self.error(str(error)) from error
         device = self.device
@@ -84,7 +84,7 @@ class SamplerNode(EngineNode):
             preview.begin(family)
         denoiser = shelf.acquire(key, load, prepare)
         try:
-            latents = self._sample(denoiser, encoding, recipes, first, device, scheme, family.latent_spec, preview)
+            latents = self._sample(denoiser, encoding, recipes, denoising, preview)
         finally:
             shelf.done(key, denoiser)
             del denoiser
@@ -94,25 +94,10 @@ class SamplerNode(EngineNode):
         return {"latents": Latents(latents, recipes, {"model": part.source.path.rsplit("/", 1)[-1], "adapters": adapters,
                                                       "recipes": [asdict(r) for r in recipes]})}
 
-    def _sample(self, denoiser: Any, encoding: PromptEncoding, recipes: tuple[Recipe, ...], first: Recipe, device: str,
-                scheme: Any, spec: Any, preview: LivePreview | None = None) -> torch.Tensor:
-        size, batch = (first.height, first.width), len(recipes)
-        positive = encoding.condition(size, batch).to(device)
-        negative = encoding.condition(size, batch, negative=True).to(device)
-        total, done = first.steps, 0
-
-        def network(x_in: torch.Tensor, t: torch.Tensor, is_positive: bool) -> torch.Tensor:
-            nonlocal done
-            if self.context.should_cancel():
-                raise InterruptedError("stopped")
-            if is_positive:
-                self.context.report(f"node:{self.uid}", {"step": done, "total": total})
-                done += 1
-            return denoiser.predict(x_in.to(device), t.to(device), positive if is_positive else negative).float()
-
-        cfg = 1.0 if first.prompt == first.negative else first.cfg  # equal prompts predict equal noise: the second pass would change nothing
-        with torch.no_grad(), self.context.task("Sampling", total=total):
-            peek = (lambda index, estimate: preview(index + 1, total, estimate)) if preview is not None and preview.active else None
-            latents = scheme.sample(recipes, lambda r: spec.noise_shape(r.height, r.width), network, cfg, device, peek)
+    def _sample(self, denoiser: Any, encoding: PromptEncoding, recipes: tuple[Recipe, ...], denoising: Denoising, preview: LivePreview | None = None) -> torch.Tensor:
+        total = recipes[0].steps
+        peek = (lambda index, estimate: preview(index + 1, total, estimate)) if preview is not None and preview.active else None
+        with self.context.task("Sampling", total=total):
+            latents = denoising.latents(denoiser, encoding, recipes, lambda done, of: self.context.report(f"node:{self.uid}", {"step": done, "total": of}), peek)
         self.context.report(f"node:{self.uid}", {"step": total, "total": total})
         return latents

@@ -23,7 +23,7 @@ Hardware results are not guessed here: `TESTING.md` (root) lists what still has 
 | Apps (`/apps`, `contracts/apps.md`): a versioned page of cards over a graph the app owns, with a card editor, action, status, history and queue cards (`internals/apps-page.md`) | built, CPU-tested (`test_apps.py`), browser-checked on tiny CPU stand-ins (`check_apps`, `check_board`, `check_runs`, `check_generation`); a real SDXL training through the page is `TESTING.md` Critical C.2 |
 | Training Samples (`internals/generation.md`, "Pictures while training"): the same prompts and seeds drawn with the live adapter at the start and every N steps, as PNGs, a `sheet.png` and a `compare` grid on the node and in the monitor; starter options `samples_*` | built, CPU-tested (`check_samples`, `check_memory`, frontend `board_compare`); not run on the card (`TESTING.md` 109) |
 | Command line: `python -m run sdxl-lora` and `anima-lora` | built |
-| Starter recipe `best-so-far` (SDXL): the tested regions, ladder, warmup, aligned start and LoRA+ 4 as nodes and addons, from the form's Recipe field | built, CPU-tested (`check_accept`, `test_node_catalog`); a training through the page with it is not run |
+| Starter `sdxl-lora-best` (SDXL, "best so far"): the plain starter with the tested regions, ladder, warmup, aligned start and LoRA+ 4 as the defaults of its own form (`BestSoFarOptions`) | built, CPU-tested (`check_accept`, `test_node_catalog`); a training through the page with it is not run |
 
 ## Declared but not working
 

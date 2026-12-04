@@ -12,6 +12,9 @@
    say, and port that knowledge; do not rediscover it by testing again.
 5. **Docs stay true.** `docs/status.md` is the one place that says what is built; read it first and change it in the same commit that builds,
    removes or verifies something. Finished plans go to `archive/`; do not leave "proposal" pages beside working code.
+6. **A change must improve the result.** Every change has to be a real step up in quality: better training or generation results, less memory, or a cleaner structure. What is not, is
+   claimed trash and removed. Do not bolt a feature onto a badly designed option, field or class so that it "works"; first fix the design (a separate template, a separate class) and then add the
+   feature to it. "It passes its tests" is not the proof: say what was compared with what (a graph against the command line's graph, a result against the previous one) and what was not checked.
 
 ## Tests: keep it clean
 - Remove what is already useles or have almost no value. Don't be "sentimental" about it.

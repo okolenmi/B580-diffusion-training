@@ -4,10 +4,9 @@ One module per task: ``lora`` (training), ``image`` (generation); ``builder`` is
 """
 
 from .image import AnimaImageOptions, SdxlImageOptions, anima_image, sdxl_image
-from .lora import AnimaLoraOptions, SdxlLoraOptions, Stage, anima_lora, parse_stages, sdxl_lora
-from .recipes import RECIPES, Recipe, recipe_options
+from .lora import AnimaLoraOptions, BestSoFarOptions, SdxlLoraOptions, Stage, anima_lora, parse_stages, sdxl_best, sdxl_lora
 
 __all__ = [
-    "AnimaImageOptions", "AnimaLoraOptions", "RECIPES", "Recipe", "SdxlImageOptions", "SdxlLoraOptions", "Stage",
-    "anima_image", "anima_lora", "parse_stages", "recipe_options", "sdxl_image", "sdxl_lora",
+    "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "SdxlImageOptions", "SdxlLoraOptions", "Stage",
+    "anima_image", "anima_lora", "parse_stages", "sdxl_best", "sdxl_image", "sdxl_lora",
 ]

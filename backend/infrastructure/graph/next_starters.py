@@ -42,13 +42,24 @@ class _Starter:
     build: Callable[..., dict]
 
 
+_SDXL_FIELDS = (("model", "Checkpoint", "string", {"picker": "model_file", "scope": "checkpoints"}, "The SDXL checkpoint to train on."), *_COMMON)
+
 _SDXL = _Starter(
     "sdxl-lora", "SDXL LoRA training",
     "Dataset, latent cache, prompts, buckets, conditioner, adapter, optimizer, trainer and saver, ready to run.",
-    (("model", "Checkpoint", "string", {"picker": "model_file", "scope": "checkpoints"}, "The SDXL checkpoint to train on."), *_COMMON,
-     ("recipe", "Recipe", "string", {"choices": ["", *tree.RECIPES]}, "A tested combination of options, added to the graph as nodes and addons you can edit on the canvas. "
-      + " ".join(f"{recipe.name}: {recipe.doc}" for recipe in tree.RECIPES.values()) + " Empty: none.")),
-    ("model", "dataset", "output"), tree.SdxlLoraOptions, lambda values: tree.sdxl_lora(**values).as_dict())
+    _SDXL_FIELDS, ("model", "dataset", "output"), tree.SdxlLoraOptions, lambda values: tree.sdxl_lora(**values).as_dict())
+
+_SDXL_BEST = _Starter(
+    "sdxl-lora-best", "SDXL LoRA training: best so far",
+    "The same graph with the combination that looked best by eye (docs/experiment-results.md, items 49 to 60) already in the form: every value of it can be changed here or on the canvas.",
+    (*_SDXL_FIELDS,
+     ("regions", "Timesteps per image", "int", {}, "Every image is trained at this many timesteps spread over the range, each region's gradient scaled to one length. 1 is the plain step."),
+     ("regions_from", "Timesteps at the start", "int", {}, "A ladder: this many at the first batch, falling to the count above. 0 is no ladder."),
+     ("regions_span", "Ladder length", "int", {}, "Batches the ladder takes to fall."),
+     ("warmup", "Warmup steps", "int", {}, "Learning rate rising from zero over this many steps. 0 is none."),
+     ("aligned_init", "Aligned start batches", "int", {}, "Before the first step the A factors are set to the main directions of the loss gradient of this many batches. 0 is a plain start."),
+     ("lora_plus", "LoRA+ ratio", "float", {}, "How many times faster the up-projection matrices learn. 1 is the plain rate.")),
+    ("model", "dataset", "output"), tree.BestSoFarOptions, lambda values: tree.sdxl_best(**values).as_dict())
 
 _ANIMA = _Starter(
     "anima-lora", "Anima LoRA training",
@@ -92,7 +103,7 @@ _ANIMA_IMAGE = _Starter(
 
 class NextStarters(GraphStarters):
     def __init__(self) -> None:
-        self._starters = {starter.name: starter for starter in (_SDXL, _ANIMA, _IMAGE, _ANIMA_IMAGE)}
+        self._starters = {starter.name: starter for starter in (_SDXL, _SDXL_BEST, _ANIMA, _IMAGE, _ANIMA_IMAGE)}
 
     def starters(self) -> list[dict]:
         listed = []

@@ -9,7 +9,6 @@ from dataclasses import asdict, dataclass
 from graph import GraphDoc
 
 from .builder import Builder
-from .recipes import recipe_options
 
 
 @dataclass(frozen=True)
@@ -76,7 +75,6 @@ class SdxlLoraOptions:
     trend_boost: float = 0.0
     trend_mode: str = "trend"
     trend_penalty: float = 0.0
-    recipe: str = ""
     samples_every: int = 0  # pictures of the samples_prompts after every this many steps, to compare the progress (0 = off)
     samples_prompts: str = ""  # separated by |
     samples_negative: str = ""
@@ -333,10 +331,28 @@ def sdxl_lora(*, model: str, dataset: str, output: str, settings: dict | None = 
               overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
     """SDXL LoRA training: dataset, latent cache, prompts, buckets, conditioner, adapter, optimizer, trainer, saver.
 
-    ``options`` are the fields of ``SdxlLoraOptions``; a ``recipe`` fills the ones not given. ``source`` replaces Load Model (tests hand in a
-    stand-in); ``overrides`` sets extra parameters by node name."""
-    options = {**recipe_options(options.get("recipe", "")), **options}
+    ``options`` are the fields of ``SdxlLoraOptions``. ``source`` replaces Load Model (tests hand in a stand-in); ``overrides`` sets extra
+    parameters by node name."""
     return _SdxlLora(model, dataset, output, SdxlLoraOptions(**options), source).build(settings, overrides)
+
+
+@dataclass(frozen=True)
+class BestSoFarOptions(SdxlLoraOptions):
+    """The SDXL LoRA starter with the tested combination as its defaults: three timesteps per image falling from nine over 120 batches (equal-length
+    region gradients), a 50-step warmup, a gradient-aligned start from 4 batches, LoRA+ 4. Rate, steps and resolution stay the caller's."""
+
+    regions: int = 3
+    regions_from: int = 9
+    regions_span: int = 120
+    warmup: int = 50
+    aligned_init: int = 4
+    lora_plus: float = 4.0
+
+
+def sdxl_best(*, model: str, dataset: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
+              overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
+    """``sdxl_lora`` with the defaults of ``BestSoFarOptions``: the same graph, every value of the combination an option that can be changed."""
+    return _SdxlLora(model, dataset, output, BestSoFarOptions(**options), source).build(settings, overrides)
 
 
 def anima_lora(*, model: str, dataset: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
@@ -344,6 +360,4 @@ def anima_lora(*, model: str, dataset: str, output: str, settings: dict | None =
     """Anima LoRA training: the SDXL starter's graph with Anima's three model files and its flow-matching noiser.
 
     ``model`` is the DiT file; ``options`` (``text_encoder``, ``vae`` and the rest of ``AnimaLoraOptions``) as for ``sdxl_lora``."""
-    if options.get("recipe"):
-        raise ValueError("the recipes were tested on SDXL; Anima has none yet")
     return _AnimaLora(model, dataset, output, AnimaLoraOptions(**options), source).build(settings, overrides)

@@ -340,7 +340,10 @@ export class NodeView {
     socket.dataset.type = port.type;
     const wired = side === "out" ? this.doc.edgesFrom(this.node.uid, port.name).length : this.doc.edgesInto(this.node.uid, port.name).length;
     socket.classList.toggle("wired", wired > 0);
-    socket.title = `${port.label || port.name}: ${port.type}${wired > 1 ? ` (${wired} wires)` : ""}`;
+    socket.classList.toggle("resource", port.resource === true);
+    socket.classList.toggle("late", port.when === "final");
+    const notes = [port.resource ? "a live object, changed only by the node that made it" : "", port.when === "final" ? "available after the node has run" : "", wired > 1 ? `${wired} wires` : ""];
+    socket.title = `${port.label || port.name}: ${port.type}${notes.some(Boolean) ? ` (${notes.filter(Boolean).join("; ")})` : ""}`;
     return socket;
   }
 

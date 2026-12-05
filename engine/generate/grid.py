@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import textwrap
+from dataclasses import asdict
 from typing import Any
 
 import torch
 
+from .artifacts import Shown
+
 
 class ImageGrid:
-    """A column for every step and a row for every subject. It keeps small copies only, and the paths the page asks the pictures by."""
+    """A column for every step and a row for every subject. It keeps small copies only, and the pictures as the page asks for them."""
 
     THUMB = 256
 
@@ -17,9 +20,9 @@ class ImageGrid:
         self.labels = labels
         self.steps: list[int] = []
         self.thumbs: list[list[Any]] = []  # per column, per row
-        self.paths: list[list[str | None]] = []
+        self.shown: list[list[Shown | None]] = []
 
-    def add(self, step: int, pixels: list[torch.Tensor], paths: list[str | None]) -> None:
+    def add(self, step: int, pixels: list[torch.Tensor], shown: list[Shown | None]) -> None:
         """The column of ``step``; drawn again, it replaces the one it had."""
         from PIL import Image as PILImage
 
@@ -30,16 +33,16 @@ class ImageGrid:
             thumbs.append(thumb)
         if step in self.steps:
             at = self.steps.index(step)
-            self.thumbs[at], self.paths[at] = thumbs, paths
+            self.thumbs[at], self.shown[at] = thumbs, shown
             return
         self.steps.append(step)
         self.thumbs.append(thumbs)
-        self.paths.append(paths)
+        self.shown.append(shown)
 
     def payload(self) -> dict:
-        """The grid as the ``compare`` display reads it: the steps and, for every row, its label and one path per step."""
+        """The grid as the ``compare`` display reads it: the steps and, for every row, its label and one picture (``{path, full}``) per step."""
         return {"columns": list(self.steps),
-                "rows": [{"label": label, "cells": [column[row] for column in self.paths]} for row, label in enumerate(self.labels)]}
+                "rows": [{"label": label, "cells": [asdict(column[row]) if column[row] else None for column in self.shown]} for row, label in enumerate(self.labels)]}
 
 
 class SheetPainter:

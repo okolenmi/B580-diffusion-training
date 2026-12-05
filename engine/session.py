@@ -17,6 +17,8 @@ from .step.resume import ResumeCheckpoint
 
 
 class TrainingSession:
+    RESOURCE = True
+
     def __init__(self, plan: AdapterPlan, trainee: TrainableDenoiser, optimizer: Optimizer, ema: PowerEma | None):
         self.plan, self.trainee, self.optimizer, self.ema = plan, trainee, optimizer, ema
 

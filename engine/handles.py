@@ -60,7 +60,7 @@ class TrainableDenoiser(DeviceResident):
             scheme = self.family.schemes["native"]
         state = {key: tensor.detach().to("cpu", copy=True) for key, tensor in scheme.export(self.adapted).items()}
         return AdapterWeights(state, {"family": self.family.id, "kind": self.kind, "rank": str(self.rank), "alpha": str(self.alpha), "step": str(step),
-                                      "scheme": scheme.name, "base": os.path.basename(self.part.source.path)})
+                                      "scheme": scheme.name, "base": os.path.basename(self.part.source.path), "stages": self.part.history()})
 
     def stage_after(self, step: int) -> tuple[Any, AdapterWeights]:
         """The denoiser part this model started from with what was trained added as one more change, and the trained adapter alone."""

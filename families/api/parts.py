@@ -76,6 +76,14 @@ class ModelPart:
     ROLE: ClassVar[str] = ""
     KIND: ClassVar[PartKind] = PartKind.OTHER
 
+    def history(self) -> str:
+        """What this part is made of, in the order it was made: the file, then every change on it. ``model.safetensors > style.safetensors x0.8``."""
+        steps = [self.source.path.replace("\\", "/").rsplit("/", 1)[-1]]
+        for merge in self.merges:
+            name = merge.file if merge.weights is None else f"{merge.file} (step {merge.weights.header.get('step', '?')})"
+            steps.append(f"{name} x{merge.strength:g}")
+        return " > ".join(steps)
+
     def __post_init__(self) -> None:
         if self.ROLE and self.role != self.ROLE:
             raise ValueError(f"{type(self).__name__} holds role {self.ROLE!r}, got {self.role!r}")

@@ -8,7 +8,8 @@ engine parts from there. Starters: `sdxl-image` and `anima-image`.
 | Node | Does |
 |---|---|
 | Encode Prompt | text to a conditioning handle through the family |
-| Sampler | the denoising loop; holds the denoiser on the card between runs (below) |
+| Sampling Settings | steps, guidance, sampler, size, first seed: one value for every node that draws |
+| Sampler | the denoising loop with those settings (`sampling` wire, `batch`); holds the denoiser on the card between runs (below) |
 | Decode Image | VAE decode, tiled when the picture does not fit |
 | Save Image | PNGs with the recipe stored inside |
 | Preview Image | shows pictures in an `image` view, served from `/api/v1/artifacts` (`contracts/apps.md`) |
@@ -56,8 +57,8 @@ each prompt is drawn with `seeds` seeds, at the size and with the sampler the se
   The node (`nodes/generate/progress.py`) checks its inputs, builds these and answers the trainer's events.
 - A round that fails (out of memory, anything else) stops the samples for the run with one warning; training goes on. A stop request abandons the round.
 - Files: `<directory>/<name>/step000250_00_seed0.png` (the recipe and the step inside) and `sheet.png`, the whole grid in one picture (steps across, prompts and seeds down), rewritten after every round.
-- The page: a `compare` display (`DisplayModule(kind="compare", value_key="grid")`), reported whole with every round as `{columns: [steps], rows: [{label, cells: [path]}]}`; cells are small JPEGs in
-  `artifacts/<node uid>/` (`ArtifactFolder.put_thumb`, named by a digest of the pixels). The node shows it in the editor too.
+- The page: a `compare` display (`DisplayModule(kind="compare", value_key="grid")`), reported whole with every round as `{columns: [steps], rows: [{label, cells: [{path, full}]}]}`; a cell is a JPEG fitted into 512 px for the grid (`path`) and the picture at its own size for the click (`full`), both in
+  `artifacts/<node uid>/` (`ArtifactFolder.put_shown`, named by a digest of the pixels, the same number of each kept). The node shows it in the editor too.
 - The LoRA starters add it with `samples_every` (0 = off), `samples_prompts` (separated by `|`), `samples_negative`, `samples_seeds` and `samples_steps`; the options do not enter the resume identity.
 
 ## Adapter Stack

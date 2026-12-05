@@ -80,7 +80,7 @@ class SaveAdapterNode(Node):
         model = self.model
         model.family.save_adapter(path, self.scheme.export(model.adapted), {
             "family": model.family.id, "kind": model.kind, "rank": model.rank, "alpha": model.alpha, "step": step,
-            "scheme": self.scheme.name, "base": os.path.basename(model.part.source.path)})
+            "scheme": self.scheme.name, "base": os.path.basename(model.part.source.path), "stages": model.part.history()})
         self.written.append(path)
 
     def on_checkpoint(self, event: CheckpointDue, ctx) -> None:

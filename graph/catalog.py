@@ -9,7 +9,7 @@ from collections.abc import Iterable
 
 from .addons import Addon, slots_of
 from .node import Node, is_field
-from .ports import EventIn, EventOut, Port, type_mro_names, type_name
+from .ports import EventIn, EventOut, Port, is_resource, type_mro_names, type_name
 from .registry import NodeRegistry
 from .settings import SettingsRegistry
 
@@ -40,7 +40,7 @@ def port_info(port: Port) -> dict:
         "minimum": port.minimum, "maximum": port.maximum, "step": port.step,
         "choices": list(port.choices) if port.choices else None, "picker": port.picker,
         "visible_when": [port.visible_when[0], _json_value(port.visible_when[1])] if port.visible_when else None,
-        "widget_only": port.widget_only, "multi": port.multi, "when": port.when, "field": is_field(port),
+        "widget_only": port.widget_only, "multi": port.multi, "when": port.when, "resource": is_resource(port.type), "field": is_field(port),
         "ui": _json_value(dict(port.ui)),
     }
 

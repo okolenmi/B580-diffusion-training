@@ -483,7 +483,7 @@ function statusDisplay({ ctx }) {
 /* ---- compare ------------------------------------------------------------- */
 
 /**
- * Pictures to compare: `module.value_key` of the newest frame holds `{columns: [step, ...], rows: [{label, cells: [path | null, ...]}]}`, one column
+ * Pictures to compare: `module.value_key` of the newest frame holds `{columns: [step, ...], rows: [{label, cells: [{path, full} | null, ...]}]}`, one column
  * for every round of training samples and one row for every prompt and seed. The labels stay in view while the grid scrolls; the newest column is
  * marked, and a grid scrolled to its end follows it. Nothing is rebuilt unless a column or a path changed.
  */
@@ -491,16 +491,16 @@ function compareDisplay({ module, state }) {
   const root = div("bd-compare");
   let key = null;
 
-  const cell = (path) => {
-    if (typeof path !== "string") return div("bd-cell is-missing");
+  const cell = (picture) => {
+    if (typeof picture?.path !== "string") return div("bd-cell is-missing");
     const link = document.createElement("a");
     link.className = "bd-cell";
-    link.href = artifactUrl({ path });
+    link.href = artifactUrl({ path: picture.full || picture.path }); // the grid shows the small picture, a click opens the whole one
     link.target = "_blank";
     link.rel = "noopener";
     const img = document.createElement("img");
     img.loading = "lazy";
-    img.src = link.href;
+    img.src = artifactUrl({ path: picture.path });
     img.alt = "";
     link.append(img);
     return link;

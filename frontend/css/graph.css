@@ -114,6 +114,9 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
     background: var(--surface); border: 2px solid var(--text-dim); cursor: crosshair; z-index: 2;
 }
 .g2-socket.wired { background: var(--text-dim); }
+.g2-socket.resource { border-radius: 2px; border-color: var(--accent); }
+.g2-socket.resource.wired { background: var(--accent); }
+.g2-socket.late { border-style: dashed; }
 .g2-socket.event { border-radius: 2px; transform: rotate(45deg); border-color: var(--accent); width: 0.7rem; height: 0.7rem; }
 .g2-socket.event.wired { background: var(--accent); }
 .g2-socket.ok { border-color: var(--green); background: var(--green); transform: scale(1.3); }

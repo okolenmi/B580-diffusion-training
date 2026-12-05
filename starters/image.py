@@ -38,14 +38,14 @@ def _image_graph(b: Builder, o: SdxlImageOptions, output: str, *, encoder_wires:
     """The generation graph both image starters share: the loaders are already in ``b`` (a node named ``model`` holds the denoiser)."""
     b.add("adapters", "AdapterStackNode", adapters=[_adapter_row(a) for a in o.adapters])
     b.add("prompt", "EncodePromptNode", prompt=o.prompt, negative=o.negative)
-    b.add("sampler", "SamplerNode", seed=o.seed, steps=o.steps, cfg=o.cfg, sampler=o.sampler, scheduler=o.scheduler,
-          width=o.width, height=o.height, batch=o.batch)
+    b.add("settings", "SamplingSettingsNode", seed=o.seed, steps=o.steps, cfg=o.cfg, sampler=o.sampler, scheduler=o.scheduler, width=o.width, height=o.height)
+    b.add("sampler", "SamplerNode", batch=o.batch)
     b.addon("sampler", "preview", "LivePreviewAddon")
     b.add("decode", "DecodeImageNode")
     b.add("preview", "PreviewImageNode")
     b.add("save", "SaveImageNode", directory=output)
     b.wires += [("model", "denoiser", "adapters", "denoiser"), ("adapters", "denoiser", "sampler", "denoiser"), *encoder_wires,
-                ("prompt", "encoding", "sampler", "encoding"), (vae_node, "vae", "decode", "vae"),
+                ("prompt", "encoding", "sampler", "encoding"), ("settings", "sampling", "sampler", "sampling"), (vae_node, "vae", "decode", "vae"),
                 ("sampler", "latents", "decode", "latents"), ("decode", "images", "preview", "images"), ("decode", "images", "save", "images")]
     for name, extra in (overrides or {}).items():
         b.nodes = [(n, c, {**ps, **extra} if n == name else ps) for n, c, ps in b.nodes]

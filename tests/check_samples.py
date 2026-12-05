@@ -13,6 +13,7 @@ import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
@@ -20,7 +21,7 @@ import torch
 from PIL import Image as PILImage
 
 from data.store import DatasetStore
-from engine.generate.artifacts import ArtifactFolder
+from engine.generate.artifacts import ArtifactFolder, Shown
 from engine.generate.decoding import LatentDecoder
 from engine.generate.grid import ImageGrid, SheetPainter
 from engine.generate.progress import ProgressSampler, Subject
@@ -39,14 +40,29 @@ def filled(value: int) -> torch.Tensor:
 
 def grid_columns() -> None:
     board = ImageGrid(["a red fox · seed 0", "a blue cat · seed 0"])
-    board.add(0, [filled(10), filled(20)], ["n/s0_0.jpg", "n/s0_1.jpg"])
-    board.add(5, [filled(30), filled(40)], ["n/s5_0.jpg", "n/s5_1.jpg"])
-    board.add(5, [filled(31), filled(41)], ["n/s5_0b.jpg", "n/s5_1b.jpg"])
+    shown = lambda name: Shown(f"n/{name}.jpg", f"n/{name}_full.jpg")  # noqa: E731
+    board.add(0, [filled(10), filled(20)], [shown("s0_0"), shown("s0_1")])
+    board.add(5, [filled(30), filled(40)], [shown("s5_0"), shown("s5_1")])
+    board.add(5, [filled(31), filled(41)], [shown("s5_0b"), shown("s5_1b")])
     payload = board.payload()
     check(payload["columns"] == [0, 5] and [r["label"] for r in payload["rows"]] == ["a red fox · seed 0", "a blue cat · seed 0"],
           f"a column for every step and a row for every subject ({payload['columns']})")
-    check([r["cells"] for r in payload["rows"]] == [["n/s0_0.jpg", "n/s5_0b.jpg"], ["n/s0_1.jpg", "n/s5_1b.jpg"]],
+    check([r["cells"] for r in payload["rows"]] == [[asdict(shown("s0_0")), asdict(shown("s5_0b"))], [asdict(shown("s0_1")), asdict(shown("s5_1b"))]],
           "a step drawn again replaces its column instead of adding one")
+
+
+def shown_pictures() -> None:
+    """The page gets a small picture for the grid and the whole one for the click, and both are pruned together."""
+    with tempfile.TemporaryDirectory() as raw:
+        folder = ArtifactFolder(raw)
+        shown = folder.put_shown("n", "step000010_00", torch.randint(0, 255, (3, 1024, 768), dtype=torch.uint8))
+        small, full = (PILImage.open(Path(raw) / name).size for name in (shown.path, shown.full))
+        check(small == (384, 512) and full == (768, 1024), f"a grid cell is fitted into 512 and a click opens the whole picture ({small}, {full})")
+        with mock.patch.object(ArtifactFolder, "THUMB_KEEP", 2):
+            for index in range(1, 4):
+                folder.put_shown("n", f"step{index:06d}_00", torch.full((3, 8, 8), index * 20, dtype=torch.uint8))
+        names = sorted(p.name for p in (Path(raw) / "n").iterdir())
+        check(len(names) == 4 and sum(n.endswith("_full.jpg") for n in names) == 2, f"the small and the whole pictures are kept in the same number ({names})")
 
 
 def sheet_layout() -> None:
@@ -189,7 +205,8 @@ def files_and_frames() -> None:
         last = frames[-1]["grid"]
         check([f["step"] for f in frames] == [0, 2, 4] and last["columns"] == [0, 2, 4] and len(last["rows"]) == 4 and all(len(r["cells"]) == 3 for r in last["rows"]),
               f"the page is told the whole grid after every round ({[f['step'] for f in frames]}, {last['columns']})")
-        check(all((tmp / "art" / path).is_file() for r in last["rows"] for path in r["cells"]), "every cell of the grid is a picture the page can fetch")
+        check(all((tmp / "art" / cell[key]).is_file() for r in last["rows"] for cell in r["cells"] for key in ("path", "full")),
+              "every cell of the grid is a small picture and a whole one the page can fetch")
         check(frames[0]["grid"]["columns"] == [0] and frames[1]["grid"]["columns"] == [0, 2], "an earlier frame holds only the rounds drawn by then")
 
 
@@ -220,4 +237,4 @@ def stop_request() -> None:
 
 
 if __name__ == "__main__":
-    run(grid_columns, sheet_layout, decoder, visit_order, files_and_frames, training_unchanged, failed_round, stop_request)
+    run(grid_columns, shown_pictures, sheet_layout, decoder, visit_order, files_and_frames, training_unchanged, failed_round, stop_request)

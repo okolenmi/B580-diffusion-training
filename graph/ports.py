@@ -125,6 +125,11 @@ def type_name(t: Any) -> str:
     return getattr(t, "__name__", None) or str(t)
 
 
+def is_resource(t: Any) -> bool:
+    """A live object with one owner (``RESOURCE = True`` on its class), not a value that never changes after the node that made it."""
+    return bool(getattr(t, "RESOURCE", False))
+
+
 def type_mro_names(t: Any) -> list[str]:
     mro = getattr(t, "__mro__", None)
     return [c.__name__ for c in mro] if mro else [type_name(t)]

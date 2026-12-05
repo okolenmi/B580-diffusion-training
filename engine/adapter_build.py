@@ -46,7 +46,7 @@ class AdapterBuilder:
         checkpointer = ActivationCheckpointer(preserve_rng=not deterministic) if plan.checkpointing else None
         if checkpointer is not None:
             denoiser.set_checkpointer(checkpointer, plan.checkpoint_share)
-        info = {**adapted.plan.to_json(), "base_precision": plan.quantization.precision, **({"init_adapter": loaded} if loaded else {})}
+        info = {**adapted.plan.to_json(), "base_precision": plan.quantization.precision, "stages": part.history(), **({"init_adapter": loaded} if loaded else {})}
         return TrainableDenoiser(family, part, denoiser, adapted, device, plan.rank, plan.alpha, plan.kind, plan.selection, plan.gate,
                                  info=info, checkpointer=checkpointer, checkpoint_share=plan.checkpoint_share, deterministic=deterministic)
 

@@ -237,10 +237,13 @@ def sessions_from_one_plan() -> None:
     with torch.no_grad():
         layer_one.lora_B.fill_(0.5)
     check(not torch.equal(layer_one.lora_B, layer_two.lora_B) and not layer_two.lora_B.any(), "training one leaves the other's adapter as it was")
+    check(one.snapshot(0).header["stages"] == "base.safetensors", "a saved adapter names the file it was trained on")
     weights = one.snapshot(7)
     with torch.no_grad():
         layer_one.lora_B.zero_()
     check(weights.header["step"] == "7" and any(t.any() for t in weights.state.values()), "a snapshot is a copy: later steps do not change it")
+    stage, _ = one.stage_after(7)
+    check(stage.history() == "base.safetensors > trained@step000007 (step 7) x1", f"a stage after training lists what it is made of ({stage.history()})")
     again = TrainingSession.open(replace(plan, init=AdapterInit(weights=weights)), builder, spec, None)
     restored = next(iter(again.trainee.adapted.layers.values()))
     check(torch.equal(restored.lora_B, torch.full_like(restored.lora_B, 0.5)) and again.ema is None and again.trainee.info["init_adapter"]["step"] == "7",

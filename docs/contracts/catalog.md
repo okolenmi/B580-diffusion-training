@@ -59,6 +59,7 @@ Python: `graph/catalog.py`.
   "widget_only": false,                   // no wire socket
   "multi": false,                         // several wires allowed; arrives as a list
   "when": "live",                         // outputs: "live" = made by build, "final" = made by the node's run (wired nodes wait for it)
+  "resource": false,                      // the type is a live object with one owner (the training session), not a value; the editor draws the socket square
   "field": true,                          // primitive type: shown as a widget
   "ui": { "widget": "path", "rows": 3, "placeholder": "" }   // advisory hints only
 }

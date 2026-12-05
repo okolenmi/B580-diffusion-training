@@ -297,8 +297,8 @@ def anima_starter() -> None:
     scopes = [p.get("scope") for c, p in classes.values() if c == "LoadModelNode"]
     check(scopes == ["diffusion_models", "text_encoders", "vae"], f"the DiT, Qwen3 and VAE are three Load Model nodes ({scopes})")
     wires = {(e.from_node, e.from_port, e.to_node, e.to_port) for e in doc.edges}
-    check(("n_bbbbbb", "qwen3", "n_eeeeee", "encoders") in wires and ("n_cccccc", "vae", "n_gggggg", "vae") in wires, "Qwen3 feeds the prompt, the VAE file feeds the decoder")
-    sampler_params = next(p for c, p in classes.values() if c == "SamplerNode")
+    check(("n_bbbbbb", "qwen3", "n_eeeeee", "encoders") in wires and ("n_cccccc", "vae", "n_hhhhhh", "vae") in wires, "Qwen3 feeds the prompt, the VAE file feeds the decoder")
+    sampler_params = next(p for c, p in classes.values() if c == "SamplingSettingsNode")
     check((sampler_params["sampler"], sampler_params["scheduler"]) == ("euler", "simple"), "it samples with Euler on the simple schedule")
     raises(ValueError, lambda: starters.anima_image(model="dit.safetensors", output="out"), "the starter needs the two other files", "text encoder")
 

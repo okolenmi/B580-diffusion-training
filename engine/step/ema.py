@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import torch
 from torch import Tensor
@@ -86,3 +87,13 @@ class PowerEma:
 
     def label(self, index: int) -> str:
         return f"ema{self.sigma_rels[index]:g}"
+
+
+@dataclass(frozen=True)
+class EmaSpec:
+    """Which averages to keep, as a value; the trainer builds them over its own adapter."""
+
+    sigma_rels: tuple[float, ...]
+
+    def build(self, params: Sequence[Tensor]) -> PowerEma:
+        return PowerEma(params, self.sigma_rels)

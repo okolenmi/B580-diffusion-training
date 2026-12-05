@@ -4,20 +4,26 @@ from __future__ import annotations
 
 import contextlib
 import time
+from dataclasses import replace
 from typing import Any
 
 import torch
 
 from data.batcher import Batcher
 from engine.conditioner import Conditioner
-from engine.devices import Accelerator
+from engine.adapter_build import AdapterBuilder
+from engine.adapter_plan import AdapterInit, AdapterPlan
+from engine.devices import Accelerator, resolve_dtype
 from engine.handles import TrainableDenoiser
 from engine.optim.handle import FusedOptimizer, Optimizer
+from engine.optim.spec import OptimizerSpec
 from engine.runtime.density import CheckpointDensity
 from engine.runtime.placement import BlockPlacement
 from engine.runtime.profiler import BlockProfiler
+from engine.session import TrainingSession
 from engine.step.alignment import GradientAlignment
 from engine.step.balance import TimeBalance
+from engine.step.ema import EmaSpec
 from engine.step.graphed import GraphedCompute
 from engine.step.loss import LossWeighting
 from engine.step.probe import TimeProbe
@@ -25,16 +31,17 @@ from engine.step.schedule import LRSchedule
 from engine.step.regional import RegionalUpdate
 from engine.step.trainer import Trainer
 from families.api.parts import AdapterWeights, DenoiserPart
-from graph import AddonSlot, Completion, EventIn, EventOut, Group, Inputs, Node, Port
+from graph import AddonSlot, Completion, EventIn, EventOut, Group, Inputs, Port
 from graph.modules import ActionModule, DisplayModule, Series
-from graph.events import CheckpointDue, RunStarted, SaveRequested, StepFinished
+from graph.events import CheckpointDue, RunOpening, RunStarted, SaveRequested, StepFinished
+from nodes.base import EngineNode
 from .addons import ConditionerBound, ModelBound, RegionPolicy
 
 
-class DiffusionTrainerNode(Node):
+class DiffusionTrainerNode(EngineNode):
     DISPLAY_NAME = "Diffusion Trainer"
     CATEGORY = "Training"
-    READS_SETTINGS = ("device.default", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance")
+    READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance")
     GROUPS = (Group("loop", "Loop"), Group("speed", "Speed", collapsed=True), Group("diagnostics", "Diagnostics", collapsed=True, advanced=True))
     ADDON_SLOTS = (AddonSlot("perceptual", ModelBound, doc="An extra loss term from the base network's features."),
                    AddonSlot("initializer", ModelBound, doc="Sets the adapter's starting point from the first batches."),
@@ -45,9 +52,11 @@ class DiffusionTrainerNode(Node):
     MEMORY_FIELDS = ("accumulation", "graph", "graph_attention", "fused_geglu", "tune_checkpointing")
     INPUTS = {
         "batches": Port("batches", Batcher),
-        "model": Port("model", TrainableDenoiser),
+        "model": Port("model", AdapterPlan, doc="The model to train: a denoiser with the adapter described by Inject Adapter. The trainer builds its own copy, "
+                                                "so one plan may feed several trainers."),
         "conditioner": Port("conditioner", Conditioner),
-        "optimizer": Port("optimizer", Optimizer),
+        "optimizer": Port("optimizer", OptimizerSpec),
+        "ema": Port("ema", EmaSpec, required=False, doc="Weight averages to keep while training; Save Adapter writes a file for each."),
         "schedule": Port("schedule", LRSchedule),
         "weighting": Port("weighting", LossWeighting),
         "balance": Port("balance", TimeBalance, required=False, doc="Weights the loss by how each third of the timestep range is doing."),
@@ -99,7 +108,9 @@ class DiffusionTrainerNode(Node):
                        doc="Measure each phase of the step (synchronizes the device, so it slows training slightly)."),
     }
     OUTPUTS = {
-        "model": Port("model", TrainableDenoiser, when="final", doc="The model that was trained, as it is after training (or after stopping)."),
+        "session": Port("session", TrainingSession, doc="The run while it lives: what Save Adapter, Training Samples and Resume Saver attach to."),
+        "model": Port("model", AdapterPlan, when="final", doc="The model as it is after training (or after stopping): the plan again, starting from the trained adapter, "
+                                                               "so another Trainer can continue it with other settings."),
         "denoiser": Port("denoiser", DenoiserPart, when="final", doc="The stage after training, as a denoiser part: the part the run started from with the trained adapter added to "
                                                         "its changes. A Sampler loads it like any part, so the trained adapter can be tried without saving a file."),
         "adapter": Port("adapter", AdapterWeights, when="final", doc="What was trained, alone: a snapshot of the adapter as it was when training ended."),
@@ -133,6 +144,7 @@ class DiffusionTrainerNode(Node):
     EVENTS_OUT = {"step_finished": EventOut(StepFinished, doc="After every optimizer step."),
                   "ended": EventOut(CheckpointDue, doc="Once when training ends, finished or stopped: wire it to a saver for the final file."),
                   "checkpoint": EventOut(CheckpointDue, doc="A checkpoint a person asked for while training: a Save Adapter in the graph writes it."),
+                  "opening": EventOut(RunOpening, doc="Once, first thing in the run, before anything touches the model: where saved state is put back."),
                   "started": EventOut(RunStarted, doc="Once, when the preparation is done and the first step is next: the model as the run starts.")}
     ACTIONS = (ActionModule("save_now", "Save now", "save_now", needs=CheckpointDue, needs_label="a Save Adapter node",
                             doc="Write the adapter as it is after the current step, without waiting for the next scheduled save."),)
@@ -141,6 +153,7 @@ class DiffusionTrainerNode(Node):
         """The event for wired nodes, and the flat per-step report the monitor boards draw (`step`, `total`, then the metrics).
         Commands a page posted meanwhile are delivered here, between two steps, where the weights are consistent."""
         self._step = event.step
+        self._session.after_step(event.step)
         rate = event.metrics.get("step_ms")
         status = f"Training · step {event.step} of {event.total}" + (f" · {rate / 1000:.1f} s/step" if isinstance(rate, (int, float)) else "")
         self.context.report(f"node:{self.uid}", {"step": event.step, "total": event.total, **event.metrics, "status": status})
@@ -158,19 +171,21 @@ class DiffusionTrainerNode(Node):
         self._step = 0
         self._status(inp.start_step, "Preparing: loading data and building the step")
         self.listen_now()
-        model: TrainableDenoiser = inp.model
+        self._plan = plan = inp.model
+        self._session = session = self._open_session(plan, inp)
+        model, optimizer = session.trainee, session.optimizer
         accelerator = Accelerator(model.device)
         self._warn_slow_int8(model, inp)
         self._enable_speed_options(model, inp)
         residency = getattr(self.context.runtime, "residency", None)
         if residency is not None:
-            self._claim_memory(residency, model, inp.optimizer)
+            self._claim_memory(residency, model, optimizer)
         density, placement = self._checkpoint_choice(residency, model, accelerator, inp)
-        graph = self._graph_factory(inp, model, accelerator, residency) if inp.graph else None
+        graph = self._graph_factory(inp, model, optimizer, accelerator, residency) if inp.graph else None
         total = self._total_steps(inp)
         inp.schedule.fit(total)
         trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
-                          optimizer=inp.optimizer, schedule=inp.schedule, weighting=inp.weighting,
+                          optimizer=optimizer, schedule=inp.schedule, weighting=inp.weighting,
                           steps=total, accumulation=inp.accumulation, device=model.device,
                           gate=model.gate, gate_window=model.gate_window,
                           emit=self._step_finished, should_stop=self.context.should_cancel,
@@ -185,12 +200,21 @@ class DiffusionTrainerNode(Node):
                           anchor=self._anchored(model, inp), cleaner=self._attached("cleaner", model, inp),
                           say=lambda message: self.context.report("cleaning", {"node": self.uid, "message": message}),
                           started=lambda: self.emit("started", RunStarted(inp.start_step)),
+                          opening=lambda: self.emit("opening", RunOpening(inp.start_step)),
                           warn=lambda message: self.context.report("warning", {"node": self.uid, "message": message}))
-        self._model, self._trainer, self._inp = model, trainer, inp
-        return {}
+        self._trainer, self._inp = trainer, inp
+        return {"session": session}
+
+    def _open_session(self, plan: AdapterPlan, inp: Inputs) -> TrainingSession:
+        part = plan.part
+        dtype = resolve_dtype(self.machine.precision(part.dtype, "precision.denoiser"), torch.bfloat16)
+        builder = AdapterBuilder(self.family(part.family_id), self.device, dtype, lambda: self.context.env.service("models"), self.context.task,
+                                 lambda kind, message: self.context.report(kind, {"node": self.uid, "message": message}), self.error)
+        return TrainingSession.open(plan, builder, inp.optimizer, inp.ema)
 
     def run(self) -> dict[str, Any]:
-        model, trainer, inp = self._model, self._trainer, self._inp
+        session, trainer, inp = self._session, self._trainer, self._inp
+        model = session.trainee
         start = inp.start_step
         self._step = start
         with self._attention_for_determinism(model, inp):
@@ -204,8 +228,8 @@ class DiffusionTrainerNode(Node):
         self.emit("ended", CheckpointDue(final, "stopped" if result.stopped else "finished"))
         if result.stopped:
             self.report_completion(Completion.unfinished_at(start + result.steps_done, result.total))
-        denoiser, adapter = model.stage_after(final)
-        return {"model": model, "denoiser": denoiser, "adapter": adapter, "adapters": list(denoiser.merges)}
+        denoiser, adapter = session.stage_after(final)
+        return {"model": replace(self._plan, init=AdapterInit(weights=adapter)), "denoiser": denoiser, "adapter": adapter, "adapters": list(denoiser.merges)}
 
     def _anchored(self, model: TrainableDenoiser, inp: Inputs) -> Any:
         part = self.addons.one("anchor")
@@ -302,10 +326,9 @@ class DiffusionTrainerNode(Node):
             raise self.error("set steps or epochs")
         return min(limits)
 
-    def _graph_factory(self, inp: Inputs, model: TrainableDenoiser, accelerator: Accelerator, residency=None):
+    def _graph_factory(self, inp: Inputs, model: TrainableDenoiser, optimizer: Optimizer, accelerator: Accelerator, residency=None):
         """What the Trainer calls with the eager phases to get the phase that replays a captured graph; refuses the
         configurations a replay would silently get wrong."""
-        optimizer = inp.optimizer
         GraphedCompute.refuse_unless_capturable(model, optimizer, isinstance(optimizer, FusedOptimizer))
         xpu = getattr(torch, "xpu", None)
         capturable = accelerator.device.split(":")[0] == "xpu" and hasattr(xpu, "XPUGraph")

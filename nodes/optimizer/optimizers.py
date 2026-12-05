@@ -1,14 +1,13 @@
-"""One node per update rule. Each builds an optimizer over the model's adapter parameter groups."""
+"""One node per update rule. Each gives an optimizer spec; the trainer builds the optimizer over its own model."""
 
 from __future__ import annotations
 
 from abc import abstractmethod
 from typing import Any
 
-from engine.handles import TrainableDenoiser
 from engine.optim.algorithms import CAME, AdamW, Adafactor, Algorithm
-from engine.optim.handle import FusedOptimizer, Optimizer
-from engine.optim.state import STORES, make_store
+from engine.optim.spec import OptimizerSpec
+from engine.optim.state import STORES
 from graph import Group, Inputs, Node, Port
 
 
@@ -17,7 +16,6 @@ class OptimizerNode(Node, base=True):
     GROUPS = (Group("rule", "Update rule"), Group("execution", "Execution", collapsed=True, advanced=True))
     MEMORY_FIELDS = ("fused", "group_size", "foreach", "state_precision")
     COMMON = {
-        "model": Port("model", TrainableDenoiser),
         "grad_clip": Port("grad_clip", float, required=False, default=0.0, minimum=0.0, group="rule",
                           doc="Largest total gradient norm; 0 turns clipping off (not available when fused)."),
         "fused": Port("fused", bool, required=False, default=False, group="execution",
@@ -28,17 +26,14 @@ class OptimizerNode(Node, base=True):
         "state_precision": Port("state_precision", str, required=False, default="float32", choices=tuple(STORES), group="execution",
                                 doc="int8_blockwise keeps the optimizer state at about a quarter of the memory, with a small precision loss."),
     }
-    OUTPUTS = {"optimizer": Port("optimizer", Optimizer)}
+    OUTPUTS = {"optimizer": Port("optimizer", OptimizerSpec)}
 
     @abstractmethod
     def algorithm(self, inp: Inputs) -> Algorithm: ...
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        model: TrainableDenoiser = inp.model
-        cls = FusedOptimizer if inp.fused else Optimizer
-        kwargs = {"group_size": inp.group_size, "store": make_store(inp.state_precision),
-                  "foreach": False if inp.fused else inp.foreach, "grad_clip": inp.grad_clip or None}
-        return {"optimizer": cls(self.algorithm(inp), model.param_groups(), 0.0, **kwargs)}  # the learning-rate schedule sets the rate before every step
+        return {"optimizer": OptimizerSpec(self.algorithm(inp), fused=inp.fused, group_size=inp.group_size, foreach=inp.foreach,
+                                           state_precision=inp.state_precision, grad_clip=inp.grad_clip)}
 
 
 class AdamWNode(OptimizerNode):

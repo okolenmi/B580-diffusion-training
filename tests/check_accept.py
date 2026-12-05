@@ -425,7 +425,12 @@ def training_signal_instruments() -> None:
     check({"AlignedInitAddon", "WarmupAddon", "RegionLadderAddon"} <= kinds(aligned_init=4, warmup=5, regions_from=6) and kinds() == {"EveryNSteps"},
           "the starter's optional parts are addons, and a plain run has only the save trigger")
     doc = sdxl_lora(model="m.safetensors", dataset="d", output="o", init_adapter="/x/best.safetensors")
-    check(next(n for n in doc.nodes if n.class_name == "InjectAdapterNode").params["init_adapter"] == "/x/best.safetensors", "the starter hands the adapter to continue to Inject Adapter")
+    uid = lambda name: next(n.uid for n in doc.nodes if n.class_name == name)  # noqa: E731
+    loader = next(n for n in doc.nodes if n.class_name == "LoadAdapterNode")
+    check(loader.params["file"] == "/x/best.safetensors"
+          and {(e.from_node, e.to_node) for e in doc.edges if e.to_port == "model"} >= {(uid("InjectAdapterNode"), loader.uid), (loader.uid, uid("DiffusionTrainerNode"))}
+          and "LoadAdapterNode" not in {n.class_name for n in sdxl_lora(model="m.safetensors", dataset="d", output="o").nodes},
+          "the starter puts a Load Adapter between the plan and the trainer only when an adapter is to be continued")
     check("AnchorAddon" in kinds(anchor=2.0) and "AnchorAddon" not in kinds(), "the starter has the anchor loss only when asked")
     from starters import Stage, parse_stages
     check(parse_stages(["600:0.08", "400@5e-5:0.15/product", "300@2e-5"]) == (Stage(600, None, 0.08, "magnitude"), Stage(400, 5e-5, 0.15, "product"), Stage(300, 2e-5, 0.0, "magnitude")),

@@ -206,7 +206,7 @@ def trainer_stages() -> None:
 
         from unittest import mock
 
-        from nodes.model.merges import apply_merges
+        from engine.adapter_merge import apply_merges
         family = mock.Mock(schemes={"kohya": mock.Mock(key=lambda path: path)})
         family.merge_adapter.return_value = mock.Mock(merged=3)
         models = mock.Mock()
@@ -214,5 +214,38 @@ def trainer_stages() -> None:
         check(family.merge_adapter.call_args.args[2] is adapter.state and not models.called, "a stage's own adapter is merged from memory, no file is looked for")
 
 
+def sessions_from_one_plan() -> None:
+    """One adapter plan feeds several trainers: each session builds its own model, optimizer and averages, and a plan that starts from weights
+    in hand builds an adapter that holds them."""
+    from engine.adapter_build import AdapterBuilder
+    from engine.adapter_plan import AdapterInit, AdapterPlan
+    from engine.optim.algorithms import AdamW
+    from engine.optim.spec import OptimizerSpec
+    from engine.session import TrainingSession
+    from engine.step.ema import EmaSpec
+    from families.api.parts import DenoiserPart, PartKind
+    from tests.pipeline_nodes import _part
+
+    part = _part(DenoiserPart, "denoiser", "base.safetensors", "model.diffusion_model.", PartKind.DENOISER)
+    builder = AdapterBuilder(TinyFamily(), "cpu", torch.float32, lambda: None, lambda _name: contextlib.nullcontext(), lambda *_: None, ValueError)
+    plan = AdapterPlan(part, rank=4, alpha=4.0, compute="float32")
+    spec = OptimizerSpec(AdamW((0.9, 0.999), 1e-8, 0.0))
+    one, two = (TrainingSession.open(plan, builder, spec, EmaSpec((0.1,))) for _ in range(2))
+    check(one.trainee is not two.trainee and one.optimizer is not two.optimizer and one.optimizer.algorithm is not two.optimizer.algorithm and one.ema is not two.ema,
+          "two sessions from one plan share no model, optimizer, rule or average")
+    layer_one, layer_two = (next(iter(s.trainee.adapted.layers.values())) for s in (one, two))
+    with torch.no_grad():
+        layer_one.lora_B.fill_(0.5)
+    check(not torch.equal(layer_one.lora_B, layer_two.lora_B) and not layer_two.lora_B.any(), "training one leaves the other's adapter as it was")
+    weights = one.snapshot(7)
+    with torch.no_grad():
+        layer_one.lora_B.zero_()
+    check(weights.header["step"] == "7" and any(t.any() for t in weights.state.values()), "a snapshot is a copy: later steps do not change it")
+    again = TrainingSession.open(replace(plan, init=AdapterInit(weights=weights)), builder, spec, None)
+    restored = next(iter(again.trainee.adapted.layers.values()))
+    check(torch.equal(restored.lora_B, torch.full_like(restored.lora_B, 0.5)) and again.ema is None and again.trainee.info["init_adapter"]["step"] == "7",
+          "a plan that starts from weights in hand builds an adapter that holds them")
+
+
 if __name__ == "__main__":
-    run(full_run, trainer_stages)
+    run(full_run, trainer_stages, sessions_from_one_plan)

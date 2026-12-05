@@ -16,7 +16,7 @@ from engine.handles import Latents, PromptEncoding
 from families.api.parts import DenoiserPart
 from graph import AddonSlot, DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
-from nodes.model.merges import apply_merges
+from engine.adapter_merge import apply_merges
 from .shelf_access import shelf_of
 
 

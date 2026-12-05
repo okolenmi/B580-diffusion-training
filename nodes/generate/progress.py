@@ -15,6 +15,7 @@ from engine.generate.round_files import RoundFiles
 from engine.generate.spec import SamplingSpec
 from engine.handles import PromptEncoding, TrainableDenoiser
 from engine.runtime.memory import is_out_of_memory
+from engine.session import TrainingSession
 from families.api.parts import VAEPart
 from graph import DisplayModule, EventIn, Inputs, Port
 from graph.events import RunStarted, StepFinished
@@ -26,7 +27,7 @@ class TrainingSamplesNode(EngineNode):
     CATEGORY = "Output"
     READS_SETTINGS = ("device.default", "precision.vae")
     INPUTS = {
-        "model": Port("model", TrainableDenoiser, doc="The model that trains: the same wire the Trainer and Save Adapter take."),
+        "session": Port("session", TrainingSession, doc="From the Trainer: the run whose model is drawn, as it is at every round."),
         "vae": Port("vae", VAEPart, doc="From Load Model."),
         "encodings": Port("encodings", PromptEncoding, multi=True, doc="One Encode Prompt for every prompt to draw; each is drawn with every seed."),
         "sampling": Port("sampling", SamplingSpec, doc="From Sampling Settings: steps, guidance, sampler, size and the first seed."),
@@ -49,7 +50,7 @@ class TrainingSamplesNode(EngineNode):
     )
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        model: TrainableDenoiser = inp.model
+        model: TrainableDenoiser = inp.session.trainee
         denoising = Denoising(model.family, model.device, self.context.should_cancel)
         subjects = Subject.lineup(self._encodings(inp, model), self._template(inp.sampling, model, denoising), inp.seeds)
         vae_part: VAEPart = inp.vae

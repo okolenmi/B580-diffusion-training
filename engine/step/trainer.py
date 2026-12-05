@@ -40,7 +40,7 @@ class Trainer:
     """Runs optimizer steps over a batch source. Everything it needs arrives in the constructor; it owns none of it.
 
     ``emit`` receives a ``StepFinished`` after every optimizer step; ``should_stop`` is polled between steps, so
-    stopping always leaves the adapters at a step boundary. ``started`` is called once, after the preparation and before the first step.
+    stopping always leaves the adapters at a step boundary. ``opening`` is called once, before anything touches the model (saved state goes back here); ``started`` once, after the preparation and before the first step.
 
     With a memory controller the run starts with a probe (a sample and a few samples of the largest shape, gradients dropped)
     so the memory a batch needs is known before the first step, and every batch the controller predicts will not fit runs as
@@ -58,7 +58,7 @@ class Trainer:
                  graph: Callable[[list[StepPhase]], StepPhase] | None = None,
                  warn: Callable[[str], None] | None = None, plan_chunks: bool = True, perf=None, regional: RegionalUpdate | None = None,
                  perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, say=None,
-                 started: Callable[[], None] | None = None):
+                 started: Callable[[], None] | None = None, opening: Callable[[], None] | None = None):
         if accumulation < 1 or steps < 0:
             raise ValueError("steps must not be negative and accumulation must be at least 1")
         self.optimizer, self.schedule, self.steps, self.accumulation = optimizer, schedule, steps, accumulation
@@ -89,6 +89,7 @@ class Trainer:
             raise ValueError("the LoRA cleaner trains gates through the normal step and keeps weights fixed after each update: it needs the plain optimizer (not fused) and no graph replay")
         self._cleaner, self.clean_summary, self._say = cleaner, {}, say
         self._started = started
+        self._opening = opening
         self._perceptual, self._anchor = perceptual, anchor
         compute: list[StepPhase] = [Forward(denoiser), Loss(weighting, balance), *([perceptual] if perceptual else []), Backward(accumulation), *([anchor] if anchor else [])]
         self.graphed = graph(compute) if graph is not None else None  # replaces the three phases above, which it falls back to
@@ -102,6 +103,8 @@ class Trainer:
         self._memory_probe = MemoryProbe(residency, optimizer, self.pipeline, batches, self._fetch, device, self._task, density, placement, splits=plan_chunks, per_region=regional is not None)
 
     def run(self, start: int = 0) -> RunResult:
+        if self._opening is not None:
+            self._opening()
         if self.steps:
             self._memory_probe.run()
             if self._initializer is not None and start == 0:

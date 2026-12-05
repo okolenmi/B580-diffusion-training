@@ -64,6 +64,11 @@ class EventType:
 
 
 @dataclass(frozen=True)
+class RunOpening(EventType):
+    step: int = 0  # the step the run continues from; sent before anything touches the model, for whoever puts saved state back
+
+
+@dataclass(frozen=True)
 class RunStarted(EventType):
     step: int = 0  # the optimizer step the run begins at (not 0 when it resumes)
 

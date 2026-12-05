@@ -139,3 +139,20 @@ class ResumeCheckpoint:
             if "ema" not in state.meta:
                 raise ValueError("this run keeps weight averages but the saved state has none")
             self.ema.restore(by_prefix("ema/"), state.meta["ema"])
+
+
+@dataclass(frozen=True, eq=False)
+class ResumePoint:
+    """Where a run continues from: the newest whole state in the store, or none for a fresh run."""
+
+    store: ResumeStore
+    state: ResumeState | None
+    identity: str
+
+    @property
+    def step(self) -> int:
+        return self.state.step if self.state else 0
+
+    @property
+    def position(self) -> int:
+        return self.state.position if self.state else 0

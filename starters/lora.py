@@ -180,7 +180,13 @@ class _SdxlLora:
     def _model_and_optimizer(self) -> None:
         o, b = self.o, self.b
         b.add("adapter", "InjectAdapterNode", rank=o.rank, alpha=float(o.alpha if o.alpha is not None else o.rank), checkpointing=o.checkpointing, lora_plus=o.lora_plus,
-              **({"init_adapter": o.init_adapter} if o.init_adapter else {}), **({"lr_regions": o.lr_regions} if o.lr_regions else {}))
+              **({"lr_regions": o.lr_regions} if o.lr_regions else {}))
+        trained = "adapter"
+        if o.init_adapter:  # training continues an adapter made earlier
+            b.add("start", "LoadAdapterNode", file=o.init_adapter)
+            b.wires.append(("adapter", "model", "start", "model"))
+            trained = "start"
+        self.trained = trained
         b.add("optimizer", o.optimizer, fused=o.fused)
         if o.schedule not in self.SCHEDULES:
             raise ValueError(f"no schedule called {o.schedule!r}; choose from {', '.join(self.SCHEDULES)}")
@@ -192,7 +198,7 @@ class _SdxlLora:
             b.addon("schedule", "stages", "StagedRateAddon", boundaries=",".join(map(str, ends[:-1])), warmup=o.stage_warmup,
                     ratios=",".join(f"{(stage.lr or o.lr) / o.lr:g}" for stage in self.stages))
         b.add("weighting", "LossWeightingNode", kind=self.WEIGHTING)
-        b.wires += [("model", "denoiser", "adapter", "denoiser"), ("adapter", "model", "optimizer", "model")]
+        b.wires.append(("model", "denoiser", "adapter", "denoiser"))
 
     def _training_and_saving(self) -> None:
         o, b = self.o, self.b
@@ -222,9 +228,9 @@ class _SdxlLora:
         if o.save_every_epoch:
             b.addon("graph", "save_epochs", "EveryEpoch", every=o.save_every_epoch)
         b.add("saver", "SaveAdapterNode", directory=self.output, name=o.name, probe=o.save_probe)
-        b.wires += [("batcher", "batches", "trainer", "batches"), ("adapter", "model", "trainer", "model"),
+        b.wires += [("batcher", "batches", "trainer", "batches"), (self.trained, "model", "trainer", "model"),
                     ("conditioner", "conditioner", "blend", "conditioner"), ("blend", "conditioner", "trainer", "conditioner"), ("optimizer", "optimizer", "trainer", "optimizer"),
-                    ("schedule", "schedule", "trainer", "schedule"), ("weighting", "weighting", "trainer", "weighting"), ("adapter", "model", "saver", "model")]
+                    ("schedule", "schedule", "trainer", "schedule"), ("weighting", "weighting", "trainer", "weighting"), ("trainer", "session", "saver", "session")]
         b.events.append(("trainer", "ended", "saver", "checkpoint"))
         if o.save_probe:
             b.wires.append(("blend", "conditioner", "saver", "conditioner"))
@@ -233,8 +239,7 @@ class _SdxlLora:
         o, b = self.o, self.b
         if o.ema:  # averages of the adapter weights, written beside every saved file
             b.add("ema", "AdapterEmaNode", sigma_rel=o.ema)
-            b.wires += [("adapter", "model", "ema", "model"), ("ema", "ema", "saver", "ema")]
-            b.events.append(("trainer", "step_finished", "ema", "step"))
+            b.wires.append(("ema", "ema", "trainer", "ema"))
         if o.regions_from:
             b.addon("noiser", "ladder", "RegionLadderAddon", start=o.regions_from, span=o.regions_span)
         if o.batch_first:
@@ -253,7 +258,7 @@ class _SdxlLora:
             raise ValueError("samples_every needs samples_prompts: what to draw, separated by |")
         b.add("sampling", "SamplingSettingsNode", steps=o.samples_steps, width=o.resolution, height=o.resolution, sampler=self.SAMPLES_SAMPLER)
         b.add("samples", "TrainingSamplesNode", every=o.samples_every, seeds=o.samples_seeds, directory=f"{self.output}/samples", name=o.name)
-        b.wires += [("adapter", "model", "samples", "model"), (self.vae_node, "vae", "samples", "vae"), ("sampling", "sampling", "samples", "sampling")]
+        b.wires += [("trainer", "session", "samples", "session"), (self.vae_node, "vae", "samples", "vae"), ("sampling", "sampling", "samples", "sampling")]
         for index, prompt in enumerate(prompts):
             uid = f"sample_prompt_{index}"
             b.add(uid, "EncodePromptNode", prompt=prompt, negative=o.samples_negative)
@@ -268,12 +273,12 @@ class _SdxlLora:
             return
         shaping = {k: v for k, v in asdict(o).items() if k not in ("steps", "epochs", "save_every", "save_every_epoch", "resume_every", "name") and not k.startswith("samples_")}
         identity = hashlib.sha256(json.dumps([shaping, self.model, self.dataset, settings, overrides, self.source], sort_keys=True, default=str).encode()).hexdigest()[:16]
-        b.add("resume", "ResumeNode", directory=f"{self.output}/resume", every=o.resume_every, identity=identity)
-        b.wires += [("adapter", "model", "resume", "model"), ("optimizer", "optimizer", "resume", "optimizer"),
+        b.add("resume", "ResumePointNode", directory=f"{self.output}/resume", identity=identity)
+        b.add("resume_saver", "ResumeSaverNode", every=o.resume_every)
+        b.wires += [("trainer", "session", "resume_saver", "session"), ("resume", "point", "resume_saver", "point"),
                     ("resume", "start_step", "trainer", "start_step"), ("resume", "skip", "batcher", "skip")]
-        if o.ema:
-            b.wires.append(("ema", "ema", "resume", "ema"))
-        b.events += [("trainer", "step_finished", "resume", "step"), ("trainer", "ended", "resume", "checkpoint")]
+        b.events += [("trainer", "opening", "resume_saver", "opening"), ("trainer", "step_finished", "resume_saver", "step"),
+                     ("trainer", "ended", "resume_saver", "checkpoint")]
 
     def _override(self, overrides: dict[str, dict]) -> None:
         names = [n for n, _, _ in self.b.nodes]

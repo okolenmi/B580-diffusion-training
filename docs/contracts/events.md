@@ -14,7 +14,7 @@ typed notifications between nodes during a run, in any direction, and are handle
 
 An event type is a frozen dataclass deriving `EventType` with `summary() -> dict`
 (JSON-safe and small; heavy data travels in shared handles, the payload carries
-indices and versions). Initial set: `RunStarted(step)` (the trainer emits it once, before the first step), `StepFinished(step,total,metrics)`,
+indices and versions). Initial set: `RunOpening(step)` (the trainer emits it first thing in a run, before anything touches the model: where saved state is put back), `RunStarted(step)` (once, before the first step), `StepFinished(step,total,metrics)`,
 `EpochEnding(epoch,samples)`, `EpochStarted(epoch)`, `PromptsChanged(version,changed,of)`,
 `CheckpointDue(step,reason)`, `StopRequested(reason)`, `MemoryPressure(level)`.
 

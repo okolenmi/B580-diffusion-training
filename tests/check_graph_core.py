@@ -108,6 +108,8 @@ def schedule():
     check([s.uid for s in plan] == ["a", "b", "c"] and all(s.kind == BUILD for s in plan), "a graph without long nodes builds in data order")
     plan = Schedule(["emit", "listen"], [], lambda u: False, lambda e: False, lambda u: {"listen"} if u == "emit" else set()).steps()
     check([s.uid for s in plan] == ["listen", "emit"], "a subscriber of events is built before its emitter when nothing prevents it")
+    plan = Schedule(["a", "b"], [], lambda u: False, lambda e: False, early=frozenset({"b"})).steps()
+    check([s.uid for s in plan] == ["b", "a"], "a node that listens without a wire is built ahead of the others that are ready")
     raises(ValueError, lambda: Schedule(["long", "x"], [Edge("long", "done", "x", "i"), Edge("x", "o", "long", "i")], lambda u: u == "long",
                                         lambda e: e.from_node == "long").steps(), "a node that the long node needs cannot wait for its result", "cycle")
 

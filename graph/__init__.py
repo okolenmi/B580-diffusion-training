@@ -9,7 +9,7 @@ from .commands import ActionDispatcher
 from .catalog import CATALOG_FORMAT, build_catalog, node_info
 from .document import FORMAT, Edge, GraphDoc, GraphFormatError, NodeSpec, new_uid, parse
 from .events import (CheckpointDue, EpochEnding, EpochStarted, EventContext, EventHub, EventType, MemoryPressure,
-                     PromptsChanged, RunStarted, RunStopped, SaveRequested, StepFinished, StopRequested)
+                     PromptsChanged, RunOpening, RunStarted, RunStopped, SaveRequested, StepFinished, StopRequested)
 from .modules import ActionModule, DisplayModule, Series
 from .inputs import Inputs
 from .node import COMPLETE, Completion, Environment, ExecutionContext, Node, Resolution, is_field

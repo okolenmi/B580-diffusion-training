@@ -1,26 +1,14 @@
-"""Inject Adapter: load a denoiser and wrap the chosen layers with trainable adapters."""
+"""Inject Adapter: describes the adapter to train on a denoiser part. Nothing is loaded here; the Trainer builds its own model from the plan."""
 
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any
 
-import torch
-from torch import nn
-
-from engine.devices import Accelerator, resolve_dtype
-from engine.handles import TrainableDenoiser
-from engine.runtime.checkpointing import ActivationCheckpointer
+from engine.adapter_plan import BACKENDS, BASE_PRECISIONS, SCALING, AdapterPlan, Quantization
 from families.api.adapters import GateWindow, TrainableSelection
 from families.api.parts import DenoiserPart
-from graph import Group, Inputs, Port
-from nodes.base import EngineNode
-from .merges import apply_merges
-
-SCALING = ("classic", "rank_stabilized")
-BASE_PRECISIONS = ("native", "int8", "nf4")
-INT8_BACKENDS = ("auto", "xpu_kernels", "torch")
+from graph import Group, Inputs, Node, Port
 
 
 def parse_regions(text: str) -> dict[str, float | None]:
@@ -48,10 +36,9 @@ def parse_list(text: str) -> tuple[str, ...]:
     return tuple(p.strip() for p in re.split(r"[\n,]", text or "") if p.strip())
 
 
-class InjectAdapterNode(EngineNode):
+class InjectAdapterNode(Node):
     DISPLAY_NAME = "Inject Adapter"
     CATEGORY = "Model"
-    READS_SETTINGS = ("device.default", "precision.denoiser")
     GROUPS = (Group("adapter", "Adapter"), Group("targets", "Targets", collapsed=True),
               Group("gate", "Timestep gate", collapsed=True, advanced=True),
               Group("memory", "Memory", collapsed=True, advanced=True))
@@ -94,7 +81,7 @@ class InjectAdapterNode(EngineNode):
                                    "nf4: in 4-bit blocks (about a quarter): slower than int8 (the weight is rebuilt for every call), "
                                    "for when memory is what binds. The model is then the quantized network, not the file's: losses and "
                                    "samples are not comparable with a native run. DoRA layers and small or oddly shaped layers stay native."),
-        "int8_backend": Port("int8_backend", str, required=False, default="auto", choices=INT8_BACKENDS, group="memory",
+        "int8_backend": Port("int8_backend", str, required=False, default="auto", choices=BACKENDS, group="memory",
                              visible_when=("base_precision", "int8"),
                              doc="auto: the xpu-kernels package on an Intel GPU when it loads, otherwise a slow plain-torch version."),
         "int8_grad": Port("int8_grad", str, required=False, default="dense", choices=("dense", "int8"), group="memory",
@@ -105,15 +92,12 @@ class InjectAdapterNode(EngineNode):
         "int8_min_params": Port("int8_min_params", int, required=False, default=1 << 20, minimum=0, group="memory",
                                 visible_when=("base_precision", "int8"),
                                 doc="Layers with fewer weights stay native: they save little and the per-call rotation costs more."),
-        "nf4_backend": Port("nf4_backend", str, required=False, default="auto", choices=INT8_BACKENDS, group="memory",
+        "nf4_backend": Port("nf4_backend", str, required=False, default="auto", choices=BACKENDS, group="memory",
                             visible_when=("base_precision", "nf4"),
                             doc="auto: the fused dequantizer of xpu-kernels on an Intel GPU when it loads, otherwise plain torch (several times slower, needs more memory per call)."),
         "nf4_double_quant": Port("nf4_double_quant", bool, required=False, default=False, group="memory",
                                  visible_when=("base_precision", "nf4"),
                                  doc="Store the per-block scales in 8 bits as well: about 100 MB less on an SDXL UNet, two more kernels per layer call."),
-        "init_adapter": Port("init_adapter", str, required=False, default="", group="targets", advanced=True,
-                             doc="Start from an adapter made earlier (a name under the loras folder, or an absolute path) instead of from a fresh one: training "
-                                 "continues it with a new optimizer and schedule. The file must have the same rank, targets and kind as set here."),
         "lora_plus": Port("lora_plus", float, required=False, default=1.0, minimum=1.0, group="targets", advanced=True,
                           doc="LoRA+: multiplier of the learning rate of the up-projection factor (B) over the down-projection (A); 1 = the same rate "
                               "for both. With B starting at zero it can move faster; 16 is the value usually suggested."),
@@ -121,74 +105,15 @@ class InjectAdapterNode(EngineNode):
                                visible_when=("base_precision", "nf4"),
                                doc="Layers with fewer weights stay native: they save little."),
     }
-    OUTPUTS = {"model": Port("model", TrainableDenoiser, doc="Denoiser with adapters; only the adapters train.")}
-
-    def _start_from(self, family, adapted, name: str) -> dict | None:
-        """Loads the adapter file the run continues from; None when it starts fresh."""
-        if not name:
-            return None
-        path = Path(name) if Path(name).is_absolute() else self.context.env.service("models").resolve("loras", name)
-        if not path.is_file():
-            raise self.error(f"the adapter to continue from does not exist: {path}")
-        state, header = family.read_adapter(str(path))
-        scheme = family.schemes.get((header or {}).get("scheme") or "kohya")
-        if scheme is None:
-            raise self.error(f"{family.id} has no {(header or {}).get('scheme')!r} format")
-        try:
-            report = family.load_checked(scheme, adapted, state)
-        except (RuntimeError, ValueError) as error:
-            raise self.error(f"{path.name} does not fit this adapter ({error}); was it trained with the same rank, targets and kind?") from error
-        if report.missing:
-            raise self.error(f"{path.name} has no weights for {len(report.missing)} of this adapter's layers (first: {report.missing[0]}); it was trained on other targets")
-        return {"file": path.name, "step": (header or {}).get("step"), "matched": report.matched, "unexpected": len(report.unexpected)}
+    OUTPUTS = {"model": Port("model", AdapterPlan, doc="The denoiser with the adapter to train, as a description. Every Trainer it is wired to builds its own copy.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        part: DenoiserPart = inp.denoiser
-        family, device = self.family(part.family_id), self.device
-        dtype = resolve_dtype(self.machine.precision(part.dtype, "precision.denoiser"), torch.bfloat16)
         selection = TrainableSelection(groups=parse_list(inp.groups) or None, lr_regions=parse_lr_regions(inp.lr_regions),
                                        regions=parse_regions(inp.regions), include=parse_list(inp.include), exclude=parse_list(inp.exclude))
-        quantized = inp.base_precision in ("int8", "nf4")
-        # a quantized base is converted layer by layer on the card, so the dense network is never there all at once
-        staged = quantized and inp.kind == "lora" and not part.merges and torch.device(device).type != "cpu"
-        with self.context.task("Loading the denoiser"):
-            denoiser = family.load_denoiser(part, device="cpu" if staged else device, dtype=dtype)
-        apply_merges(family, denoiser, part.merges, lambda: self.context.env.service("models"), self.context.task)
-        compute = inp.lora_compute if inp.kind == "lora" else "float32"
-        with self.context.task("Injecting the adapter"):
-            adapted = family.inject_denoiser(denoiser, selection, rank=inp.rank, alpha=inp.alpha, kind=inp.kind, policy=inp.scaling,
-                                             dropout=inp.dropout, compute=compute, **({"factor_device": device} if staged else {}))
-        adapted.up_ratio = inp.lora_plus
-        for warning in adapted.plan.warnings:
-            self.context.report("warning", {"node": self.uid, "message": warning})
-        loaded = self._start_from(family, adapted, inp.init_adapter)
-        if quantized:
-            self._quantize(family, denoiser, inp, device, staged)
-        deterministic = not any(isinstance(m, nn.Dropout) and m.p > 0 for m in denoiser.module().modules())
-        checkpointer = ActivationCheckpointer(preserve_rng=not deterministic) if inp.checkpointing else None
-        if checkpointer is not None:
-            denoiser.set_checkpointer(checkpointer, inp.attention_fraction)
-        window = GateWindow(inp.gate_low, inp.gate_high, inp.gate_width) if inp.gate else None
-        plan = {**adapted.plan.to_json(), "base_precision": inp.base_precision}
-        return {"model": TrainableDenoiser(family, part, denoiser, adapted, device, inp.rank, inp.alpha, inp.kind, selection, window,
-                                           info={**plan, **({"init_adapter": loaded} if loaded else {})}, checkpointer=checkpointer,
-                                           checkpoint_share=inp.attention_fraction, deterministic=deterministic)}
-
-    def _quantize(self, family: Any, denoiser: Any, inp: Inputs, device: str, staged: bool) -> None:
-        """Converts the frozen weights in place; ``staged`` bases arrive on the host and move to the card as they are converted."""
         precision = inp.base_precision
-        move_to = device if staged else None
-        with self.context.task(f"Converting the frozen weights to {precision}"):
-            if precision == "int8":
-                report = family.quantize_frozen(denoiser.module(), backend=inp.int8_backend, device=device, min_params=inp.int8_min_params,
-                                                grad=inp.int8_grad, move_to=move_to)
-            else:
-                report = family.quantize_frozen_nf4(denoiser.module(), backend=inp.nf4_backend, device=device, min_params=inp.nf4_min_params,
-                                                    double_quant=inp.nf4_double_quant, move_to=move_to)
-            if staged:
-                denoiser.to(device)  # what stayed unconverted (norms, convolutions, small layers)
-        Accelerator(device).empty_cache()  # the dense temporaries of the conversion would otherwise stay cached between live blocks
-        self.context.report("quantization", {"node": self.uid, "message": report.summary()})
-        if report.backend == "torch" and torch.device(device).type == "xpu":
-            self.context.report("warning", {"node": self.uid, "message":
-                                            f"{precision} runs on the plain-torch version, several times slower than the kernels (pip install -U xpu-kernels)"})
+        quantization = Quantization(precision) if precision == "native" else Quantization(
+            precision, **({"backend": inp.int8_backend, "grad": inp.int8_grad, "min_params": inp.int8_min_params} if precision == "int8"
+                          else {"backend": inp.nf4_backend, "min_params": inp.nf4_min_params, "double_quant": inp.nf4_double_quant}))
+        window = GateWindow(inp.gate_low, inp.gate_high, inp.gate_width) if inp.gate else None
+        return {"model": AdapterPlan(inp.denoiser, inp.kind, inp.rank, inp.alpha, inp.dropout, inp.scaling, inp.lora_compute, selection, inp.lora_plus,
+                                     quantization, inp.checkpointing, inp.attention_fraction, window)}

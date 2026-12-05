@@ -462,15 +462,16 @@ def stored_bytes(*tensors):
 
 
 def continue_from_file():
-    """Inject Adapter's `init_adapter` loads a saved adapter into a fresh one (same output as the saved one) and refuses files that do not fit or do not exist."""
+    """An adapter plan that starts from a file loads it into the fresh adapter (same output as the saved one) and refuses files that do not fit or do not exist."""
     from types import SimpleNamespace
 
-    from nodes.model.inject_adapter import InjectAdapterNode
+    from engine.adapter_build import AdapterBuilder
+    from engine.adapter_plan import AdapterInit
 
     torch.manual_seed(0)
     x, t, c, y = torch.randn(2, 4, 16, 16), torch.tensor([10.0, 500.0]), torch.randn(2, 5, 48), torch.randn(2, 40)
     family = SimpleNamespace(id="sdxl", read_adapter=read_adapter, schemes=SCHEMES, load_checked=load_checked)
-    node = object.__new__(InjectAdapterNode)
+    builder = AdapterBuilder(family, "cpu", torch.float32, lambda: None, None, None, ValueError)
     import copy
 
     base = UNetModel(**TINY_UNET)
@@ -485,14 +486,13 @@ def continue_from_file():
         save_adapter(path, SCHEMES["kohya"].export(part), {"family": "sdxl", "scheme": "kohya", "step": "600"})
         second = SDXLDenoiser(copy.deepcopy(base), dtype=torch.float32)
         fresh = inject_denoiser(second, TrainableSelection(), rank=4, alpha=4.0)
-        node._start_from(family, fresh, "") is None or check(False, "no file, no loading")
-        info = node._start_from(family, fresh, path)
+        info = builder._start_from(fresh, AdapterInit(path))
         with torch.no_grad():
             check(info["step"] == "600" and info["matched"] == len(fresh.layers) and torch.allclose(second(x, t, c, y), trained, atol=1e-5),
                   "a fresh adapter that starts from a file gives the saved output")
         other = inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=2, alpha=2.0)
-        raises(ValueError, lambda: node._start_from(family, other, path), "a file of another rank is refused with a hint", "same rank")
-        raises(ValueError, lambda: node._start_from(family, fresh, f"{tmp}/gone.safetensors"), "a missing file is refused", "does not exist")
+        raises(ValueError, lambda: builder._start_from(other, AdapterInit(path)), "a file of another rank is refused with a hint", "same rank")
+        raises(ValueError, lambda: builder._start_from(fresh, AdapterInit(f"{tmp}/gone.safetensors")), "a missing file is refused", "does not exist")
 
 
 def _change(layer) -> float:

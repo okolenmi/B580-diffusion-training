@@ -309,8 +309,9 @@ class _Validator:
             return port is not None and port.when == "final"
 
         runs = lambda uid: bool(self.cls_of.get(uid)) and self.cls_of[uid].runs()  # noqa: E731
+        early = frozenset(uid for uid, cls in self.cls_of.items() if any(ev.scoped for ev in cls.EVENTS_IN.values()))
         try:
-            steps = Schedule(doc.uids, list(doc.edges), runs, final, lambda uid: subscribers.get(uid, set())).steps()
+            steps = Schedule(doc.uids, list(doc.edges), runs, final, lambda uid: subscribers.get(uid, set()), early).steps()
         except ValueError as exc:
             self.add(ERROR, "cycle", str(exc))
             return

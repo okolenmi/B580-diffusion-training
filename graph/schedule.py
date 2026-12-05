@@ -22,13 +22,15 @@ class Schedule:
     long work starts, and a node that needs its result comes after.
 
     ``runs(uid)`` says whether a node has a run; ``final(edge)`` whether an edge carries a final output. ``before(uid)`` are nodes that should
-    be built ahead of ``uid`` when possible (the subscribers of its events), never at the price of a deadlock.
+    be built ahead of ``uid`` when possible (the subscribers of its events), never at the price of a deadlock; ``early`` are nodes that
+    listen without a wire (scoped listeners), built ahead of whatever else is ready, since any emitter's work may start with its own build.
     """
 
     def __init__(self, uids: list[str], edges: list[Edge], runs: Callable[[str], bool], final: Callable[[Edge], bool],
-                 before: Callable[[str], set[str]] | None = None):
+                 before: Callable[[str], set[str]] | None = None, early: frozenset[str] = frozenset()):
         self.uids, self.runs, self.final = uids, runs, final
         self.before = before or (lambda _uid: set())
+        self.early = early
         self.incoming: dict[str, list[Edge]] = {uid: [] for uid in uids}
         for edge in edges:
             if edge.to_node in self.incoming and edge.from_node in self.incoming:
@@ -45,7 +47,7 @@ class Schedule:
             ready = [uid for uid in waiting if all(self._available(e, built, ran) for e in self.incoming[uid])]
             if ready:
                 wanted = [uid for uid in ready if not (self.before(uid) & set(waiting))]
-                uid = (wanted or ready)[0]
+                uid = min(wanted or ready, key=lambda u: (u not in self.early, u))
                 waiting.remove(uid)
                 built.add(uid)
                 plan.append(Step(BUILD, uid))

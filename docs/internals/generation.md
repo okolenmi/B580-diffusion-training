@@ -44,7 +44,7 @@ image in place of it.
 
 Training Samples draws the same prompts and seeds with the model that trains, to see the progress side by side.
 It hears the trainer's events by scope, like Save Adapter, so it needs no event wires: `RunStarted` (once, after the preparation and before the first step: the start column,
-`baseline`) and `StepFinished` (every `every` steps and the last one). Wired in: the trainer's model (the same wire Save Adapter takes, `internals/model-stages.md`), the VAE, one Encode Prompt per prompt and a Sampling Settings node;
+`baseline`) and `StepFinished` (every `every` steps and the last one). Wired in: the trainer's `session` (the same wire Save Adapter takes, `internals/model-stages.md`), the VAE, one Encode Prompt per prompt and a Sampling Settings node;
 each prompt is drawn with `seeds` seeds, at the size and with the sampler the settings give (the starters use the training resolution).
 
 - The adapter is at full strength everywhere (the timestep gate is overridden), as a saved file applies it. The denoiser is switched to `eval` and back, under `no_grad`.

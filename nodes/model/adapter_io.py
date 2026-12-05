@@ -7,10 +7,10 @@ from dataclasses import replace
 from typing import Any
 
 from engine.conditioner import Conditioner
-from engine.handles import TrainableDenoiser
-from engine.step.ema import PowerEma
+from engine.adapter_plan import AdapterInit, AdapterPlan
+from engine.session import TrainingSession
 from engine.step.save_probe import SaveProbe
-from families.api.parts import AdapterMerge, DenoiserPart
+from families.api.parts import AdapterMerge, AdapterWeights, DenoiserPart
 from graph import DisplayModule, EventIn, Group, Inputs, Node, Port, Series
 from graph.events import CheckpointDue
 
@@ -21,15 +21,13 @@ class SaveAdapterNode(Node):
     DISPLAY_NAME = "Save Adapter"
     CATEGORY = "Output"
     INPUTS = {
-        "model": Port("model", TrainableDenoiser, doc="Wire the model from Inject Adapter, not the trainer's output: "
-                                                       "the saver must exist before training starts."),
+        "session": Port("session", TrainingSession, doc="From the Trainer: the run to save. Every file is the adapter as it is at that step."),
         "directory": Port("directory", str, required=False, default="output/adapters"),
         "name": Port("name", str, required=False, default="adapter", doc="File name stem; the step is appended."),
         "format": Port("format", str, required=False, default="auto",
                        doc="File format (key naming scheme). auto: kohya where it can hold the adapter, native for DoRA. "
                            "Choices depend on the model's family: kohya, native."),
         "conditioner": Port("conditioner", Conditioner, required=False, doc="Needed by the probe: the conditioner the trainer uses."),
-        "ema": Port("ema", PowerEma, required=False, doc="Averages from Adapter EMA: every file is also written once per average, with `_emaW` in its name."),
         "probe": Port("probe", bool, required=False, default=False, group="diagnostics",
                       doc="Before each file is written, run a forward pass with the adapter as it is now and keep its inputs and outputs in "
                           "<file>.probe.safetensors; `accept save-probe` then checks that the saved file reproduces it."),
@@ -46,7 +44,8 @@ class SaveAdapterNode(Node):
     )
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        self.model: TrainableDenoiser = inp.model
+        self.session: TrainingSession = inp.session
+        self.model = self.session.trainee
         requested = inp.format
         if requested == "auto":
             requested = "kohya" if self.model.family.schemes["kohya"].can_write(self.model.kind) else "native"
@@ -56,7 +55,7 @@ class SaveAdapterNode(Node):
         if not scheme.can_write(self.model.kind):
             raise self.error(f"the {scheme.name} format cannot hold {self.model.kind} weights; pick another format")
         self.scheme, self.directory, self.stem, self.written = scheme, inp.directory, inp.name, []
-        self.probe, self.ema = None, inp.ema
+        self.probe = None
         if inp.probe:
             if inp.conditioner is None:
                 raise self.error("the probe needs the conditioner wired in")
@@ -69,11 +68,12 @@ class SaveAdapterNode(Node):
         if self.probe is not None:  # first: nothing has been exported or written yet, the adapter is exactly what training used
             self.probe.record(path.replace(".safetensors", ".probe.safetensors"), step, os.path.basename(path))
         self._export(path, step)
-        if self.ema is not None:
-            self.ema.update(step)  # idempotent: the average may not have seen this step yet
-            for index in range(len(self.ema.sigma_rels)):
-                with self.ema.applied(index):
-                    self._export(path.replace(".safetensors", f"_{self.ema.label(index)}.safetensors"), step)
+        ema = self.session.ema
+        if ema is not None:
+            ema.update(step)  # idempotent: the average may not have seen this step yet
+            for index in range(len(ema.sigma_rels)):
+                with ema.applied(index):
+                    self._export(path.replace(".safetensors", f"_{ema.label(index)}.safetensors"), step)
         return path
 
     def _export(self, path: str, step: int) -> None:
@@ -93,27 +93,19 @@ class LoadAdapterNode(Node):
     DISPLAY_NAME = "Load Adapter"
     CATEGORY = "Model"
     INPUTS = {
-        "model": Port("model", TrainableDenoiser),
-        "file": Port("file", str, picker="model_file", ui={"picker_scope": "loras"}, doc="An adapter under the loras folder."),
+        "model": Port("model", AdapterPlan, doc="The plan whose training starts from the adapter instead of from a fresh one."),
+        "file": Port("file", str, required=False, default="", picker="model_file", ui={"picker_scope": "loras"},
+                     doc="An adapter under the loras folder, or an absolute path. Empty: use `weights`."),
+        "weights": Port("weights", AdapterWeights, required=False, doc="An adapter in hand (the Trainer's `adapter` output), used when no file is named."),
         "format": Port("format", str, required=False, default="auto",
                        doc="auto: the format the file names in its metadata, kohya when it names none."),
     }
-    OUTPUTS = {"model": Port("model", TrainableDenoiser, doc="The same model with the file's weights loaded.")}
+    OUTPUTS = {"model": Port("model", AdapterPlan, doc="The same plan, starting from these weights. Its layers must match the file's exactly: same rank, targets and kind.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        model: TrainableDenoiser = inp.model
-        path = self.context.env.service(_SERVICE).resolve("loras", inp.file)
-        state, _metadata = model.family.read_adapter(str(path))
-        requested = inp.format
-        if requested == "auto":
-            requested = (_metadata or {}).get("scheme") or "kohya"
-        scheme = model.family.schemes.get(requested)
-        if scheme is None:
-            raise self.error(f"{model.family.id} has no {requested!r} format")
-        report = model.family.load_checked(scheme, model.adapted, state)
-        model.info = {**model.info, "loaded": {"file": inp.file, "matched": report.matched, "missing": list(report.missing)[:20],
-                                               "unexpected": list(report.unexpected)[:20]}}
-        return {"model": model}
+        if bool(inp.file) == (inp.weights is not None):
+            raise self.error("name an adapter file or wire adapter weights, one of the two")
+        return {"model": replace(inp.model, init=AdapterInit(inp.file, inp.weights, inp.format))}
 
 
 class MergeAdapterNode(Node):

@@ -1,31 +1,22 @@
-"""Adapter EMA: power-function moving averages of the adapter weights, kept while training and written by Save Adapter."""
+"""Adapter EMA: which weight averages the trainer keeps while it trains, as a spec."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from engine.handles import TrainableDenoiser
-from engine.step.ema import PowerEma
-from graph import EventIn, Inputs, Node, Port
-from graph.events import StepFinished
+from engine.step.ema import EmaSpec
+from graph import Inputs, Node, Port
 
 
 class AdapterEmaNode(Node):
     DISPLAY_NAME = "Adapter EMA"
     CATEGORY = "Training"
     INPUTS = {
-        "model": Port("model", TrainableDenoiser, doc="The model from Inject Adapter."),
         "sigma_rel": Port("sigma_rel", str, required=False, default="0.05,0.1",
                           doc="Window widths, comma-separated, as a fraction of the run so far (0.05: about the last 5-10% of the steps). "
                               "One average is kept per width and Save Adapter writes a file for each; costs one extra copy of the adapter on the card per width."),
     }
-    OUTPUTS = {"ema": Port("ema", PowerEma, doc="Wire to Save Adapter's `ema`.")}
-    EVENTS_IN = {"step": EventIn(StepFinished, handler="on_step")}
+    OUTPUTS = {"ema": Port("ema", EmaSpec, doc="Wire to the Trainer's `ema`.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        widths = [float(v) for v in inp.sigma_rel.split(",") if v.strip()]
-        self.ema = PowerEma(inp.model.adapted.trainable_parameters(), widths)
-        return {"ema": self.ema}
-
-    def on_step(self, event: StepFinished, ctx) -> None:
-        self.ema.update(event.step)
+        return {"ema": EmaSpec(tuple(float(v) for v in inp.sigma_rel.split(",") if v.strip()))}

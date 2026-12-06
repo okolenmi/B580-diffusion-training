@@ -187,8 +187,9 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .mon-bar[hidden] { display: none; }
 
 /* ---- views: boards bound to the open graph ---- */
-.vw-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; }
-.vw-pick { min-width: 150px; }
+.vw-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 12px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.vw-pick { width: auto; min-width: 180px; max-width: 280px; flex: 0 1 auto; }
+.vw-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .bd-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .bd-seg-btn { background: var(--surface-alt); color: var(--text-dim); border: 0; font: inherit; font-size: 12.5px; font-weight: 700; padding: 0.35rem 0.85rem; cursor: pointer; }
 .bd-seg-btn + .bd-seg-btn { border-left: 1px solid var(--border); }
@@ -219,8 +220,17 @@ body.mode-watch #g2-canvas, body.mode-watch #instance-bar,
 body.mode-watch #btn-toggle-left, body.mode-watch #btn-toggle-right, body.mode-watch #btn-fit, body.mode-watch #btn-arrange,
 body.mode-watch #btn-validate, body.mode-watch #btn-clear, body.mode-watch #btn-starter, body.mode-watch #ed-selection { display: none; }
 body.mode-watch .ed-monitor, body.mode-watch .ed-views, body.mode-watch .ed-executions { flex: none; }
-body.mode-watch .ed-section > summary { cursor: default; pointer-events: none; }
-body.mode-watch .mon-sections { max-height: none; }
+body.mode-watch .ed-section > summary { display: none; }
+body.mode-watch .ed-stage { display: none; }  /* the canvas is hidden here; its corner gear would be left standing in a strip */
+body.mode-watch[data-watch="monitor"] :is(.ed-views, .ed-executions),
+body.mode-watch[data-watch="views"] :is(.ed-monitor, .ed-executions),
+body.mode-watch[data-watch="runs"] :is(.ed-monitor, .ed-views) { display: none; }
+.watch-tabs { display: none; }
+body.mode-watch .watch-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--surface); flex: none; }
+.watch-tab { margin-bottom: -1px; padding: 9px 16px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.watch-tab:hover { color: var(--text); }
+.watch-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+body.mode-watch .mon-sections, body.mode-watch .bd-work { max-height: none; }
 body.mode-watch .ed-executions[open] .ed-list { max-height: none; }
 .ed-toolbar { flex-wrap: wrap; }
 .ed-toolbar .btn, .ed-toolbar .seg-btn { white-space: nowrap; }

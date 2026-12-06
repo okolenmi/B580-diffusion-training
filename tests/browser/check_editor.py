@@ -160,6 +160,9 @@ def watch_monitor(server, browser):
     page.page.wait_for_timeout(300)
     shown = page.page.locator(".mon-section").first.locator(".mon-cell-title").all_inner_texts()
     check("Loss" in shown and "Device memory" not in shown, f"a tab shows only its group ({shown})")
+    watch = page.page.evaluate("() => ({tab: document.body.dataset.watch, gear: !!document.querySelector('.ed-stage') && getComputedStyle(document.querySelector('.ed-stage')).display, views: getComputedStyle(document.querySelector('#views-section')).display, runs: getComputedStyle(document.querySelector('#exec-section')).display})")
+    check(watch == {"tab": "monitor", "gear": "none", "views": "none", "runs": "none"}, f"Watch opens on the Monitor tab alone, without the canvas's corner gear ({watch})")
+    page.page.click('.watch-tab[data-tab="views"]')
     page.page.locator("button", has_text="New monitor").click()
     page.page.wait_for_selector(".bd-main .bd-block", timeout=15000)
     page.page.wait_for_timeout(500)
@@ -167,6 +170,8 @@ def watch_monitor(server, browser):
       return {title: t ? (t.value || t.textContent).trim() : '', note: b.dataset.kind === 'note', h: Math.round(b.getBoundingClientRect().height)}; })""")
     heads = [c["title"] for c in cards if c["note"]]
     check(heads == ["Overview", "Loss", "Speed", "Memory", "Files"], f"a new monitor view is laid out under group headings ({heads})")
+    page.page.click('.watch-tab[data-tab="runs"]')
+    check(page.page.locator("#exec-section").is_visible() and not page.page.locator("#views-section").is_visible(), "the Runs tab shows the runs and nothing else")
     check(all(c["h"] >= 300 for c in cards if not c["note"] and c["title"] in ("Loss", "Device memory", "Learning rate")), f"its charts are tall enough ({[(c['title'], c['h']) for c in cards]})")
 
 

@@ -40,6 +40,11 @@ Plain JS modules and CSS served by the backend, no build step (`frontend/`); che
 - **New monitor view**: `board/monitor_plan.js` lays out the on-by-default displays of the graph's nodes under one heading per group, a
   group always on fresh rows; "Standard layout" in the tray of a monitor view in Edit mode rebuilds a view that way after asking. A view
   is a flat page, so the groups are headings and not tabs.
+- **Watch tabs:** Watch shows one of three pages under a tab strip (`#watch-tabs`, remembered as `g2.watch`): Monitor (the node
+  monitors), Views (the saved boards with their toolbar) and Runs (the history with its hint and "Wipe history"). `body[data-watch]` says
+  which; the CSS hides the other two. The canvas stage and its corner gear are hidden in Watch, since the gear only holds graph
+  settings that Watch cannot change. `.gs-gear` is `flex: none; aspect-ratio: 1`, so the round button cannot be squeezed into an ellipse
+  in any mode.
 - **Loss chart:** symlog keeps a linear middle band (sized by the main line's average) between logarithmic ends; on a plot shorter than
   220 px the ends take 18% each instead of 25%, and from 200 px the band has rules of its own besides its two edges. The chart's controls
   stay on one row.

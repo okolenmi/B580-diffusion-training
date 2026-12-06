@@ -70,6 +70,11 @@
             <button id="app-save" class="btn btn-small" title="Write this graph into the app (Ctrl+S)">Save</button>
             <a id="app-back" class="btn btn-secondary btn-small" href="/apps" title="Back to the app's page">Back to the app</a>
         </div>
+        <nav id="watch-tabs" class="watch-tabs" role="tablist" aria-label="Watch">
+            <button class="watch-tab" role="tab" data-tab="monitor">Monitor</button>
+            <button class="watch-tab" role="tab" data-tab="views">Views</button>
+            <button class="watch-tab" role="tab" data-tab="runs">Runs</button>
+        </nav>
         <div class="ed-stage">
             <div id="g2-canvas" class="ed-canvas g2-canvas"></div>
             <div id="graph-gear" class="gs-gear-root"></div>
@@ -84,7 +89,10 @@
         </details>
         <details class="ed-section ed-executions" id="exec-section">
             <summary class="ed-section-head"><span>Runs</span></summary>
-            <button id="btn-wipe-exec" class="btn btn-secondary btn-small ed-exec-wipe">Wipe history</button>
+            <div class="ed-exec-bar">
+                <span class="text-dim">Click a run to look at it; its charts and pictures replace the live ones.</span>
+                <button id="btn-wipe-exec" class="btn btn-secondary btn-small ed-exec-wipe">Wipe history</button>
+            </div>
             <div id="exec-list" class="ed-list"><div class="console-line info">No runs yet.</div></div>
         </details>
     </main>

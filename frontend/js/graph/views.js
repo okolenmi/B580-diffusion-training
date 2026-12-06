@@ -43,12 +43,13 @@ export class Views {
     this.state = h("span", { class: "bd-state" });
     this.bar = h("div", { class: "vw-bar" },
       this.pick,
-      h("button", { class: "btn btn-secondary btn-small", type: "button", text: "New monitor", onclick: () => this.create("monitor") }),
-      h("button", { class: "btn btn-secondary btn-small", type: "button", text: "New page", onclick: () => this.create("page") }),
-      h("button", { class: "btn btn-secondary btn-small", type: "button", text: "Rename", onclick: () => this.rename() }),
-      h("button", { class: "btn btn-kill btn-small", type: "button", text: "Delete", onclick: () => this.remove() }),
       h("span", { class: "bd-seg", role: "group", "aria-label": "Mode" }, this.useBtn, this.editBtn),
-      this.runBtn, this.stopBtn, this.state);
+      this.runBtn, this.stopBtn, this.state,
+      h("span", { class: "vw-actions" },
+        h("button", { class: "btn btn-secondary btn-small", type: "button", text: "New monitor", title: "A view laid out from the displays of this graph's nodes", onclick: () => this.create("monitor") }),
+        h("button", { class: "btn btn-secondary btn-small", type: "button", text: "New page", title: "An empty page to build yourself", onclick: () => this.create("page") }),
+        h("button", { class: "btn btn-secondary btn-small", type: "button", text: "Rename", onclick: () => this.rename() }),
+        h("button", { class: "btn btn-kill btn-small", type: "button", text: "Delete", onclick: () => this.remove() })));
     this.issues = h("div", { class: "error-box", role: "alert", hidden: true });
     this.search = h("input", { class: "cfg-input", type: "search", placeholder: "Search…", "aria-label": "Search available blocks", oninput: () => this.renderTray() });
     this.advanced = h("input", { type: "checkbox", onchange: () => this.renderTray() });

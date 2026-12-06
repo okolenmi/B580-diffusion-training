@@ -32,6 +32,8 @@ import { StarterDialog } from "./starters.js";
 
 const LAYOUT_KEY = "g2.layout.v1";
 const MODE_KEY = "g2.mode";
+const WATCH_KEY = "g2.watch"; // the tab Watch was left on
+const WATCH_TABS = ["monitor", "views", "runs"];
 
 function readLayout() {
   try {
@@ -59,7 +61,10 @@ function startMode() {
 function bindLayout(onMode) {
   const layout = readLayout();
   let mode = startMode();
+  let tab = (() => { try { const t = localStorage.getItem(WATCH_KEY); return WATCH_TABS.includes(t) ? t : "monitor"; } catch { return "monitor"; } })();
   const apply = () => {
+    document.body.dataset.watch = tab;
+    for (const b of document.querySelectorAll(".watch-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
     const watching = mode === "watch";
     document.body.classList.toggle("mode-watch", watching);
     document.body.classList.toggle("mode-build", !watching);
@@ -86,6 +91,14 @@ function bindLayout(onMode) {
     apply();
     onMode?.(mode);
   };
+  for (const b of document.querySelectorAll(".watch-tab")) {
+    b.addEventListener("click", () => {
+      tab = b.dataset.tab;
+      try { localStorage.setItem(WATCH_KEY, tab); } catch { /* not remembered */ }
+      apply();
+      onMode?.(mode);
+    });
+  }
   el("btn-toggle-left").addEventListener("click", () => { layout.left = !layout.left; keep(); });
   el("btn-toggle-right").addEventListener("click", () => { layout.right = !layout.right; keep(); });
   el("mode-build").addEventListener("click", () => setMode("build"));

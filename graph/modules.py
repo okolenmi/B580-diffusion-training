@@ -14,6 +14,8 @@ KINDS = ("chart", "scalar", "bars", "text", "progress", "image", "compare", "lin
 CADENCES = ("step", "run")
 SCALES = ("linear", "symlog")
 X_KEYS = ("step", "t")
+# What a display is about, in the order a monitor lists them: the tabs of a node's monitor and the sections of a new monitor view.
+GROUPS = ("overview", "loss", "speed", "memory", "pictures", "files")
 
 
 @dataclass(frozen=True)
@@ -81,10 +83,14 @@ class DisplayModule:
     reference_key: str | None = None
     doc: str = ""
     size: tuple[int, int] = (6, 4)
+    group: str = "overview"
+    on_by_default: bool = True  # False: offered, but a new monitor does not start with it (it needs a setting, or is rarely read)
 
     def __post_init__(self) -> None:
         if not self.name or ":" in self.name or "/" in self.name:
             raise ValueError(f"DisplayModule name {self.name!r} must be non-empty without ':' or '/'")
+        if self.group not in GROUPS:
+            raise ValueError(f"DisplayModule {self.name!r}: group must be one of {GROUPS}")
         if self.kind not in KINDS:
             raise ValueError(f"DisplayModule {self.name!r}: kind must be one of {KINDS}")
         if self.cadence not in CADENCES:
@@ -116,4 +122,5 @@ class DisplayModule:
             "exclude": list(self.exclude), "cadence": self.cadence, "x": self.x,
             "scale": self.scale, "value_key": self.value_key, "total_key": self.total_key,
             "reference_key": self.reference_key, "doc": self.doc, "size": list(self.size),
+            "group": self.group, "on_by_default": self.on_by_default,
         }

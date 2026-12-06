@@ -83,7 +83,7 @@ class LoadModelNode(Node):
            for role, name in _OWN.items()},
     }
     OUTPUTS: dict[str, Port] = {}
-    MODULES = (DisplayModule("status", "line", "Model", value_key="status", size=(12, 1), doc="The model file and the parts it was split into."),)
+    MODULES = (DisplayModule("status", "line", "Model", value_key="status", size=(12, 1), group="files", doc="The model file and the parts it was split into."),)
     POSSIBLE_OUTPUTS = {role: Port(role, cls, label=ROLE_LABELS[role]) for role, cls in ROLE_CLASSES.items()}
 
     @classmethod

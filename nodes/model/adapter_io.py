@@ -38,8 +38,8 @@ class SaveAdapterNode(Node):
     OUTPUTS = {"saved": Port("saved", int, doc="Files written so far (0 at build time).")}
     EVENTS_IN = {"checkpoint": EventIn(CheckpointDue, handler="on_checkpoint", scoped=True)}
     MODULES = (
-        DisplayModule("status", "line", "Last file", value_key="status", size=(12, 1), doc="The adapter file written most recently."),
-        DisplayModule("saved", "result", "Saved", size=(4, 3), series=(Series("file", "file"), Series("step", "at step"), Series("written", "files written")),
+        DisplayModule("status", "line", "Last file", value_key="status", size=(12, 1), group="files", doc="The adapter file written most recently."),
+        DisplayModule("saved", "result", "Saved", size=(4, 3), group="files", series=(Series("file", "file"), Series("step", "at step"), Series("written", "files written")),
                       doc="The newest adapter file and how many this run has written."),
     )
 

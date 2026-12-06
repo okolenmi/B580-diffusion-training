@@ -237,6 +237,13 @@ export class Board {
   /** A section with every field of a node as cards: its settings as one form. */
   addNodeSection(nodeId) { return this._commit(addNodeSection(this.doc, nodeId, this.modules, this.ids())); }
 
+  /** Replace every card with `blocks` (a plan from monitor_plan.js): one change, one undo step for whoever listens. */
+  replaceCards(blocks) {
+    this.doc.blocks = blocks;
+    this.sync();
+    this.onChange("blocks");
+  }
+
   removeId(id) {
     this.doc.blocks = removeBlock(this.doc, id).blocks;
     this.sync();

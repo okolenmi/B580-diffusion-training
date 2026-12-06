@@ -170,9 +170,13 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 }
 .mon-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
 .mon-chip:hover { border-color: var(--accent); }
+.mon-tabs { display: flex; gap: 2px; padding: 2px; background: var(--surface-alt); border-radius: var(--radius); }
+.mon-tab { padding: 3px 11px; background: none; border: 0; border-radius: calc(var(--radius) - 2px); color: var(--text-dim); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.mon-tab:hover { color: var(--text); }
+.mon-tab[aria-selected="true"] { background: var(--surface); color: var(--accent); }
 .mon-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; }
 .mon-cell {
-  grid-column: span var(--w, 6); height: calc(var(--h, 4) * 36px + 30px); min-height: 90px;
+  grid-column: span var(--w, 6); height: var(--px, 174px); min-height: 90px;
   display: flex; flex-direction: column; gap: 4px; padding: 6px 10px 8px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
 }

@@ -365,6 +365,13 @@ def displays():
     line = DisplayModule("s", "line", "S", value_key="status")
     result = DisplayModule("r", "result", "R", series=(Series("step", "step"),))
     check(line.as_dict()["value_key"] == "status" and result.as_dict()["series"][0]["key"] == "step", "both reach the catalog as dicts")
+    raises(ValueError, lambda: DisplayModule("s", "line", "S", value_key="status", group="nowhere"), "a group outside the vocabulary is refused", "group")
+    kept = line.as_dict()
+    check(kept["group"] == "overview" and kept["on_by_default"] is True, "a display is part of the overview and on by default unless it says otherwise")
+    from nodes.train.trainer import DiffusionTrainerNode
+    by_name = {m.name: m for m in DiffusionTrainerNode.MODULES}
+    check(by_name["loss"].group == "loss" and by_name["memory"].group == "memory" and by_name["timing"].on_by_default is False,
+          "the trainer's displays are grouped, and the one that needs a setting is not on by default")
 
 
 def actions():

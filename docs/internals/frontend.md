@@ -28,3 +28,18 @@ Plain JS modules and CSS served by the backend, no build step (`frontend/`); che
 - **Palette:** nodes added from it get their class's default addons.
 - **Graph settings:** behind a gear in the corner of the canvas: an overlay with each setting explained under its control, a count of the ones
   that differ from their defaults, per-row Reset and Reset all (`graph/settings_gear.js`, `settings_form.js`).
+
+## Watch mode: groups and room
+
+- Every display module declares a `group` (`overview, loss, speed, memory, pictures, files`; `graph/modules.py GROUPS`) and may be off by
+  default (`on_by_default=False`: it needs a setting, or is rarely read). Their sizes are written for the coarse grid.
+- `board/looks.js` is the one place that says how much room a kind needs (a chart at least 340 px, a line 40 px, ...): the node monitor
+  (`graph/monitor.js`), a card added from the tray and a new monitor view all ask it, and a display's own size only ever raises it.
+- **Node monitor** (Watch mode, top section): one section per node with a tab per group the node has displays in (`All` lists them
+  sorted by group); the chips under the tabs switch the displays of the open group on and off, which the browser remembers per node class.
+- **New monitor view**: `board/monitor_plan.js` lays out the on-by-default displays of the graph's nodes under one heading per group, a
+  group always on fresh rows; "Standard layout" in the tray of a monitor view in Edit mode rebuilds a view that way after asking. A view
+  is a flat page, so the groups are headings and not tabs.
+- **Loss chart:** symlog keeps a linear middle band (sized by the main line's average) between logarithmic ends; on a plot shorter than
+  220 px the ends take 18% each instead of 25%, and from 200 px the band has rules of its own besides its two edges. The chart's controls
+  stay on one row.

@@ -10,6 +10,7 @@
    --------------------------------------------------------------------------- */
 
 import { createDisplay } from "../board/displays.js";
+import { GROUPS, groupOf, monitorPx } from "../board/looks.js";
 import { LiveStreams } from "../board/live.js";
 import { StreamState } from "../board/series.js";
 import { api } from "../api.js";
@@ -17,7 +18,7 @@ import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 
 const STORE = "graph2.monitor.modules";
-const ON_BY_DEFAULT = 5; // a class lists its modules by priority: the first few are on until the person chooses
+const ALL = "all"; // the tab that shows every group, in the order of GROUPS
 
 const remembered = () => {
   try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; }
@@ -35,8 +36,10 @@ class Section {
     this.displays = new Map(); // module name -> {cell, display}
     this.title = h("span", { class: "mon-title" });
     this.chips = h("div", { class: "mon-chips" });
+    this.tabs = h("div", { class: "mon-tabs", role: "tablist" });
+    this.shown = ALL;
     this.grid = h("div", { class: "mon-grid" });
-    this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.chips), this.grid);
+    this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.tabs, this.chips), this.grid);
     const stream = monitor.live.acquire(`node:${node.uid}`, () => monitor.schedule(this));
     this.liveState = stream.state;
     this.state = stream.state;
@@ -59,7 +62,7 @@ class Section {
 
   chosen() {
     const saved = remembered()[this.className] || {};
-    return new Set(this.modules.filter((m, n) => saved[m.name] ?? n < ON_BY_DEFAULT).map((m) => m.name));
+    return new Set(this.modules.filter((m) => saved[m.name] ?? m.on_by_default !== false).map((m) => m.name));
   }
 
   toggle(name) {
@@ -71,27 +74,47 @@ class Section {
     this.render();
   }
 
+  /** The groups this node has displays in, in GROUPS order: [key, title]. */
+  groups() {
+    const present = new Set(this.modules.map(groupOf));
+    return GROUPS.filter(([key]) => present.has(key));
+  }
+
+  show(group) {
+    this.shown = group;
+    this.render();
+  }
+
   render() {
     const chosen = this.chosen();
-    this.chips.replaceChildren(...this.modules.map((m) => h("button", {
+    const groups = this.groups();
+    if (this.shown !== ALL && !groups.some(([key]) => key === this.shown)) this.shown = ALL;
+    this.tabs.hidden = groups.length < 2;
+    this.tabs.replaceChildren(...[[ALL, "All"], ...groups].map(([key, title]) => h("button", {
+      class: "mon-tab", type: "button", role: "tab", text: title, "aria-selected": String(key === this.shown), onclick: () => this.show(key),
+    })));
+    const inView = (m) => this.shown === ALL || groupOf(m) === this.shown;
+    this.chips.replaceChildren(...this.modules.filter(inView).map((m) => h("button", {
       class: "mon-chip", type: "button", text: m.title, title: m.doc || m.title,
       "aria-pressed": String(chosen.has(m.name)), onclick: () => this.toggle(m.name),
     })));
     for (const [name, entry] of this.displays) {
-      if (chosen.has(name)) continue;
+      if (chosen.has(name) && inView(this.modules.find((m) => m.name === name))) continue;
       entry.display.destroy();
       entry.cell.remove();
       this.displays.delete(name);
     }
     for (const module of this.modules) {
-      if (!chosen.has(module.name) || this.displays.has(module.name)) continue;
+      if (!chosen.has(module.name) || !inView(module) || this.displays.has(module.name)) continue;
       const display = createDisplay({ module, state: this.state, ctx: { execution: () => null } });
-      const cell = h("div", { class: "mon-cell", style: `--w:${module.size[0]};--h:${module.size[1]}` },
+      const cell = h("div", { class: "mon-cell", style: `--w:${module.size[0]};--px:${monitorPx(module)}px` },
         h("div", { class: "mon-cell-title", text: module.title }), h("div", { class: "mon-cell-body" }, display.el));
       this.displays.set(module.name, { cell, display });
     }
-    // keep the declared order, whatever order they were switched on in
-    this.grid.replaceChildren(...this.modules.filter((m) => this.displays.has(m.name)).map((m) => this.displays.get(m.name).cell));
+    // by group, then in the declared order, whatever order they were switched on in
+    const order = (m) => GROUPS.findIndex(([key]) => key === groupOf(m));
+    const placed = this.modules.filter((m) => this.displays.has(m.name)).sort((a, b) => order(a) - order(b));
+    this.grid.replaceChildren(...placed.map((m) => this.displays.get(m.name).cell));
     this.redraw();
   }
 

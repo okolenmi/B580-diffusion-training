@@ -142,6 +142,34 @@ def vae_on_addon(server, browser):
     check(sampler.locator('.g2-row[data-port$=".vae"] .g2-wired').count() == 1, "the VAE output can be wired to the addon's VAE input")
 
 
+def watch_monitor(server, browser):
+    """Watch mode on a trainer graph: the node's displays are sorted into group tabs, a chart has room to be read, and a tab narrows the list."""
+    dataset = fixtures.toy_dataset(server.home, "watch")
+    page = app_in_editor(server, browser, "watch", fixtures.lora_graph(server.home, dataset, steps=4, save_every=100, out="watch-out"))
+    page.page.click("#mode-watch")
+    page.page.wait_for_selector(".mon-section .mon-cell", state="visible", timeout=15000)
+    page.page.wait_for_timeout(500)
+    tabs = [t.strip() for t in page.page.locator(".mon-section").first.locator(".mon-tab").all_inner_texts()]
+    check(tabs[:2] == ["All", "Overview"] and "Loss" in tabs and "Memory" in tabs, f"the trainer's monitor has a tab per group ({tabs})")
+    titles = page.page.locator(".mon-section").first.locator(".mon-cell-title").all_inner_texts()
+    check(titles.index("Loss") < titles.index("Device memory"), f"cells come sorted by group ({titles})")
+    check("Step phases" not in titles, "a display that needs a setting is not on by default")
+    heights = page.page.evaluate("() => Object.fromEntries([...document.querySelectorAll('.mon-cell')].map((c) => [c.querySelector('.mon-cell-title').textContent, c.getBoundingClientRect().height]))")
+    check(heights["Loss"] >= 340 and heights["Learning rate"] >= 340, f"charts get room to be read ({heights})")
+    page.page.locator(".mon-section").first.locator('.mon-tab:has-text("Loss")').click()
+    page.page.wait_for_timeout(300)
+    shown = page.page.locator(".mon-section").first.locator(".mon-cell-title").all_inner_texts()
+    check("Loss" in shown and "Device memory" not in shown, f"a tab shows only its group ({shown})")
+    page.page.locator("button", has_text="New monitor").click()
+    page.page.wait_for_selector(".bd-main .bd-block", timeout=15000)
+    page.page.wait_for_timeout(500)
+    cards = page.page.evaluate("""() => [...document.querySelectorAll('.bd-main .bd-block')].map((b) => { const t = b.querySelector('.bd-heading-text, .bd-heading-edit') || b.querySelector('.bd-title');
+      return {title: t ? (t.value || t.textContent).trim() : '', note: b.dataset.kind === 'note', h: Math.round(b.getBoundingClientRect().height)}; })""")
+    heads = [c["title"] for c in cards if c["note"]]
+    check(heads == ["Overview", "Loss", "Speed", "Memory", "Files"], f"a new monitor view is laid out under group headings ({heads})")
+    check(all(c["h"] >= 300 for c in cards if not c["note"] and c["title"] in ("Loss", "Device memory", "Learning rate")), f"its charts are tall enough ({[(c['title'], c['h']) for c in cards]})")
+
+
 def app_graph_opens_in_build(server, browser):
     """Editing an app's graph starts in Build even when this browser last left the editor in Watch."""
     page = app_in_editor(server, browser, "mode", fixtures.image_graph(server.home, steps=3, out="mode-out"))
@@ -300,7 +328,7 @@ def settings_gear(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node):
+        for part in (picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

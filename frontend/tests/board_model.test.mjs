@@ -87,9 +87,9 @@ test("defaultSize: a field is two rows, json three, display from its module, nar
   const m = modules();
   assert.deepEqual(defaultSize(nodeRef("n1", "field", "flag"), m, 12), [4, 2]);
   assert.deepEqual(defaultSize({ ...nodeRef("n1", "field", "steps") }, m, 12), [4, 2]);
-  assert.deepEqual(defaultSize(nodeRef("n1", "display", "loss"), m, 12), [8, 4]);
-  assert.deepEqual(defaultSize(nodeRef("n1", "display", "loss"), m, 6), [6, 4]);
-  assert.deepEqual(defaultSize(nodeRef("n1", "display", "loss"), m, 4), [4, 4]);
+  assert.deepEqual(defaultSize(nodeRef("n1", "display", "loss"), m, 12), [8, 7]); // asks 4 rows, a chart needs 340 px: 7 rows (board/looks.js)
+  assert.deepEqual(defaultSize(nodeRef("n1", "display", "loss"), m, 6), [6, 7]);
+  assert.deepEqual(defaultSize(nodeRef("n1", "display", "loss"), m, 4), [4, 7]);
   assert.deepEqual(defaultSize(nodeRef("zz", "display", "q"), m, 12), [6, 4]);
 });
 

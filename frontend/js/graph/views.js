@@ -12,11 +12,10 @@
 
 import { api } from "../api.js";
 import { Board, settleLayout } from "../board/board.js";
-import { buildAvailable, nodeRef } from "../board/model.js";
+import { buildAvailable, planMonitor } from "../board/model.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 
-const SEED_MODULES = 5; // a new monitor view starts with this many displays of each node that has some
 
 export class Views {
   /**
@@ -234,13 +233,19 @@ export class Views {
     }
   }
 
-  /** A new monitor view starts with the first displays of every node that has some, so it is useful at once. */
+  /** A new monitor view starts with the displays that are on by default, grouped under headings, so it is useful at once. */
   seedIfNew() {
     if (this._seed !== this.currentId || !this.modules) return;
     this._seed = null;
-    for (const node of this.modules.nodes || []) {
-      for (const d of (node.displays || []).slice(0, SEED_MODULES)) this.board.addRef(nodeRef(node.id, "display", d.name));
-    }
+    this.board.replaceCards(planMonitor(this.modules, { columns: this.board.doc.columns, grid: this.board.doc.grid || 1 }));
+  }
+
+  /** Lay the current monitor view out again from the plan: its cards are replaced, so this asks first when there are some. */
+  resetLayout() {
+    const view = this.current();
+    if (!view || !this.modules || !this.board) return;
+    if (view.blocks.length && !window.confirm("Replace this view's cards with the standard layout?")) return;
+    this.board.replaceCards(planMonitor(this.modules, { columns: this.board.doc.columns, grid: this.board.doc.grid || 1 }));
   }
 
   renderTray() {
@@ -255,7 +260,11 @@ export class Views {
     const open = new Map([...this.trayList.querySelectorAll("details")].map((d) => [d.dataset.key, d.open]));
     const note = h("button", { class: "bd-tray-item", type: "button", title: "Free text on the page, for whoever uses it", onclick: () => this.board.addNote() },
       h("span", { text: "Note" }), h("span", { class: "bd-tray-tag", text: "+" }));
-    this.trayList.replaceChildren(note, ...(groups.length ? groups.map((g) => this.trayGroup(g, open, groups.length, !!needle)) : [h("div", { class: "bd-tray-empty", text: needle ? "Nothing matches." : "Nothing more to add." })]));
+    const reset = view.mode === "monitor"
+      ? [h("button", { class: "bd-tray-item", type: "button", title: "Rebuild this view: the displays that are on by default, grouped", onclick: () => this.resetLayout() },
+        h("span", { text: "Standard layout" }), h("span", { class: "bd-tray-tag", text: "reset" }))]
+      : [];
+    this.trayList.replaceChildren(note, ...reset, ...(groups.length ? groups.map((g) => this.trayGroup(g, open, groups.length, !!needle)) : [h("div", { class: "bd-tray-empty", text: needle ? "Nothing matches." : "Nothing more to add." })]));
   }
 
   trayGroup(g, open, count, searching) {

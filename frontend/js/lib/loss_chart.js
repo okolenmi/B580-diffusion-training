@@ -67,6 +67,11 @@
 
 import { averageOf, formatAxisLabel, formatLinearTick, formatMovement, formatNum, linearTicks, niceNum } from "./chart_format.js";
 
+const WING = 0.25;           // share of the plot height each logarithmic end of the symlog scale takes
+const SHORT_WING = 0.18;     // ... on a plot shorter than SHORT_PLOT_PX
+const SHORT_PLOT_PX = 220;
+const BAND_RULES_PLOT_PX = 200;  // from this plot height the linear band gets rules of its own
+
 class LossChart {
   constructor(canvas, options) {
     this.canvas = canvas;
@@ -279,7 +284,9 @@ class LossChart {
 
   // ---- symmetric-log scale: linear across the middle 50% of plot height,
   // logarithmic across the top/bottom 25% each, so a handful of outlier
-  // values don't compress the everyday range into a flat line. ----
+  // values don't compress the everyday range into a flat line. On a short
+  // plot the wings take less, because the middle band is where the line
+  // being read lives and half of a small plot is too little for it. ----
 
   _computeRange() {
     const r = this._computeRangeCore();
@@ -383,19 +390,20 @@ class LossChart {
     if (fullMin >= linMin || fullMin <= 0) fullMin = linMin * 0.5;
     if (linMax <= linMin) linMax = linMin * 1.01;
 
+    const wing = plotH < SHORT_PLOT_PX ? SHORT_WING : WING;
     if (value >= linMax) {
-      const topH = plotH * 0.25;
+      const topH = plotH * wing;
       const t = Math.max(0, Math.min(1, Math.log(value / linMax) / Math.log(fullMax / linMax)));
       return plotT + topH * (1 - t);
     }
     if (value <= linMin) {
-      const botH = plotH * 0.25;
+      const botH = plotH * wing;
       const t = Math.max(0, Math.min(1, Math.log(value / linMin) / Math.log(fullMin / linMin)));
       return (plotB - botH) + botH * t;
     }
-    const centerH = plotH * 0.5;
+    const centerH = plotH * (1 - 2 * wing);
     const frac = Math.max(0, Math.min(1, (value - linMin) / (linMax - linMin)));
-    return plotT + plotH * 0.25 + centerH * (1 - frac);
+    return plotT + plotH * wing + centerH * (1 - frac);
   }
 
 
@@ -440,9 +448,12 @@ class LossChart {
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     const linear = this.scale === "linear";
+    // symlog: the four landmarks, and in a tall enough plot a few rules inside the linear band, where the line being read lives
+    const inside = !linear && plotH >= BAND_RULES_PLOT_PX ? linearTicks(range.linMin, range.linMax).filter((v) => v > range.linMin && v < range.linMax) : [];
+    const rules = inside.length > 3 ? [0, 1, 2].map((i) => inside[Math.round((i * (inside.length - 1)) / 2)]) : inside;
     const ticks = linear
       ? linearTicks(range.fullMin, range.fullMax)
-      : [range.fullMax, range.linMax, range.linMin, range.fullMin]
+      : [range.fullMax, range.linMax, ...rules, range.linMin, range.fullMin]
           .filter((v, i, arr) => isFinite(v) && arr.findIndex(o => Math.abs(o - v) <= Math.abs(v) * 1e-6 + 1e-12) === i);
     for (const tick of ticks) {
       const py = yPos(tick);

@@ -125,6 +125,7 @@ GRAPH_DISPLAYS: tuple[dict[str, Any], ...] = (
         "doc": "State of the current run, how long it has been going, and "
                "how many of its nodes have finished.",
         "size": [6, 3],
+        "group": "overview",
     },
     {
         "name": "history",
@@ -133,6 +134,7 @@ GRAPH_DISPLAYS: tuple[dict[str, Any], ...] = (
         "source": "executions",
         "doc": "The runs this app started, newest first; Run again puts a run's values back on the page.",
         "size": [12, 5],
+        "group": "overview",
     },
     {
         "name": "queue",
@@ -141,6 +143,7 @@ GRAPH_DISPLAYS: tuple[dict[str, Any], ...] = (
         "source": "executions",
         "doc": "Runs waiting for memory, in the order they will start; each can be cancelled.",
         "size": [6, 3],
+        "group": "overview",
     },
     {
         "name": "memory",
@@ -163,6 +166,7 @@ GRAPH_DISPLAYS: tuple[dict[str, Any], ...] = (
         "doc": "What this run's process is holding, once a second, against "
                "its budget (dashed).",
         "size": [12, 5],
+        "group": "memory",
     },
     {
         "name": "memory_now",
@@ -180,6 +184,7 @@ GRAPH_DISPLAYS: tuple[dict[str, Any], ...] = (
         "reference_key": "budget_mb",
         "doc": "The latest reserved-memory reading.",
         "size": [3, 2],
+        "group": "memory",
     },
 )
 

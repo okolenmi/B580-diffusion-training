@@ -44,9 +44,9 @@ class TrainingSamplesNode(EngineNode):
     OUTPUTS = {"drawn": Port("drawn", int, doc="Rounds drawn so far (0 at build time).")}
     EVENTS_IN = {"started": EventIn(RunStarted, handler="on_start", scoped=True), "step": EventIn(StepFinished, handler="on_step", scoped=True)}
     MODULES = (
-        DisplayModule("grid", "compare", "Training samples", value_key="grid", size=(12, 6),
+        DisplayModule("grid", "compare", "Training samples", value_key="grid", size=(12, 6), group="pictures",
                       doc="One column for every round, one row for every prompt and seed: the same pictures at different steps."),
-        DisplayModule("status", "line", "Last round", value_key="status", size=(12, 1), doc="The round drawn most recently and where its files are."),
+        DisplayModule("status", "line", "Last round", value_key="status", size=(12, 1), group="pictures", doc="The round drawn most recently and where its files are."),
     )
 
     def make(self, inp: Inputs) -> dict[str, Any]:

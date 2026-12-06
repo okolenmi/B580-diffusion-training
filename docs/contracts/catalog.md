@@ -69,7 +69,8 @@ Python: `graph/catalog.py`.
 
 `DisplayModuleInfo`: the existing module shape (`name, kind, title, series[],
 pattern, exclude, cadence, x, scale, value_key, total_key, reference_key, doc,
-size`), unchanged in meaning.
+size, group, on_by_default`). `group` is one of `overview, loss, speed, memory, pictures, files` (what the display is about: the tabs of a
+node's monitor and the sections a new monitor view is laid out in); `on_by_default` false keeps it out of a new monitor (it is still offered).
 
 Rules:
 

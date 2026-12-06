@@ -40,6 +40,15 @@ A stated budget below what the first training step needs cannot be rescued by le
 ## Why the SDXL text encoders weigh 1.5 GB
 Two encoders: CLIP-L (about 0.25 GB) and OpenCLIP-bigG (about 1.3 GB). They could be loaded one at a time when the budget is small, but the larger one alone is most of the load, so that saves only about 0.17 GB and costs a second round trip; the model parking above is the lever that actually frees room.
 
+## The "auto" budget and remembered peaks
+`vram_max_mb = auto` means "what the card has free", checked at every start. A run with nothing remembered about its configuration claims the whole ledger and the child lowers its allocator cap to the card's real free memory minus 256 MB (a foreign program such as ComfyUI is not in the ledger). A remembered peak (`memory_peaks.db`, per configuration fingerprint) makes the next run claim and cap at `peak + 150 MB` instead, which lets runs share the card, and is checked exactly, with no lowering.
+
+A remembered peak is therefore only as good as the run that left it. `ExecutionRecorder` keeps the highest peak a child reports and decides at the end (`settle_peak`):
+* a **finished** run files it, unless the child lowered its cap below the admitted demand (frame `budget_mb` under the row's `demand_mb`): that run peaked at what the card could give, not at what it needs;
+* a **failed** run files nothing, and when it was admitted on a remembered peak (`demand_source = observed`) that peak is dropped (`PeakStore.forget`), so the next run measures again with the free-memory recheck;
+* a **stopped** run does neither.
+Before this a run squeezed by ComfyUI filed its low peak even when it died, and every later auto run was capped there and failed on a free card.
+
 ## Host memory (`memory.ram_max_mb`)
 A run's ceiling on the host RAM it holds. `auto` (the default) has no limit and no check, as before. A stated value is used twice:
 * **Admission** (`application/host_ram_admission.py`, called from `ExecutionAdmission.claim` before the card's ledger): the run needs `ceiling <= min(available, total - reserve - promised)`, where *available* is the kernel's `MemAvailable` (it sees every other program), *reserve* is 1024 MB kept for the system and *promised* is the sum of the stated ceilings of the runs alive (read from their rows). Host RAM is not a ledger: no claim is held, so a refusal has nothing to hand back. A refusal is a 409 `memory_unavailable` with `details.reason = host_memory`; when running graphs hold promises it is worth waiting for and the planned-run pump retries it, otherwise it is final. A machine that cannot report RAM (no `/proc`) is not checked.

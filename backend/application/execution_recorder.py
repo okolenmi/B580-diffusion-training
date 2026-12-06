@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import math
 import threading
-from typing import Any
 
 from ..domain.events import GraphExecutionProgressed
 from ..domain.graph import GraphDefinition, NodeResult
@@ -38,12 +37,15 @@ class ExecutionRecorder:
         self._peak_store = peak_store
         # Separate from the poll bound: a failed poll can simply be repeated, a failed *record* cannot (see record_node).
         self._max_record_attempts = max_record_attempts
-        # The peak this run has already had filed, so frames that repeat it cost no statement (see record_peak).
-        self._peak_seen: dict[ExecutionId, float] = {}
+        # The highest peak each live run reported, filed or dropped when the run ends (see note_peak and settle_peak).
+        self._peaks: dict[ExecutionId, float] = {}
+        # Runs whose allocator cap the child lowered to what the card really had free.
+        self._squeezed: set[ExecutionId] = set()
         self._released: set[ExecutionId] = set()
 
     def forget(self, execution_id: ExecutionId) -> None:
-        self._peak_seen.pop(execution_id, None)
+        self._peaks.pop(execution_id, None)
+        self._squeezed.discard(execution_id)
         self._released.discard(execution_id)
 
     def released(self, execution_id: ExecutionId) -> bool:
@@ -68,7 +70,7 @@ class ExecutionRecorder:
             elif kind is EventKind.MONITOR:
                 self.republish_monitor(execution_id, event.payload, catch_up)
             elif kind is EventKind.MEMORY:
-                self.record_peak(execution_id, event.payload)
+                self.note_peak(execution_id, event.payload)
                 self.republish_memory(execution_id, event.payload)
             elif kind is EventKind.RELEASED:
                 self._released.add(execution_id)
@@ -230,76 +232,59 @@ class ExecutionRecorder:
             except Exception:  # noqa: BLE001 -- a stale chart is not worth a failed launch
                 logger.exception("clearing stream %r failed", stream)
 
-    def record_peak(self, execution_id: ExecutionId, payload: dict) -> None:
-        """File one child-reported peak in the peak store (MEM-04 #2).
+    def note_peak(self, execution_id: ExecutionId, payload: dict) -> None:
+        """Remember the highest peak a child reports; ``settle_peak`` decides at the end of the run whether it is filed.
 
-        The child reports numbers; the row's ``memory_json`` carries the
-        fingerprint key admission computed for this run, and the store is
-        keyed by it -- so the same key admission *read* the past under is
-        the key this run's own high-water mark is written under. One
-        statement per rise, and the store's ``MAX`` semantics make a
-        duplicate write harmless anyway.
-
-        Guarded like ``_record_node`` and ``_republish_monitor``: a path
-        inside ``_apply`` never raises into the watcher, so telemetry
-        trouble costs the record, not the run's supervision.
-
-        Two numbers are deliberately *not* filed. A peak of 0 or less
-        means the run never allocated anything (it died before touching
-        the device), and storing it would have admission read back a
-        claim that this configuration needs nothing -- unknown, never
-        zero (task rule 2). And a peak at or below what this run has
-        already had filed is not a rise: the fixed-interval frames after
-        a run stops growing repeat the same number (MEM-05 #4), and they
-        cost nothing once the run has plateaued.
+        A peak is a statement about what a configuration *needs* only when the run got what it asked for and finished.
+        A run that died, or that the child squeezed into the card's real free memory (a foreign program such as ComfyUI
+        held the rest), peaked at what it was given, and filing that would cap every later "auto" run at the same
+        too-small number. Frames that carry no usable number are ignored: unknown, never zero (a peak of 0 means the
+        run never touched the device).
         """
-        if self._peak_store is None:
-            return
-        # The frame is a child's JSON: its values are untyped, and
-        # float() raising TypeError on None *is* this guard -- the
-        # except below is where "no peak was stated" is handled.
-        raw: Any = payload.get("peak_mb")
         try:
-            peak = float(raw)
+            peak = float(payload.get("peak_mb"))
         except (TypeError, ValueError):
             logger.warning(
-                "execution %s: memory record without a usable peak_mb (%r); "
-                "not recorded",
+                "execution %s: memory record without a usable peak_mb (%r); not noted",
                 execution_id, payload.get("peak_mb"),
             )
             return
         if not math.isfinite(peak) or peak <= 0.0:
-            logger.debug(
-                "execution %s: memory record reports no measured peak (%s); "
-                "not recorded",
-                execution_id, peak,
-            )
+            return
+        if peak > self._peaks.get(execution_id, 0.0):
+            self._peaks[execution_id] = peak
+        budget, admitted = payload.get("budget_mb"), self._admitted_mb(execution_id)
+        if isinstance(budget, (int, float)) and admitted is not None and budget < admitted:
+            self._squeezed.add(execution_id)
+
+    def settle_peak(self, execution_id: ExecutionId, how: str) -> None:
+        """The run ended (``how``: "finished", "failed" or "stopped"): file its peak when it finished unsqueezed; when it
+        failed on a remembered peak, drop that peak. A stopped run says nothing either way.
+
+        Both halves keep "auto" honest. A good run teaches the next one how much to claim; a failure under a claim sized
+        by an earlier peak says that peak was not enough (or no longer applies), so the next run measures again, with
+        the free-memory recheck, instead of repeating the same cap.
+        """
+        peak = self._peaks.get(execution_id)
+        squeezed = execution_id in self._squeezed
+        if self._peak_store is None:
             return
         try:
             execution = self._executions.get(execution_id)
-            key = (
-                None
-                if execution is None or execution.memory is None
-                else execution.memory.fingerprint_key
-            )
+            memory = None if execution is None else execution.memory
+            key = None if memory is None else memory.fingerprint_key
             if key is None:
-                # Exactly what admission saw: an unknown fingerprint has
-                # no configuration to file a peak under.
-                logger.debug(
-                    "execution %s: peak %s MB not recorded, the graph's "
-                    "fingerprint is unknown",
-                    execution_id, peak,
-                )
-                return
-            risen = self._peak_seen.get(execution_id)
-            if risen is not None and peak <= risen:
-                return  # this run has already reported this much
-            self._peak_store.record(key, peak)
-            self._peak_seen[execution_id] = peak
+                return  # exactly what admission saw: an unknown fingerprint has no configuration to file under
+            if how == "finished":
+                if peak is not None and not squeezed:
+                    self._peak_store.record(key, peak)
+            elif how == "failed" and memory.demand_source == "observed":
+                self._peak_store.forget(key)
         except Exception:  # noqa: BLE001 -- telemetry must not abort the run
-            # The frame itself is gone (the offset already advanced), so
-            # the next frame's number -- no lower than this one for a
-            # healthy run -- is what will be filed instead.
-            logger.exception(
-                "recording a peak for execution %s failed", execution_id
-            )
+            logger.exception("settling the peak of execution %s failed", execution_id)
+
+    def _admitted_mb(self, execution_id: ExecutionId) -> float | None:
+        """The allocator MB the run was admitted with, which is the child's budget until it lowers it."""
+        execution = self._executions.get(execution_id)
+        memory = None if execution is None else execution.memory
+        return None if memory is None else memory.demand_mb

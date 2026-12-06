@@ -890,6 +890,7 @@ class _RecordingPeakStore(PeakStore):
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, float]] = []
+        self.forgotten: list[str] = []
         self._peaks: dict[str, float] = {}
 
     def record(self, fingerprint: str, peak_mb: float) -> float:
@@ -900,6 +901,10 @@ class _RecordingPeakStore(PeakStore):
 
     def peak_mb(self, fingerprint: str) -> float | None:
         return self._peaks.get(fingerprint)
+
+    def forget(self, fingerprint: str) -> None:
+        self.forgotten.append(fingerprint)
+        self._peaks.pop(fingerprint, None)
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -1008,21 +1013,13 @@ def test_child_reported_peaks_land_in_the_store() -> None:
         f"the child's peak landed in the store (got {store.peak_mb('fp-e2e')})",
     )
     check(
-        store.calls == [("fp-e2e", 6000.0), ("fp-e2e", 7200.0)],
-        f"only rises cost a statement -- the 6500 tail frame was skipped "
-        f"(got {store.calls})",
+        store.calls == [("fp-e2e", 7200.0)],
+        f"one statement for the run, with its highest frame, once it has finished (got {store.calls})",
     )
-    # Polled, not asserted once: the row reaches its terminal status
-    # inside _finish (mark_finished + commit), and the per-run rise
-    # bookkeeping is released by the *finally* just after it. Asserting
-    # the moment the row looks terminal therefore reads a window where
-    # the run is legitimately finished but its bookkeeping not yet
-    # dropped -- a race that surfaced about one gate run in five under
-    # load, in the test only. Same assertion, waited for.
+    # Polled, not asserted once: the bookkeeping is released by the *finally* just after the row turns terminal.
     check(
-        wait_until(lambda: supervisor._recorder._peak_seen == {}, timeout=10.0),
-        f"the per-run rise bookkeeping is released with the run "
-        f"(got {supervisor._recorder._peak_seen})",
+        wait_until(lambda: supervisor._recorder._peaks == {}, timeout=10.0),
+        f"the per-run peak bookkeeping is released with the run (got {supervisor._recorder._peaks})",
     )
 
 
@@ -1069,7 +1066,7 @@ def test_reconcile_drain_files_peaks() -> None:
 
 
 def test_peak_filing_guards() -> None:
-    print("-- what never reaches the store: no key, no usable number, no rise --")
+    print("-- what never reaches the store: no key, no usable number, a run that failed, was stopped or was squeezed --")
     root = Path(tempfile.mkdtemp(prefix="backend-mem-peaksafe-"))
     repo = _graph_repo(root)
     clock = FakeClock()
@@ -1088,19 +1085,25 @@ def test_peak_filing_guards() -> None:
     # of every row written before this package existed).
     keyless = GraphExecution.create(graph=valid_graph(), created_at=NOW)
     repo.add(keyless)
-    supervisor._recorder.record_peak(keyless.id, {"peak_mb": 9000.0})
+    recorder = supervisor._recorder
+    recorder.note_peak(keyless.id, {"peak_mb": 9000.0})
+    recorder.settle_peak(keyless.id, "finished")
     check(
         store.calls == [],
         "unknown fingerprint -> nothing filed (the watcher has no key, "
         "exactly like admission had no past)",
     )
 
-    keyed = GraphExecution.create(
-        graph=valid_graph(),
-        created_at=NOW,
-        memory=effective_memory(MemorySettings(), None, None, "fp-guards", 11192.0),
-    )
-    repo.add(keyed)
+    def keyed_row(key: str, demand: float | None = None, observed: bool = False):
+        peaks = {key: demand - 150.0} if observed else None
+        row = GraphExecution.create(
+            graph=valid_graph(), created_at=NOW,
+            memory=effective_memory(MemorySettings(), None, peaks, key, 11192.0),
+        )
+        repo.add(row)
+        return row
+
+    keyed = keyed_row("fp-guards")
     for payload in (
         {},
         {"peak_mb": None},
@@ -1109,23 +1112,44 @@ def test_peak_filing_guards() -> None:
         {"peak_mb": -4.0},
         {"peak_mb": float("nan")},
     ):
-        supervisor._recorder.record_peak(keyed.id, dict(payload))
+        recorder.note_peak(keyed.id, dict(payload))
+    recorder.settle_peak(keyed.id, "finished")
+    check(store.calls == [], f"malformed / non-positive peaks are refused, not stored (got {store.calls})")
+
+    for mb in (1000.0, 900.0, 1200.0):
+        recorder.note_peak(keyed.id, {"peak_mb": mb})
+    check(store.calls == [], "nothing is filed while the run is still going")
+    recorder.settle_peak(keyed.id, "finished")
+    check(store.calls == [("fp-guards", 1200.0)], f"a finished run files its highest frame once (got {store.calls})")
+
+    failed = keyed_row("fp-failed")
+    recorder.note_peak(failed.id, {"peak_mb": 5000.0})
+    recorder.settle_peak(failed.id, "failed")
+    stopped = keyed_row("fp-stopped")
+    recorder.note_peak(stopped.id, {"peak_mb": 5000.0})
+    recorder.settle_peak(stopped.id, "stopped")
     check(
-        store.calls == [],
-        f"malformed / non-positive peaks are refused, not stored "
-        f"(got {store.calls})",
+        store.calls == [("fp-guards", 1200.0)] and store.forgotten == [],
+        "a failed or stopped run files nothing, and drops nothing it was not admitted on",
     )
-    supervisor._recorder.record_peak(keyed.id, {"peak_mb": 1000.0})
-    check(store.calls == [("fp-guards", 1000.0)], "a measured peak is filed")
-    supervisor._recorder.record_peak(keyed.id, {"peak_mb": 900.0})
+
+    squeezed = keyed_row("fp-squeezed")  # admitted on the whole card (demand 11192); the child lowered its cap
+    recorder.note_peak(squeezed.id, {"peak_mb": 5000.0, "budget_mb": 5800.0})
+    recorder.settle_peak(squeezed.id, "finished")
+    roomy = keyed_row("fp-roomy")
+    recorder.note_peak(roomy.id, {"peak_mb": 5000.0, "budget_mb": 11192.0})
+    recorder.settle_peak(roomy.id, "finished")
     check(
-        store.calls == [("fp-guards", 1000.0)],
-        "a lower frame for the same run costs no statement",
+        store.calls == [("fp-guards", 1200.0), ("fp-roomy", 5000.0)],
+        f"a run the child squeezed into the card's free memory says nothing about what it needs (got {store.calls})",
     )
-    supervisor._recorder.record_peak(keyed.id, {"peak_mb": 1200.0})
+
+    remembered = keyed_row("fp-remembered", demand=6000.0, observed=True)
+    recorder.note_peak(remembered.id, {"peak_mb": 5850.0})
+    recorder.settle_peak(remembered.id, "failed")
     check(
-        store.calls == [("fp-guards", 1000.0), ("fp-guards", 1200.0)],
-        "and the next rise is filed again",
+        store.forgotten == ["fp-remembered"],
+        f"a run that failed on a remembered peak drops it, so the next run measures again (got {store.forgotten})",
     )
 
     # A store that raises must cost the record, never the supervision.
@@ -1135,6 +1159,9 @@ def test_peak_filing_guards() -> None:
 
         def peak_mb(self, fingerprint: str) -> float | None:
             return None
+
+        def forget(self, fingerprint: str) -> None:
+            raise RuntimeError("database is locked")
 
     boom = GraphExecutionSupervisor(
         executions=repo,
@@ -1146,7 +1173,8 @@ def test_peak_filing_guards() -> None:
         scratch_dir=root / "scratch2",
         make_tail=ExecutionEventTail,
     )
-    boom._recorder.record_peak(keyed.id, {"peak_mb": 2000.0})
+    boom._recorder.note_peak(keyed.id, {"peak_mb": 2000.0})
+    boom._recorder.settle_peak(keyed.id, "finished")
     check(True, "a store that raises cannot abort the watcher (it logged)")
 
 

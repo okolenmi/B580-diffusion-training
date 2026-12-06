@@ -231,7 +231,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
                     # A run that finished while no server was watching
                     # still reported its peak; the reconcile drain files
                     # it under the row's key, same as the steady watcher.
-                    self._recorder.record_peak(execution_id, event.payload)
+                    self._recorder.note_peak(execution_id, event.payload)
                 elif event.kind is EventKind.OUTCOME:
                     said_how_it_ended = True
                     raw = event.payload.get("error")
@@ -240,6 +240,8 @@ class GraphExecutionSupervisor(ExecutionLauncher):
                 break
         if not said_how_it_ended:
             return None
+        self._recorder.settle_peak(execution_id, "finished" if error is None else "failed")
+        self._recorder.forget(execution_id)
         return RecordedOutcome(results=tuple(results), error=error)
 
     def cancel(self, execution_id: ExecutionId) -> None:
@@ -366,6 +368,8 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         try:
             with self._lock:
                 stopped = execution_id in self._stop_requested
+            ended = "stopped" if stopped else "finished" if saw_outcome and outcome_error is None and not abandoned else "failed"
+            self._recorder.settle_peak(execution_id, ended)
             self._finisher.finish(execution_id, saw_outcome, outcome_error, abandoned=abandoned, stopped=stopped, exit_note=self._gateway.exit_status(pid))
         finally:
             self._release(execution_id, pid)

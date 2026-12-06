@@ -43,5 +43,10 @@ class PeakStore(ABC):
         """
         raise NotImplementedError
 
+    @abstractmethod
+    def forget(self, fingerprint: str) -> None:
+        """Drop one configuration's measurement, so the next run measures it again."""
+        raise NotImplementedError
+
 
 __all__ = ["PeakStore"]

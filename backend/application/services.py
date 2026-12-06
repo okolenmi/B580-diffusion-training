@@ -46,7 +46,7 @@ from .use_cases.list_graphs import ListGraphs
 from .use_cases.make_asset_folder import MakeAssetFolder
 from .use_cases.node_diagnostics import NodeDiagnostics
 from .use_cases.image_libraries import (
-    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, LibraryReport, ListImageIds, ListImages, ListImports,
+    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, SetNoiseRanges, LibraryReport, ListImageIds, ListImages, ListImports,
     ListLibraries, ReadImage, RemoveImages, StartImport,
 )
 from .use_cases.node_shapes import GetNodeCatalog, ListImageLibraries, ListModelFiles, ResolveNode
@@ -113,6 +113,7 @@ class LibraryServices:
     report: LibraryReport
     read_image: ReadImage
     edit_captions: EditCaptions
+    set_ranges: SetNoiseRanges
     remove_images: RemoveImages
     add_to_set: AddToSet
     delete_set: DeleteSet

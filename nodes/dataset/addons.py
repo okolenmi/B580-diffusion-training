@@ -1,10 +1,11 @@
-"""Addons of the Noiser and the Batcher: how the first batches of a run differ from the rest."""
+"""Addons of the Noiser and the Batcher: per-image noise ranges, and how the first batches of a run differ from the rest."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from data.ladder import RegionLadder
+from data.noise import NoiseWindows
 from data.ramp import BatchRamp
 from graph import Addon, Inputs, Port
 
@@ -37,3 +38,16 @@ class BatchRampAddon(Addon):
         """A small batch at the start gives each update one picture's direction (more variety), a large one at the end averages
         several pictures (steadier, more detail)."""
         return BatchRamp(inp.size, inp.batches, inp.skip)
+
+
+class NoiseWindowsAddon(Addon):
+    DISPLAY_NAME = "Noise Windows"
+    SLOT = "windows"
+    INPUTS = {"soft": Port("soft", float, required=False, default=0.0, minimum=0.0, maximum=0.5, unit="of the noise scale",
+                           doc="Soft edge: each window is widened by this much on both sides and the loss fades out across the widened part, "
+                               "so detail an image is poor at is not cut off at a line. 0 = hard edges.")}
+
+    def make(self, inp: Inputs) -> Any:
+        """Switches the per-image noise ranges of the dataset on: an image then trains only inside its own range (a good composition
+        and poor detail: only the noisy part of the scale). Without it the ranges are ignored."""
+        return NoiseWindows(inp.soft)

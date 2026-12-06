@@ -63,6 +63,7 @@ class SdxlLoraOptions:
     regions: int = 1
     regions_from: int = 0
     regions_span: int = 120
+    range_soft: float | None = None  # None: the noise ranges set on images are ignored; a number switches them on, with that soft edge (0 = hard)
     resume_every: int = 0
     batch_first: int = 0
     batch_first_steps: int = 200
@@ -242,6 +243,8 @@ class _SdxlLora:
             b.wires.append(("ema", "ema", "trainer", "ema"))
         if o.regions_from:
             b.addon("noiser", "ladder", "RegionLadderAddon", start=o.regions_from, span=o.regions_span)
+        if o.range_soft is not None:
+            b.addon("noiser", "windows", "NoiseWindowsAddon", soft=o.range_soft)
         if o.batch_first:
             b.addon("batcher", "ramp", "BatchRampAddon", size=o.batch_first, batches=o.batch_first_steps)
         if o.time_balance != "off" or o.balance_sampling > 0:

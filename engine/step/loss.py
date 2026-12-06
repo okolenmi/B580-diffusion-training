@@ -30,6 +30,17 @@ def thirds_of_range(per_sample: Tensor, t_frac: Tensor) -> dict[str, float]:
     return out
 
 
+def extra_weights(inputs, balance=None) -> Tensor | None:
+    """The per-sample multipliers on top of the weighting: the time balance's and the noise windows' faded edges.
+    None when neither exists; once one does, a tensor on every step, so a captured step keeps its shape."""
+    if balance is None and inputs.weight is None:
+        return None
+    out = torch.ones(inputs.x_t.shape[0], device=inputs.x_t.device)
+    if balance is not None and (shares := balance.weights_for(inputs.t_frac)) is not None:
+        out = out * shares.to(out.device)
+    return out if inputs.weight is None else out * inputs.weight.to(out.device)
+
+
 class LossWeighting(ABC):
     @abstractmethod
     def weight(self, sigma: Tensor) -> Tensor:

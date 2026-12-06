@@ -70,6 +70,7 @@ pick the graph) with your checkpoint and datasets.
 - **102.1 Windows only.** The server console restores without taking focus on an error, and not again within 30 seconds (classic console and Windows Terminal). Skip while Windows is not used.
 
 Experiments of the lab (hours each, research questions rather than checks) moved to `docs/experiments-to-run.md`.
+- **113. Noise ranges.** On the card, pick a subset of the dataset (say 20 pictures with good composition and poor detail), give them 0-70% in the dataset page (select them, set the slider, Apply to all), and train the same starter, seed and steps three times: (a) without ranges (`range_soft` empty), (b) `range_soft 0` (hard edges), (c) `range_soft 0.1` (soft edges). Compare the samples of the ranged subjects (detail: does (b) or (c) stop learning their blur, does anything get worse at the clean end for the others) and the loss line. Also check: the Library tab shows the coverage bars and, with these ranges, names the clean end as thin only when fewer than 30% of the images reach it; the slider and the tile bar look right on your screen; step time is unchanged (the draw redraws on the host). Not checked: the effect on quality (nothing was trained with ranges), the look of the new Library tab.
 
 ## Not listed on purpose
 

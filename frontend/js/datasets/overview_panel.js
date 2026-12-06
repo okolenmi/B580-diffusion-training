@@ -1,5 +1,6 @@
-/* datasets/overview_panel.js -- the inspector's "Library" tab: how complete and how varied the dataset is, the
-   problems worth fixing before a run (the report), its sets, and the latent caches runs built for it. */
+/* datasets/overview_panel.js -- the inspector's "Library" tab: how complete and how varied the dataset is, how evenly its
+   noise ranges cover the noise scale, the problems worth fixing before a run (the report), its sets, and the latent caches
+   runs built for it. */
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
@@ -9,6 +10,7 @@ import { icon } from "./icons.js";
 
 const SHAPES = [["portrait", "Portrait"], ["square", "Square"], ["landscape", "Landscape"]];
 const pct = (n, total) => (total ? Math.round((100 * n) / total) : 0);
+const THIN = 0.3;  // a part of the noise scale that fewer than this share of the images teach is worth a warning
 
 export class OverviewPanel {
   /** @param {import("./library_state.js").LibraryState} state */
@@ -45,7 +47,7 @@ export class OverviewPanel {
   draw() {
     const me = this.state.summary;
     if (!me) return;
-    this.root.replaceChildren(this.facts(me), this.shapes(me), this.coverage(me), this.problems(me), this.setList(me), this.cacheList(me));
+    this.root.replaceChildren(this.facts(me), this.coverage(me), this.noise(me), this.problems(me), this.setList(me), this.cacheList(me));
   }
 
   /* ---- pieces ---- */
@@ -57,8 +59,9 @@ export class OverviewPanel {
   facts(me) {
     const cell = (value, label) => h("div", { class: "ov-fact" }, h("strong", { text: value }), h("span", { class: "text-dim", text: label }));
     const smallest = this.report?.smallest_side;
-    return h("div", { class: "ov-facts" }, cell(me.images.toLocaleString("en"), "images"), cell(fmtBytes(me.bytes), "on disk"),
-      cell(smallest ? `${smallest}px` : "–", "smallest side"));
+    return h("section", { class: "ov-section" },
+      h("div", { class: "ov-facts" }, cell(me.images.toLocaleString("en"), "images"), cell(fmtBytes(me.bytes), "on disk"), cell(smallest ? `${smallest}px` : "–", "smallest side")),
+      me.images ? this.shapes(me) : h("p", { class: "text-dim", text: "No images yet." }));
   }
 
   shapes(me) {
@@ -69,7 +72,7 @@ export class OverviewPanel {
       return part;
     }));
     const legend = h("div", { class: "legend" }, ...SHAPES.map(([k, t]) => h("span", { class: `legend-item ${k}` }, `${t} ${pct(me.orientation[k], total)}%`)));
-    return this.section("Shapes", me.images ? h("div", {}, bar, legend) : h("p", { class: "text-dim", text: "No images yet." }));
+    return h("div", {}, bar, legend);
   }
 
   coverage(me) {
@@ -85,6 +88,40 @@ export class OverviewPanel {
         missing > 0 ? h("button", { class: "link", text: `${missing} missing`, onclick: () => this.state.setView({ missing: c, set: "all" }) }) : h("span", { class: "ov-val ok", text: "complete" }));
     });
     return this.section("Captions", ...rows);
+  }
+
+  /** How many images teach each part of the noise scale. Without ranges every image teaches all of it, so there is nothing to show. */
+  noise(me) {
+    const { ranged, bins } = me.noise;
+    if (!ranged) return this.section("Noise ranges", h("p", { class: "text-dim", text: "No image has a range, so every image trains the whole noise scale. Set one on an image to keep it to the part it is good at." }));
+    const total = me.noise.images;
+    const bars = bins.map((n, i) => {
+      const bar = h("i", { class: `nc-bar${n / total < THIN ? " thin" : ""}`, title: `${Math.round((100 * i) / bins.length)}–${Math.round((100 * (i + 1)) / bins.length)}% clean: ${plural(n, "image")}` });
+      bar.style.height = `${Math.max(3, pct(n, total))}%`;
+      return bar;
+    });
+    const out = [h("div", { class: "nc-chart" }, ...bars), h("div", { class: "nc-scale text-dim" }, h("span", { text: "noise" }), h("span", { text: "clean" })),
+      h("div", { class: "ov-note", text: `${plural(ranged, "image")} with a range` })];
+    const runs = this.thinRuns(bins, total);
+    for (const { from, to, least } of runs) {
+      const where = `${Math.round((100 * from) / bins.length)}–${Math.round((100 * (to + 1)) / bins.length)}% clean`;
+      out.push(h("div", { class: "ov-note warn", text: least === 0
+        ? `Nothing trains ${where}: that part of the scale is left as it is in the model.`
+        : `${where} is taught by only ${pct(least, total)}% of the images, so it counts for less in training than the rest.` }));
+    }
+    if (!runs.length) out.push(h("div", { class: "ov-note good" }, icon("check", 14), "Every part of the scale is taught by most images."));
+    return this.section("Noise ranges", ...out);
+  }
+
+  /** Neighbouring bins below the thin line, as runs: {from, to, least} with the bin indices and the lowest count in the run. */
+  thinRuns(bins, total) {
+    const runs = [];
+    bins.forEach((n, i) => {
+      if (n / total >= THIN) return;
+      const last = runs[runs.length - 1];
+      if (last && last.to === i - 1) { last.to = i; last.least = Math.min(last.least, n); } else runs.push({ from: i, to: i, least: n });
+    });
+    return runs;
   }
 
   problems(me) {
@@ -104,13 +141,17 @@ export class OverviewPanel {
         h("button", { class: "link", text: "show", onclick: () => this.state.setView({ missing: this.state.channel, set: "all" }) })));
     }
     if (!out.length) out.push(h("div", { class: "ov-note good" }, icon("check", 14), "Every image has its own caption."));
-    out.push(h("div", { class: "ov-sub", text: `Sizes (${plural(r.distinct_sizes, "distinct size")})` }),
-      h("div", { class: "ov-sizes" }, ...r.sizes.slice(0, 6).map((s) => h("span", { class: "chip", text: `${s.width}×${s.height} · ${s.count}` }))));
+    out.push(this.fold(`Sizes (${plural(r.distinct_sizes, "distinct size")})`, r.sizes.slice(0, 6).map((s) => h("span", { class: "chip", text: `${s.width}×${s.height} · ${s.count}` }))));
     if (r.tags.length) {
-      out.push(h("div", { class: "ov-sub", text: `Most used tags (${plural(r.distinct_tags, "tag")})` }),
-        h("div", { class: "ov-sizes" }, ...r.tags.slice(0, 16).map(([tag, n]) => h("button", { class: "chip chip-btn", title: "Search for it", onclick: () => search(tag) }, tag, h("span", { class: "chip-n", text: n })))));
+      out.push(this.fold(`Most used tags (${plural(r.distinct_tags, "tag")})`,
+        r.tags.slice(0, 16).map(([tag, n]) => h("button", { class: "chip chip-btn", title: "Search for it", onclick: () => search(tag) }, tag, h("span", { class: "chip-n", text: n })))));
     }
     return this.section(title, ...out);
+  }
+
+  /** A list nobody reads every time, closed until asked for. */
+  fold(title, chips) {
+    return h("details", { class: "ov-fold" }, h("summary", { class: "ov-sub", text: title }), h("div", { class: "ov-sizes" }, ...chips));
   }
 
   setList(me) {

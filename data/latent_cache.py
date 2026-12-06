@@ -14,10 +14,10 @@ import json
 import os
 import sqlite3
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import torch
 from safetensors import safe_open
@@ -142,7 +142,7 @@ class LatentCache:
         wanted = set(images.ids)
         entries = {r[0]: (r[1], (r[2], r[3])) for r in rows if image_of(r[0]) in wanted}
         return LatentSet(self, policy, tuple(sorted(entries)), {s: e[1] for s, e in entries.items()},
-                         {s: e[0] for s, e in entries.items()})
+                         {s: e[0] for s, e in entries.items()}, {i: r for i, r in images.ranges.items() if i in wanted})
 
     def read(self, shard: str, sample: str) -> torch.Tensor:
         with self._lock:
@@ -169,6 +169,7 @@ class LatentSet:
     samples: tuple[str, ...]
     shapes: dict[str, tuple[int, int]]  # latent (h, w)
     shards: dict[str, str]
+    ranges: Mapping[str, tuple[float, float]] = field(default_factory=dict)  # image id -> noise range (clean fractions) the Noiser may confine it to
 
     @property
     def spec(self) -> dict:

@@ -32,7 +32,7 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from .loss import LossWeighting, per_sample_mse
+from .loss import LossWeighting, extra_weights, per_sample_mse
 from .phases import StepPhase
 from .state import StepState
 
@@ -141,10 +141,7 @@ class GraphedCompute(StepPhase):
             phase.run(state)
 
     def _extra(self, state: StepState) -> Tensor | None:
-        if self._balance is None:
-            return None
-        weights = self._balance.weights_for(state.inputs.t_frac)
-        return torch.ones(state.inputs.x_t.shape[0], device=state.inputs.x_t.device) if weights is None else weights
+        return extra_weights(state.inputs, self._balance)
 
     def _fill(self, slot: _Slot, state: StepState) -> None:
         i, s = state.inputs, slot.statics

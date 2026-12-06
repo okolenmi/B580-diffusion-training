@@ -68,7 +68,7 @@ class FsImageLibraries(ImageLibraries):
         finally:
             lib.close()
 
-    def list(self) -> list[dict]:
+    def summaries(self) -> list[dict]:
         return [self._summary(n) for n in self._store.names()]
 
     def create(self, name: str) -> dict:
@@ -147,6 +147,15 @@ class FsImageLibraries(ImageLibraries):
         try:
             chosen = ids if ids is not None else lib.ids(set_name, query=query)
             return lib.edit_captions(chosen, channel, mode, text, find)
+        except ValueError as exc:
+            raise InvalidQueryError(str(exc)) from exc
+        finally:
+            lib.close()
+
+    def set_ranges(self, name: str, *, ids: list[str], low: float | None, high: float | None) -> int:
+        lib = self._open(name)
+        try:
+            return lib.set_ranges(ids, low, high)
         except ValueError as exc:
             raise InvalidQueryError(str(exc)) from exc
         finally:

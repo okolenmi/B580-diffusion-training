@@ -2,7 +2,6 @@
   "mypy": {
     "backend/application/execution_admission.py|attr-defined": 1,
     "backend/application/graph_supervisor.py|arg-type": 1,
-    "backend/application/ports/image_libraries.py|valid-type": 5,
     "backend/application/use_cases/inspect_environment.py|arg-type": 1,
     "backend/application/use_cases/inspect_environment.py|call-overload": 1,
     "backend/application/use_cases/inspect_environment.py|union-attr": 1,
@@ -20,7 +19,6 @@
     "backend/infrastructure/graph_worker/worker.py|assignment": 4,
     "backend/infrastructure/graph_worker/worker.py|attr-defined": 2,
     "backend/infrastructure/persistence/graph_execution_repository.py|arg-type": 1,
-    "backend/infrastructure/stores/image_libraries.py|valid-type": 5,
     "backend/presentation/errors.py|arg-type": 1,
     "backend/presentation/schemas/executions.py|arg-type": 1
   },

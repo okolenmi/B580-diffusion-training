@@ -12,7 +12,7 @@ from pathlib import Path
 
 class ImageLibraries(ABC):
     @abstractmethod
-    def list(self) -> list[dict]:
+    def summaries(self) -> list[dict]:
         """``{name, images, bytes, sets: {name: count}, captioned: {channel: count}, orientation: {portrait, square, landscape}, covers: [image id], caches: [{vae, files, bytes}]}`` per library."""
 
     @abstractmethod
@@ -42,6 +42,10 @@ class ImageLibraries(ABC):
     @abstractmethod
     def edit_captions(self, name: str, *, ids: list[str] | None, set_name: str, query: str, channel: str, mode: str, text: str, find: str) -> int:
         """Change one caption channel of ``ids``, or of everything the set and query select when ``ids`` is None; returns how many changed."""
+
+    @abstractmethod
+    def set_ranges(self, name: str, *, ids: list[str], low: float | None, high: float | None) -> int:
+        """Give images a noise range (clean fraction, 0 pure noise to 1 clean), or take it away when ``low`` is None or it spans everything."""
 
     @abstractmethod
     def remove(self, name: str, ids: list[str], set_name: str | None) -> int:

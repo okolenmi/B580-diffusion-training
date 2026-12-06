@@ -16,6 +16,7 @@ class Inputs:
     target: Tensor
     t_frac: Tensor
     mask: Tensor | None = None
+    weight: Tensor | None = None  # per-sample loss multiplier the Noiser attaches (the faded edge of a noise window)
 
 
 @dataclass

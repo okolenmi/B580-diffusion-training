@@ -8,7 +8,7 @@ from data.batcher import Batcher
 from data.bucketing import BucketPolicy, padding_stats
 from data.ladder import RegionLadder
 from data.ramp import BatchRamp
-from data.noise import Noiser, TimestepPolicy
+from data.noise import NoiseWindows, Noiser, TimestepPolicy
 from data.padding import FILLS
 from engine.step.balance import TimeBalance
 from families.api.parts import DenoiserPart
@@ -66,7 +66,8 @@ class BucketerNode(Node):
 
 class NoiserNode(EngineNode):
     DISPLAY_NAME = "Noiser"
-    ADDON_SLOTS = (AddonSlot("ladder", RegionLadder, doc="More timesteps per image in the first batches."),)
+    ADDON_SLOTS = (AddonSlot("ladder", RegionLadder, doc="More timesteps per image in the first batches."),
+                   AddonSlot("windows", NoiseWindows, doc="Confines every image to the noise range set on it in the dataset."))
     CATEGORY = "Dataset"
     GROUPS = (Group("objective", "Objective", collapsed=True), Group("timesteps", "Timesteps"),)
     INPUTS = {
@@ -107,7 +108,7 @@ class NoiserNode(EngineNode):
         objective = family.objective(**{name: given[name] for name in family.objective.OPTIONS})
         policy = TimestepPolicy(inp.mode, inp.low, inp.high, _numbers(inp.values), regions=inp.regions, layout=inp.layout,
                                 perturb=_numbers(inp.perturb))
-        return {"noiser": Noiser(objective, policy, inp.balance, self.addons.one("ladder"))}
+        return {"noiser": Noiser(objective, policy, inp.balance, self.addons.one("ladder"), self.addons.one("windows"))}
 
 
 class BatcherNode(Node):

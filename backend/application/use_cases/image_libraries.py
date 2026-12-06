@@ -14,7 +14,7 @@ class _UseCase:
 
 class ListLibraries(_UseCase):
     def execute(self) -> list[dict]:
-        return self._libraries.list()
+        return self._libraries.summaries()
 
 
 class CreateLibrary(_UseCase):
@@ -50,6 +50,11 @@ class ReadImage(_UseCase):
 class EditCaptions(_UseCase):
     def execute(self, name: str, **change) -> int:
         return self._libraries.edit_captions(name, **change)
+
+
+class SetNoiseRanges(_UseCase):
+    def execute(self, name: str, ids: list[str], low: float | None, high: float | None) -> int:
+        return self._libraries.set_ranges(name, ids=ids, low=low, high=high)
 
 
 class RemoveImages(_UseCase):

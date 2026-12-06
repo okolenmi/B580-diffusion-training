@@ -15,6 +15,7 @@ export const datasets = {
   report: (name, channel) => api(`${base(name)}/report?channel=${channel}`),
   imageUrl: (name, id, thumb) => `/api/v1${base(name)}/images/${id}/file${thumb ? `?thumb=${thumb}` : ""}`,
   editCaptions: (name, body) => api(`${base(name)}/captions`, { method: "POST", body }),
+  setRanges: (name, ids, range) => api(`${base(name)}/ranges`, { method: "POST", body: { ids, low: range ? range[0] : null, high: range ? range[1] : null } }),
   removeImages: (name, ids, set = null) => api(`${base(name)}/images/remove`, { method: "POST", body: { ids, set } }),
   addToSet: (name, setName, ids) => api(`${base(name)}/sets`, { method: "POST", body: { name: setName, ids } }),
   deleteSet: (name, setName) => api(`${base(name)}/sets/${encodeURIComponent(setName)}`, { method: "DELETE" }),

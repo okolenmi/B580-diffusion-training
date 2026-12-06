@@ -3,7 +3,9 @@
 One SQLite file per library. Images are identified by content hash (``ids.hash_file``), so moving a
 folder or re-ingesting keeps captions and latent caches attached. Captions live in *channels*
 (``text`` by default, plus ``tags`` and ``desc``), so a captioner can write one channel without
-overwriting another. ``ImageSet`` is an immutable snapshot that the rest of the pipeline reads.
+overwriting another. An image may also carry a *noise range*: the part of the noise scale it should teach
+(``0`` pure noise ... ``1`` clean image; no row means all of it). ``ImageSet`` is an immutable snapshot that
+the rest of the pipeline reads.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ CHANNELS = ("text", "tags", "desc")
 SIDECAR = {"text": ".txt", "tags": ".tags.txt", "desc": ".desc.txt"}
 DEFAULT_SET = "all"
 TAG_SPLIT = re.compile(r"\s*,\s*")
+COVERAGE_BINS = 20  # equal parts of the noise scale the coverage of the ranges is counted in
 
 _SCHEMA = """
 create table if not exists images(
@@ -31,6 +34,8 @@ create table if not exists images(
 create table if not exists captions(
     id text not null references images(id) on delete cascade, channel text not null, text text not null,
     primary key(id, channel));
+create table if not exists ranges(
+    id text primary key references images(id) on delete cascade, low real not null, high real not null);
 create table if not exists sets(name text primary key);
 create table if not exists members(
     set_name text not null references sets(name) on delete cascade,
@@ -50,6 +55,7 @@ class ImageSet:
     paths: Mapping[str, str]
     sizes: Mapping[str, tuple[int, int]]  # (width, height)
     captions: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    ranges: Mapping[str, tuple[float, float]] = field(default_factory=dict)  # image id -> (low, high) clean fraction; absent = the whole scale
 
     def __len__(self) -> int:
         return len(self.ids)
@@ -147,6 +153,8 @@ class ImageLibrary:
         rows = self._db.execute(
             f"select i.id, i.path, i.width, i.height, i.bytes from images i {where} order by i.added desc, i.id limit ? offset ?",
             (*args, limit, offset)).fetchall()
+        marks = {r[0]: [r[1], r[2]] for r in self._db.execute(
+            f"select id, low, high from ranges where id in ({','.join('?' * len(rows))})", [r[0] for r in rows])} if rows else {}
         caps: dict[str, dict[str, str]] = {r[0]: {} for r in rows}
         for image_id, channel, text in self._db.execute(
                 f"select id, channel, text from captions where id in ({','.join('?' * len(rows))})", [r[0] for r in rows]) if rows else ():
@@ -156,8 +164,32 @@ class ImageLibrary:
                 f"select id, set_name from members where set_name != ? and id in ({','.join('?' * len(rows))}) order by set_name",
                 [DEFAULT_SET, *member_of]) if rows else ():
             member_of[image_id].append(name)
-        return [{"id": i, "path": p, "width": w, "height": h, "bytes": b, "captions": caps[i], "sets": member_of[i]}
+        return [{"id": i, "path": p, "width": w, "height": h, "bytes": b, "captions": caps[i], "sets": member_of[i], "range": marks.get(i)}
                 for i, p, w, h, b in rows]
+
+    def set_ranges(self, ids: Iterable[str], low: float | None, high: float | None = None) -> int:
+        """Give images a noise range (``low`` and ``high`` as the clean fraction, ``0`` pure noise to ``1`` clean); ``low`` None, or the whole
+        scale, takes it away. Returns how many images were touched."""
+        ids = list(ids)
+        if low is None or (low <= 0.0 and (high is None or high >= 1.0)):
+            self._db.executemany("delete from ranges where id=?", [(i,) for i in ids])
+        else:
+            high = 1.0 if high is None else high
+            if not 0.0 <= low < high <= 1.0:
+                raise ValueError(f"a noise range needs 0 <= low < high <= 1, got {low} and {high}")
+            self._db.executemany("insert into ranges values(?,?,?) on conflict(id) do update set low=excluded.low, high=excluded.high",
+                                 [(i, low, high) for i in ids])
+        self._db.commit()
+        return len(ids)
+
+    def noise_coverage(self, set_name: str = DEFAULT_SET) -> dict:
+        """How many images of a set teach each part of the noise scale: ``bins`` equal parts, from pure noise to clean, with the number
+        of images whose range covers the middle of the part; ``ranged`` is how many images have a range at all."""
+        total, = self._db.execute("select count(*) from members where set_name=?", (set_name,)).fetchone()
+        rows = self._db.execute("select r.low, r.high from ranges r join members m on m.id=r.id where m.set_name=?", (set_name,)).fetchall()
+        centers = [(k + 0.5) / COVERAGE_BINS for k in range(COVERAGE_BINS)]
+        return {"images": total, "ranged": len(rows),
+                "bins": [total - sum(1 for low, high in rows if not low <= c <= high) for c in centers]}
 
     def path_of(self, image_id: str) -> str | None:
         row = self._db.execute("select path from images where id=?", (image_id,)).fetchone()
@@ -190,7 +222,8 @@ class ImageLibrary:
             "from images group by 1")}
         covers = [r[0] for r in self._db.execute("select id from images order by added desc, id limit 4")]
         return {"images": images, "bytes": total_bytes, "sets": {n: sets.get(n, 0) for n in self.sets()}, "captioned": captioned,
-                "orientation": {k: shape.get(k, 0) for k in ("portrait", "square", "landscape")}, "covers": covers}
+                "orientation": {k: shape.get(k, 0) for k in ("portrait", "square", "landscape")}, "covers": covers,
+                "noise": self.noise_coverage()}
 
     # ----- editing -----
 
@@ -253,8 +286,11 @@ class ImageLibrary:
         if caption_required:
             rows = [r for r in rows if caps.get(caption_required, {}).get(r[0], "").strip()]
         ids = tuple(r[0] for r in rows)
+        kept = set(ids)
+        ranges = {i: (low, high) for i, low, high in self._db.execute("select r.id, r.low, r.high from ranges r join members m on m.id=r.id where m.set_name=?", (set_name,))
+                  if i in kept}
         return ImageSet(ids, {r[0]: r[1] for r in rows}, {r[0]: (r[2], r[3]) for r in rows},
-                        {c: {i: t for i, t in m.items() if i in set(ids)} for c, m in caps.items() if m})
+                        {c: {i: t for i, t in m.items() if i in kept} for c, m in caps.items() if m}, ranges)
 
 
 def report(images: ImageSet, channel: str = "text", top_tags: int = 30) -> dict:

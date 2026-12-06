@@ -126,6 +126,29 @@ def datasets_grid(server, browser, dataset):
     check(page.page.locator(".tile.on").count() == 2 and page.page.locator(".tile.ticked").count() == 2, "a plain click then Ctrl-click gives both, ticked")
 
 
+def noise_ranges(server, browser, dataset):
+    """A noise range is set from the slider of a selected picture, shows on its tile, and the Library tab counts it."""
+    page = browser.new_page()
+    page.goto("/datasets", settle_ms=1000)
+    page.page.click(f'a.ds-card[href$="{dataset}"]')
+    page.page.wait_for_selector(".tile", timeout=10000)
+    page.page.wait_for_timeout(500)
+    page.page.locator(".tile").nth(0).click(position={"x": 40, "y": 40})
+    page.page.wait_for_selector(".rc input", timeout=5000)
+    check(page.visible(".rc-read") and "Whole scale" in page.text(".rc-read"), "a picture without a range reads the whole scale")
+    page.page.evaluate("""() => {
+        const high = document.querySelectorAll('.rc input')[1];
+        high.value = 70; high.dispatchEvent(new Event('input')); high.dispatchEvent(new Event('change'));
+    }""")
+    page.page.wait_for_selector(".tile-range:not([hidden])", timeout=5000)
+    check("0–70% clean" in page.text(".rc-read"), f"the slider reads the range ({page.text('.rc-read')})")
+    page.page.click('.ins-tab:has-text("Library")')
+    page.page.wait_for_selector(".nc-chart", timeout=5000)
+    check(page.page.locator(".nc-bar").count() == 20 and "1 image with a range" in page.text(".ins-body"), "the Library tab draws the coverage of the noise scale")
+    check("clean" in page.text(".ins-body") and "taught by only" in page.text(".ins-body") or "Nothing trains" in page.text(".ins-body") or "Every part" in page.text(".ins-body"),
+          "it says whether any part of the scale is thin")
+
+
 def console_on_error(server, browser, dataset):
     broken = fixtures.lora_graph(server.home, dataset, out="broken")
     broken["edges"] = []
@@ -193,9 +216,9 @@ DATASET: list[str] = []
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
         DATASET.append(fixtures.toy_dataset(server.home))
-        for part in (every_page_loads, start_page, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept):
+        for part in (every_page_loads, start_page, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept):
             name = getattr(part, "__name__", "part")
-            print(f"\n{name if name != '<lambda>' else 'datasets_grid / console_on_error'}")
+            print(f"\n{name if name != '<lambda>' else 'datasets_grid / noise_ranges / console_on_error'}")
             try:
                 part(server, browser)
             except Exception as error:  # noqa: BLE001

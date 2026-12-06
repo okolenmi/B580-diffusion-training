@@ -158,6 +158,8 @@ def _add_step_shaping(p: argparse.ArgumentParser) -> None:
     p.add_argument("--regions-from", type=int, default=DEFAULTS.regions_from, help="with --regions: start with this many timesteps per image and fall to --regions over --regions-span batches "
                    "(the first updates set the direction; see manual/quality.md)")
     p.add_argument("--regions-span", type=int, default=DEFAULTS.regions_span, help="batches over which --regions-from falls to --regions")
+    p.add_argument("--range-soft", type=float, default=None, help="train every image only inside the noise range set on it in the dataset (given: switches the ranges on); "
+                   "the value is the soft edge, the share of the noise scale the window is widened by with the loss fading out across it (0 = hard edges)")
     p.add_argument("--resume-every", type=int, default=DEFAULTS.resume_every, help="save the training state (adapter, optimizer, step, data position) to <output>/resume every N steps, "
                    "writing it so a power cut cannot damage it; running the same command again continues from the newest state (0 = off)")
     p.add_argument("--batch-first", type=int, default=DEFAULTS.batch_first, help="a smaller batch size for the first --batch-first-steps batches (e.g. 1 with --batch 4: one picture per update at the start, four at the end); 0 = off")

@@ -27,6 +27,14 @@ class CaptionEditIn(BaseModel):
     find: str = ""
 
 
+class RangeIn(BaseModel):
+    """A noise range for images, as the clean fraction: 0 is pure noise, 1 a clean image. ``low`` null (or the whole scale) takes it away."""
+
+    ids: list[str]
+    low: float | None = Field(None, ge=0.0, le=1.0)
+    high: float | None = Field(None, ge=0.0, le=1.0)
+
+
 class IdsIn(BaseModel):
     ids: list[str]
     set: str | None = None
@@ -91,6 +99,11 @@ def edit_captions(name: str, body: CaptionEditIn, services: ApplicationServices 
     changed = services.libraries.edit_captions.execute(
         name, ids=body.ids, set_name=body.set, query=body.query, channel=body.channel, mode=body.mode, text=body.text, find=body.find)
     return {"changed": changed}
+
+
+@router.post("/{name}/ranges")
+def set_ranges(name: str, body: RangeIn, services: ApplicationServices = Depends(get_services)) -> dict:
+    return {"changed": services.libraries.set_ranges.execute(name, body.ids, body.low, body.high)}
 
 
 @router.post("/{name}/images/remove")

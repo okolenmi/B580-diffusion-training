@@ -67,6 +67,13 @@ def main() -> None:
 
     check(call("/mine/captions", "POST", {"mode": "prepend", "text": "trigger"}) == (200, {"changed": 4}), "a caption edit without ids applies to everything selected by set and search")
     check(call("/mine/captions", "POST", {"mode": "nonsense"})[0] == 422, "an unknown edit kind is refused")
+    check(call("/mine/ranges", "POST", {"ids": [image_id], "low": 0.0, "high": 0.7}) == (200, {"changed": 1}), "an image gets a noise range")
+    check(next(i for i in call("/mine/images")[1]["items"] if i["id"] == image_id)["range"] == [0.0, 0.7], "the page shows the range")
+    noise = call("")[1]["datasets"][0]["noise"]
+    check(noise["ranged"] == 1 and noise["images"] == 4 and len(noise["bins"]) == 20 and noise["bins"][0] == 4 and noise["bins"][-1] == 3, f"the dataset's coverage counts the ranged image ({noise})")
+    check(call("/mine/ranges", "POST", {"ids": [image_id], "low": 0.8, "high": 0.3})[0] == 422 and call("/mine/ranges", "POST", {"ids": [image_id], "low": 2})[0] == 422,
+          "an inverted or out-of-scale range is refused")
+    check(call("/mine/ranges", "POST", {"ids": [image_id]})[0] == 200 and call("")[1]["datasets"][0]["noise"]["ranged"] == 0, "no bounds takes the range away")
     check(call("/mine/sets", "POST", {"name": "pick", "ids": [image_id]})[1]["members"] == 1, "a set is made from chosen images")
     summary = call("")[1]["datasets"][0]
     check(summary["sets"] == {"all": 4, "pick": 1} and summary["captioned"]["text"] == 4, "the list carries counts per set and per caption channel")

@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 from collections.abc import Iterable, Iterator
 
-from .loss import LossWeighting, per_sample_mse
+from .loss import LossWeighting, extra_weights, per_sample_mse
 from .state import Inputs, StepState
 
 
@@ -59,7 +59,8 @@ class PrepareInputs(StepPhase):
         state.inputs = Inputs(
             x_t=batch["x_t"].to(device), t=batch["t"].to(device), sigma=batch["sigma"].to(device),
             target=batch["target"].to(device), t_frac=batch["t_frac"],
-            mask=batch["valid_mask"].to(device) if batch.get("valid_mask") is not None else None)
+            mask=batch["valid_mask"].to(device) if batch.get("valid_mask") is not None else None,
+            weight=batch["weight"].to(device) if batch.get("weight") is not None else None)
         if self._gate is not None:
             self._gate.set(self._window.gate(state.inputs.t) if self._window is not None else None)
 
@@ -88,7 +89,7 @@ class Loss(StepPhase):
     def run(self, state: StepState) -> None:
         i = state.inputs
         state.per_sample = per_sample_mse(state.prediction, i.target, i.mask)
-        extra = None if self._balance is None else self._balance.weights_for(i.t_frac)
+        extra = extra_weights(i, self._balance)
         state.loss = self._weighting.apply(state.per_sample, i.sigma, extra)
         state.reported = state.loss.detach() if extra is None else self._weighting.apply(state.per_sample, i.sigma).detach()
 

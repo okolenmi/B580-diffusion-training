@@ -5,6 +5,7 @@ import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets, fmtBytes } from "./client.js";
 import { icon } from "./icons.js";
+import { RangeControl } from "./range_control.js";
 
 const IDLE_MS = 900;
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
@@ -30,11 +31,13 @@ export class ImagePanel {
     this.field.addEventListener("input", () => this.edited());
     this.field.addEventListener("blur", () => this.flush());
     this.field.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.flush(); } });
+    this.range = new RangeControl({ onApply: (range) => this.saveRange(range) });
     this.count = h("span", { class: "text-dim" });
     this.status = h("span", { class: "ip-status" });
     root.append(
       this.preview, this.name, this.meta,
       h("div", { class: "ip-block" }, this.tabs, this.field, h("div", { class: "ip-foot" }, this.count, this.status)),
+      h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Noise range" }), this.range.root),
       h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Sets" }), this.sets, this.setInput),
       h("button", { class: "btn btn-kill btn-small ip-remove", onclick: () => hooks.onRemove() }, icon("trash", 14), "Remove from dataset"));
     state.addEventListener("channel", () => { this.flush(); this.drawCaption(); });
@@ -51,6 +54,7 @@ export class ImagePanel {
     this.meta.textContent = `${item.width} × ${item.height} · ${ratio(item.width, item.height)} · ${fmtBytes(item.bytes)}`;
     this.status.textContent = "";
     this.drawSets();
+    this.range.set(item.range);
     this.drawCaption();
   }
 
@@ -61,6 +65,7 @@ export class ImagePanel {
     if (!fresh) return;
     this.item = fresh;
     this.drawSets();
+    this.range.set(fresh.range);
     if (!this.dirty) this.drawCaption();
   }
 
@@ -83,6 +88,10 @@ export class ImagePanel {
     if (!name || !this.item) return;
     this.setInput.value = "";
     await this.state.addToSet([this.item.id], name);
+  }
+
+  saveRange(range) {
+    if (this.item) this.state.saveRanges([this.item.id], range).catch((err) => this.state.note(errText(err), "error"));
   }
 
   /* ---- caption ---- */

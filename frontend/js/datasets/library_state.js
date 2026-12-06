@@ -2,7 +2,7 @@
    images, the selection and the operations on them. Panels read it and listen for events; they never call the API
    for the dataset themselves, so one change reaches every panel.
 
-   Events: "summary" (counts changed), "items" (the loaded images changed), "item" (one caption changed, detail.id),
+   Events: "summary" (counts changed), "items" (the loaded images changed), "item" (one image's caption or range changed, detail.id),
    "selection", "channel". */
 
 import { errText } from "../lib/errors.js";
@@ -179,6 +179,17 @@ export class LibraryState extends EventTarget {
 
   editCaptions(ids, edit) {
     return this.run(() => datasets.editCaptions(this.name, { ids, channel: this.channel, ...edit }), (r) => `${r.changed} ${this.channel} captions changed.`);
+  }
+
+  /** Noise range ([low, high] clean fractions, null = whole scale) for images: patched in place, so a slider is not interrupted by a reload. */
+  async saveRanges(ids, range) {
+    const { changed } = await datasets.setRanges(this.name, ids, range);
+    for (const id of ids) {
+      const item = this.find(id);
+      if (item) { item.range = range; this.emit("item", { id }); }
+    }
+    this.refreshSummary().catch(() => {});
+    return changed;
   }
 
   addToSet(ids, setName) {

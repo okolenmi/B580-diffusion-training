@@ -185,7 +185,7 @@ class Batcher:
         copies = self.noiser.regions_at(first + index) if len(ids) else 1
         if copies > 1:  # one copy of the images per region, region by region
             x0, valid, true_sizes, placed, ids = x0.repeat(copies, 1, 1, 1), valid.repeat(copies, 1, 1, 1), true_sizes * copies, placed * copies, ids * copies
-        batch = self.noiser(x0, generator, copies)
+        batch = self.noiser(x0, generator, copies, [self.latents.ranges.get(image_of(s)) for s in ids])
         if self.fill == "mirror":
             for k, (top, left, h, w) in enumerate(placed):
                 if (h, w) != (height, width):

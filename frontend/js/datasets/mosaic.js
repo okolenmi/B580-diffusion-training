@@ -135,7 +135,7 @@ export class Mosaic {
     const tile = h("div", { class: "tile", role: "option", "data-id": item.id, draggable: true },
       h("img", { alt: "", decoding: "async", draggable: false }),
       h("button", { class: "tile-check", tabindex: "-1", title: "Select", "aria-label": "Select" }, icon("check", 14)),
-      dots, h("div", { class: "tile-cap" }));
+      dots, h("span", { class: "tile-range", hidden: true }, h("i")), h("div", { class: "tile-cap" }));
     return tile;
   }
 
@@ -179,6 +179,14 @@ export class Mosaic {
     tile.classList.toggle("bare", !text.trim());
     tile.querySelector(".tile-cap").textContent = text;
     for (const dot of tile.querySelectorAll(".tile-dots i")) dot.classList.toggle("on", Boolean((item.captions[dot.dataset.channel] || "").trim()));
+    const mark = tile.querySelector(".tile-range");
+    mark.hidden = !item.range;
+    if (item.range) {
+      const fill = mark.firstChild;
+      fill.style.left = `${item.range[0] * 100}%`;
+      fill.style.width = `${(item.range[1] - item.range[0]) * 100}%`;
+      mark.title = `Noise range ${Math.round(item.range[0] * 100)}–${Math.round(item.range[1] * 100)}% clean`;
+    }
     tile.querySelector(".tile-dots").title = CHANNELS.map((c) => `${c}: ${(item.captions[c] || "").trim() ? "yes" : "none"}`).join(" · ");
   }
 

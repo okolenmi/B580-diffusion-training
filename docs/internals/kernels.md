@@ -66,6 +66,17 @@ rms+rope and rms+adaLN (Anima, phase 8). Measured on the B580 with the trainer's
   layers chosen by the same eligibility rule; the narrow linears and 3x3 convs stay bf16. A hybrid (store NF4, re-quantize to int8 per step) is not
   worth it.
 
+## 6-bit (torch side built; kernels waiting)
+- Why: an 8 B captioning model does not fit 12 GB in bf16, int8 leaves too little for the generation cache, and NF4's weight error is four times that of 6-bit.
+- Format: groups of 32 weights along a row share one fp16 scale (absmax / 31); each weight is a signed 6-bit code, stored as two planes (low nibbles, high
+  two bits) so that every load is aligned. 0.8125 byte per weight at group 32 (0.78 at 64, 0.77 at 128). The specification is the docstring of
+  `families/general/quantize/sixbit_backends.py`; `tests/fixtures/sixbit_vector.json` pins the bytes.
+- Relative weight error on random Gaussian weights (CPU, one seed): 6-bit group 32 0.022, per-row int8 0.009, NF4 0.092. Real model weights were not measured.
+- The layer is inference only: no adapters, no merge. `SixbitBackend.linear` rebuilds the dense weight per call; the kernel backend routes at most 16 rows to a
+  fused kernel if the package has one.
+- The kernels (`xpu_kernels.triton.sixbit`: `dequant_sixbit`, optionally `linear_sixbit`) are specified in `tasks/sixbit-kernels.md` and not written. Until they are,
+  the torch chain runs on the card: correct, slow, with a dense-weight-sized scratch per call.
+
 ## Takeaways that apply regardless
 - Gate and escape hatch per kernel (verify once per process, env switch) for any compiled op the trainer adopts.
 - `use_deterministic_algorithms(True)` switches on `fill_uninitialized_memory` (2174 fill kernels, 92 ms per forward on their model); `runtime.deterministic`

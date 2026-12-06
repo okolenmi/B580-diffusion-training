@@ -242,7 +242,7 @@ class ExecutionRecorder:
         run never touched the device).
         """
         try:
-            peak = float(payload.get("peak_mb"))
+            peak = float(payload.get("peak_mb") or math.nan)
         except (TypeError, ValueError):
             logger.warning(
                 "execution %s: memory record without a usable peak_mb (%r); not noted",
@@ -272,9 +272,9 @@ class ExecutionRecorder:
         try:
             execution = self._executions.get(execution_id)
             memory = None if execution is None else execution.memory
-            key = None if memory is None else memory.fingerprint_key
-            if key is None:
+            if memory is None or memory.fingerprint_key is None:
                 return  # exactly what admission saw: an unknown fingerprint has no configuration to file under
+            key = memory.fingerprint_key
             if how == "finished":
                 if peak is not None and not squeezed:
                     self._peak_store.record(key, peak)

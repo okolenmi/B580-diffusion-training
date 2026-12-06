@@ -9,14 +9,21 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from collections.abc import Callable
+from typing import Any
 
 from .library import ImageLibrary, ImageSet
 
 
 class Captioner(ABC):
+    batch_size = 1  # how many images one ``caption_batch`` call should get; a model that gains from batching raises it
+
     @abstractmethod
     def caption(self, image) -> str:
         """A caption for one RGB PIL image; empty when the model said nothing."""
+
+    def caption_batch(self, images: list) -> list[str]:
+        """One caption per image, in order. A model that runs images together overrides this and answers ``caption`` through it."""
+        return [self.caption(image) for image in images]
 
     def close(self) -> None:
         """Release the model."""
@@ -87,46 +94,91 @@ class CaptionReport:
         return "; ".join(bits + (["stopped early"] if self.cancelled else []))
 
 
+class CaptionPass:
+    """One run of a captioner over a set: reads images, hands them to the model in batches, writes what comes back, keeps the report."""
+
+    def __init__(self, library: ImageLibrary, images: ImageSet, captioner: Captioner, *, channel: str, prefix: str, suffix: str,
+                 lowercase: bool, commit_every: int):
+        self.library, self.images, self.captioner, self.channel = library, images, captioner, channel
+        self.tidy = lambda raw: clean_caption(raw, prefix, suffix, lowercase)
+        self.commit_every = commit_every
+        self.report = CaptionReport(total=len(images))
+        self.queue: list[tuple[str, Any]] = []  # images read and waiting for the model
+        self._uncommitted = 0
+
+    def add(self, image_id: str) -> None:
+        """Read one image into the queue, and run the model when a batch is full."""
+        from PIL import Image
+
+        try:
+            with Image.open(self.images.paths[image_id]) as file:
+                self.queue.append((image_id, file.convert("RGB")))
+        except Exception as error:  # noqa: BLE001 -- one bad image must not end the run
+            self._fail(image_id, error)
+        if len(self.queue) >= max(1, self.captioner.batch_size):
+            self.flush()
+
+    def flush(self) -> None:
+        batch, self.queue = self.queue, []
+        if not batch:
+            return
+        try:
+            texts = self.captioner.caption_batch([image for _, image in batch])
+        except Exception:  # noqa: BLE001 -- a failed batch is retried image by image, so one bad image costs only itself
+            for image_id, image in batch:
+                try:
+                    self._settle(image_id, self.captioner.caption(image))
+                except Exception as error:  # noqa: BLE001
+                    self._fail(image_id, error)
+            return
+        for (image_id, _), raw in zip(batch, texts, strict=True):
+            self._settle(image_id, raw)
+
+    def finish(self) -> CaptionReport:
+        self.library.commit()
+        return self.report
+
+    def _settle(self, image_id: str, raw: str) -> None:
+        text = self.tidy(raw)
+        if not text:
+            self.report.empty += 1
+            return
+        self.library.set_caption(image_id, text, self.channel, commit=False)
+        self.report.written[image_id] = text
+        self.report.captioned += 1
+        self._uncommitted += 1
+        if self._uncommitted >= self.commit_every:
+            self.library.commit()
+            self._uncommitted = 0
+
+    def _fail(self, image_id: str, error: Exception) -> None:
+        self.report.unreadable += 1
+        if len(self.report.errors) < 10:
+            self.report.errors.append(f"{self.images.paths[image_id]}: {error}")
+
+
 def caption_images(library: ImageLibrary, images: ImageSet, captioner: Captioner, *, channel: str = "text", overwrite: bool = False,
                    prefix: str = "", suffix: str = "", lowercase: bool = False, limit: int | None = None,
                    should_stop: Callable[[], bool] | None = None, progress: Callable[[int, int], None] | None = None,
                    commit_every: int = 20) -> CaptionReport:
     """Caption the images of ``images`` into ``channel``. Only empty captions are written unless ``overwrite``, so a rerun
     resumes; what is done is committed as it goes, so stopping keeps it."""
-    from PIL import Image
-
-    report = CaptionReport(total=len(images))
-    pending = 0
+    run = CaptionPass(library, images, captioner, channel=channel, prefix=prefix, suffix=suffix, lowercase=lowercase, commit_every=commit_every)
+    report = run.report
     try:
         for done, image_id in enumerate(images.ids, 1):
             if should_stop is not None and should_stop():
                 report.cancelled = True
                 break
-            if limit is not None and report.captioned >= limit:
+            if limit is not None and report.captioned + len(run.queue) >= limit:
                 break
             if images.caption(image_id, channel).strip() and not overwrite:
                 report.kept += 1
             else:
-                try:
-                    with Image.open(images.paths[image_id]) as file:
-                        text = clean_caption(captioner.caption(file.convert("RGB")), prefix, suffix, lowercase)
-                except Exception as error:  # one bad image must not end the run
-                    report.unreadable += 1
-                    if len(report.errors) < 10:
-                        report.errors.append(f"{images.paths[image_id]}: {error}")
-                else:
-                    if text:
-                        library.set_caption(image_id, text, channel, commit=False)
-                        report.written[image_id] = text
-                        report.captioned += 1
-                        pending += 1
-                        if pending >= commit_every:
-                            library.commit()
-                            pending = 0
-                    else:
-                        report.empty += 1
+                run.add(image_id)
             if progress:
                 progress(done, len(images))
+        run.flush()
     finally:
-        library.commit()
+        run.finish()
     return report

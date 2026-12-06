@@ -1,0 +1,101 @@
+"""ONNX taggers: the image preparation a tagger expects, how scores become tags (threshold, per-tag limits, categories, order), and a run
+through a real onnxruntime session on a tiny stand-in model. Needs the ``onnx`` package to build the stand-in; without it that part is skipped."""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from data.captioning import caption_images, make_captioner
+from data.library import ImageLibrary
+from data.taggers import TagPolicy, TagPreprocessor, TagVocabulary, parse_names, parse_strict
+from .support import check, raises, run
+
+NAMES = ["1girl", "solo", "looking_at_viewer", "red_theme", "blue_theme"]
+CATEGORIES = [0, 0, 0, 0, 4]
+
+
+def preprocessing():
+    """A wide image keeps its shape on a white square; values are -1..1 and the channels are BGR."""
+    pixels = TagPreprocessor(448)(Image.new("RGB", (100, 50), (255, 0, 0)))
+    check(pixels.shape == (3, 448, 448) and pixels.dtype == np.float32 and pixels.flags["C_CONTIGUOUS"], "one float32 CHW image")
+    check(np.allclose(pixels[:, 0, 0], 1.0) and np.allclose(pixels[:, 447, 447], 1.0), "the border is white (1.0 in every channel)")
+    check(np.allclose(pixels[:, 224, 224], [-1.0, -1.0, 1.0]), "red lands in the last channel: B, G, R order")
+    check(np.allclose(pixels[:, 100, 224], 1.0) and np.allclose(pixels[:, 340, 224], 1.0) and np.allclose(pixels[2, 150, 224], 1.0) and pixels[0, 150, 224] == -1.0,
+          "the picture is centred: white above and below a 448 x 224 band")
+    small = TagPreprocessor(448)(Image.new("RGB", (8, 8), (0, 0, 255)))
+    check(np.allclose(small[:, 224, 224], [1.0, -1.0, -1.0]) and np.allclose(small[:, 5, 5], [1.0, -1.0, -1.0]), "a small image is enlarged to the long side")
+
+
+def policy():
+    """Thresholds, a stricter one for one tag, an excluded tag, categories, the order and the limit."""
+    vocabulary = TagVocabulary(NAMES, CATEGORIES)
+    scores = np.array([0.95, 0.5, 0.88, 0.7, 0.99], dtype=np.float32)
+    pick = lambda **kw: [vocabulary.names[i] for i in np.flatnonzero(scores > TagPolicy(**kw).bind(vocabulary))]
+    check(pick() == ["1girl", "solo", "looking_at_viewer", "red_theme"], "the default takes general tags above 0.4 and not the other category")
+    check(pick(threshold=0.9) == ["1girl"], "the threshold is a strict greater-than on the score")
+    check(pick(strict={"looking_at_viewer": 0.95}) == ["1girl", "solo", "red_theme"], "a tag can have a stricter limit of its own")
+    check(pick(exclude=frozenset({"solo"})) == ["1girl", "looking_at_viewer", "red_theme"], "an excluded tag is never written")
+    check(pick(categories=frozenset({0, 4})) == NAMES, "categories can be widened")
+    check(parse_names("Looking at viewer , solo,") == frozenset({"Looking_at_viewer", "solo"}) and parse_strict("looking at viewer=0.85, solo=0.6") == {"looking_at_viewer": 0.85, "solo": 0.6},
+          "names and limits are read with spaces for underscores")
+    raises(ValueError, lambda: parse_strict("solo"), "a limit without a tag is refused", "tag=threshold")
+
+
+def tiny_model(folder: Path) -> None:
+    """A model with the tagger's interface: ``input`` [N,3,448,448] -> ``prob`` [N,5]; red channel mean drives red_theme, blue drives blue_theme."""
+    from onnx import TensorProto, helper, numpy_helper, save
+
+    weights = np.zeros((3, 5), dtype=np.float32)
+    weights[2, 3], weights[0, 4] = 10.0, 10.0  # BGR: channel 2 is red, channel 0 is blue
+    bias = np.array([5.0, 0.0, 2.0, -5.0, -5.0], dtype=np.float32)
+    graph = helper.make_graph(
+        [helper.make_node("ReduceMean", ["input", "axes"], ["mean"], keepdims=0), helper.make_node("MatMul", ["mean", "w"], ["z"]),
+         helper.make_node("Add", ["z", "b"], ["logit"]), helper.make_node("Sigmoid", ["logit"], ["prob"])],
+        "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 3, 448, 448])],
+        [helper.make_tensor_value_info("prob", TensorProto.FLOAT, ["N", 5])],
+        [numpy_helper.from_array(weights, "w"), numpy_helper.from_array(bias, "b"), numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "axes")])
+    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / "model_prob.onnx"))
+    rows = ["tag_id,name,category,count"] + [f"{i},{n},{c},1" for i, (n, c) in enumerate(zip(NAMES, CATEGORIES))]
+    (folder / "selected_tags.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def session_and_library():
+    """The captioner on a real session, and through ``caption_images`` in batches into a library."""
+    try:
+        import onnx  # noqa: F401
+    except ImportError:
+        print("  skip: the onnx package is not installed (needed to build the stand-in model)")
+        return
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        model = tmp / "model"
+        model.mkdir()
+        tiny_model(model)
+        captioner = make_captioner("tagger", model_id=str(model), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        red, blue = Image.new("RGB", (64, 64), (255, 0, 0)), Image.new("RGB", (64, 64), (0, 0, 255))
+        check(captioner.caption(red) == "1girl, red theme, solo", f"red picture: tags by score, spaces for underscores ({captioner.caption(red)!r})")
+        check(captioner.caption_batch([red, blue, red]) == ["1girl, red theme, solo"] * 1 + ["1girl, solo"] + ["1girl, red theme, solo"],
+              "a batch returns one caption per image, in order, and blue_theme (another category) is not written")
+        wide = make_captioner("tagger", model_id=str(model), categories="0 4", max_tags=2)
+        check(wide.caption(blue) == "1girl, blue theme", f"categories widen and max_tags cuts the weakest ({wide.caption(blue)!r})")
+        raises(FileNotFoundError, lambda: make_captioner("tagger", model_id=str(tmp)), "a folder without the model names what it needs", "model_prob.onnx")
+
+        images = tmp / "images"
+        images.mkdir()
+        for i, (colour, width) in enumerate([((255, 0, 0), 40), ((0, 0, 255), 40), ((255, 0, 0), 50)]):  # equal files would be one image
+            Image.new("RGB", (width, 30), colour).save(images / f"i{i}.png")
+        library = ImageLibrary(tmp / "lib.sqlite")
+        library.ingest(images)
+        snapshot = library.snapshot()
+        report = caption_images(library, snapshot, captioner, channel="tags")
+        texts = sorted(library.snapshot().caption(i, "tags") for i in snapshot.ids)
+        check(report.captioned == 3 and texts == ["1girl, red theme, solo"] * 2 + ["1girl, solo"], f"a pass over a library in batches of 2 writes every image ({report.summary()})")
+        library.close()
+
+
+if __name__ == "__main__":
+    run(preprocessing, policy, session_and_library)

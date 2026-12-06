@@ -47,7 +47,6 @@
     "data/batcher.py|ARG005": 1,
     "data/bucketing.py|C901": 1,
     "data/captioning.py|B027": 1,
-    "data/captioning.py|BLE001": 1,
     "data/conditioning_cache.py|B905": 3,
     "data/library.py|BLE001": 1,
     "data/library.py|E701": 5,

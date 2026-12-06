@@ -1,4 +1,4 @@
-"""Auto Caption: write captions with a caption model for the images of a set that have none."""
+"""Auto Caption and Auto Tag: write captions into a set's library with a caption model or a tagger, for the images that have none."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 from data.captioning import CAPTIONERS, caption_images, make_captioner
+import data.taggers  # noqa: F401  (registers the tagger backend)
 from data.library import CHANNELS
 from engine.devices import Accelerator
 from graph import Group, Inputs, Port
@@ -14,17 +15,62 @@ from nodes.base import EngineNode
 from .handles import ImageSet
 
 
+def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict[str, Any]:
+    """The pass both nodes share: load the model, caption what is empty, release the model, hand back the images with the new captions."""
+    images: ImageSet = inp.images
+    channel, device = inp.channel, node.device
+    library = node.context.env.service("datasets").library(inp.dataset)
+    captioner = None
+    try:
+        with node.context.task("Loading the caption model"):
+            captioner = make_captioner(backend, device=device, **options)
+        with node.context.task("Captioning", total=len(images)) as task:
+            report = caption_images(library, images, captioner, channel=channel, overwrite=inp.overwrite, prefix=inp.prefix,
+                                    suffix=inp.suffix, lowercase=inp.lowercase, limit=inp.limit or None,
+                                    should_stop=node.context.should_cancel, progress=lambda done, total: task.update(done, total))
+    finally:
+        if captioner is not None:
+            captioner.close()
+        library.close()
+        gc.collect()
+        Accelerator(device).empty_cache()
+    node.context.report("captions", {"node": node.uid, "summary": report.summary(), "errors": report.errors})
+    captions = {**images.captions, channel: {**images.captions.get(channel, {}), **report.written}}
+    return {"images": replace(images, captions=captions), "summary": report.summary()}
+
+
+def shared_ports(channel: str) -> dict[str, Port]:
+    """The ports every captioning node has: what to caption, where to write, and how to tidy the result."""
+    return {
+        "images": Port("images", ImageSet),
+        "dataset": Port("dataset", str, picker="dataset", group="model",
+                        doc="The dataset the images belong to; the captions are written into its library."),
+        "channel": Port("channel", str, required=False, default=channel, choices=CHANNELS, group="model",
+                        doc="Caption channel to fill (the prompts node decides which channel training reads)."),
+        "overwrite": Port("overwrite", bool, required=False, default=False, group="run",
+                          doc="Off: only images with an empty caption are captioned, so a rerun resumes and never replaces captions "
+                              "you wrote. On: replace every caption."),
+        "limit": Port("limit", int, required=False, default=0, minimum=0, group="run",
+                      doc="Caption at most this many images in this run; 0 = all. A cheap trial before the full pass."),
+        "prefix": Port("prefix", str, required=False, default="", group="text", doc="Trigger words before each caption, joined with ', '."),
+        "suffix": Port("suffix", str, required=False, default="", group="text", doc="Words after each caption, joined with ', '."),
+        "lowercase": Port("lowercase", bool, required=False, default=False, group="text",
+                          doc="Lowercase the model's text (not the prefix and suffix)."),
+    }
+
+
+OUTPUTS = {"images": Port("images", ImageSet, doc="The same images with the new captions in place; wire it on to the prompts."),
+           "summary": Port("summary", str, doc="How many images were captioned, and why any were not.")}
+GROUPS = (Group("model", "Model"), Group("run", "Run", collapsed=True), Group("text", "Text", collapsed=True))
+
+
 class AutoCaptionNode(EngineNode):
     DISPLAY_NAME = "Auto Caption"
     CATEGORY = "Dataset"
     READS_SETTINGS = ("device.default",)
-    GROUPS = (Group("model", "Model"), Group("text", "Text", collapsed=True))
+    GROUPS = GROUPS
     INPUTS = {
-        "images": Port("images", ImageSet),
-        "dataset": Port("dataset", str, picker="dataset", group="model",
-                    doc="The dataset the images belong to; the captions are written into its library."),
-        "channel": Port("channel", str, required=False, default="text", choices=CHANNELS, group="model",
-                        doc="Caption channel to fill (the prompts node decides which channel training reads)."),
+        **shared_ports("text"),
         "backend": Port("backend", str, required=False, default="transformers", group="model",
                         doc=f"Caption backend by name; registered: {', '.join(sorted(CAPTIONERS))}."),
         "model_id": Port("model_id", str, required=False, default="Salesforce/blip-image-captioning-base", group="model",
@@ -32,37 +78,36 @@ class AutoCaptionNode(EngineNode):
                              "it downloads on first use, so the machine needs network access once."),
         "max_new_tokens": Port("max_new_tokens", int, required=False, default=40, minimum=1, group="model",
                                doc="Longest caption the model may write (CLIP reads 77 tokens)."),
-        "overwrite": Port("overwrite", bool, required=False, default=False, group="model",
-                          doc="Off: only images with an empty caption are captioned, so a rerun resumes and never replaces captions "
-                              "you wrote. On: replace every caption."),
-        "limit": Port("limit", int, required=False, default=0, minimum=0, group="model",
-                      doc="Caption at most this many images in this run; 0 = all. A cheap trial before the full pass."),
-        "prefix": Port("prefix", str, required=False, default="", group="text", doc="Trigger words before each caption, joined with ', '."),
-        "suffix": Port("suffix", str, required=False, default="", group="text", doc="Words after each caption, joined with ', '."),
-        "lowercase": Port("lowercase", bool, required=False, default=False, group="text",
-                          doc="Lowercase the model's text (not the prefix and suffix)."),
     }
-    OUTPUTS = {"images": Port("images", ImageSet, doc="The same images with the new captions in place; wire it on to the prompts."),
-               "summary": Port("summary", str, doc="How many images were captioned, and why any were not.")}
+    OUTPUTS = OUTPUTS
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        images: ImageSet = inp.images
-        channel, device = inp.channel, self.device
-        library = self.context.env.service("datasets").library(inp.dataset)
-        captioner = None
-        try:
-            with self.context.task("Loading the caption model"):
-                captioner = make_captioner(inp.backend, model_id=inp.model_id, device=device, max_new_tokens=inp.max_new_tokens)
-            with self.context.task("Captioning", total=len(images)) as task:
-                report = caption_images(library, images, captioner, channel=channel, overwrite=inp.overwrite, prefix=inp.prefix,
-                                        suffix=inp.suffix, lowercase=inp.lowercase, limit=inp.limit or None,
-                                        should_stop=self.context.should_cancel, progress=lambda done, total: task.update(done, total))
-        finally:
-            if captioner is not None:
-                captioner.close()
-            library.close()
-            gc.collect()
-            Accelerator(device).empty_cache()
-        self.context.report("captions", {"node": self.uid, "summary": report.summary(), "errors": report.errors})
-        captions = {**images.captions, channel: {**images.captions.get(channel, {}), **report.written}}
-        return {"images": replace(images, captions=captions), "summary": report.summary()}
+        return run_captions(self, inp, inp.backend, model_id=inp.model_id, max_new_tokens=inp.max_new_tokens)
+
+
+class AutoTagNode(EngineNode):
+    DISPLAY_NAME = "Auto Tag"
+    CATEGORY = "Dataset"
+    READS_SETTINGS = ("device.default",)
+    GROUPS = GROUPS
+    INPUTS = {
+        **shared_ports("tags"),
+        "model_id": Port("model_id", str, group="model",
+                         doc="The folder of the tagger: it holds model_prob.onnx and selected_tags.csv (Kagami-24k, or a WD tagger in the same layout)."),
+        "threshold": Port("threshold", float, required=False, default=0.4, minimum=0.0, maximum=1.0, group="model",
+                          doc="A tag is written when its score is above this. Kagami-24k's card gives 0.37 for the best balance of recall and "
+                              "precision per tag and 0.54 per image; lower writes more tags, higher fewer and surer ones."),
+        "strict": Port("strict", str, required=False, default="", group="model",
+                       doc="Tags that need a higher score of their own, as 'tag=score, tag=score', for tags the model over-reports "
+                           "(for example 'looking at viewer=0.85')."),
+        "exclude": Port("exclude", str, required=False, default="", group="model", doc="Tags never written, separated by commas."),
+        "categories": Port("categories", str, required=False, default="0", group="model",
+                           doc="Category numbers of selected_tags.csv to write, separated by spaces. 0 is the general tags."),
+        "max_tags": Port("max_tags", int, required=False, default=0, minimum=0, group="model", doc="Keep at most this many tags, the surest first; 0 = no limit."),
+        "batch_size": Port("batch_size", int, required=False, default=8, minimum=1, group="run", doc="Images scored together."),
+    }
+    OUTPUTS = OUTPUTS
+
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        return run_captions(self, inp, "tagger", model_id=inp.model_id, threshold=inp.threshold, strict=inp.strict, exclude=inp.exclude,
+                            categories=inp.categories, max_tags=inp.max_tags, batch_size=inp.batch_size)

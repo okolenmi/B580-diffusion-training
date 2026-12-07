@@ -97,5 +97,43 @@ def session_and_library():
         library.close()
 
 
+def starter_graph():
+    """The ``caption-dataset`` starter: a graph that validates and runs end to end on the stand-in tagger, fills only what is empty, and refuses a form with no model."""
+    try:
+        import onnx  # noqa: F401
+    except ImportError:
+        print("  skip: the onnx package is not installed (needed to build the stand-in model)")
+        return
+    import starters
+    from data.store import DatasetStore
+    from .check_pipeline import execute
+
+    raises(ValueError, lambda: starters.caption_dataset(dataset="toy"), "a form with neither model folder is refused", "tagger")
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        model = tmp / "model"
+        model.mkdir()
+        tiny_model(model)
+        images = tmp / "images"
+        images.mkdir()
+        for i, colour in enumerate([(255, 0, 0), (0, 0, 255)]):
+            Image.new("RGB", (40 + i, 30), colour).save(images / f"i{i}.png")
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(images)
+        library.close()
+
+        doc = starters.caption_dataset(dataset="toy", tags_folder=str(model), limit=0, settings={"device.default": "cpu"})
+        check([n.class_name for n in doc.nodes] == ["DatasetLibraryNode", "AutoTagNode"], "only the step with a folder is in the graph")
+        validation, outcome, _trace = execute(store, doc)
+        check(validation.ok and outcome.ok, f"the starter's graph validates and runs ({outcome.error})")
+        library = store.library("toy")
+        tags = sorted(library.snapshot().caption(i, "tags") for i in library.snapshot().ids)
+        library.close()
+        check(tags == ["1girl, looking at viewer, solo", "1girl, red theme, looking at viewer, solo"], f"both images got tags ({tags})")
+        _validation, again, _trace = execute(store, doc)
+        check(again.ok, "a second run, with every image already tagged, finishes too")
+
+
 if __name__ == "__main__":
-    run(preprocessing, policy, session_and_library)
+    run(preprocessing, policy, session_and_library, starter_graph)

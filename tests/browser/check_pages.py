@@ -189,7 +189,7 @@ def console_is_kept(server, browser):
     graph = fixtures.image_graph(server.home, steps=3, width=68, out="doomed")  # a size the sampler refuses when the run is under way
     server.api("POST", "/api/v1/graphs/run", {"graph": graph, "mode": "auto"})
     idle(server)
-    told = other.wait_text("#fconsole", "multiple of 8", 60)
+    told = other.wait_text("#fconsole", "multiple of 8", 60000)
     check(told, "a failed run is told in the console with its reason, on a page that did not start it" + ("" if told else f" (the journal holds {[e['text'] for e in server.api('GET', '/api/v1/journal?after=0')['entries']][-6:]}, the page shows {other.text('#console-output')[-300:]!r})"))
     other.page.select_option("#fconsole-filter", "errors")
     shown = other.page.locator("#console-output .console-line").all_inner_texts()
@@ -198,7 +198,7 @@ def console_is_kept(server, browser):
     check("Nothing to show" in other.text("#console-output"), "Clear hides what is shown")
     other.page.route("**/api/v1/journal", lambda route: route.abort() if route.request.method == "POST" else route.continue_())
     other.page.evaluate("import('/ui/js/console/journal_client.js').then((m) => m.journal.write('error', 'only-on-this-page'))")  # a line the journal cannot take stays on its page
-    told = other.wait_text("#console-output", "only-on-this-page", 10)
+    told = other.wait_text("#console-output", "only-on-this-page", 10000)
     check(told, "a line the journal could not take still shows on its page" + ("" if told else f" (page shows {other.text('#console-output')[-200:]!r})"))
     other.page.unroute("**/api/v1/journal")
     other.page.click("#fconsole-clear")

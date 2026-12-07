@@ -333,3 +333,7 @@ body.ds-open .page-body { flex: 1; min-height: 0; margin-top: 14px; }
     body.ds-open .content-area { padding: 1rem; }
     .tb-size-wrap { display: none; }
 }
+
+.cap-step { display: grid; grid-template-columns: 110px minmax(0, 1fr) 110px; align-items: end; gap: 12px; }
+.cap-details { display: grid; gap: 4px; }
+.cap-line { font-size: 12.5px; }

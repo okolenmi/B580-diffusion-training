@@ -93,6 +93,12 @@ def memory_bounds():
     with mock.patch.object(sixbit_backends, "CHUNK_ELEMENTS", 128 * 3):  # three rows a pass, so 70 rows end on a short slice
         sliced = SixbitCodec.quantize(weight, 32)
     check(all(torch.equal(a, b) for a, b in zip(whole, sliced, strict=True)), "slices of rows give the same planes and scales as the whole weight")
+    layer = nn.Linear(64, 64)
+    staged = SixbitQuantizer._staged(layer, "cpu")
+    check(staged is not layer and torch.equal(staged.weight, layer.weight), "a layer moved to the device is a copy of its own, not the network's layer")
+    SixbitQuantizer._free_dense(staged, SixbitLinear(staged, TorchSixbitBackend()))
+    check(staged.weight.numel() == 0 and layer.weight.numel() == 64 * 64, "after conversion the staged dense weight is emptied and the network's own weight is untouched")
+    check(SixbitQuantizer._staged(layer, None) is layer, "without a device nothing is copied")
     calls = []
     net = nn.Sequential(*[nn.Linear(64, 64) for _ in range(20)])
     SixbitQuantizer(TorchSixbitBackend(), min_params=0).run(net, release=lambda layers: calls.append(layers))

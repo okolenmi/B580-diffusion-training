@@ -55,6 +55,26 @@ class FrozenQuantizer:
     def replacement(self, layer: nn.Linear) -> tuple[nn.Module, int]:
         raise NotImplementedError
 
+    @staticmethod
+    def _staged(layer: nn.Linear, move_to) -> nn.Linear:
+        """The layer's dense weight on ``move_to`` inside a layer of its own: the network's layer never holds it on the card, so nothing
+        that keeps the network (or its parameters) alive can keep the dense copy."""
+        if move_to is None:
+            return layer
+        staged = nn.Linear(layer.in_features, layer.out_features, bias=layer.bias is not None, device="meta")
+        staged.weight = nn.Parameter(layer.weight.detach().to(move_to), requires_grad=False)
+        if layer.bias is not None:
+            staged.bias = nn.Parameter(layer.bias.detach().to(move_to), requires_grad=False)
+        return staged
+
+    @staticmethod
+    def _free_dense(staged: nn.Linear, replacement: nn.Module) -> None:
+        """Empty the dense weight now rather than when its last holder lets go (unless the replacement shares its storage)."""
+        dense = staged.weight.data
+        if dense.is_meta or any(t.data_ptr() == dense.data_ptr() for t in replacement.state_dict().values() if t.numel()):
+            return
+        staged.weight.data = dense.new_empty(0)
+
     def _why_not(self, layer: nn.Module) -> str | None:
         if isinstance(layer, AdaptedLinear):
             if layer.kind != "lora":
@@ -69,7 +89,7 @@ class FrozenQuantizer:
         return self.shape_problem(weight.shape)
 
     def run(self, module: nn.Module, move_to=None, release=None) -> QuantizeReport:
-        """``move_to``: the network still waits on the host; each layer goes to that device just before it converts, so
+        """``move_to``: the network still waits on the host; each layer's weight is copied to that device just before it converts, so
         the card never holds the dense network, only the converted part and one dense layer. What stays unconverted is
         left on the host for the caller to move. ``release(layers_done)``: called after every few layers and at the end, for a caller that
         hands the allocator's cached blocks back (they pile up on the card across hundreds of layers and the driver cannot take them)."""
@@ -86,14 +106,17 @@ class FrozenQuantizer:
                     if why != "already quantized":
                         report.skipped[why] = report.skipped.get(why, 0) + 1
                     continue
-                if move_to is not None:
-                    child.to(move_to)
-                weight = child.base_weight if isinstance(child, AdaptedLinear) else child.weight
-                before = weight.numel() * weight.element_size()
                 if isinstance(child, AdaptedLinear):
+                    if move_to is not None:
+                        child.to(move_to)
+                    before = child.base_weight.numel() * child.base_weight.element_size()
                     after = self.convert_adapted(child)
                 else:
-                    replacement, after = self.replacement(child)
+                    before = child.weight.numel() * child.weight.element_size()
+                    staged = self._staged(child, move_to)
+                    replacement, after = self.replacement(staged)
+                    if staged is not child:
+                        self._free_dense(staged, replacement)
                     setattr(parent, name, replacement)
                 report.layers += 1
                 report.bytes_before += before

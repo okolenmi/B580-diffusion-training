@@ -66,16 +66,16 @@ rms+rope and rms+adaLN (Anima, phase 8). Measured on the B580 with the trainer's
   layers chosen by the same eligibility rule; the narrow linears and 3x3 convs stay bf16. A hybrid (store NF4, re-quantize to int8 per step) is not
   worth it.
 
-## 6-bit (torch side built; kernels waiting)
+## 6-bit (built; verified on the card)
 - Why: an 8 B captioning model does not fit 12 GB in bf16, int8 leaves too little for the generation cache, and NF4's weight error is four times that of 6-bit.
 - Format: groups of 32 weights along a row share one fp16 scale (absmax / 31); each weight is a signed 6-bit code, stored as two planes (low nibbles, high
   two bits) so that every load is aligned. 0.8125 byte per weight at group 32 (0.78 at 64, 0.77 at 128). The specification is the docstring of
   `families/general/quantize/sixbit_backends.py`; `tests/fixtures/sixbit_vector.json` pins the bytes.
 - Relative weight error on random Gaussian weights (CPU, one seed): 6-bit group 32 0.022, per-row int8 0.009, NF4 0.092. Real model weights were not measured.
-- The layer is inference only: no adapters, no merge. `SixbitBackend.linear` rebuilds the dense weight per call; the kernel backend routes at most 16 rows to a
-  fused kernel if the package has one.
-- The kernels (`xpu_kernels.triton.sixbit`: `dequant_sixbit`, optionally `linear_sixbit`) are specified in `tasks/sixbit-kernels.md` and not written. Until they are,
-  the torch chain runs on the card: correct, slow, with a dense-weight-sized scratch per call.
+- The layer is inference only: no adapters, no merge. `TorchSixbitBackend.linear` rebuilds the dense weight per call; the kernel backend routes at most 16
+  rows to `linear_sixbit` when the package is usable, and the dequantize kernel serves the rest.
+- The kernels are written (`xpu_kernels.triton.sixbit`, see "6-bit as built" below): `dequant_sixbit` is bit-exact against the torch chain, and
+  `linear_sixbit` takes at most 16 rows and picks the faster path by row count. The torch chain stays as the backend's fallback when `usable` says no.
 
 ## Takeaways that apply regardless
 - Gate and escape hatch per kernel (verify once per process, env switch) for any compiled op the trainer adopts.
@@ -94,3 +94,15 @@ rms+rope and rms+adaLN (Anima, phase 8). Measured on the B580 with the trainer's
 Double quantization is off by default: it saves about 0.05 byte per weight (about 100 MB on the UNet) and costs two kernels per layer call in a launch-bound step.
 The trainer's first eager steps verify the fused kernel (it synchronises, so never inside a capture), as for int8. Open: a measured loss comparison against native and int8
 (`python -m accept quant-probe` gives the per-region error first; TESTING 29).
+
+### 6-bit as built
+`xpu_kernels.triton.sixbit`: `dequant_sixbit` (one program per row and 1024-column block; the planes are read at their true byte width, so the loads
+vectorise; bit-exact against the torch chain) and `linear_sixbit` (at most 16 rows; 1-8 rows fused with a per-row reduction, 9-16 rows dequantize +
+`F.linear`, the row count choosing the faster path), with a `sixbit_dequant` gate, a `sixbit_linear` gate and `usable(q_lo)`. A closed gate makes
+`usable` false and the backend uses the torch chain; `gates()` prints both verdicts.
+Measured on the card (2026-12-07, benchmarks in the kernels repo's `temp/sixbit/`, median of 50 synchronized runs): dequantize 4096x14336, group 32,
+bf16, 0.431 ms (0.734 ms per 100M parameters), against 9.007 ms for the torch chain (20.9x) and 0.378 ms for the NF4 kernel on the same parameters
+(1.14x the 6-bit time). The fused linear against dequantize + `F.linear`, same conditions: 1.29-4.55x faster at 1 activation row, 1.26-2.49x at 4, and
+parity at 16 (there the entry point runs the dequantize path: a matrix-unit fused tile measured 0.90-1.10x on the big layers and 0.36x on 1024x4096,
+which is launch bound). The card's memory bandwidth is not exposed by the device properties: the read rates (up to 383 GB/s) are the kernels' own
+weight traffic divided by their time, so the bandwidth is **not measured**.

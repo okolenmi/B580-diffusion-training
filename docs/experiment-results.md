@@ -127,3 +127,36 @@ The baseline arm was cut twice and continued from the step-400 state both times 
 - Training alone plateaus (loss flat from about step 300, pictures keep improving slowly); the lever found so far is *fewer, cleaner weights*: the saved best adapter loses nothing in loss when attn2, the middle block or the input blocks are removed, and looks cleaner by eye.
 - Cleaning by weight magnitude to a small share (8-15%) beat the learned gates and the component/singular variants by eye; scaling the result back up is not wanted for training. The plan is staged training in one run: train, clean to about 8% and freeze, train the rest at a lower rate, clean to a larger share, and so on (`--stage`, item 71), possibly with a different rate per part of the network (`--lr-region`, item 72) and without attn2 / the middle block (`targets`, item 70).
 - Averaged weights (EMA) are dropped; the anchor loss and learned gates removed almost the whole dataset effect together with the harmful part (the weights carrying both overlap).
+
+## 6-bit weight kernels (B580, 2026-12-07)
+
+Work order `archive/sixbit-kernels-done.md`; kernel module `xpu_kernels.triton.sixbit`. Dequantize, shape 4096x14336 (58.7M parameters), group 32, bf16, median of 50 synchronized runs after 30 warm-up:
+
+| path | ms | ms per 100M parameters | note |
+|---|---|---|---|
+| 6-bit kernel | 0.431 | 0.734 | 383 GB/s of weight traffic |
+| torch chain | 9.007 | 15.340 | 20.9x the kernel's time |
+| NF4 kernel, same parameters | 0.378 | 0.643 | 1.14x the 6-bit kernel's time |
+
+The target was within about 1.5x of the NF4 kernel per parameter; 1.14x met it. The dequantizer is bit-exact against the torch chain (the golden vector and every random shape in the kernel tests).
+
+Fused linear against dequantize + `F.linear`, group 32, bf16, median of 50 interleaved runs; speedup = dense time / fused time, above 1.0 is a win:
+
+| N x K | M | fused ms | dense ms | speedup | fused GB/s |
+|---|---|---|---|---|---|
+| 4096 x 4096 | 1 | 0.101 | 0.307 | 3.05x | 135.6 |
+| 4096 x 4096 | 4 | 0.130 | 0.305 | 2.35x | 105.1 |
+| 4096 x 4096 | 16 | 0.249 | 0.243 | 0.97x | 54.7 |
+| 1024 x 4096 | 1 | 0.153 | 0.198 | 1.29x | 22.2 |
+| 1024 x 4096 | 4 | 0.157 | 0.198 | 1.26x | 21.7 |
+| 1024 x 4096 | 16 | 0.202 | 0.196 | 0.97x | 16.8 |
+| 14336 x 4096 | 1 | 0.161 | 0.731 | 4.55x | 296.6 |
+| 14336 x 4096 | 4 | 0.294 | 0.731 | 2.49x | 162.2 |
+| 14336 x 4096 | 16 | 0.735 | 0.735 | 1.00x | 64.9 |
+| 4096 x 14336 | 1 | 0.190 | 0.738 | 3.89x | 251.3 |
+| 4096 x 14336 | 4 | 0.348 | 0.737 | 2.12x | 137.0 |
+| 4096 x 14336 | 16 | 0.742 | 0.742 | 1.00x | 64.3 |
+
+What it means: fusing pays for the row counts decoding uses (1-8 rows), where it reads about a quarter of the dense path's bytes. At 9-16 rows the dequantize path wins or draws, so `linear_sixbit` runs that path there; the M=16 cells are the dense time by construction (0.97-1.00x is timing noise between the identical calls). A matrix-unit fused variant at 16 rows was 0.90-1.10x on the big layers but 0.36x on 1024x4096, which is launch bound (its whole dense path is 0.04-0.11 ms). The card's memory bandwidth is not exposed by the device properties, so the GB/s column is the kernel's own weight traffic divided by its time; the bandwidth itself is **not measured**.
+
+The card check `python -m tests.check_card sixbit` passes 8/8 (both dtypes on three layer shapes, a 64-row `SixbitLinear` against the torch backend, and the 128256x4096 head's last 16 rows); its note for 14336x4096 bf16 is torch 9.133 ms against kernel 0.431 ms.

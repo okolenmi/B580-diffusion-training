@@ -1,6 +1,6 @@
 # Status
 
-The single place that says what exists. Last checked against the code on 2026-12-04.
+The single place that says what exists. Last checked against the code on 2026-12-07.
 Hardware results are not guessed here: `TESTING.md` (root) lists what still has to run on the B580, and every lever in `manual/` carries
 `verified` or `untested`.
 
@@ -14,7 +14,7 @@ Hardware results are not guessed here: `TESTING.md` (root) lists what still has 
 | Training engine: step phases, optimizers (AdamW, Adafactor, CAME; int8 state), loss weighting, time balance, regional passes, EMA, resume, graph capture, activation checkpointing, profiler, memory budget and residency | built, CPU-tested; speed and memory behaviour checked on the card for the levers `manual/` marks `verified` |
 | Frozen base weights in int8 and NF4 | built; int8 measured on the card, NF4 CPU-tested (`internals/kernels.md`) |
 | Auto Tag node: Kagami-24k / WD-style ONNX taggers into the `tags` channel; the caption engine runs models in batches | built, CPU-tested through a real onnxruntime session on a stand-in model (`tests/check_taggers.py`); the real model is `TESTING.md` 116; no Datasets-page button yet |
-| Frozen weights in 6-bit for inference (`SixbitLinear`, `quantize_frozen`; the format, the torch reference and a golden vector) | built and CPU-tested (`tests/check_sixbit.py`); the Triton kernels are not written, the work order is `tasks/sixbit-kernels.md`; nothing uses it yet (`internals/kernels.md`, "6-bit") |
+| Frozen weights in 6-bit for inference (`SixbitLinear`, `quantize_frozen`; the format, the torch reference and a golden vector) | built and CPU-tested (`tests/check_sixbit.py`); the Triton dequantizer is verified on the card (`python -m tests.check_card sixbit`, 8/8 checks; 14336x4096 bf16 0.431 ms against 9.133 ms for the torch chain) and the fused linear is 1.29-4.55x faster than the dequantize path at 1-4 activation rows (`internals/kernels.md`, "6-bit as built"); nothing uses it yet |
 | Generation (SDXL and Anima text to image): Encode Prompt, Sampler, Decode Image, Save Image, Preview Image, Live preview, Adapter Stack, the `sdxl-image` and `anima-image` starters (`internals/generation.md`) | built, CPU-tested on tiny stand-ins (`check_generate`); not run on the card (`TESTING.md` 97, Anima 105, live preview 107.2); the flow sampler's agreement with ComfyUI's Anima output is not checked |
 | Standby worker: keeps the denoiser on the card for `runtime.keep_warm_min` minutes (5 by default, 0 = off) after a good run (`internals/standby-worker.md`) | built, CPU-tested (`test_standby.py`, `check_memory` shelf); not run on the card (`TESTING.md` 108) |
 | Nodes: Load Model (a dtype for the file and one per part it holds), Inject/Load/Save/Merge Adapter, Adapter EMA, Conditioner, Blend Conditioning, optimizers, schedules, Resume Point and Resume Saver, triggers, constants | built |

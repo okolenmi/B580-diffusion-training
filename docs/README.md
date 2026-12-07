@@ -13,7 +13,7 @@ Start with [`status.md`](status.md): what exists, what does not, and what waits 
 | [`decisions/`](decisions/) | decision records, each with its cost and the test that pins it |
 | [`internals/`](internals/README.md) | how the harder parts work: generation, standby worker, backend and frontend features, memory, kernels, capture, addons, perf and acceptance labs, parallel runs, Anima facts |
 | [`experiment-results.md`](experiment-results.md), [`research-2026-11.md`](research-2026-11.md) | what was measured and what was read; code comments cite these instead of copying numbers |
-| [`tasks/`](tasks/sixbit-kernels.md) | work orders for a local coding model on the owner's hardware (moved to `archive/` when done) |
+| [`archive/sixbit-kernels-done.md`](archive/sixbit-kernels-done.md) | the finished work order for the 6-bit Triton kernels; work orders for a local coding model on the owner's hardware live in `tasks/` and move to `archive/` when done |
 | [`tester-brief.md`](tester-brief.md) | the brief for the AI that runs hardware checks; the items themselves are in `TESTING.md` at the root |
 
 Old plans, audits, the porting ledger and the old trees are in `archive/` (`old-documentation/rework-plans` holds the plans the rework was

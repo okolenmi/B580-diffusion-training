@@ -71,7 +71,7 @@ class FrozenQuantizer:
     def run(self, module: nn.Module, move_to=None, release=None) -> QuantizeReport:
         """``move_to``: the network still waits on the host; each layer goes to that device just before it converts, so
         the card never holds the dense network, only the converted part and one dense layer. What stays unconverted is
-        left on the host for the caller to move. ``release``: called after every few layers and at the end, for a caller that
+        left on the host for the caller to move. ``release(layers_done)``: called after every few layers and at the end, for a caller that
         hands the allocator's cached blocks back (they pile up on the card across hundreds of layers and the driver cannot take them)."""
         problem = self.backend.problem()
         if problem is not None:
@@ -99,7 +99,7 @@ class FrozenQuantizer:
                 report.bytes_before += before
                 report.bytes_after += after
                 if release is not None and report.layers % RELEASE_EVERY == 0:
-                    release()
+                    release(report.layers)
         if release is not None:
-            release()
+            release(report.layers)
         return report

@@ -54,12 +54,21 @@ export class JournalClient {
     try {
       const first = !this.loaded;
       const got = await this.#within(this.call(`/journal?after=${this.cursor}&limit=${first ? FIRST_PAGE : 1000}`));
+      if (typeof got.last === "number" && got.last < this.cursor) { this.#restarted(); return this.#poll(true); }
       this.loaded = true;
       if (!this.reachable) { this.reachable = true; this.#local("success", "The server answers again."); }
       this.#take(got.entries || [], initial || first);
     } catch (err) {
       if (this.reachable) { this.reachable = false; this.#local("warn", "The server does not answer; this page keeps trying."); }
     }
+  }
+
+  /** The server numbers lower than this page has seen: its journal is a new one (the file was deleted, or a project began), so start over from it. */
+  #restarted() {
+    this.cursor = 0;
+    this.loaded = false;
+    this.entries = [];
+    for (const listener of this.listeners) listener([], { initial: true, reset: true });
   }
 
   #within(promise) {

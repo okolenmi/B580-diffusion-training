@@ -104,6 +104,22 @@ def batches_match_single_runs():
     check(captioner.model is None, "close releases the model")
 
 
+def failure_carries_its_trace():
+    """A failure while loading is raised with the steps before it and what the device held at each, so an out-of-memory says where."""
+    def refuse(layers):
+        raise MemoryError("out of memory")
+
+    loader = LlavaLoader("cpu", min_params=0, release=refuse, probe=lambda: "held 123 MB")
+    try:
+        loader.place(tiny_model())
+    except RuntimeError as error:
+        text = str(error)
+        check("MemoryError: out of memory" in text, "the original error is named")
+        check("loaded on the host: held 123 MB" in text and "language layers: 8 converted: held 123 MB" in text, "and the steps before it, each with the probe's line")
+    else:
+        check(False, "a failing load raises")
+
+
 def prompts():
     """The styles resolve to JoyCaption's questions; 'custom' needs text."""
     check(PromptStyles.resolve("descriptive") == "Write a long descriptive caption for this image in a formal tone.", "the default is the model card's own prompt")
@@ -118,4 +134,4 @@ if __name__ == "__main__":
     except ImportError:
         print("  skip: transformers is not installed (it is an optional package)")
         raise SystemExit(0)
-    run(converted_model_stays_close, batches_match_single_runs, prompts)
+    run(converted_model_stays_close, batches_match_single_runs, failure_carries_its_trace, prompts)

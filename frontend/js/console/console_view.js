@@ -36,7 +36,10 @@ export class ConsoleView {
   }
 
   /** A batch from the journal client. */
-  add(batch, { initial = false } = {}) {
+  add(batch, { initial = false, reset = false } = {}) {
+    if (reset) this.entries = [];
+    const numbers = batch.filter((e) => e.seq !== null).map((e) => e.seq);
+    if (numbers.length && Math.max(...numbers) < this.clearedTo) { this.clearedTo = 0; this.#keep(); } // a journal numbered below the mark is a new one: nothing in it was cleared
     this.entries.push(...batch);
     if (this.entries.length > 2 * MAX_DRAWN) this.entries.splice(0, this.entries.length - 2 * MAX_DRAWN);
     if (initial) { this.draw(); return; }

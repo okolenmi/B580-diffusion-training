@@ -95,8 +95,8 @@ def memory_bounds():
     check(all(torch.equal(a, b) for a, b in zip(whole, sliced, strict=True)), "slices of rows give the same planes and scales as the whole weight")
     calls = []
     net = nn.Sequential(*[nn.Linear(64, 64) for _ in range(20)])
-    SixbitQuantizer(TorchSixbitBackend(), min_params=0).run(net, release=lambda: calls.append(1))
-    check(len(calls) == 20 // 8 + 1, f"release is called every few layers and once at the end ({len(calls)} calls)")
+    SixbitQuantizer(TorchSixbitBackend(), min_params=0).run(net, release=lambda layers: calls.append(layers))
+    check(calls == [8, 16, 20], f"release is called every few layers and once at the end, with the count done ({calls})")
 
 
 def kernel_backend():

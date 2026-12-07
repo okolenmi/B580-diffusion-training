@@ -48,12 +48,14 @@ class LlavaLoader:
     """Loads a LLaVA checkpoint folder and puts it on a device with its language layers in 6-bit storage."""
 
     def __init__(self, device: str, quantize: str = "sixbit", group: int = 32, quantize_head: bool = False, dtype: torch.dtype = torch.bfloat16,
-                 min_params: int = 1 << 20, release=None):
+                 min_params: int = 1 << 20, release=None, probe=None):
         if quantize not in ("sixbit", "none"):
             raise ValueError(f"quantize must be 'sixbit' or 'none', not {quantize!r}")
         self.device, self.quantize, self.group, self.quantize_head, self.dtype = device, quantize, group, quantize_head, dtype
         self.min_params, self.release = min_params, release
         self.notes: list[str] = []  # what the conversion did, for the run's report
+        self.probe = probe  # () -> text on what the device holds; recorded in the trace with each step
+        self.trace: list[str] = []  # where the load was, with that text: what a failure is reported with
 
     def load(self, folder: Path):
         try:
@@ -66,23 +68,42 @@ class LlavaLoader:
         return self.place(model), processor
 
     def place(self, model):
-        """Move ``model`` to the device; the language layers (and optionally the output head) are converted on their way."""
+        """Move ``model`` to the device; the language layers (and optionally the output head) are converted on their way.
+        A failure is raised again with the trace of the steps before it, because an out-of-memory message alone does not say where."""
+        try:
+            return self._place(model)
+        except Exception as error:  # noqa: BLE001 -- anything is re-raised, with the trace added
+            raise RuntimeError(f"{type(error).__name__}: {error}\nload trace:\n  " + "\n  ".join(self.trace)) from error
+
+    def _place(self, model):
+        self._mark("loaded on the host")
         if self.quantize == "sixbit":
             quantize_frozen = sixbit_quantizer()
 
-            def convert(part):
-                report = quantize_frozen(part, backend="auto", device=self.device, group=self.group, min_params=self.min_params, move_to=self.device, release=self.release)
+            def convert(part, what):
+                report = quantize_frozen(part, backend="auto", device=self.device, group=self.group, min_params=self.min_params, move_to=self.device,
+                                         release=lambda layers: self._between(what, layers))
                 self.notes.append(report.summary())
 
-            convert(model.model.language_model)
+            convert(model.model.language_model, "language layers")
             if self.quantize_head:
                 head = _Parent(model.lm_head)  # the quantizer replaces children, and the head has no parent that holds only it
-                convert(head)
+                convert(head, "head")
                 model.lm_head = head.child
+        self._mark("moving the rest to the device")
         model = model.to(self.device).eval()
         if self.release is not None:
-            self.release()
+            self.release(0)
+        self._mark("on the device")
         return model
+
+    def _between(self, what: str, layers: int) -> None:
+        self._mark(f"{what}: {layers} converted")  # before the release: what piled up is what the line is for
+        if self.release is not None:
+            self.release(layers)
+
+    def _mark(self, step: str) -> None:
+        self.trace.append(f"{step}: {self.probe()}" if self.probe is not None else step)
 
 
 class _Parent(torch.nn.Module):
@@ -127,11 +148,11 @@ class VlmCaptioner(Captioner):
 
 def make_joycaption(folder: str = "", device: str = "cpu", max_new_tokens: int = 384, style: str = "descriptive", custom_prompt: str = "",
                     quantize: str = "sixbit", group: int = 32, quantize_head: bool = False, batch_size: int = 4, temperature: float = 0.6,
-                    top_p: float = 0.9, release=None, **_ignored) -> VlmCaptioner:
+                    top_p: float = 0.9, release=None, probe=None, **_ignored) -> VlmCaptioner:
     folder = Path(folder).expanduser()
     if not (folder / "config.json").is_file():
         raise FileNotFoundError(f"{folder} has no config.json; folder must be the folder of the downloaded model")
-    placed = LlavaLoader(device, quantize, group, quantize_head, release=release)
+    placed = LlavaLoader(device, quantize, group, quantize_head, release=release, probe=probe)
     model, processor = placed.load(folder)
     captioner = VlmCaptioner(model, processor, PromptStyles.resolve(style, custom_prompt), max_new_tokens=max_new_tokens, temperature=temperature,
                              top_p=top_p, batch_size=batch_size, dtype=placed.dtype)

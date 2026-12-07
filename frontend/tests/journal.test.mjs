@@ -31,6 +31,20 @@ function client(server) {
   return { c, shouts };
 }
 
+test("a journal numbered below what the page has seen is a new one: the page starts over from it", async () => {
+  const server = fakeServer([row(1), row(2), row(3)]);
+  const { c } = client(server);
+  const heard = [];
+  c.subscribe((batch, opts) => heard.push([batch.map((e) => e.seq), !!opts.reset]));
+  await c.poll({ initial: true });
+  server.rows.splice(0, 3, row(1, "error", "after the file was deleted"));
+  await c.poll();
+  assert.deepEqual(heard.at(-1)[0], [1], "the new journal's first line is shown");
+  assert.deepEqual(heard.some(([, reset]) => reset), true, "and listeners were told to drop the old lines");
+  assert.equal(c.cursor, 1);
+  clearTimeout(c.timer);
+});
+
 test("the history comes first, then only what is new, asked from the last number", async () => {
   const server = fakeServer([row(1), row(2)]);
   const { c } = client(server);

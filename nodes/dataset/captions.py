@@ -45,15 +45,19 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
     return {"images": replace(images, captions=captions), "summary": summary}
 
 
-def card_note(device: str) -> list[str]:
-    """What the model holds on the card once it is loaded, for the run summary (empty on the CPU)."""
+def card_line(device: str) -> str:
+    """What the card holds right now, as one line (empty on the CPU)."""
     memory = Accelerator(device).memory()
     if "allocated" not in memory:
-        return []
-    parts = [f"allocated {memory['allocated']:.0f} MB", f"reserved {memory.get('reserved', 0):.0f} MB", f"peak {memory.get('peak_allocated', 0):.0f} MB"]
-    if "device_used" in memory:
-        parts.append(f"card in use {memory['device_used']:.0f} MB")
-    return ["card after loading: " + ", ".join(parts)]
+        return ""
+    names = (("allocated", "allocated"), ("reserved", "reserved"), ("split_free", "free in pieces"), ("process", "process"), ("device_used", "card in use"),
+             ("peak_allocated", "peak"))
+    return ", ".join(f"{label} {memory[key]:.0f} MB" for key, label in names if key in memory)
+
+
+def card_note(device: str) -> list[str]:
+    line = card_line(device)
+    return [f"card after loading: {line}"] if line else []
 
 
 def shared_ports(channel: str) -> dict[str, Port]:
@@ -157,5 +161,5 @@ class AutoDescribeNode(EngineNode):
     OUTPUTS = OUTPUTS
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        return run_captions(self, inp, "joycaption", folder=inp.folder, release=Accelerator(self.device).empty_cache, style=inp.style, custom_prompt=inp.custom_prompt, quantize=inp.quantize,
+        return run_captions(self, inp, "joycaption", folder=inp.folder, release=lambda _layers: Accelerator(self.device).empty_cache(), probe=lambda: card_line(self.device), style=inp.style, custom_prompt=inp.custom_prompt, quantize=inp.quantize,
                             quantize_head=inp.quantize_head, batch_size=inp.batch_size, max_new_tokens=inp.max_new_tokens, temperature=inp.temperature)

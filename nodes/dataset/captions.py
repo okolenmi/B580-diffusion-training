@@ -8,6 +8,7 @@ from typing import Any
 
 from data.captioning import CAPTIONERS, caption_images, make_captioner
 import data.taggers  # noqa: F401  (registers the tagger backend)
+from data.vlm import PromptStyles  # also registers the joycaption backend
 from data.library import CHANNELS
 from engine.devices import Accelerator
 from graph import Group, Inputs, Port
@@ -20,10 +21,11 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
     images: ImageSet = inp.images
     channel, device = inp.channel, node.device
     library = node.context.env.service("datasets").library(inp.dataset)
-    captioner = None
+    captioner, notes = None, []
     try:
         with node.context.task("Loading the caption model"):
             captioner = make_captioner(backend, device=device, **options)
+        notes = list(getattr(captioner, "notes", []))
         with node.context.task("Captioning", total=len(images)) as task:
             report = caption_images(library, images, captioner, channel=channel, overwrite=inp.overwrite, prefix=inp.prefix,
                                     suffix=inp.suffix, lowercase=inp.lowercase, limit=inp.limit or None,
@@ -34,9 +36,10 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
         library.close()
         gc.collect()
         Accelerator(device).empty_cache()
-    node.context.report("captions", {"node": node.uid, "summary": report.summary(), "errors": report.errors})
+    summary = "; ".join([report.summary(), *notes])
+    node.context.report("captions", {"node": node.uid, "summary": summary, "errors": report.errors})
     captions = {**images.captions, channel: {**images.captions.get(channel, {}), **report.written}}
-    return {"images": replace(images, captions=captions), "summary": report.summary()}
+    return {"images": replace(images, captions=captions), "summary": summary}
 
 
 def shared_ports(channel: str) -> dict[str, Port]:
@@ -111,3 +114,34 @@ class AutoTagNode(EngineNode):
     def make(self, inp: Inputs) -> dict[str, Any]:
         return run_captions(self, inp, "tagger", model_id=inp.model_id, threshold=inp.threshold, strict=inp.strict, exclude=inp.exclude,
                             categories=inp.categories, max_tags=inp.max_tags, batch_size=inp.batch_size)
+
+
+class AutoDescribeNode(EngineNode):
+    DISPLAY_NAME = "Auto Describe"
+    CATEGORY = "Dataset"
+    READS_SETTINGS = ("device.default",)
+    GROUPS = GROUPS
+    INPUTS = {
+        **shared_ports("desc"),
+        "model_id": Port("model_id", str, group="model",
+                         doc="The folder of a downloaded JoyCaption (Beta One, the llava format: config.json and the model-0000X-of-0000N.safetensors shards)."),
+        "style": Port("style", str, required=False, default="descriptive", choices=PromptStyles.names(), group="model",
+                      doc="What the model is asked. 'custom' uses the prompt below, for example a Danbooru tag list prompt from JoyCaption's README."),
+        "custom_prompt": Port("custom_prompt", str, required=False, default="", group="model", visible_when=("style", "custom"),
+                              doc="The question to ask for every image."),
+        "quantize": Port("quantize", str, required=False, default="sixbit", choices=("sixbit", "none"), group="run",
+                         doc="'sixbit' keeps the language layers as 6-bit weights (about 7.5 GB for the whole model, so it fits a 12 GB card); "
+                             "'none' keeps bf16 (17 GB: only for a card or a host that holds it)."),
+        "quantize_head": Port("quantize_head", bool, required=False, default=False, group="run",
+                              doc="Also store the output layer as 6-bit: about 0.6 GB less, with a small risk to the words chosen."),
+        "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run",
+                           doc="Images described together. More is faster per image and takes about 0.16 GB of card memory each."),
+        "max_new_tokens": Port("max_new_tokens", int, required=False, default=384, minimum=1, group="run", doc="Longest description, in tokens."),
+        "temperature": Port("temperature", float, required=False, default=0.6, minimum=0.0, group="run",
+                            doc="Randomness of the wording (JoyCaption's own setting); 0 = always the likeliest words."),
+    }
+    OUTPUTS = OUTPUTS
+
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        return run_captions(self, inp, "joycaption", model_id=inp.model_id, style=inp.style, custom_prompt=inp.custom_prompt, quantize=inp.quantize,
+                            quantize_head=inp.quantize_head, batch_size=inp.batch_size, max_new_tokens=inp.max_new_tokens, temperature=inp.temperature)

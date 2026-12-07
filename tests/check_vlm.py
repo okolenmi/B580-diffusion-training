@@ -1,0 +1,121 @@
+"""Vision-language captioning with a tiny random LLaVA (real transformers classes, made-up weights): the 6-bit conversion of the language layers keeps the
+model's answers close to the dense one, batched left-padded generation gives what single generation gives, and the prompt styles resolve. The real
+JoyCaption weights, the real processor and the speed on the card are not tested here (``TESTING.md``)."""
+
+from __future__ import annotations
+
+import torch
+from PIL import Image
+
+from data.vlm import PromptStyles, VlmCaptioner, LlavaLoader
+from families.general.quantize.sixbit import SixbitLinear
+from .support import check, raises, run
+
+IMAGE_TOKEN, PAD, BOS, EOS, VOCAB, PATCHES = 5, 0, 1, 2, 64, 4
+
+
+def tiny_model(seed: int = 0):
+    from transformers import LlamaConfig, LlavaConfig, LlavaForConditionalGeneration, SiglipVisionConfig
+
+    torch.manual_seed(seed)
+    vision = SiglipVisionConfig(hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=2, image_size=28, patch_size=14)
+    text = LlamaConfig(hidden_size=64, intermediate_size=128, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2, vocab_size=VOCAB,
+                       max_position_embeddings=256, pad_token_id=PAD, bos_token_id=BOS, eos_token_id=EOS)
+    config = LlavaConfig(vision_config=vision, text_config=text, image_token_index=IMAGE_TOKEN, image_seq_length=PATCHES,
+                         vision_feature_layer=-1, vision_feature_select_strategy="full")
+    return LlavaForConditionalGeneration(config).float().eval()
+
+
+class FakeTokenizer:
+    pad_token_id, eos_token_id, padding_side = PAD, EOS, "left"
+
+    def batch_decode(self, rows, **_):
+        return [" " + " ".join(str(int(t)) for t in row if int(t) not in (PAD, EOS)) + " " for row in rows]
+
+
+class FakeProcessor:
+    """Builds what the real processor builds: a prompt that starts with the image tokens, left-padded to the longest in the batch."""
+
+    tokenizer = FakeTokenizer()
+
+    def apply_chat_template(self, conversation, tokenize, add_generation_prompt):
+        return "|".join(turn["content"] for turn in conversation)
+
+    def __call__(self, text, images, return_tensors, padding):
+        rows = []
+        for template, image in zip(text, images, strict=True):
+            tail = [10 + (hash(word) % 40) for word in template.split()][: 3 + image.size[0] % 3]  # prompts of different lengths
+            rows.append([BOS] + [IMAGE_TOKEN] * PATCHES + tail)
+        width = max(map(len, rows))
+        ids = torch.tensor([[PAD] * (width - len(r)) + r for r in rows])
+        mask = torch.tensor([[0] * (width - len(r)) + [1] * len(r) for r in rows])
+        pixels = torch.stack([torch.from_numpy(_pixels(image)) for image in images])
+        return _Batch(input_ids=ids, attention_mask=mask, pixel_values=pixels)
+
+
+def _pixels(image):
+    import numpy as np
+
+    return (np.asarray(image.resize((28, 28)), dtype=np.float32).transpose(2, 0, 1) / 127.5 - 1.0)
+
+
+class _Batch(dict):
+    def to(self, device):
+        return _Batch({k: v.to(device) for k, v in self.items()})
+
+
+def converted_model_stays_close():
+    """6-bit language layers change the logits little, the vision tower stays as it was, the head is converted only when asked."""
+    dense, sixbit = tiny_model(), tiny_model()
+    LlavaLoader("cpu", "sixbit", 32, False, torch.float32, min_params=0).place(sixbit)
+    layers = [m for m in sixbit.model.language_model.modules() if isinstance(m, SixbitLinear)]
+    check(len(layers) == 2 * 7, f"every attention and MLP linear of both layers is 6-bit ({len(layers)})")
+    check(not any(isinstance(m, SixbitLinear) for m in sixbit.model.vision_tower.modules()) and not isinstance(sixbit.lm_head, SixbitLinear),
+          "the vision tower and the head stay dense by default")
+    ids = torch.tensor([[BOS, IMAGE_TOKEN, IMAGE_TOKEN, IMAGE_TOKEN, IMAGE_TOKEN, 11, 12, 13]])
+    pixels = torch.randn(1, 3, 28, 28)
+    with torch.no_grad():
+        a, b = dense(input_ids=ids, pixel_values=pixels).logits, sixbit(input_ids=ids, pixel_values=pixels).logits
+    error = ((a - b).norm() / a.norm()).item()
+    check(error < 0.1, f"logits of the 6-bit model are close to the dense model's ({error:.4f})")
+    both = tiny_model()
+    LlavaLoader("cpu", "sixbit", 32, True, torch.float32, min_params=0).place(both)
+    check(isinstance(both.lm_head, SixbitLinear), "the output head is converted on request")
+    plain = tiny_model()
+    LlavaLoader("cpu", "none", 32, False, torch.float32).place(plain)
+    check(not any(isinstance(m, SixbitLinear) for m in plain.modules()), "'none' leaves the model dense")
+    raises(ValueError, lambda: LlavaLoader("cpu", "int4"), "an unknown storage is refused", "int4")
+
+
+def batches_match_single_runs():
+    """Greedy generation of a batch with padding gives, per image, what that image alone gives; a batch returns one text per image."""
+    model = tiny_model(1)
+    LlavaLoader("cpu", "sixbit", 32, False, torch.float32, min_params=0).place(model)
+    captioner = VlmCaptioner(model, FakeProcessor(), "describe it", max_new_tokens=6, temperature=0.0, batch_size=3, dtype=torch.float32)
+    images = [Image.new("RGB", (30 + i, 20), (40 * i, 10, 200 - 30 * i)) for i in range(3)]
+    together = captioner.caption_batch(images)
+    alone = [captioner.caption(image) for image in images]
+    check(len(together) == 3 and all(text.strip() for text in together), f"one non-empty text per image ({together})")
+    check(together == alone, f"left-padded batch generation equals one-by-one generation ({together} vs {alone})")
+    check(not any(text != text.strip() for text in together), "texts are stripped")
+    sampled = VlmCaptioner(model, FakeProcessor(), "describe it", max_new_tokens=4, temperature=0.8, dtype=torch.float32)
+    check(len(sampled.caption_batch(images[:2])) == 2, "sampling runs too")
+    captioner.close()
+    check(captioner.model is None, "close releases the model")
+
+
+def prompts():
+    """The styles resolve to JoyCaption's questions; 'custom' needs text."""
+    check(PromptStyles.resolve("descriptive") == "Write a long descriptive caption for this image in a formal tone.", "the default is the model card's own prompt")
+    check(PromptStyles.resolve("custom", "  Say it in French.  ") == "Say it in French.", "a custom prompt is used as written, trimmed")
+    raises(ValueError, lambda: PromptStyles.resolve("custom", " "), "an empty custom prompt is refused", "custom")
+    raises(ValueError, lambda: PromptStyles.resolve("loud"), "an unknown style lists the choices", "descriptive")
+
+
+if __name__ == "__main__":
+    try:
+        import transformers  # noqa: F401
+    except ImportError:
+        print("  skip: transformers is not installed (it is an optional package)")
+        raise SystemExit(0)
+    run(converted_model_stays_close, batches_match_single_runs, prompts)

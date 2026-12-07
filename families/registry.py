@@ -39,6 +39,12 @@ def get_family(family_id: str) -> Any:
         raise
 
 
+def sixbit_quantizer() -> Any:
+    """``quantize_frozen`` for 6-bit weights. The shared code of ``families.general`` is reached from here, like a family is,
+    so the layers that may not import it (data, nodes) can still use it."""
+    return importlib.import_module(_module_name("general", "quantize.sixbit")).quantize_frozen
+
+
 def list_families() -> list[dict]:
     return [{"id": fid, "label": fingerprint(fid).LABEL} for fid in FAMILY_IDS]
 

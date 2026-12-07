@@ -38,6 +38,9 @@ path.write_text(path.read_text() + '{"seq": 99, "at"')  # a power cut in the mid
 again = FileJournal(path, keep=5)
 check(again.last_seq() == journal.last_seq() and [e.text for e in again.after(0, 100)] == [e.text for e in journal.after(0, 100)], "after a restart the entries are back, numbering goes on, a torn last line is ignored")
 check(again.add("info", "server", "next").seq == journal.last_seq() + 1, "and the next entry follows the last one")
+path.unlink()
+fresh = FileJournal(path, keep=5, start=1000)
+check(fresh.add("info", "server", "after the file was deleted").seq == 1001, "a journal that starts empty numbers on from its start, above what pages have seen and cleared")
 
 # the server's log
 logger = logging.getLogger("backend.test.journal")

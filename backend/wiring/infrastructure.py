@@ -60,9 +60,9 @@ class Infrastructure:
 
         event_bus = CallbackEventBus()
         # Beside the database; the listener files every run's beginning and end from the first event on.
-        journal = FileJournal(database.path.parent / "journal.jsonl")
-        event_bus.subscribe(JournalListener(journal))
         clock = SystemClock()
+        journal = FileJournal(database.path.parent / "journal.jsonl", start=int(clock.now().timestamp()))
+        event_bus.subscribe(JournalListener(journal))
 
         # Settings first: the paths resolve their stored tier through the store, and the store reports its view through the same
         # class, so the page and the launch path read one policy.

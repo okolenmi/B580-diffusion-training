@@ -20,12 +20,15 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
     """The pass both nodes share: load the model, caption what is empty, release the model, hand back the images with the new captions."""
     images: ImageSet = inp.images
     channel, device = inp.channel, node.device
-    library = node.context.env.service("datasets").library(inp.dataset)
+    dataset = inp.dataset or images.dataset
+    if not dataset:
+        raise node.error("the images do not say which dataset they came from; pick the dataset on this node")
+    library = node.context.env.service("datasets").library(dataset)
     captioner, notes = None, []
     try:
         with node.context.task("Loading the caption model"):
             captioner = make_captioner(backend, device=device, **options)
-        notes = list(getattr(captioner, "notes", []))
+        notes = [*getattr(captioner, "notes", []), *card_note(device)]
         with node.context.task("Captioning", total=len(images)) as task:
             report = caption_images(library, images, captioner, channel=channel, overwrite=inp.overwrite, prefix=inp.prefix,
                                     suffix=inp.suffix, lowercase=inp.lowercase, limit=inp.limit or None,
@@ -42,13 +45,24 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
     return {"images": replace(images, captions=captions), "summary": summary}
 
 
+def card_note(device: str) -> list[str]:
+    """What the model holds on the card once it is loaded, for the run summary (empty on the CPU)."""
+    memory = Accelerator(device).memory()
+    if "allocated" not in memory:
+        return []
+    parts = [f"allocated {memory['allocated']:.0f} MB", f"reserved {memory.get('reserved', 0):.0f} MB", f"peak {memory.get('peak_allocated', 0):.0f} MB"]
+    if "device_used" in memory:
+        parts.append(f"card in use {memory['device_used']:.0f} MB")
+    return ["card after loading: " + ", ".join(parts)]
+
+
 def shared_ports(channel: str) -> dict[str, Port]:
     """The ports every captioning node has: what to caption, where to write, and how to tidy the result."""
     return {
         "images": Port("images", ImageSet),
-        "dataset": Port("dataset", str, picker="dataset", group="model",
-                        doc="The dataset the images belong to; the captions are written into its library."),
-        "channel": Port("channel", str, required=False, default=channel, choices=CHANNELS, group="model",
+        "dataset": Port("dataset", str, required=False, default="", picker="dataset", group="target",
+                        doc="The dataset whose library receives the captions. Empty: the one the images came from."),
+        "channel": Port("channel", str, required=False, default=channel, choices=CHANNELS, group="target",
                         doc="Caption channel to fill (the prompts node decides which channel training reads)."),
         "overwrite": Port("overwrite", bool, required=False, default=False, group="run",
                           doc="Off: only images with an empty caption are captioned, so a rerun resumes and never replaces captions "
@@ -64,7 +78,7 @@ def shared_ports(channel: str) -> dict[str, Port]:
 
 OUTPUTS = {"images": Port("images", ImageSet, doc="The same images with the new captions in place; wire it on to the prompts."),
            "summary": Port("summary", str, doc="How many images were captioned, and why any were not.")}
-GROUPS = (Group("model", "Model"), Group("run", "Run", collapsed=True), Group("text", "Text", collapsed=True))
+GROUPS = (Group("target", "Write to"), Group("model", "Model"), Group("run", "Run", collapsed=True), Group("text", "Text", collapsed=True))
 
 
 class AutoCaptionNode(EngineNode):
@@ -95,8 +109,8 @@ class AutoTagNode(EngineNode):
     GROUPS = GROUPS
     INPUTS = {
         **shared_ports("tags"),
-        "model_id": Port("model_id", str, group="model",
-                         doc="The folder of the tagger: it holds model_prob.onnx and selected_tags.csv (Kagami-24k, or a WD tagger in the same layout)."),
+        "folder": Port("folder", str, group="model",
+                       doc="The folder of the tagger: it holds model_prob.onnx and selected_tags.csv (Kagami-24k, or a WD tagger in the same layout)."),
         "threshold": Port("threshold", float, required=False, default=0.4, minimum=0.0, maximum=1.0, group="model",
                           doc="A tag is written when its score is above this. Kagami-24k's card gives 0.37 for the best balance of recall and "
                               "precision per tag and 0.54 per image; lower writes more tags, higher fewer and surer ones."),
@@ -112,7 +126,7 @@ class AutoTagNode(EngineNode):
     OUTPUTS = OUTPUTS
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        return run_captions(self, inp, "tagger", model_id=inp.model_id, threshold=inp.threshold, strict=inp.strict, exclude=inp.exclude,
+        return run_captions(self, inp, "tagger", folder=inp.folder, threshold=inp.threshold, strict=inp.strict, exclude=inp.exclude,
                             categories=inp.categories, max_tags=inp.max_tags, batch_size=inp.batch_size)
 
 
@@ -123,8 +137,8 @@ class AutoDescribeNode(EngineNode):
     GROUPS = GROUPS
     INPUTS = {
         **shared_ports("desc"),
-        "model_id": Port("model_id", str, group="model",
-                         doc="The folder of a downloaded JoyCaption (Beta One, the llava format: config.json and the model-0000X-of-0000N.safetensors shards)."),
+        "folder": Port("folder", str, group="model",
+                       doc="The folder of a downloaded JoyCaption (Beta One, the llava format: config.json and the model-0000X-of-0000N.safetensors shards)."),
         "style": Port("style", str, required=False, default="descriptive", choices=PromptStyles.names(), group="model",
                       doc="What the model is asked. 'custom' uses the prompt below, for example a Danbooru tag list prompt from JoyCaption's README."),
         "custom_prompt": Port("custom_prompt", str, required=False, default="", group="model", visible_when=("style", "custom"),
@@ -143,5 +157,5 @@ class AutoDescribeNode(EngineNode):
     OUTPUTS = OUTPUTS
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        return run_captions(self, inp, "joycaption", model_id=inp.model_id, style=inp.style, custom_prompt=inp.custom_prompt, quantize=inp.quantize,
+        return run_captions(self, inp, "joycaption", folder=inp.folder, release=Accelerator(self.device).empty_cache, style=inp.style, custom_prompt=inp.custom_prompt, quantize=inp.quantize,
                             quantize_head=inp.quantize_head, batch_size=inp.batch_size, max_new_tokens=inp.max_new_tokens, temperature=inp.temperature)

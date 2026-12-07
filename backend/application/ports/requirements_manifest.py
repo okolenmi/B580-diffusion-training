@@ -64,7 +64,8 @@ REQUIREMENTS: tuple[Requirement, ...] = (
     Requirement("tqdm", TRAINING, "progress bars while datasets are built"),
     Requirement("regex", TRAINING, "CLIP's word splitter needs \\p{L} and \\p{N}, which the standard library's re does not have"),
     Requirement("tokenizers", TRAINING, "Anima's Qwen and T5 tokenizers; without it only Anima text encoding is unavailable"),
-    Requirement("transformers", OPTIONAL, "the auto-caption node's local image-to-text backend; imported only when that backend is used"),
+    Requirement("transformers", OPTIONAL, "the caption nodes' local models (BLIP, JoyCaption); imported only when one is loaded"),
+    Requirement("onnxruntime", OPTIONAL, "the Auto Tag node (Kagami-24k and WD-style taggers); runs on the CPU, imported only when a tagger is loaded"),
 )
 if sys.platform.startswith("linux"):
     # Its wheel is built for Linux only; elsewhere pip would try to compile the sdist and fail the whole install.

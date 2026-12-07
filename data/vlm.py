@@ -48,11 +48,11 @@ class LlavaLoader:
     """Loads a LLaVA checkpoint folder and puts it on a device with its language layers in 6-bit storage."""
 
     def __init__(self, device: str, quantize: str = "sixbit", group: int = 32, quantize_head: bool = False, dtype: torch.dtype = torch.bfloat16,
-                 min_params: int = 1 << 20):
+                 min_params: int = 1 << 20, release=None):
         if quantize not in ("sixbit", "none"):
             raise ValueError(f"quantize must be 'sixbit' or 'none', not {quantize!r}")
         self.device, self.quantize, self.group, self.quantize_head, self.dtype = device, quantize, group, quantize_head, dtype
-        self.min_params = min_params
+        self.min_params, self.release = min_params, release
         self.notes: list[str] = []  # what the conversion did, for the run's report
 
     def load(self, folder: Path):
@@ -71,7 +71,7 @@ class LlavaLoader:
             quantize_frozen = sixbit_quantizer()
 
             def convert(part):
-                report = quantize_frozen(part, backend="auto", device=self.device, group=self.group, min_params=self.min_params, move_to=self.device)
+                report = quantize_frozen(part, backend="auto", device=self.device, group=self.group, min_params=self.min_params, move_to=self.device, release=self.release)
                 self.notes.append(report.summary())
 
             convert(model.model.language_model)
@@ -79,7 +79,10 @@ class LlavaLoader:
                 head = _Parent(model.lm_head)  # the quantizer replaces children, and the head has no parent that holds only it
                 convert(head)
                 model.lm_head = head.child
-        return model.to(self.device).eval()
+        model = model.to(self.device).eval()
+        if self.release is not None:
+            self.release()
+        return model
 
 
 class _Parent(torch.nn.Module):
@@ -122,13 +125,13 @@ class VlmCaptioner(Captioner):
         self.model = self.processor = None
 
 
-def make_joycaption(model_id: str = "", device: str = "cpu", max_new_tokens: int = 384, style: str = "descriptive", custom_prompt: str = "",
+def make_joycaption(folder: str = "", device: str = "cpu", max_new_tokens: int = 384, style: str = "descriptive", custom_prompt: str = "",
                     quantize: str = "sixbit", group: int = 32, quantize_head: bool = False, batch_size: int = 4, temperature: float = 0.6,
-                    top_p: float = 0.9, **_ignored) -> VlmCaptioner:
-    folder = Path(model_id).expanduser()
+                    top_p: float = 0.9, release=None, **_ignored) -> VlmCaptioner:
+    folder = Path(folder).expanduser()
     if not (folder / "config.json").is_file():
-        raise FileNotFoundError(f"{folder} has no config.json; model_id must be the folder of the downloaded model")
-    placed = LlavaLoader(device, quantize, group, quantize_head)
+        raise FileNotFoundError(f"{folder} has no config.json; folder must be the folder of the downloaded model")
+    placed = LlavaLoader(device, quantize, group, quantize_head, release=release)
     model, processor = placed.load(folder)
     captioner = VlmCaptioner(model, processor, PromptStyles.resolve(style, custom_prompt), max_new_tokens=max_new_tokens, temperature=temperature,
                              top_p=top_p, batch_size=batch_size, dtype=placed.dtype)

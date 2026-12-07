@@ -122,12 +122,12 @@ def parse_strict(text: str) -> dict[str, float]:
 class TaggerCaptioner(Captioner):
     """Writes the tags above the policy's thresholds, most certain first, as ``a, b, c`` with spaces in place of underscores."""
 
-    def __init__(self, model_id: str = "", threshold: float = 0.4, strict: str = "", exclude: str = "", categories: str = "0",
+    def __init__(self, folder: str = "", threshold: float = 0.4, strict: str = "", exclude: str = "", categories: str = "0",
                  max_tags: int = 0, batch_size: int = 8, **_ignored):
-        folder = Path(model_id).expanduser()
+        folder = Path(folder).expanduser()
         for name in (WEIGHTS, TAGS):
             if not (folder / name).is_file():
-                raise FileNotFoundError(f"the tagger folder {folder} has no {name}; model_id must be the folder that holds {WEIGHTS} and {TAGS}")
+                raise FileNotFoundError(f"the tagger folder {folder} has no {name}; folder must be the folder that holds {WEIGHTS} and {TAGS}")
         self.vocabulary = TagVocabulary.load(folder / TAGS)
         self.policy = TagPolicy(float(threshold), parse_strict(strict), parse_names(exclude),
                                 frozenset(int(c) for c in categories.replace(",", " ").split()), int(max_tags))

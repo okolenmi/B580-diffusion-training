@@ -29,7 +29,8 @@ class LatentCacheNode(EngineNode):
     INPUTS = {
         "images": Port("images", ImageSet),
         "vae": Port("vae", VAEPart),
-        "dataset": Port("dataset", str, picker="dataset", group="source", doc="The dataset the images came from; its folder holds the caches."),
+        "dataset": Port("dataset", str, required=False, default="", picker="dataset", group="source",
+                        doc="The dataset whose folder holds the caches. Empty: the one the images came from."),
         "base": Port("base", int, required=False, default=1024, minimum=64, step=64, unit="px", group="size",
                      doc="Short side of every image after resizing."),
         "mode": Port("mode", str, required=False, default="fit", choices=CROP_MODES, group="size",
@@ -58,7 +59,7 @@ class LatentCacheNode(EngineNode):
         images: ImageSet = inp.images
         header = read_header(part.source.path)
         identity = vae_identity(header, part.source.prefix, spec)
-        cache = LatentCache(self.context.env.service(_SERVICE).caches(inp.dataset), identity, spec,
+        cache = LatentCache(self.context.env.service(_SERVICE).caches(inp.dataset or images.dataset), identity, spec,
                             label=f"{part.family_id} VAE {part.source.path.rsplit('/', 1)[-1]}")
         todo = cache.missing(images, policy)
         skipped = False

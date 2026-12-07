@@ -83,6 +83,22 @@ def module_and_pass():
     raises(ValueError, lambda: SixbitQuantizer(backend, group=48), "an unsupported group is refused at construction", "48")
 
 
+def memory_bounds():
+    """Quantizing in row slices gives the bytes of the whole weight, and the pass hands the allocator's cache back as it goes."""
+    from families.general.quantize import sixbit_backends
+
+    torch.manual_seed(2)
+    weight = torch.randn(70, 128) * torch.rand(70, 1)
+    whole = SixbitCodec.quantize(weight, 32)
+    with mock.patch.object(sixbit_backends, "CHUNK_ELEMENTS", 128 * 3):  # three rows a pass, so 70 rows end on a short slice
+        sliced = SixbitCodec.quantize(weight, 32)
+    check(all(torch.equal(a, b) for a, b in zip(whole, sliced, strict=True)), "slices of rows give the same planes and scales as the whole weight")
+    calls = []
+    net = nn.Sequential(*[nn.Linear(64, 64) for _ in range(20)])
+    SixbitQuantizer(TorchSixbitBackend(), min_params=0).run(net, release=lambda: calls.append(1))
+    check(len(calls) == 20 // 8 + 1, f"release is called every few layers and once at the end ({len(calls)} calls)")
+
+
 def kernel_backend():
     """The kernel backend uses a kernel that can take the tensor, only for the sizes the kernel is built for, and the torch chain otherwise."""
     torch.manual_seed(2)
@@ -128,4 +144,4 @@ def kernel_backend():
 
 
 if __name__ == "__main__":
-    run(golden_vector, error_and_size, module_and_pass, kernel_backend)
+    run(golden_vector, error_and_size, module_and_pass, memory_bounds, kernel_backend)

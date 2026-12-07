@@ -75,14 +75,14 @@ def session_and_library():
         model = tmp / "model"
         model.mkdir()
         tiny_model(model)
-        captioner = make_captioner("tagger", model_id=str(model), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        captioner = make_captioner("tagger", folder=str(model), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
         red, blue = Image.new("RGB", (64, 64), (255, 0, 0)), Image.new("RGB", (64, 64), (0, 0, 255))
         check(captioner.caption(red) == "1girl, red theme, solo", f"red picture: tags by score, spaces for underscores ({captioner.caption(red)!r})")
         check(captioner.caption_batch([red, blue, red]) == ["1girl, red theme, solo"] * 1 + ["1girl, solo"] + ["1girl, red theme, solo"],
               "a batch returns one caption per image, in order, and blue_theme (another category) is not written")
-        wide = make_captioner("tagger", model_id=str(model), categories="0 4", max_tags=2)
+        wide = make_captioner("tagger", folder=str(model), categories="0 4", max_tags=2)
         check(wide.caption(blue) == "1girl, blue theme", f"categories widen and max_tags cuts the weakest ({wide.caption(blue)!r})")
-        raises(FileNotFoundError, lambda: make_captioner("tagger", model_id=str(tmp)), "a folder without the model names what it needs", "model_prob.onnx")
+        raises(FileNotFoundError, lambda: make_captioner("tagger", folder=str(tmp)), "a folder without the model names what it needs", "model_prob.onnx")
 
         images = tmp / "images"
         images.mkdir()

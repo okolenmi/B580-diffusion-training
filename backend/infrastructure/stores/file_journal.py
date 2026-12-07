@@ -1,7 +1,9 @@
 """FileJournal -- the Journal port as a bounded list in memory with a JSON-lines file behind it.
 
 The newest ``keep`` entries are held; the file is appended to and cut back to ``keep`` lines when it has grown to twice that, so it
-neither grows forever nor is rewritten on every line. A restart reads it back and numbers on from the last entry.
+neither grows forever nor is rewritten on every line. A restart reads it back and numbers on from the last entry. A journal that starts with no entries (a new
+project, or the file deleted) numbers on from ``start``: pages remember the numbers they have seen and cleared, and a count that began again at
+1 would be hidden from them.
 """
 
 from __future__ import annotations
@@ -21,13 +23,13 @@ MAX_TEXT = 4000
 
 
 class FileJournal(Journal):
-    def __init__(self, path: Path, *, keep: int = 2000) -> None:
+    def __init__(self, path: Path, *, keep: int = 2000, start: int = 0) -> None:
         self._path = path
         self._keep = keep
         self._lock = threading.Lock()
         self._entries: deque[JournalEntry] = deque(maxlen=keep)
         self._lines_on_disk = 0
-        self._seq = 0
+        self._seq = start
         self._load()
 
     def _load(self) -> None:

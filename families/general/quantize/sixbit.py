@@ -60,6 +60,6 @@ class SixbitQuantizer(FrozenQuantizer):
         return module, module.stored_bytes
 
 
-def quantize_frozen(module: nn.Module, *, backend: str = "auto", device="cpu", min_params: int = 1 << 20, group: int = 32, move_to=None):
+def quantize_frozen(module: nn.Module, *, backend: str = "auto", device="cpu", min_params: int = 1 << 20, group: int = 32, move_to=None, release=None):
     """Convert the eligible linear layers of ``module`` to 6-bit frozen weights. ``device`` is where it computes (decides ``auto``)."""
-    return SixbitQuantizer(make_sixbit_backend(backend, device), min_params, group).run(module, move_to)
+    return SixbitQuantizer(make_sixbit_backend(backend, device), min_params, group).run(module, move_to, release)

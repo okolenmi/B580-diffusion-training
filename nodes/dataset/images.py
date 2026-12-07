@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from typing import Any
 
 from data.library import CHANNELS, DEFAULT_SET
@@ -33,4 +35,4 @@ class DatasetLibraryNode(Node):
             library.close()
         if not len(images):
             raise self.error(f"{inp.dataset!r} has no images in set {inp.set!r} after the filters")
-        return {"images": images}
+        return {"images": replace(images, dataset=inp.dataset)}

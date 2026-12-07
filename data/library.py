@@ -56,6 +56,7 @@ class ImageSet:
     sizes: Mapping[str, tuple[int, int]]  # (width, height)
     captions: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     ranges: Mapping[str, tuple[float, float]] = field(default_factory=dict)  # image id -> (low, high) clean fraction; absent = the whole scale
+    dataset: str = ""  # the library the images belong to, so a node that writes beside them need not ask for it again
 
     def __len__(self) -> int:
         return len(self.ids)

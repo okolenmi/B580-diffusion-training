@@ -33,7 +33,7 @@ CAPTIONERS: dict[str, Callable[..., Captioner]] = {}
 
 
 def register_captioner(name: str, factory: Callable[..., Captioner]) -> None:
-    """``factory(model_id=, device=, max_new_tokens=)`` returns a Captioner and may ignore what means nothing to it."""
+    """``factory(device=, **options)`` returns a Captioner (the node passes every option to every backend, so a factory ignores what means nothing to it)."""
     CAPTIONERS[name] = factory
 
 

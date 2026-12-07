@@ -27,6 +27,9 @@ class QuantizeReport:
         return f"{self.label} base weights ({self.backend}): {self.layers} layers, {self.saved_mb:.0f} MB saved{left}"
 
 
+RELEASE_EVERY = 8  # layers between two calls of ``release``
+
+
 class FrozenQuantizer:
     """Converts the eligible linear layers of a network one layer at a time (the peak is one dense weight).
 
@@ -65,10 +68,11 @@ class FrozenQuantizer:
             return f"under {self.min_params:,} parameters"
         return self.shape_problem(weight.shape)
 
-    def run(self, module: nn.Module, move_to=None) -> QuantizeReport:
+    def run(self, module: nn.Module, move_to=None, release=None) -> QuantizeReport:
         """``move_to``: the network still waits on the host; each layer goes to that device just before it converts, so
         the card never holds the dense network, only the converted part and one dense layer. What stays unconverted is
-        left on the host for the caller to move."""
+        left on the host for the caller to move. ``release``: called after every few layers and at the end, for a caller that
+        hands the allocator's cached blocks back (they pile up on the card across hundreds of layers and the driver cannot take them)."""
         problem = self.backend.problem()
         if problem is not None:
             raise RuntimeError(f"{self.label} base weights: {problem}")
@@ -94,4 +98,8 @@ class FrozenQuantizer:
                 report.layers += 1
                 report.bytes_before += before
                 report.bytes_after += after
+                if release is not None and report.layers % RELEASE_EVERY == 0:
+                    release()
+        if release is not None:
+            release()
         return report

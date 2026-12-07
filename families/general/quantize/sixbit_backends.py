@@ -22,6 +22,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 GROUPS = (32, 64, 128)  # the group sizes a fused kernel is built for
+CHUNK_ELEMENTS = 1 << 24  # weights quantized per pass: 64 MB of float32 temporaries each
 SMALL_ROWS = 16  # at most this many activation rows may take the kernel's fused linear (decoding); more run as dequantize + matmul
 
 
@@ -43,7 +44,20 @@ class SixbitCodec:
         if problem is not None:
             raise ValueError(f"cannot store this weight as 6-bit: {problem}")
         n, k = weight.shape
-        blocks = weight.detach().float().reshape(n, k // group, group)
+        weight = weight.detach()
+        q_lo = torch.empty((n, k // 2), dtype=torch.uint8, device=weight.device)
+        q_hi = torch.empty((n, k // 4), dtype=torch.uint8, device=weight.device)
+        scale = torch.empty((n, k // group), dtype=torch.float16, device=weight.device)
+        step = max(1, CHUNK_ELEMENTS // k)  # rows are independent, so a slice gives the same bytes as the whole and its float temporaries stay small
+        for start in range(0, n, step):
+            rows = slice(start, min(n, start + step))
+            q_lo[rows], q_hi[rows], scale[rows] = SixbitCodec._quantize_rows(weight[rows], group)
+        return q_lo, q_hi, scale
+
+    @staticmethod
+    def _quantize_rows(weight: Tensor, group: int) -> tuple[Tensor, Tensor, Tensor]:
+        n, k = weight.shape
+        blocks = weight.float().reshape(n, k // group, group)
         scale = (blocks.abs().amax(dim=2) / 31).to(torch.float16)
         stored = scale.float().unsqueeze(2)  # rounded with the stored scale, so the error is that of what dequantization uses
         codes = torch.round(blocks / torch.where(stored == 0, torch.ones_like(stored), stored)).clamp(-32, 31)
@@ -52,7 +66,7 @@ class SixbitCodec:
         q_lo = (u[:, 0::2] & 15) | ((u[:, 1::2] & 15) << 4)
         high = (u >> 4).reshape(n, k // 4, 4)
         q_hi = high[..., 0] | (high[..., 1] << 2) | (high[..., 2] << 4) | (high[..., 3] << 6)
-        return q_lo.contiguous(), q_hi.contiguous(), scale
+        return q_lo, q_hi, scale
 
     @staticmethod
     def dequant(q_lo: Tensor, q_hi: Tensor, scale: Tensor, group: int, dtype: torch.dtype) -> Tensor:

@@ -7,7 +7,7 @@ The console every page shows is one list kept by the server, so a reload, anothe
 
 ## Entry
 
-`{seq, at, level, source, text}`: `seq` counts up from 1 and continues after a restart; `at` is seconds since the epoch; `level` is `info`, `success`,
+`{seq, at, level, source, text}`: `seq` counts up and continues after a restart (a journal that starts with no entries begins at the clock's seconds, so a page that remembers older numbers is not ahead of it); `at` is seconds since the epoch; `level` is `info`, `success`,
 `warn` or `error`; `source` is `server`, `page` or `run #N`; `text` is at most 4000 characters.
 
 ## What is written

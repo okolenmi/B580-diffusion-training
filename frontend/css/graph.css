@@ -180,6 +180,12 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
   display: flex; flex-direction: column; gap: 4px; padding: 6px 10px 8px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
 }
+/* pictures take the room they need, up to most of the window, instead of a box of fixed height that has to be scrolled */
+.mon-cell.is-flow { height: auto; min-height: 0; --xy-max: min(78vh, 1100px); }
+.mon-cell.is-flow .mon-cell-body { flex: none; }
+.mon-cell.is-flow .bd-images.is-single { display: flex; justify-content: center; }
+.mon-cell.is-flow .bd-images.is-single .bd-image { flex: 0 1 auto; max-width: 100%; }
+.mon-cell.is-flow .bd-images.is-single .bd-image img { width: auto; max-width: 100%; max-height: min(72vh, 1000px); object-fit: contain; margin: 0 auto; }
 .mon-cell-title { font-size: 11.5px; font-weight: 600; color: var(--text-dim); flex: none; }
 .mon-cell-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 @media (max-width: 900px) { .mon-cell { grid-column: span 12; } }
@@ -238,6 +244,7 @@ body.mode-watch .ed-executions[open] .ed-list { max-height: none; }
 
 /* ---- the picture a node made, on the node ---- */
 .g2-preview { padding: 6px 8px; border-top: 1px solid var(--border); }
+.g2-preview { --xy-column: 96px; --xy-column-max: 160px; --xy-label: 46px; --xy-max: 420px; }
 .g2-preview .bd-images { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 /* the room is kept before the first picture, so the cards below do not end up under it when it arrives */
 .g2-preview .bd-empty { grid-column: 1 / -1; font-size: 11px; opacity: .6; aspect-ratio: 1; max-height: 420px; width: 100%; display: grid; place-items: center; border: 1px dashed var(--border); border-radius: 6px; box-sizing: border-box; }

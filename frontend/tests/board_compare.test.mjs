@@ -26,3 +26,12 @@ test("no frame, another key or a malformed grid read as empty instead of throwin
     assert.ok(Array.isArray(columns) && Array.isArray(rows) && rows.length === 0);
   }
 });
+
+test("the plot reads the grid the other way round: a column per prompt, a row per step, the newest last", async () => {
+  const { plotModel } = await import("../js/board/compare_grid.js");
+  const grid = readGrid(frame({ columns: [0, 250], rows: [{ label: "a fox · seed 1", title: "a fox, long text · seed 1", cells: ["f0", "f1"] }, { label: "a cat · seed 1", cells: ["c0", null] }] }), "grid");
+  const plot = plotModel(grid);
+  assert.deepEqual(plot.columns.map((c) => [c.label, c.title]), [["a fox · seed 1", "a fox, long text · seed 1"], ["a cat · seed 1", "a cat · seed 1"]]);
+  assert.deepEqual(plot.rows.map((r) => [r.key, r.label]), [["0", "step 0"], ["250", "step 250"]]);
+  assert.deepEqual(plot.rows[1].cells, ["f1", null], "a prompt with no picture for a step has a gap, not a neighbour's picture");
+});

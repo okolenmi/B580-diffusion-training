@@ -10,7 +10,7 @@
    --------------------------------------------------------------------------- */
 
 import { createDisplay } from "../board/displays.js";
-import { GROUPS, groupOf, monitorPx } from "../board/looks.js";
+import { GROUPS, flows, groupOf, monitorPx } from "../board/looks.js";
 import { LiveStreams } from "../board/live.js";
 import { StreamState } from "../board/series.js";
 import { api } from "../api.js";
@@ -107,7 +107,7 @@ class Section {
     for (const module of this.modules) {
       if (!chosen.has(module.name) || !inView(module) || this.displays.has(module.name)) continue;
       const display = createDisplay({ module, state: this.state, ctx: { execution: () => null } });
-      const cell = h("div", { class: "mon-cell", style: `--w:${module.size[0]};--px:${monitorPx(module)}px` },
+      const cell = h("div", { class: `mon-cell${flows(module) ? " is-flow" : ""}`, style: `--w:${module.size[0]};--px:${monitorPx(module)}px` },
         h("div", { class: "mon-cell-title", text: module.title }), h("div", { class: "mon-cell-body" }, display.el));
       this.displays.set(module.name, { cell, display });
     }

@@ -16,8 +16,9 @@ class ImageGrid:
 
     THUMB = 256
 
-    def __init__(self, labels: list[str]):
+    def __init__(self, labels: list[str], titles: list[str] | None = None):
         self.labels = labels
+        self.titles = titles or labels  # what a header shows in full when its label is cut short
         self.steps: list[int] = []
         self.thumbs: list[list[Any]] = []  # per column, per row
         self.shown: list[list[Shown | None]] = []
@@ -42,7 +43,7 @@ class ImageGrid:
     def payload(self) -> dict:
         """The grid as the ``compare`` display reads it: the steps and, for every row, its label and one picture (``{path, full}``) per step."""
         return {"columns": list(self.steps),
-                "rows": [{"label": label, "cells": [asdict(column[row]) if column[row] else None for column in self.shown]} for row, label in enumerate(self.labels)]}
+                "rows": [{"label": label, "title": self.titles[row], "cells": [asdict(column[row]) if column[row] else None for column in self.shown]} for row, label in enumerate(self.labels)]}
 
 
 class SheetPainter:

@@ -18,7 +18,8 @@ import {
   barsOf, chartRows, decimate, formatDuration, formatValue, lineOf, progressOf,
   referenceLines, resultOf, rowsToCsv, scalarOf, seriesFor, textOf,
 } from "./series.js";
-import { readGrid } from "./compare_grid.js";
+import { plotModel, readGrid } from "./compare_grid.js";
+import { XYPlot } from "../lib/xy_plot.js";
 import { PictureSwap } from "./picture_swap.js";
 import { COUNTS, ViewWindow, rowsForWindow } from "./view.js";
 
@@ -483,53 +484,46 @@ function statusDisplay({ ctx }) {
 /* ---- compare ------------------------------------------------------------- */
 
 /**
- * Pictures to compare: `module.value_key` of the newest frame holds `{columns: [step, ...], rows: [{label, cells: [{path, full} | null, ...]}]}`, one column
- * for every round of training samples and one row for every prompt and seed. The labels stay in view while the grid scrolls; the newest column is
- * marked, and a grid scrolled to its end follows it. Nothing is rebuilt unless a column or a path changed.
+ * Pictures to compare: `module.value_key` of the newest frame holds `{columns: [step, ...], rows: [{label, title, cells: [{path, full} | null, ...]}]}`, one column
+ * for every round of training samples and one row for every prompt and seed. It is drawn by an XYPlot the other way round: a header for every prompt across
+ * the top (cut to a line, the whole text on hover) and a row for every step below, so the grid grows downward and the plot follows the newest round.
+ * Nothing is rebuilt unless a column or a path changed.
  */
 function compareDisplay({ module, state }) {
+  const plot = new XYPlot({ cell: pictureCell });
+  const empty = div("bd-empty", "No pictures yet");
   const root = div("bd-compare");
+  root.append(empty, plot.el);
   let key = null;
-
-  const cell = (picture) => {
-    if (typeof picture?.path !== "string") return div("bd-cell is-missing");
-    const link = document.createElement("a");
-    link.className = "bd-cell";
-    link.href = artifactUrl({ path: picture.full || picture.path }); // the grid shows the small picture, a click opens the whole one
-    link.target = "_blank";
-    link.rel = "noopener";
-    const img = document.createElement("img");
-    img.loading = "lazy";
-    img.src = artifactUrl({ path: picture.path });
-    img.alt = "";
-    link.append(img);
-    return link;
-  };
-
   return {
     el: root,
     update() {
-      const { columns, rows, signature } = readGrid(state.latestFrame, module.value_key);
-      if (signature === key) return;
-      key = signature;
-      if (!columns.length || !rows.length) { root.replaceChildren(div("bd-empty", "No pictures yet")); return; }
-      const atEnd = root.scrollLeft + root.clientWidth >= root.scrollWidth - 4;
-      const at = root.scrollLeft;
-      const table = div("bd-compare-grid");
-      table.style.setProperty("--columns", String(columns.length));
-      table.append(div("bd-compare-corner"));
-      columns.forEach((step, i) => table.append(div(`bd-compare-step${i === columns.length - 1 ? " is-newest" : ""}`, `step ${step}`)));
-      for (const row of rows) {
-        const label = div("bd-compare-label", row.label || "");
-        label.title = row.label || "";
-        table.append(label);
-        for (let i = 0; i < columns.length; i++) table.append(cell(row.cells[i]));
-      }
-      root.replaceChildren(table);
-      root.scrollLeft = atEnd ? root.scrollWidth : at;
+      const grid = readGrid(state.latestFrame, module.value_key);
+      if (grid.signature === key) return;
+      key = grid.signature;
+      const any = grid.columns.length > 0 && grid.rows.length > 0;
+      empty.hidden = any;
+      plot.el.hidden = !any;
+      if (any) plot.update(plotModel(grid)); else plot.clear();
     },
-    destroy() {},
+    destroy() { plot.destroy(); },
   };
+}
+
+/** One picture of the plot: the small one, a click opens the whole one. */
+function pictureCell(picture) {
+  if (typeof picture?.path !== "string") return div("bd-cell is-missing");
+  const link = document.createElement("a");
+  link.className = "bd-cell";
+  link.href = artifactUrl({ path: picture.full || picture.path });
+  link.target = "_blank";
+  link.rel = "noopener";
+  const img = document.createElement("img");
+  img.loading = "lazy";
+  img.src = artifactUrl({ path: picture.path });
+  img.alt = "";
+  link.append(img);
+  return link;
 }
 
 /* ---- dispatch ------------------------------------------------------------ */

@@ -61,7 +61,7 @@ class TrainingSamplesNode(EngineNode):
         self.model, self.every, self.baseline = model, inp.every, inp.baseline
         self.sampler = ProgressSampler(denoising, subjects, lambda: vae_family.load_vae(vae_part, device=model.device, dtype=dtype), residency,
                                        say=lambda text: self.context.report("notes", {"node": self.uid, "message": text}))
-        self.grid, self.painter = ImageGrid([s.label for s in subjects]), SheetPainter()
+        self.grid, self.painter = ImageGrid([s.label for s in subjects], [s.title for s in subjects]), SheetPainter()
         self.files = RoundFiles(Path(inp.directory) / inp.name, artifacts, self.uid)
         self.failed = False
         return {"drawn": 0}

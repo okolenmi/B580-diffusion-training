@@ -30,6 +30,10 @@ class Subject:
     def label(self) -> str:
         return f"{self.recipe.prompt[:90] or '(empty prompt)'} · seed {self.recipe.seed}"
 
+    @property
+    def title(self) -> str:
+        return f"{self.recipe.prompt or '(empty prompt)'} · seed {self.recipe.seed}"
+
     @staticmethod
     def lineup(encodings: list[PromptEncoding], template: Recipe, seeds: int) -> list[Subject]:
         """Every prompt with ``seeds`` seeds from the template's on, in the template's size and sampling."""

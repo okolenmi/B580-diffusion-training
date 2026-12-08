@@ -18,6 +18,9 @@ export const groupOf = (descriptor) => (descriptor && KEYS.has(descriptor.group)
 /** The least height, in pixels, a card of this kind is useful at (controls and legend included). */
 const MIN_PX = { chart: 340, bars: 200, scalar: 84, progress: 64, line: 40, result: 110, image: 300, compare: 340, text: 160, status: 110, history: 220, queue: 110 };
 
+/** Whether a display's card grows with what it holds (a picture, a grid of them) instead of keeping the height its size asks for. */
+export const flows = (descriptor) => descriptor.kind === "image" || descriptor.kind === "compare";
+
 /** Pixels the node monitor gives one grid row, and what each cell spends on its own title and padding. */
 const MONITOR_ROW_PX = 36;
 const MONITOR_CHROME_PX = 30;

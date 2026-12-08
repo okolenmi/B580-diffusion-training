@@ -39,7 +39,7 @@ def filled(value: int) -> torch.Tensor:
 
 
 def grid_columns() -> None:
-    board = ImageGrid(["a red fox · seed 0", "a blue cat · seed 0"])
+    board = ImageGrid(["a red fox · seed 0", "a blue cat · seed 0"], ["a red fox, whole prompt · seed 0", "a blue cat, whole prompt · seed 0"])
     shown = lambda name: Shown(f"n/{name}.jpg", f"n/{name}_full.jpg")  # noqa: E731
     board.add(0, [filled(10), filled(20)], [shown("s0_0"), shown("s0_1")])
     board.add(5, [filled(30), filled(40)], [shown("s5_0"), shown("s5_1")])
@@ -47,6 +47,7 @@ def grid_columns() -> None:
     payload = board.payload()
     check(payload["columns"] == [0, 5] and [r["label"] for r in payload["rows"]] == ["a red fox · seed 0", "a blue cat · seed 0"],
           f"a column for every step and a row for every subject ({payload['columns']})")
+    check([r["title"] for r in payload["rows"]] == ["a red fox, whole prompt · seed 0", "a blue cat, whole prompt · seed 0"], "a row carries its whole prompt next to the cut label")
     check([r["cells"] for r in payload["rows"]] == [[asdict(shown("s0_0")), asdict(shown("s5_0b"))], [asdict(shown("s0_1")), asdict(shown("s5_1b"))]],
           "a step drawn again replaces its column instead of adding one")
 

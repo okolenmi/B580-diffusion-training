@@ -53,12 +53,12 @@ def tiny_model(folder: Path) -> None:
     weights[2, 3], weights[0, 4] = 10.0, 10.0  # BGR: channel 2 is red, channel 0 is blue
     bias = np.array([5.0, 0.0, 2.0, -5.0, -5.0], dtype=np.float32)
     graph = helper.make_graph(
-        [helper.make_node("ReduceMean", ["input", "axes"], ["mean"], keepdims=0), helper.make_node("MatMul", ["mean", "w"], ["z"]),
+        [helper.make_node("ReduceMean", ["input"], ["mean"], axes=[2, 3], keepdims=0), helper.make_node("MatMul", ["mean", "w"], ["z"]),
          helper.make_node("Add", ["z", "b"], ["logit"]), helper.make_node("Sigmoid", ["logit"], ["prob"])],
         "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 3, 448, 448])],
         [helper.make_tensor_value_info("prob", TensorProto.FLOAT, ["N", 5])],
-        [numpy_helper.from_array(weights, "w"), numpy_helper.from_array(bias, "b"), numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "axes")])
-    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / "model_prob.onnx"))
+        [numpy_helper.from_array(weights, "w"), numpy_helper.from_array(bias, "b")])
+    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=10), str(folder / "model_prob.onnx"))
     rows = ["tag_id,name,category,count"] + [f"{i},{n},{c},1" for i, (n, c) in enumerate(zip(NAMES, CATEGORIES))]
     (folder / "selected_tags.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
@@ -94,6 +94,73 @@ def session_and_library():
         report = caption_images(library, snapshot, captioner, channel="tags")
         texts = sorted(library.snapshot().caption(i, "tags") for i in snapshot.ids)
         check(report.captioned == 3 and texts == ["1girl, red theme, solo"] * 2 + ["1girl, solo"], f"a pass over a library in batches of 2 writes every image ({report.summary()})")
+        library.close()
+
+
+def scorers():
+    """The two runtimes of the tagger: the converted graph scores like onnxruntime, ``auto`` on the CPU stays with onnxruntime, and a conversion that fails
+    or disagrees falls back with its reason (or raises when the torch backend was asked for by name)."""
+    try:
+        import onnx  # noqa: F401
+        import onnx2torch  # noqa: F401
+    except ImportError as missing:
+        print(f"  skip: {missing.name} is not installed")
+        return
+    from unittest import mock
+
+    from data import tag_scorers
+
+    with tempfile.TemporaryDirectory() as raw:
+        model = Path(raw)
+        tiny_model(model)
+        path = model / "model_prob.onnx"
+        scorer, notes = tag_scorers.make_scorer(path, "cpu", "torch")
+        check("onnx2torch on cpu" in notes[0] and "agrees" in notes[0], f"the converted graph is used when asked for and agrees with onnxruntime ({notes})")
+        probe = np.random.default_rng(1).uniform(-1, 1, (3, 3, 448, 448)).astype(np.float32)
+        reference = tag_scorers.TagScorer(path)
+        check(np.abs(scorer(probe) - reference(probe)).max() < 1e-5, "and scores a batch like onnxruntime")
+        _scorer, notes = tag_scorers.make_scorer(path, "cpu", "auto")
+        check("onnxruntime on the CPU" in notes[0] and "not used" not in notes[0], f"auto on the CPU is onnxruntime ({notes})")
+        with mock.patch.object(tag_scorers, "TorchTagScorer", side_effect=RuntimeError("no kernel")):
+            _scorer, notes = tag_scorers.make_scorer(path, "xpu", "auto")
+            check("not used: RuntimeError: no kernel" in notes[0], f"auto falls back to onnxruntime and says why ({notes})")
+            raises(RuntimeError, lambda: tag_scorers.make_scorer(path, "xpu", "torch"), "torch by name raises instead", "no kernel")
+        on_cpu = tag_scorers.TorchTagScorer
+        with mock.patch.object(tag_scorers, "TorchTagScorer", lambda path, _device: on_cpu(path, "cpu")), mock.patch.object(tag_scorers, "_gap", return_value=0.5):
+            _scorer, notes = tag_scorers.make_scorer(path, "xpu", "auto")
+            check("differs from onnxruntime" in notes[0], f"a converted graph that disagrees is not used ({notes})")
+
+
+def model_failures():
+    """A captioner that raises on everything stops the run after a few images with the first error in the message, instead of marking the whole set unreadable."""
+    from data.captioning import MODEL_FAILURES, Captioner, CaptionPass
+    from data.store import DatasetStore
+
+    class Broken(Captioner):
+        def caption(self, image):
+            raise ValueError("shape mismatch in a layer")
+
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        images = tmp / "images"
+        images.mkdir()
+        for i in range(6):
+            Image.new("RGB", (30 + i, 20), (i * 40, 0, 0)).save(images / f"i{i}.png")
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(images)
+        snapshot = library.snapshot()
+        run = CaptionPass(library, snapshot, Broken(), channel="desc", prefix="", suffix="", lowercase=False, commit_every=5)
+        try:
+            for image_id in snapshot.ids:
+                run.add(image_id)
+            run.flush()
+        except RuntimeError as error:
+            check(f"{MODEL_FAILURES} images in a row" in str(error) and "shape mismatch in a layer" in str(error), f"the run stops with the first error ({str(error)[:160]})")
+        else:
+            check(False, "a captioner that fails on every image stops the run")
+        check(run.report.failed == MODEL_FAILURES and run.report.unreadable == 0, "the failures are counted as the model's, not as unreadable images")
+        check("first error: " in run.report.summary() and "shape mismatch" in run.report.summary(), "and the summary carries the error")
         library.close()
 
 
@@ -136,4 +203,4 @@ def starter_graph():
 
 
 if __name__ == "__main__":
-    run(preprocessing, policy, session_and_library, starter_graph)
+    run(preprocessing, policy, session_and_library, scorers, model_failures, starter_graph)

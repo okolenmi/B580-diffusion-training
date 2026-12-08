@@ -1,7 +1,7 @@
 """Tag captions from an ONNX tagger: a model that scores a fixed vocabulary of tags for an image (WD-style taggers, Kagami-24k).
 
 The pieces are separate so each can be replaced: ``TagVocabulary`` (the tag list), ``TagPreprocessor`` (image to the model's input), ``TagScorer``
-(the onnxruntime session), ``TagPolicy`` (which scores become tags), and ``TaggerCaptioner`` which joins them into a ``Captioner``.
+(a batch of images to a score per tag: onnxruntime on the CPU, or the same graph run by torch on the card; see ``tag_scorers``), ``TagPolicy`` (which scores become tags), and ``TaggerCaptioner`` which joins them into a ``Captioner``.
 The defaults follow Kagami-24k's card: 448 px, long side resized and centred on white, values in -1..1, BGR, a probability output.
 """
 
@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .captioning import Captioner, register_captioner
+from .tag_scorers import TagScorer, make_scorer  # noqa: F401 -- TagScorer is part of this module's surface
 
 WEIGHTS = "model_prob.onnx"
 TAGS = "selected_tags.csv"
@@ -52,33 +53,6 @@ class TagPreprocessor:
         canvas.paste(image.convert("RGB").resize((width, height), Image.BICUBIC), ((self.size - width) // 2, (self.size - height) // 2))
         pixels = np.asarray(canvas, dtype=np.float32) / 255.0
         return np.ascontiguousarray(((pixels - 0.5) / 0.5)[:, :, ::-1].transpose(2, 0, 1))
-
-
-class TagScorer:
-    """The onnxruntime session: a batch of preprocessed images in, one probability per tag out."""
-
-    def __init__(self, path: Path, providers: list[str] | None = None):
-        import onnxruntime
-
-        self._session = onnxruntime.InferenceSession(str(path), providers=providers or ["CPUExecutionProvider"])
-        first = self._session.get_inputs()[0]
-        self._input = first.name
-        self._dynamic_batch = not isinstance(first.shape[0], int)
-        outputs = [o.name for o in self._session.get_outputs()]
-        self._output = "prob" if "prob" in outputs else outputs[0]
-
-    @property
-    def tag_count(self) -> int:
-        return int(self._session.get_outputs()[0].shape[-1])
-
-    @property
-    def fixed_batch(self) -> int | None:
-        """The batch size the model was exported with, or None when any size is accepted."""
-        return None if self._dynamic_batch else int(self._session.get_inputs()[0].shape[0])
-
-    def __call__(self, batch: np.ndarray) -> np.ndarray:
-        step = self.fixed_batch or len(batch)
-        return np.concatenate([self._session.run([self._output], {self._input: batch[i:i + step]})[0] for i in range(0, len(batch), step)])
 
 
 @dataclass
@@ -123,7 +97,7 @@ class TaggerCaptioner(Captioner):
     """Writes the tags above the policy's thresholds, most certain first, as ``a, b, c`` with spaces in place of underscores."""
 
     def __init__(self, folder: str = "", threshold: float = 0.4, strict: str = "", exclude: str = "", categories: str = "0",
-                 max_tags: int = 0, batch_size: int = 8, **_ignored):
+                 max_tags: int = 0, batch_size: int = 8, device: str = "cpu", runtime: str = "auto", release=None, **_ignored):
         folder = Path(folder).expanduser()
         for name in (WEIGHTS, TAGS):
             if not (folder / name).is_file():
@@ -133,7 +107,8 @@ class TaggerCaptioner(Captioner):
                                 frozenset(int(c) for c in categories.replace(",", " ").split()), int(max_tags))
         self._limits = self.policy.bind(self.vocabulary)
         self._preprocess = TagPreprocessor()
-        self._scorer: TagScorer | None = TagScorer(folder / WEIGHTS)
+        self._scorer, self.notes = make_scorer(folder / WEIGHTS, device, runtime)
+        self._release = release
         self.batch_size = max(1, int(batch_size))
         if len(self.vocabulary) != self._scorer.tag_count:
             raise ValueError(f"{TAGS} lists {len(self.vocabulary)} tags but the model scores {self._scorer.tag_count}")
@@ -153,7 +128,11 @@ class TaggerCaptioner(Captioner):
         return [", ".join(self.tags(row)) for row in scores]
 
     def close(self) -> None:
+        if self._scorer is not None:
+            self._scorer.close()
         self._scorer = None
+        if self._release is not None:
+            self._release(0)
 
 
 register_captioner("tagger", TaggerCaptioner)

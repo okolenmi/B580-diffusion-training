@@ -8,6 +8,7 @@ from typing import Any
 
 from data.captioning import CAPTIONERS, caption_images, make_captioner
 import data.taggers  # noqa: F401  (registers the tagger backend)
+from data.tag_scorers import RUNTIMES
 from data.vlm import PromptStyles  # also registers the joycaption backend
 from data.library import CHANNELS
 from engine.devices import Accelerator
@@ -126,12 +127,15 @@ class AutoTagNode(EngineNode):
                            doc="Category numbers of selected_tags.csv to write, separated by spaces. 0 is the general tags."),
         "max_tags": Port("max_tags", int, required=False, default=0, minimum=0, group="model", doc="Keep at most this many tags, the surest first; 0 = no limit."),
         "batch_size": Port("batch_size", int, required=False, default=8, minimum=1, group="run", doc="Images scored together."),
+        "runtime": Port("runtime", str, required=False, default="auto", choices=tuple(RUNTIMES), group="run",
+                        doc="auto: the card, through torch, when the converted model agrees with onnxruntime (the summary says which was used); onnxruntime: the CPU. torch: the card, and an error when it cannot."),
     }
     OUTPUTS = OUTPUTS
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         return run_captions(self, inp, "tagger", folder=inp.folder, threshold=inp.threshold, strict=inp.strict, exclude=inp.exclude,
-                            categories=inp.categories, max_tags=inp.max_tags, batch_size=inp.batch_size)
+                            categories=inp.categories, max_tags=inp.max_tags, batch_size=inp.batch_size, runtime=inp.runtime,
+                            release=lambda _layers: Accelerator(self.device).empty_cache())
 
 
 class AutoDescribeNode(EngineNode):

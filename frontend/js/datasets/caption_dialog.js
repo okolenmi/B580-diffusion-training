@@ -29,10 +29,10 @@ export class CaptionDialog {
     const saved = stored(FORM_KEY);
     const text = (value, placeholder, label) => h("input", { type: "text", value: value ?? "", placeholder, spellcheck: false, autocomplete: "off", "aria-label": label });
     this.tagsOn = h("input", { type: "checkbox", checked: saved.tagsOn ?? true });
-    this.tagsFolder = text(saved.tagsFolder, "/home/me/comfy/Kagami-24k-tag", "Tagger folder");
+    this.tagsFolder = text(saved.tagsFolder, "Folder with model_prob.onnx and selected_tags.csv", "Tagger folder");
     this.threshold = h("input", { type: "number", min: 0, max: 1, step: 0.01, value: saved.threshold ?? 0.4, "aria-label": "Tag threshold" });
     this.descOn = h("input", { type: "checkbox", checked: saved.descOn ?? true });
-    this.descFolder = text(saved.descFolder, "/home/me/comfy/JoyCaptionModel", "Describer folder");
+    this.descFolder = text(saved.descFolder, "Folder of the downloaded JoyCaption model", "Describer folder");
     this.style = h("select", { "aria-label": "Description style" }, ...STYLES.map((s) => h("option", { value: s, text: s, selected: s === (saved.style ?? "descriptive") })));
     this.set = h("input", { type: "text", list: "ds-set-names", spellcheck: false, "aria-label": "Set" });
     this.limit = h("input", { type: "number", min: 0, step: 1, value: saved.limit ?? 0, "aria-label": "Limit" });

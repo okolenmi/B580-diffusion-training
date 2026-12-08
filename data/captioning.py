@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import traceback
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from .library import ImageLibrary, ImageSet
@@ -82,6 +84,7 @@ class CaptionReport:
     captioned: int = 0
     kept: int = 0
     unreadable: int = 0
+    failed: int = 0  # images the model raised on, one by one
     empty: int = 0
     cancelled: bool = False
     written: dict[str, str] = field(default_factory=dict)  # image id -> caption
@@ -90,8 +93,11 @@ class CaptionReport:
     def summary(self) -> str:
         bits = [f"{self.captioned} captioned of {self.total}"]
         bits += [f"{n} {label}" for label, n in (("kept as they were", self.kept), ("model said nothing", self.empty),
-                                                  ("unreadable", self.unreadable)) if n]
-        return "; ".join(bits + (["stopped early"] if self.cancelled else []))
+                                                  ("unreadable", self.unreadable), ("failed", self.failed)) if n]
+        return "; ".join(bits + (["stopped early"] if self.cancelled else []) + ([f"first error: {self.errors[0]}"] if self.errors else []))
+
+
+MODEL_FAILURES = 3  # images in a row the model may fail on before the run gives up
 
 
 class CaptionPass:
@@ -105,6 +111,7 @@ class CaptionPass:
         self.report = CaptionReport(total=len(images))
         self.queue: list[tuple[str, Any]] = []  # images read and waiting for the model
         self._uncommitted = 0
+        self._streak = 0  # model failures in a row: a model that fails on every image is broken, not the images
 
     def add(self, image_id: str) -> None:
         """Read one image into the queue, and run the model when a batch is full."""
@@ -128,9 +135,13 @@ class CaptionPass:
             for image_id, image in batch:
                 try:
                     self._settle(image_id, self.captioner.caption(image))
+                    self._streak = 0
                 except Exception as error:  # noqa: BLE001
-                    self._fail(image_id, error)
+                    self._fail(image_id, error, model=True)
+                    if self._streak >= MODEL_FAILURES:
+                        raise RuntimeError(f"the captioner failed on {self._streak} images in a row, so the run stops; the first error: {self.report.errors[0]}") from error
             return
+        self._streak = 0
         for (image_id, _), raw in zip(batch, texts, strict=True):
             self._settle(image_id, raw)
 
@@ -151,10 +162,16 @@ class CaptionPass:
             self.library.commit()
             self._uncommitted = 0
 
-    def _fail(self, image_id: str, error: Exception) -> None:
-        self.report.unreadable += 1
+    def _fail(self, image_id: str, error: Exception, model: bool = False) -> None:
+        if model:
+            self.report.failed += 1
+            self._streak += 1
+        else:
+            self.report.unreadable += 1
         if len(self.report.errors) < 10:
-            self.report.errors.append(f"{self.images.paths[image_id]}: {error}")
+            frame = traceback.extract_tb(error.__traceback__)[-1] if error.__traceback__ else None
+            where = f" [{Path(frame.filename).name}:{frame.lineno}]" if frame else ""
+            self.report.errors.append(f"{Path(self.images.paths[image_id]).name}: {type(error).__name__}: {str(error)[:300]}{where}")
 
 
 def caption_images(library: ImageLibrary, images: ImageSet, captioner: Captioner, *, channel: str = "text", overwrite: bool = False,

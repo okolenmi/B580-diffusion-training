@@ -65,7 +65,9 @@ REQUIREMENTS: tuple[Requirement, ...] = (
     Requirement("regex", TRAINING, "CLIP's word splitter needs \\p{L} and \\p{N}, which the standard library's re does not have"),
     Requirement("tokenizers", TRAINING, "Anima's Qwen and T5 tokenizers; without it only Anima text encoding is unavailable"),
     Requirement("transformers", OPTIONAL, "the caption nodes' local models (BLIP, JoyCaption); imported only when one is loaded"),
-    Requirement("onnxruntime", OPTIONAL, "the Auto Tag node (Kagami-24k and WD-style taggers); runs on the CPU, imported only when a tagger is loaded"),
+    Requirement("onnxruntime", OPTIONAL, "the Auto Tag node (Kagami-24k and WD-style taggers); the CPU runtime and the reference the card's runtime is checked against"),
+    Requirement("onnx", OPTIONAL, "the Auto Tag node on the card: reads the tagger graph before onnx2torch converts it"),
+    Requirement("onnx2torch", OPTIONAL, "the Auto Tag node on the card: converts the tagger graph to torch modules; without it the tagger runs on the CPU"),
 )
 if sys.platform.startswith("linux"):
     # Its wheel is built for Linux only; elsewhere pip would try to compile the sdist and fail the whole install.

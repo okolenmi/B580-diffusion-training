@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from ..domain.value_objects import ExecutionId
 from .ports.graph_task_gateway import GraphTaskGateway
@@ -15,20 +16,37 @@ logger = logging.getLogger(__name__)
 class ChildStopper:
     """Owns the two decisions about a child that must stop: when a cooperative stop has been ignored long enough to kill it, and what to do with a run whose watcher failed."""
 
-    def __init__(self, *, gateway: GraphTaskGateway, grace: float) -> None:
+    def __init__(self, *, gateway: GraphTaskGateway, grace: float, ceiling: float | None = None) -> None:
         self._gateway = gateway
-        # Long enough for a stopping run to flush its event file and release device memory, short enough that a wedged
-        # run does not hold the card forever.
+        # Silence the child may keep after a stop: long enough for a stopping run to flush its event file and release
+        # device memory, short enough that a wedged run does not hold the card forever.
         self._stop_grace = grace
+        # A child that is still reporting is stopping, not wedged (putting the card's contents back after a preview
+        # takes longer than the grace); this is the longest it may take regardless.
+        self._ceiling = ceiling if ceiling is not None else grace * 8
+        self._last_heard: dict[ExecutionId, float] = {}
+
+    def heard(self, execution_id: ExecutionId) -> None:
+        """The watcher read a record the child wrote: it is alive and working."""
+        self._last_heard[execution_id] = time.monotonic()
+
+    def forget(self, execution_id: ExecutionId) -> None:
+        self._last_heard.pop(execution_id, None)
 
     def escalate(self, execution_id: ExecutionId, pid: int) -> None:
-        """Hard-kill a run that ignored a cooperative stop."""
-        threading.Event().wait(self._stop_grace)
-        if not self._gateway.is_alive(pid):
-            return
+        """Hard-kill a run that ignored a cooperative stop: one that went silent for the grace, or is still talking at the ceiling."""
+        asked = time.monotonic()
+        while True:
+            threading.Event().wait(min(0.25, self._stop_grace))
+            if not self._gateway.is_alive(pid):
+                return
+            now = time.monotonic()
+            silent = now - max(asked, self._last_heard.get(execution_id, asked))
+            if silent >= self._stop_grace or now - asked >= self._ceiling:
+                break
         logger.warning(
-            "graph execution %s (pid %s) ignored the stop for %.0fs; killing",
-            execution_id, pid, self._stop_grace,
+            "graph execution %s (pid %s) did not stop: %.0fs since the stop, %.0fs of them silent; killing",
+            execution_id, pid, now - asked, silent,
         )
         self._gateway.kill(pid)
 

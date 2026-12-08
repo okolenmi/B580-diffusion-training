@@ -59,7 +59,8 @@ class TrainingSamplesNode(EngineNode):
         residency = getattr(self.context.runtime, "residency", None)
         artifacts = self.context.env.service("artifacts") if self.context.env.has("artifacts") else None
         self.model, self.every, self.baseline = model, inp.every, inp.baseline
-        self.sampler = ProgressSampler(denoising, subjects, lambda: vae_family.load_vae(vae_part, device=model.device, dtype=dtype), residency)
+        self.sampler = ProgressSampler(denoising, subjects, lambda: vae_family.load_vae(vae_part, device=model.device, dtype=dtype), residency,
+                                       say=lambda text: self.context.report("notes", {"node": self.uid, "message": text}))
         self.grid, self.painter = ImageGrid([s.label for s in subjects]), SheetPainter()
         self.files = RoundFiles(Path(inp.directory) / inp.name, artifacts, self.uid)
         self.failed = False

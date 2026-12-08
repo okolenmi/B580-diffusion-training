@@ -27,6 +27,8 @@
 - Keep names honest and short; fix a bad name now, not later.
 
 ## If you have no access to XPU (sandbox case)
+- Check, do not assume: `python -c "import torch; print(torch.xpu.is_available())"`. "Not checked here" and "needs a GPU" in the docs were written in a cloud
+  sandbox without a card; they say what that session could not run, not what your machine can. On a machine with the card, run it and report the numbers.
 - You can rely on user to help you with testing. Add items which need to be tested in summary.
 - (For Claude specifically) At most one sub-agent at a time. User have about 100k tokens per 5 hours. Do not burn them 
   on tests, re-reading, or long reports.

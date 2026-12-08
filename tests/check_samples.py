@@ -144,7 +144,8 @@ def visit_order() -> None:
         log.append("denoise")
         return torch.zeros(1, 4, 2, 2)
 
-    denoising = mock.Mock(device="cpu", latents=mock.Mock(side_effect=latents))
+    stopped = mock.Mock(return_value=False)
+    denoising = mock.Mock(device="cpu", should_stop=stopped, latents=mock.Mock(side_effect=latents))
     subjects = [Subject(mock.Mock(), Recipe(prompt="a red fox", seed=1))]
     model = mock.MagicMock()
     sampler = ProgressSampler(denoising, subjects, load_vae, RecordingResidency(log))
@@ -159,6 +160,13 @@ def visit_order() -> None:
     check(sampler.draw(model, 4) is None and log[-2:] == ["back drawing training samples", "settled"], f"a stop gives no round and still gives the card back ({log})")
     log.clear()
     denoising.latents.side_effect = latents
+    stopped.side_effect = lambda: "denoise" in log  # asked for while the picture is being drawn: the VAE must not be loaded
+    said: list[str] = []
+    check(ProgressSampler(denoising, subjects, load_vae, RecordingResidency(log), said.append).draw(model, 6) is None and "load vae" not in log,
+          f"a stop asked for after the denoising skips the VAE ({log})")
+    check(len(said) == 1 and log[-2:] == ["back drawing training samples", "settled"], f"and says it is putting the card back ({said}, {log})")
+    stopped.side_effect = None
+    log.clear()
     vae_failure = mock.Mock(side_effect=RuntimeError("no vae"))
     raises(RuntimeError, lambda: ProgressSampler(denoising, subjects, vae_failure, RecordingResidency(log)).draw(model, 5), "a failing decode is passed on", "no vae")
     check(log[-3:] == ["back decoding training samples", "back drawing training samples", "settled"], f"and the card is given back all the same ({log})")

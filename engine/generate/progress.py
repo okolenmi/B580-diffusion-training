@@ -41,12 +41,16 @@ class ProgressSampler:
     """Draws the subjects between two training steps. What the training keeps on the card leaves it for the visit: the optimizer's state while the
     model draws, and the model too while the VAE decodes, so the card holds least when the VAE is there. All of it is back before the next step."""
 
-    def __init__(self, denoising: Denoising, subjects: list[Subject], load_vae: Callable[[], Any], residency: ResidencyManager | None = None):
+    def __init__(self, denoising: Denoising, subjects: list[Subject], load_vae: Callable[[], Any], residency: ResidencyManager | None = None,
+                 say: Callable[[str], None] | None = None):
         self.denoising, self.subjects, self.load_vae, self.residency = denoising, subjects, load_vae, residency
+        self._say = say  # a stopped visit still has to put the card back; saying so tells the supervisor the run is busy, not wedged
         self.accelerator = Accelerator(denoising.device)
 
     def draw(self, model: TrainableDenoiser, step: int) -> list[Image] | None:
         """One image per subject, or None when a stop was asked for meanwhile."""
+        if self.denoising.should_stop():
+            return None
         denoiser = model.denoiser
         was_training = denoiser.module().training
         denoiser.eval()
@@ -59,6 +63,8 @@ class ProgressSampler:
             return None
         finally:
             denoiser.train(was_training)
+            if self.denoising.should_stop() and self._say is not None:
+                self._say("Stopping: the model and the optimizer's state are being put back on the card")
             self._settle()
         return [Image(s.recipe, p, self._meta(model, step, s.recipe)) for s, p in zip(self.subjects, pixels, strict=True)]
 
@@ -66,14 +72,23 @@ class ProgressSampler:
         return self.residency.aside(why, lend=lend) if self.residency is not None else nullcontext()
 
     def _decode(self, latents: list[torch.Tensor]) -> list[torch.Tensor]:
+        self._check_stop()
         self.accelerator.empty_cache()
         vae = self.load_vae()
         try:
             decode = LatentDecoder(vae.decode)
-            return [decode(one)[0].cpu() for one in latents]
+            pixels = []
+            for one in latents:
+                self._check_stop()
+                pixels.append(decode(one)[0].cpu())
+            return pixels
         finally:
             vae.release()
             self.accelerator.empty_cache()
+
+    def _check_stop(self) -> None:
+        if self.denoising.should_stop():
+            raise InterruptedError("stopped")
 
     def _settle(self) -> None:
         gc.collect()

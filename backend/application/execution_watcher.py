@@ -104,6 +104,7 @@ class ExecutionWatcher:
                 except Exception:  # noqa: BLE001 -- already giving up
                     logger.exception("final drain after abandoning execution %s failed", execution_id)
         finally:
+            self._stopper.forget(execution_id)
             outcomes = run.outcomes
             self._on_end(execution_id, pid, bool(outcomes), outcomes[-1].get("error") if outcomes else None, abandoned)
 
@@ -118,7 +119,10 @@ class ExecutionWatcher:
             try:
                 # `tail.poll()` advances its offset as it hands a batch over, so a retry cannot re-read it. That costs
                 # nothing: every path inside `apply` is guarded per record, so a failing cycle loses no records.
-                run.outcomes += self._recorder.apply(execution_id, tail.poll(), run.catch_up)
+                batch = tail.poll()
+                if batch:
+                    self._stopper.heard(execution_id)
+                run.outcomes += self._recorder.apply(execution_id, batch, run.catch_up)
                 execution = self._executions.get(execution_id)
                 if run.catch_up and tail.caught_up:
                     # Exactly caught up, not "a poll came back empty": a poll is also empty while the child is mid-line, and

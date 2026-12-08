@@ -118,7 +118,7 @@ class ResumeCheckpoint:
                 tensors[f"adapter/{path}/{name}"] = param.detach().to("cpu", copy=True).contiguous()
         for name, tensor in self.optimizer.state_tensors().items():
             tensors[f"optimizer/{name}"] = tensor
-        meta = {"optimizer_steps": self.optimizer.algorithm.counter()}
+        meta = {"optimizer_steps": self.optimizer.counters()}
         if self.ema is not None:
             averages, ema_meta = self.ema.state()
             tensors.update({f"ema/{name}": t for name, t in averages.items()})
@@ -134,7 +134,8 @@ class ResumeCheckpoint:
         for path, layer in self.adapted.layers.items():
             layer.load_adapter_state({name: saved[f"{path}/{name}"] for name in layer.adapter_state() if f"{path}/{name}" in saved})
         self.optimizer.load_state_tensors(by_prefix("optimizer/"))
-        self.optimizer.algorithm.set_counter(int(state.meta["optimizer_steps"]))
+        steps = state.meta["optimizer_steps"]
+        self.optimizer.set_counters([steps] * len(self.optimizer.stacks) if isinstance(steps, int) else steps)
         if self.ema is not None:
             if "ema" not in state.meta:
                 raise ValueError("this run keeps weight averages but the saved state has none")

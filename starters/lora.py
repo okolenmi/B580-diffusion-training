@@ -27,6 +27,8 @@ class SdxlLoraOptions:
     lr: float = 1e-4
     schedule: str = "constant"
     warmup: int = 0
+    warmup_start: float = 0.0
+    warmup_restart: bool = False
     optimizer: str = "AdamWNode"
     fused: bool = False
     rank: int = 16
@@ -193,7 +195,12 @@ class _SdxlLora:
             raise ValueError(f"no schedule called {o.schedule!r}; choose from {', '.join(self.SCHEDULES)}")
         b.add("schedule", self.SCHEDULES[o.schedule], lr=o.lr)
         if o.warmup:
-            b.addon("schedule", "warmup", "WarmupAddon", steps=o.warmup)
+            b.addon("schedule", "warmup", "WarmupAddon", steps=o.warmup, start=o.warmup_start)
+        elif o.warmup_restart:
+            raise ValueError("a warmup restart needs a warmup: set --warmup to the number of scout steps")
+        if o.warmup_restart and o.warmup_start <= o.lr:
+            raise ValueError("--warmup-restart throws the warmup's weights away; set --warmup-start above --lr so the warmup "
+                             "finds directions at a higher rate")
         if self.stages:
             ends = [sum(stage.steps for stage in self.stages[:i + 1]) for i in range(len(self.stages))]
             b.addon("schedule", "stages", "StagedRateAddon", boundaries=",".join(map(str, ends[:-1])), warmup=o.stage_warmup,
@@ -225,6 +232,8 @@ class _SdxlLora:
             raise ValueError("--aligned-init sets the starting point of a fresh adapter; it cannot be combined with --init-adapter")
         if o.aligned_init:
             b.addon("trainer", "aligned_init", "AlignedInitAddon", batches=o.aligned_init)
+        if o.warmup_restart:
+            b.addon("trainer", "warmup_restart", "WarmupRestartAddon", at=o.warmup)
         b.addon("graph", "save_steps", "EveryNSteps", every=o.save_every)
         if o.save_every_epoch:
             b.addon("graph", "save_epochs", "EveryEpoch", every=o.save_every_epoch)

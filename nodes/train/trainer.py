@@ -35,7 +35,7 @@ from graph import AddonSlot, Completion, EventIn, EventOut, Group, Inputs, Port
 from graph.modules import ActionModule, DisplayModule, Series
 from graph.events import CheckpointDue, RunOpening, RunStarted, SaveRequested, StepFinished
 from nodes.base import EngineNode
-from .addons import ConditionerBound, ModelBound, RegionPolicy
+from .addons import ConditionerBound, ModelBound, RegionPolicy, TrainerBound
 
 
 class DiffusionTrainerNode(EngineNode):
@@ -45,6 +45,7 @@ class DiffusionTrainerNode(EngineNode):
     GROUPS = (Group("loop", "Loop"), Group("speed", "Speed", collapsed=True), Group("diagnostics", "Diagnostics", collapsed=True, advanced=True))
     ADDON_SLOTS = (AddonSlot("perceptual", ModelBound, doc="An extra loss term from the base network's features."),
                    AddonSlot("initializer", ModelBound, doc="Sets the adapter's starting point from the first batches."),
+                   AddonSlot("restart", TrainerBound, doc="Puts the adapter back to its starting point after a warmup that only looked for directions."),
                    AddonSlot("gradient_policy", RegionPolicy, doc="How the regions of a batch are reconciled (the plain mean without it)."),
                    AddonSlot("cleaner", ModelBound, doc="Finds the useful part of a trained adapter, keeps it and clears the rest."),
                    AddonSlot("anchor", ConditionerBound, doc="Keeps the adapter from changing the model's predictions under prompts unrelated to the dataset."),
@@ -183,9 +184,14 @@ class DiffusionTrainerNode(EngineNode):
         density, placement = self._checkpoint_choice(residency, model, accelerator, inp)
         graph = self._graph_factory(inp, model, optimizer, accelerator, residency) if inp.graph else None
         total = self._total_steps(inp)
-        inp.schedule.fit(total)
+        schedule = inp.schedule.fitted(total)
+        for note in schedule.notes(total):
+            self._warn(note)
+        # Reported, not warned: a low mean against the peak is what a cosine decay (or a scout warmup) is for, and a warning
+        # would fire on every such run. The numbers are on the schedule stream for whoever wants them.
+        self.context.report("schedule", {"node": self.uid, **schedule.summary(total)})
         trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
-                          optimizer=optimizer, schedule=inp.schedule, weighting=inp.weighting,
+                          optimizer=optimizer, schedule=schedule, weighting=inp.weighting,
                           steps=total, accumulation=inp.accumulation, device=model.device,
                           gate=model.gate, gate_window=model.gate_window,
                           emit=self._step_finished, should_stop=self.context.should_cancel,
@@ -198,7 +204,8 @@ class DiffusionTrainerNode(EngineNode):
                           perceptual=self._attached("perceptual", model, inp), calibrate_every=self._calibrate_every(inp),
                           initializer=self._attached("initializer", model, inp), trend=self._attached("region_weights", model, inp),
                           anchor=self._anchored(model, inp), cleaner=self._attached("cleaner", model, inp),
-                          say=lambda message: self.context.report("cleaning", {"node": self.uid, "message": message}),
+                          restart=self._attached_train("restart", model, optimizer, session.ema),
+                          say=lambda message: self.context.report("notes", {"node": self.uid, "message": message}),
                           started=lambda: self.emit("started", RunStarted(inp.start_step)),
                           opening=lambda: self.emit("opening", RunOpening(inp.start_step)),
                           warn=lambda message: self.context.report("warning", {"node": self.uid, "message": message}))
@@ -223,6 +230,8 @@ class DiffusionTrainerNode(EngineNode):
             model.info = {**model.info, "cleaner": trainer.clean_summary}
         if trainer.init_summary:
             model.info = {**model.info, "aligned_init": trainer.init_summary}
+        if trainer.restart_summary:
+            model.info = {**model.info, "warmup_restart": trainer.restart_summary}
         final = start + result.steps_done
         self._status(final, f"{'Stopped' if result.stopped else 'Finished'} at step {final} of {result.total}")
         self.emit("ended", CheckpointDue(final, "stopped" if result.stopped else "finished"))
@@ -238,6 +247,10 @@ class DiffusionTrainerNode(EngineNode):
     def _attached(self, slot: str, model: TrainableDenoiser, inp: Inputs) -> Any:
         part = self.addons.one(slot)
         return part.attach(model, inp.batches) if part is not None else None
+
+    def _attached_train(self, slot: str, model: TrainableDenoiser, optimizer: Optimizer, ema: Any) -> Any:
+        part = self.addons.one(slot)
+        return part.attach(model, optimizer, ema) if part is not None else None
 
     def _regional(self, model: TrainableDenoiser, inp: Inputs) -> RegionalUpdate | None:
         return self._attached("gradient_policy", model, inp)

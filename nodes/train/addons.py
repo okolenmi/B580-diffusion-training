@@ -12,6 +12,7 @@ from engine.step.cleaner import MODES as CLEAN_MODES, SCOPES as CLEAN_SCOPES, Ev
 from engine.step.perceptual import SelfPerceptual, SelfPerceptualLoss
 from engine.step.policy import make_policy
 from engine.step.regional import RegionalUpdate
+from engine.step.restart import WarmupRestart
 from engine.step.trend import MODES, TrendTracker
 from graph import Addon, Inputs, Port
 
@@ -28,6 +29,13 @@ class ConditionerBound(ABC):
 
     @abstractmethod
     def attach(self, model: TrainableDenoiser, conditioner: Any, accumulation: int) -> Any: ...
+
+
+class TrainerBound(ABC):
+    """What the trainer's ``restart`` slot holds: a part that is made once the model and its optimizer are known."""
+
+    @abstractmethod
+    def attach(self, model: TrainableDenoiser, optimizer: Any, ema: Any) -> Any: ...
 
 
 class _Anchor(ConditionerBound):
@@ -56,6 +64,31 @@ class AnchorAddon(Addon):
         text = inp.prompts.strip()
         prompts = tuple(p.strip() for p in text.split("|") if p.strip()) if text else PROMPTS
         return _Anchor(inp.weight, inp.every, prompts)
+
+
+class _WarmupRestart(TrainerBound):
+    def __init__(self, at: int, moments: bool):
+        self.at, self.moments = at, moments
+
+    def attach(self, model: TrainableDenoiser, optimizer: Any, ema: Any) -> WarmupRestart:
+        return WarmupRestart(model.adapted.layers, optimizer, ema, at=self.at, moments=self.moments)
+
+
+class WarmupRestartAddon(Addon):
+    DISPLAY_NAME = "Warmup restart"
+    SLOT = "restart"
+    INPUTS = {
+        "at": Port("at", int, required=False, default=0, minimum=0, unit="step",
+                   doc="At this optimizer step (the trainer counts from 0) the adapter's factors go back to how they entered the run; "
+                       "the optimizer's moments (which levers moved the loss) stay. Set it to a Warmup's `steps`: the warmup becomes a "
+                       "scout phase and the first main-rate step starts from the original factors. 0 = off. A resumed run must start after it."),
+        "moments": Port("moments", bool, required=False, default=False,
+                        doc="Also clear the optimizer's moments and its step count, so the run truly starts cold. Off keeps the "
+                            "directions the warmup found, which is the point."),
+    }
+
+    def make(self, inp: Inputs) -> TrainerBound:
+        return _WarmupRestart(inp.at, inp.moments)
 
 
 class _Clean(ModelBound):

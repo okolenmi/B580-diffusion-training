@@ -77,7 +77,8 @@ class FakeKit:
         return 5 * 48 * 4 + 40 * 4
 
 
-def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3, graph_api=None, graph_clock=None, device: str = "cpu", **extra):
+def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3, graph_api=None, graph_clock=None, device: str = "cpu",
+        restart_at: int = 0, **extra):
     folder = tmp / "images"
     if not folder.exists():
         folder.mkdir(parents=True)
@@ -103,6 +104,9 @@ def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3
                 p.normal_(std=0.02)  # lora_B starts at zero; a nonzero start makes every factor receive gradient
     groups = [ParamGroup(g["params"], g["lr_mult"]) for g in adapted.param_groups()]
     optimizer = (FusedOptimizer if fused else Optimizer)(AdamW(weight_decay=0.0), groups, 1e-3)
+    if restart_at:
+        from engine.step.restart import WarmupRestart
+        extra["restart"] = WarmupRestart(adapted.layers, optimizer, None, at=restart_at)
     events: list = []
     graph = None
     synchronize = getattr(getattr(torch, torch.device(device).type), "synchronize", lambda: None) if device != "cpu" else (lambda: None)
@@ -249,10 +253,13 @@ def epochs():
     raises(ValueError, lambda: total(None, steps=0), "no limit at all is refused", "steps or epochs")
     node = CosineLRNode(fake(uid="c", settings=None))
     schedule = node.build(lr=1.0)["schedule"]
-    schedule.fit(11)
+    fitted = schedule.fitted(11)
     fixed = node.build(lr=1.0, total_steps=5)["schedule"]
-    fixed.fit(11)
-    check(schedule.total == 11 and fixed.total == 5, "a cosine schedule without a length follows the run; one with a length keeps it")
+    check(fitted.total == 11 and fixed.fitted(11).total == 5 and schedule.total == 1,
+          "a cosine schedule without a length follows the run in a copy; one with a length keeps it")
+    first, second = schedule.fitted(10), schedule.fitted(20)
+    check(first.total == 10 and second.total == 20 and schedule.total == 1,
+          "two trainers of different lengths each get their own cosine, without changing the node's value")
 
 
 def graphed():
@@ -324,7 +331,7 @@ def main() -> None:
         print("accumulation and stopping")
         trainer, *_ , optimizer2 = rig(tmp / "b", accumulation=2, steps=2)
         trainer.run()
-        check(optimizer2.algorithm.t == 2, "two optimizer steps for two accumulation windows of two micro-steps")
+        check(optimizer2.counters() == [2] * len(optimizer2.stacks), "two optimizer steps for two accumulation windows of two micro-steps")
         flag = {"stop": False}
         trainer, _, _, _, ev, _ = rig(tmp / "c", steps=5, should_stop=lambda: flag["stop"])
         trainer.emit = lambda e: (ev.append(e), flag.__setitem__("stop", True))
@@ -337,6 +344,47 @@ def main() -> None:
         plain.run(), fused.run()
         gap = max((p - q).abs().max().item() for p, q in zip(a1.trainable_parameters(), a2.trainable_parameters()))
         check(gap < 1e-6, f"fused and plain optimizers give the same adapters (max gap {gap:.1e})")
+
+        retried, _, _, _, _, optimizer = rig(tmp / "f", steps=1, accumulation=2, fused=True)
+        original, calls = retried.pipeline.run, {"n": 0}
+        def fail_first(state):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("XPU out of memory")
+            return original(state)
+        retried.pipeline.run = fail_first
+        retried.run()
+        check(calls["n"] > 2 and optimizer.counters() == [1] * len(optimizer.stacks),
+              "an out-of-memory before any fused update is retried without counting the step twice")
+        half, _, _, _, _, optimizer = rig(tmp / "g", steps=1, accumulation=2, fused=True)
+        original, calls = half.pipeline.run, {"n": 0}
+        def fail_last(state):
+            calls["n"] += 1
+            result = original(state)
+            if calls["n"] == 2:
+                raise RuntimeError("XPU out of memory")
+            return result
+        half.pipeline.run = fail_last
+        raises(RuntimeError, half.run, "an out-of-memory after a fused update is not retried (the update stays once)", "out of memory")
+        check(calls["n"] == 2 and optimizer.counters() == [1] * len(optimizer.stacks),
+              "a fused step that already applied its update is not applied a second time")
+
+        print("warmup restart in a run")
+        restarted, adapted, _, _, _, optimizer = rig(tmp / "h", steps=2, restart_at=1)
+        before = [p.detach().clone() for p in adapted.trainable_parameters()]
+        params = list(adapted.trainable_parameters())
+        restore = restarted._restart.run
+        def checked_restore():
+            moved = not all(torch.equal(p, s) for p, s in zip(params, before, strict=True))
+            summary = restore()
+            check(moved and all(torch.equal(p, s) for p, s in zip(params, before, strict=True)),
+                  "the trainer puts the adapter back at the warmup boundary")
+            return summary
+        restarted._restart.run = checked_restore
+        restarted.run()
+        check(restarted.restart_summary.get("at") == 1 and restarted.restart_summary["moments"] == "kept"
+              and optimizer.counters() == [2] * len(optimizer.stacks),
+              "the warmup restart keeps the optimizer's moments and counts")
 
     print("activation checkpointing")
     grads = {}
@@ -363,6 +411,18 @@ def main() -> None:
     check(torch.allclose(per_sample_mse(pred, target, mask), torch.ones(2)), "masked MSE averages over valid positions only")
     warm = Warmup(Cosine(1.0, 100), 10)
     check(warm.value(0) < warm.value(5) < warm.value(10) and abs(Cosine(1.0, 100).value(99) - 0.05) < 1e-9, "warmup ramps into the cosine schedule")
+    cold = Warmup(Constant(2e-6), 80, 0.0)
+    check(abs(cold.value(0) - 2e-6 / 80) < 1e-15 and not cold.notes(2000), "a cold warmup starts at target / steps and is not reported as a warm-down")
+    down = Warmup(Constant(2e-6), 80, 2e-4)
+    check(abs(down.value(0) - (2e-4 + (2e-6 - 2e-4) / 80)) < 1e-15 and down.notes(2000)
+          and "warm-down" in down.notes(2000)[0], "a warmup started above the schedule is reported as a warm-down")
+    from engine.step.schedule import StagedModifier, WarmupModifier
+    from nodes.train.schedules import modified
+    order = [StagedModifier((100,), (1.0, 0.5)), WarmupModifier(10)]
+    ordered = modified(Constant(1.0), order)
+    reversed_order = modified(Constant(1.0), list(reversed(order)))
+    check([ordered.value(s) for s in (0, 5, 10, 100, 150)] == [reversed_order.value(s) for s in (0, 5, 10, 100, 150)],
+          "a warmup sits inside a staged rate whatever order the addons were saved in")
     staged = Staged(Constant(1.0), (10, 30), (1.0, 0.25, 0.05), warmup=4)
     check([staged.value(s) for s in (0, 9)] == [1.0, 1.0] and [staged.value(s) for s in (10, 11, 13, 14, 29)] == [0.0625, 0.125, 0.25, 0.25, 0.25]
           and abs(staged.value(30) - 0.0125) < 1e-12 and staged.value(60) == 0.05,
@@ -394,6 +454,57 @@ def main() -> None:
     opt.reload()
     check(targets[-1] == "xpu:0", "state returns to where it left from, not to where the weights are at that moment")
     opt.store.to = real_to
+
+    print("per-stack counts and the warmup restart")
+    early, late = (torch.nn.Parameter(torch.ones(4)) for _ in range(2))
+    opt = Optimizer(AdamW(weight_decay=0.0), [ParamGroup([early]), ParamGroup([late])], 1e-2)
+    early.grad = torch.ones_like(early)
+    opt.step()
+    check(opt.counters() == [1, 0], "only the stack that received a gradient counts a step")
+    before = late.detach().clone()
+    late.grad = torch.ones_like(late)
+    opt.step()
+    first_step = (before - late).abs().mean().item()
+    check(abs(first_step - 1e-2) < 1e-6, f"a stack whose first gradient comes late is corrected by its own count ({first_step:.4g})")
+
+    class Layer:
+        def __init__(self, param):
+            self.param = param
+        def adapter_state(self):
+            return {"lora_A": self.param}
+        def load_adapter_state(self, state):
+            self.param.data.copy_(state["lora_A"].to(self.param.device, self.param.dtype))
+
+    from engine.step.restart import WarmupRestart
+    weight = torch.nn.Parameter(torch.ones(4))
+    opt = Optimizer(AdamW(weight_decay=0.0), [ParamGroup([weight])], 1e-2)
+    layer = Layer(weight)
+    restart = WarmupRestart({"layer": layer}, opt, None, at=2)
+    restart.arm(0)
+    with torch.no_grad():
+        weight.add_(1.0)
+    weight.grad = torch.ones_like(weight)
+    summary = restart.run()
+    check(torch.equal(weight, torch.ones(4)) and summary["moments"] == "kept" and opt.counters() == [0],
+          "a warmup restart puts the adapter back and keeps the optimizer's moments")
+    raises(ValueError, lambda: WarmupRestart({"layer": layer}, opt, at=2).arm(1),
+           "a resumed run cannot restart from a scout it did not see", "starting factors")
+    restart = WarmupRestart({"layer": layer}, opt, at=1, moments=True)
+    weight.grad = torch.ones_like(weight)
+    opt.step()
+    restart.arm(0)
+    restart.run()
+    check(opt.counters() == [0], "with moments on, the restart also clears the optimizer's counts")
+
+    from engine.step.ema import PowerEma
+    average = PowerEma([weight], [0.1])
+    for step in range(1, 4):
+        with torch.no_grad():
+            weight.fill_(float(step))
+        average.update(step)
+    average.restart()
+    check(torch.equal(average.values(0)[0], weight) and average.updates == 0 and average._synced == 0,
+          "a weight average restarted after the adapter was put back begins from those weights")
 
 
 def time_balance():
@@ -541,18 +652,18 @@ def resumable_state():
             for p in params:
                 p.grad = torch.randn_like(p)
             first.step()
-        saved, steps = first.state_tensors(), first.algorithm.counter()
+        saved, steps = first.state_tensors(), first.counters()
         copy = [torch.nn.Parameter(p.detach().clone()) for p in params]
         second = make(copy)
         second.load_state_tensors(saved)
-        second.algorithm.set_counter(steps)
+        second.set_counters(steps)
         grads = [torch.randn_like(p) for p in params]
         for ps, opt in ((params, first), (copy, second)):
             for p, g in zip(ps, grads):
                 p.grad = g.clone()
             opt.step()
-        check(steps == 3 and all(torch.equal(a, b) for a, b in zip(params, copy)),
-              f"an optimizer given back its state and step count takes the same next step ({store_cls.__name__ if store_cls else 'float32'} state)")
+        check(steps == [3] and all(torch.equal(a, b) for a, b in zip(params, copy)),
+              f"an optimizer given back its state and step counts takes the same next step ({store_cls.__name__ if store_cls else 'float32'} state)")
     raises(ValueError, lambda: make([torch.nn.Parameter(torch.randn(2, 2))]).load_state_tensors(saved), "state from another layout is refused", "does not fit")
 
     weight = torch.nn.Parameter(torch.zeros(3))

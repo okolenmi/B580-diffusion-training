@@ -55,6 +55,16 @@ class PowerEma:
             torch._foreach_lerp_(shadow, current, 1.0 - self.decay(index))
         self.updates += 1
 
+    @torch.no_grad()
+    def restart(self) -> None:
+        """Start the average again from the current weights (after the adapter was put back to its starting point): the age
+        counter starts again too, so the window is a fraction of the run that remains, not of a scout phase that was discarded."""
+        for shadow in self._shadows:
+            for kept, param in zip(shadow, self._params, strict=True):
+                kept.copy_(param.detach())
+        self.updates = 0
+        self._synced = 0
+
     def state(self) -> tuple[dict[str, Tensor], dict]:
         """Everything a resumed run needs: the averages as host tensors and the counters."""
         tensors = {f"{i}.{j}": t.detach().to("cpu", copy=True).contiguous() for i, shadow in enumerate(self._shadows) for j, t in enumerate(shadow)}

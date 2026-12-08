@@ -33,6 +33,7 @@ class _Stack:
     params: list[nn.Parameter]
     lr_mult: float
     state: object = field(default=None)
+    steps: int = 0  # updates this stack has received; bias correction counts these, not the run's steps
 
 
 def _apply(params: list[Tensor], deltas: list[Tensor], decays: list, foreach: bool) -> None:
@@ -160,7 +161,6 @@ class Optimizer(DeviceResident):
             raise RuntimeError("optimizer state is offloaded; reload it before stepping")
         if self.grad_clip:
             self._clip()
-        self.algorithm.begin_step(n)
         targets: list[Tensor] = []
         deltas: list[Tensor] = []
         decays: list = []
@@ -168,12 +168,13 @@ class Optimizer(DeviceResident):
             live = [i for i, p in enumerate(stack.params) if self._has_grad(p)]
             if not live:
                 continue
+            stack.steps += n
             state = self.store.checkout(stack.state)
             whole = len(live) == len(stack.params)
             part = state if whole else {k: v[live] for k, v in state.items()}
             grad = torch.stack([stack.params[i].grad.detach().float() for i in live])
             members = [stack.params[i] for i in live]
-            delta, decay = self.algorithm.update(grad, part, self._lr * stack.lr_mult, members)
+            delta, decay = self.algorithm.update(grad, part, self._lr * stack.lr_mult, members, stack.steps)
             if not whole:
                 for k, v in part.items():
                     state[k][live] = v
@@ -183,12 +184,22 @@ class Optimizer(DeviceResident):
             decays += list(decay.unbind(0)) if isinstance(decay, Tensor) else [decay] * len(members)
         _apply(targets, deltas, decays, self.foreach)
 
+    def counters(self) -> list[int]:
+        """Updates each stack has received (what a resumed run puts back)."""
+        return [stack.steps for stack in self.stacks]
+
+    def set_counters(self, steps: Sequence[int]) -> None:
+        if len(steps) != len(self.stacks):
+            raise ValueError(f"the saved step counts are for {len(steps)} stacks, this optimizer has {len(self.stacks)}")
+        for stack, count in zip(self.stacks, steps, strict=True):
+            stack.steps = int(count)
+
     def reset_states(self) -> None:
         for stack in self.stacks:
             state = self.store.checkout(stack.state)
             self.algorithm.reset_state(state)
             self.store.commit(stack.state, state)
-        self.algorithm.restart()
+            stack.steps = 0
 
     def state_tensors(self) -> dict[str, Tensor]:
         """The update rule's state as plain host tensors named ``<stack>.<name>`` (what a resumed run needs besides the weights)."""
@@ -255,6 +266,8 @@ class FusedOptimizer(Optimizer):
         self._sub_steps = 1
         self._seen = 0
         self._in_backward = False
+        self._counted: set[int] = set()  # stacks whose count this step has already advanced
+        self._applied = False
         for stack in self.stacks:
             for member, p in enumerate(stack.params):
                 if p.requires_grad:
@@ -271,13 +284,25 @@ class FusedOptimizer(Optimizer):
             grad = p.grad.detach().float().unsqueeze(0)
             p.grad = None
             view = {k: v[member:member + 1] for k, v in stack.state.items()}
-            delta, decay = self.algorithm.update(grad, view, self._lr * stack.lr_mult, [p])
+            # One logical step may touch a stack through several members; they all count as the same update.
+            step = stack.steps + (0 if id(stack) in self._counted else 1)
+            self._applied = True
+            delta, decay = self.algorithm.update(grad, view, self._lr * stack.lr_mult, [p], step)
             _apply([p], [delta[0]], [decay[0] if isinstance(decay, Tensor) else decay], False)
+            if id(stack) not in self._counted:
+                stack.steps = step
+                self._counted.add(id(stack))
         return hook
 
     def begin_step(self, sub_steps: int = 1) -> None:
-        self.algorithm.begin_step(1)
         self._in_backward, self._sub_steps, self._seen = False, sub_steps, 0
+        self._counted.clear()
+        self._applied = False
+
+    @property
+    def applied(self) -> bool:
+        """Whether this step has already changed a parameter (so a retry would apply it twice)."""
+        return self._applied
 
     def next_pass(self) -> None:
         """Call between the backward passes of one accumulation window."""

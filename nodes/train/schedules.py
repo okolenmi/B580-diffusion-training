@@ -7,11 +7,12 @@ from typing import Any
 from engine.step.schedule import Constant, Cosine, LRModifier, LRSchedule, StagedModifier, WarmupModifier
 from graph import Addon, AddonSlot, Inputs, Node, Port
 
-MODIFIERS = AddonSlot("lr_modifier", LRModifier, many=True, doc="Changes the schedule in saved order (a warmup, for example).")
+MODIFIERS = AddonSlot("lr_modifier", LRModifier, many=True,
+                      doc="Changes the schedule from the base outward: a warmup sits inside a staged rate, whatever the saved order.")
 
 
 def modified(schedule: LRSchedule, modifiers: list[LRModifier]) -> LRSchedule:
-    for modifier in modifiers:
+    for modifier in sorted(modifiers, key=lambda item: item.rank):
         schedule = modifier.wrap(schedule)
     return schedule
 
@@ -45,7 +46,10 @@ class WarmupAddon(Addon):
     DISPLAY_NAME = "Warmup"
     SLOT = "lr_modifier"
     INPUTS = {"steps": Port("steps", int, default=100, minimum=0, doc="Optimizer steps (accumulation windows) spent ramping."),
-              "start": Port("start", float, required=False, default=0.0, minimum=0.0, doc="Rate at the very start.")}
+              "start": Port("start", float, required=False, default=0.0, minimum=0.0,
+                            doc="Absolute rate at the very start, not a fraction of the schedule's rate. 0 (default) is a cold start: "
+                                "the first step applies target / steps. Above the schedule's own rate the rate falls over the warmup "
+                                "(a warm-down); with the Warmup restart addon that early stretch becomes a scout phase whose weights are discarded.")}
 
     def make(self, inp: Inputs) -> Any:
         return WarmupModifier(inp.steps, inp.start)

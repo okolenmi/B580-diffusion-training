@@ -10,8 +10,14 @@ class LRSchedule(ABC):
     @abstractmethod
     def value(self, step: int) -> float: ...
 
-    def fit(self, total_steps: int) -> None:
-        """Told the length of the run when it was not set explicitly (a schedule that decays over the run uses it)."""
+    def fitted(self, _total_steps: int) -> LRSchedule:
+        """The schedule with the run's length, when it was not set explicitly (a schedule that decays over the run uses it).
+        A new value, never a change in place: one schedule node may feed several trainers of different lengths."""
+        return self
+
+    def notes(self, _steps: int) -> list[str]:
+        """What about this schedule would surprise the person who set it (the trainer reports these before the first step)."""
+        return []
 
     def summary(self, steps: int) -> dict:
         """Peak and mean over ``steps`` (sampled at up to 1001 points), to show what the run will really apply."""
@@ -31,11 +37,13 @@ class Constant(LRSchedule):
 class Cosine(LRSchedule):
     def __init__(self, lr: float, total_steps: int | None, min_fraction: float = 0.05):
         self.lr, self.total, self.follows_run = lr, max(total_steps or 1, 1), total_steps is None
+        self.min_fraction = min_fraction
         self.floor = lr * min_fraction
 
-    def fit(self, total_steps: int) -> None:
-        if self.follows_run:
-            self.total = max(total_steps, 1)
+    def fitted(self, total_steps: int) -> LRSchedule:
+        if not self.follows_run:
+            return self
+        return Cosine(self.lr, total_steps, self.min_fraction)
 
     def value(self, step: int) -> float:
         progress = min(step, self.total - 1) / max(self.total - 1, 1)
@@ -50,14 +58,25 @@ class Warmup(LRSchedule):
             raise ValueError(f"warmup steps must not be negative, got {steps}")
         self.inner, self.steps, self.start = inner, steps, start
 
-    def fit(self, total_steps: int) -> None:
-        self.inner.fit(total_steps)
+    def fitted(self, total_steps: int) -> LRSchedule:
+        inner = self.inner.fitted(total_steps)
+        return self if inner is self.inner else Warmup(inner, self.steps, self.start)
 
     def value(self, step: int) -> float:
         target = self.inner.value(step)
         if self.steps <= 0 or step >= self.steps:
             return target
         return self.start + (target - self.start) * (step + 1) / self.steps
+
+    def notes(self, steps: int) -> list[str]:
+        if self.steps <= 0:
+            return self.inner.notes(steps)
+        target = self.inner.value(self.steps)
+        if self.start <= target:
+            return self.inner.notes(steps)
+        return [*self.inner.notes(steps),
+                f"warmup starts at {self.start:.3g}, above the rate it ramps to ({target:.3g}): the rate falls over the warmup "
+                f"(a warm-down, not a warmup). If this is a scout phase that is discarded afterwards, pair it with the Warmup restart addon."]
 
 
 class Staged(LRSchedule):
@@ -68,8 +87,12 @@ class Staged(LRSchedule):
             raise ValueError("staged rates need one ratio above 0 per stage and increasing boundaries between them")
         self.inner, self.boundaries, self.ratios, self.warmup = inner, tuple(boundaries), tuple(ratios), warmup
 
-    def fit(self, total_steps: int) -> None:
-        self.inner.fit(total_steps)
+    def fitted(self, total_steps: int) -> LRSchedule:
+        inner = self.inner.fitted(total_steps)
+        return self if inner is self.inner else Staged(inner, self.boundaries, self.ratios, self.warmup)
+
+    def notes(self, steps: int) -> list[str]:
+        return self.inner.notes(steps)
 
     def value(self, step: int) -> float:
         stage = sum(1 for b in self.boundaries if b <= step)
@@ -79,13 +102,18 @@ class Staged(LRSchedule):
 
 
 class LRModifier:
-    """What a schedule node's ``lr_modifier`` slot holds: something that wraps a schedule into another."""
+    """What a schedule node's ``lr_modifier`` slot holds: something that wraps a schedule into another. ``rank`` fixes
+    the composition (a low rank wraps first, so it sits innermost) instead of leaving the meaning to the saved order."""
+
+    rank = 0
 
     def wrap(self, schedule: LRSchedule) -> LRSchedule:
         raise NotImplementedError
 
 
 class WarmupModifier(LRModifier):
+    rank = 0
+
     def __init__(self, steps: int, start: float = 0.0):
         self.steps, self.start = steps, start
 
@@ -94,6 +122,8 @@ class WarmupModifier(LRModifier):
 
 
 class StagedModifier(LRModifier):
+    rank = 1
+
     def __init__(self, boundaries: tuple[int, ...], ratios: tuple[float, ...], warmup: int = 0):
         self.boundaries, self.ratios, self.warmup = boundaries, ratios, warmup
 

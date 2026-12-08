@@ -30,27 +30,14 @@ def _rows_cols(shape: Sequence[int]) -> tuple[int, int]:
 class Algorithm(ABC):
     name = ""
 
-    def begin_step(self, n: int = 1) -> None:
-        """Called once per optimizer step, before any update."""
-
-    def counter(self) -> int:
-        """Optimizer steps taken so far (0 for a rule that does not count)."""
-        return getattr(self, "t", 0)
-
-    def set_counter(self, steps: int) -> None:
-        """Continue counting from ``steps`` (a restored run); rules that derive values from the count recompute them."""
-        if hasattr(self, "t"):
-            self.t = steps
-            if steps:
-                self.begin_step(0)
-
     @abstractmethod
     def state_shapes(self, shape: tuple[int, ...]) -> dict[str, tuple[int, ...]]:
         """State tensors for one parameter of ``shape`` (without the member axis)."""
 
     @abstractmethod
-    def update(self, grad: Tensor, state: dict[str, Tensor], lr: float, params: Sequence[Tensor]) -> tuple[Tensor, Tensor | float | None]:
-        """(delta, decay): the parameters become ``param * decay - delta``."""
+    def update(self, grad: Tensor, state: dict[str, Tensor], lr: float, params: Sequence[Tensor], step: int) -> tuple[Tensor, Tensor | float | None]:
+        """(delta, decay): the parameters become ``param * decay - delta``. ``step`` is this stack's 1-based update count,
+        so a parameter that first receives a gradient late is corrected by its own count, as the rule's maths asks."""
 
     def decay_state(self, state: dict[str, Tensor], factor: float) -> None:
         for tensor in state.values():
@@ -60,9 +47,6 @@ class Algorithm(ABC):
         for tensor in state.values():
             tensor.zero_()
 
-    def restart(self) -> None:
-        """Forget the step count of the update rule too, after its state was reset."""
-
 
 class AdamW(Algorithm):
     name = "adamw"
@@ -70,24 +54,16 @@ class AdamW(Algorithm):
     def __init__(self, betas=(0.9, 0.999), eps: float = 1e-8, weight_decay: float = 1e-2):
         self.beta1, self.beta2 = betas
         self.eps, self.weight_decay = eps, weight_decay
-        self.t = 0
-        self._correction = 1.0
-
-    def restart(self) -> None:
-        self.t = 0
-
-    def begin_step(self, n: int = 1) -> None:
-        self.t += n
-        self._correction = math.sqrt(1.0 - self.beta2 ** self.t) / (1.0 - self.beta1 ** self.t)
 
     def state_shapes(self, shape):
         return {"m": shape, "v": shape}
 
-    def update(self, grad, state, lr, params):
+    def update(self, grad, state, lr, params, step):
         m, v = state["m"], state["v"]
         m.mul_(self.beta1).add_(grad, alpha=1.0 - self.beta1)
         v.mul_(self.beta2).addcmul_(grad, grad, value=1.0 - self.beta2)
-        delta = (m / v.sqrt().add(self.eps)).mul_(lr * self._correction)
+        correction = math.sqrt(1.0 - self.beta2 ** step) / (1.0 - self.beta1 ** step)
+        delta = (m / v.sqrt().add(self.eps)).mul_(lr * correction)
         return delta, (1.0 - lr * self.weight_decay) if self.weight_decay else None
 
 
@@ -103,17 +79,11 @@ class Adafactor(Algorithm):
         self.clip_threshold, self.beta1 = clip_threshold, beta1
         self.scale_parameter, self.weight_decay = scale_parameter, weight_decay
         self.tiny_parameter_threshold = tiny_parameter_threshold
-        self.t = 0
-        self._rho: float | None = None
 
     def factored(self, shape: Sequence[int]) -> bool:
         if len(shape) < 2:
             return False
         return self.tiny_parameter_threshold is None or math.prod(shape) >= self.tiny_parameter_threshold
-
-    def begin_step(self, n: int = 1) -> None:
-        self.t += n
-        self._rho = max(1e-4, 1.0 - self.t ** -0.8)
 
     def state_shapes(self, shape):
         if self.factored(shape):
@@ -125,10 +95,10 @@ class Adafactor(Algorithm):
             state["exp_avg"] = tuple(shape)
         return state
 
-    def update(self, grad, state, lr, params):
-        if self._rho is None:
-            raise RuntimeError("Adafactor.update() before begin_step(): the optimizer must call begin_step first")
-        rho, k, shape = self._rho, grad.shape[0], grad.shape[1:]
+    def update(self, grad, state, lr, params, step):
+        if step < 1:
+            raise ValueError("Adafactor needs a positive update count")
+        rho, k, shape = max(1e-4, 1.0 - step ** -0.8), grad.shape[0], grad.shape[1:]
         g = grad * _members(torch.clamp(self.clip_threshold / _rms(grad), max=1.0), grad.dim())
         if self.scale_parameter:
             p_rms = torch.stack([_rms(p.detach().float().unsqueeze(0))[0] for p in params])
@@ -178,7 +148,7 @@ class CAME(Algorithm):
     def _clip(self, normalized: Tensor) -> Tensor:
         return normalized / _members(torch.clamp(_rms(normalized) / self.clip_threshold, min=1.0), normalized.dim())
 
-    def update(self, grad, state, lr, params):
+    def update(self, grad, state, lr, params, _step):
         k, shape = grad.shape[0], grad.shape[1:]
         decay = (1.0 - self.weight_decay * lr) if self.weight_decay else None
         if len(shape) < 2:

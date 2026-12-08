@@ -45,7 +45,8 @@ class Trainer:
     With a memory controller the run starts with a probe (a sample and a few samples of the largest shape, gradients dropped)
     so the memory a batch needs is known before the first step, and every batch the controller predicts will not fit runs as
     chunks whose gradients add up to the whole batch's. A step that runs out of memory anyway is run again once, in
-    twice as many chunks, after the memory it held is given back, as long as no update has been applied yet.
+    twice as many chunks, after the memory it held is given back, as long as no update has been applied yet (a fused
+    optimizer applies updates during the backward, so it reports whether one has landed).
     """
 
     OOM_RETRIES = 1
@@ -57,7 +58,7 @@ class Trainer:
                  timed: bool = False, residency=None, density=None, placement=None, balance=None, probe=None, task: Callable[[str], AbstractContextManager] | None = None,
                  graph: Callable[[list[StepPhase]], StepPhase] | None = None,
                  warn: Callable[[str], None] | None = None, plan_chunks: bool = True, perf=None, regional: RegionalUpdate | None = None,
-                 perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, say=None,
+                 perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, restart=None, say=None,
                  started: Callable[[], None] | None = None, opening: Callable[[], None] | None = None):
         if accumulation < 1 or steps < 0:
             raise ValueError("steps must not be negative and accumulation must be at least 1")
@@ -88,6 +89,8 @@ class Trainer:
         if cleaner is not None and (graph is not None or isinstance(optimizer, FusedOptimizer)):
             raise ValueError("the LoRA cleaner trains gates through the normal step and keeps weights fixed after each update: it needs the plain optimizer (not fused) and no graph replay")
         self._cleaner, self.clean_summary, self._say = cleaner, {}, say
+        self._restart, self.restart_summary = restart, {}
+        self._check_restart(restart, cleaner, steps)
         self._started = started
         self._opening = opening
         self._perceptual, self._anchor = perceptual, anchor
@@ -113,6 +116,8 @@ class Trainer:
                 self._after_side_passes("initialisation")
         if self._cleaner is not None and self._cleaner.passed(start):
             self._cleaner.restore()
+        if self._restart is not None:
+            self._restart.arm(start, self.steps)
         if self._started is not None:
             self._started()  # the model as the first step will find it
         attach = getattr(self._perf, "attach_graph", None)
@@ -125,6 +130,7 @@ class Trainer:
                 if self._perf is not None:
                     self._perf.close()
                 return RunResult(step - start, self.steps, last, stopped=True)
+            self._restart_if_due(step)
             self._clean_if_due(step)
             with self._perf.step(step) if self._perf is not None else contextlib.nullcontext():
                 last = self._step(step)
@@ -137,6 +143,25 @@ class Trainer:
         """Passes outside the steps leave their cache and their peak behind; the first step would be planned from them."""
         if self.residency is not None:
             self.residency.after_side_passes(why)
+
+    def _check_restart(self, restart, cleaner, steps: int) -> None:
+        """A restart that would undo something, or never arrive, is refused or reported before the run starts."""
+        at = getattr(restart, "at", 0) if restart is not None else 0
+        if not at:
+            return
+        if cleaner is not None and any(event.at <= at for event in cleaner.events):
+            raise ValueError(f"a cleaning at or before step {at} would be thrown away by the warmup restart; "
+                             f"move the restart before the cleaning or drop one of them")
+        if at >= steps and self._warn is not None:
+            self._warn(f"the warmup restart is due at step {at}, but the run has {steps} steps: it will never happen")
+
+    def _restart_if_due(self, step: int) -> None:
+        if self._restart is None or not self._restart.due(step):
+            return
+        with self._task("Warmup restart"):
+            self.restart_summary = self._restart.run()
+        if self._say is not None:
+            self._say(self._restart.describe())
 
     def _clean_if_due(self, step: int) -> None:
         event = self._cleaner.due(step) if self._cleaner is not None else None
@@ -268,6 +293,11 @@ class Trainer:
             sizes = chunk_sizes(count, min(count, len(sizes) * 2))
         return sizes
 
+    def _note_update(self) -> None:
+        """A fused optimizer updates during the backward: once one has landed, an error must not run the window again."""
+        if self._fused and self.optimizer.applied:
+            self._committed = True
+
     def _window(self, step: int, fetched: list[dict], attempt: int) -> tuple[list, list, dict]:
         """The window's micro-steps, each as one or more chunks, and the update. Past the point where an update may
         have been applied, ``_committed`` says a failure cannot be run again."""
@@ -294,8 +324,9 @@ class Trainer:
                 try:
                     self.pipeline.run(state)
                 except BaseException:
-                    self._committed = self._fused and done + 1 == passes and state.phase == "backward"
+                    self._note_update()
                     raise
+                self._note_update()
                 loss = loss + (state.loss if state.reported is None else state.reported).detach() * state.scale
                 per_sample.append(state.per_sample.detach())
                 fractions.append(state.inputs.t_frac.detach().flatten().float().cpu())

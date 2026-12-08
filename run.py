@@ -148,7 +148,12 @@ def _add_run_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--schedule", default=DEFAULTS.schedule, choices=("constant", "cosine"), help="learning rate over the run: constant, or a cosine decay to 5%% of --lr over the whole run")
     p.add_argument("--save-probe", action="store_true", help="before each save, run one forward with the live adapter and keep it in <file>.probe.safetensors "
                    "(python -m accept save-probe checks the saved file against it)")
-    p.add_argument("--warmup", type=int, default=DEFAULTS.warmup, help="optimizer steps over which the learning rate ramps up linearly from 0 (0 = off)")
+    p.add_argument("--warmup", type=int, default=DEFAULTS.warmup, help="optimizer steps over which the learning rate ramps up linearly from --warmup-start (0 = off)")
+    p.add_argument("--warmup-start", type=float, default=DEFAULTS.warmup_start,
+                   help="the absolute rate at the start of the warmup (default 0: a cold start). Above --lr the rate falls over the warmup")
+    p.add_argument("--warmup-restart", action="store_true", default=DEFAULTS.warmup_restart,
+                   help="throw away the warmup's weights but keep the optimizer's moments: a warmup at a higher --warmup-start becomes a scout "
+                        "phase, and training starts from scratch with the directions it found")
 
 
 def _add_step_shaping(p: argparse.ArgumentParser) -> None:

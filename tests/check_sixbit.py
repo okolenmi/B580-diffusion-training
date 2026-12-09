@@ -72,7 +72,7 @@ def module_and_pass():
     adapted = AdaptedLinear(nn.Linear(256, 64), kind="lora", rank=4, alpha=4.0)
     net = nn.Sequential(nn.Linear(256, 64), nn.Linear(100, 32), nn.Linear(256, 2), nn.ReLU(), adapted)
     report = SixbitQuantizer(backend, min_params=1000).run(net)
-    check(isinstance(net[0], SixbitLinear) and report.layers == 1 and report.summary().startswith("sixbit base weights"), "an eligible linear is converted and reported")
+    check(isinstance(net[0], SixbitLinear) and report.layers == 1 and report.summary().startswith("6-bit base weights"), "an eligible linear is converted and reported")
     check(not isinstance(net[1], SixbitLinear) and not isinstance(net[2], SixbitLinear), "a width off the group and a layer under min_params stay as they were")
     check(net[4] is adapted and any("adapted layer" in why for why in report.skipped), "an adapted layer is left alone and says why")
     check(any("multiple of 32" in why for why in report.skipped) and any("parameters" in why for why in report.skipped), f"the reasons are named ({report.skipped})")

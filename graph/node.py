@@ -108,7 +108,7 @@ class Task:
         now = time.monotonic()
         if now - self._last >= self.INTERVAL_S:
             self._last = now
-            self._frame("progress")
+            self._frame("progress", seconds=round(now - self._started, 2))
 
     def __exit__(self, kind, error, trace) -> bool:
         self._frame("finished", seconds=round(time.monotonic() - self._started, 2), ok=kind is None)

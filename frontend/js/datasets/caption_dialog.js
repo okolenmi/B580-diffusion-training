@@ -7,6 +7,7 @@ import { api } from "../api.js";
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { icon } from "./icons.js";
+import { TaskProgress, describe } from "./task_progress.js";
 
 const FORM_KEY = "ds.caption.form.v1";
 const RUN_KEY = "ds.caption.run.v1";
@@ -121,17 +122,51 @@ export class CaptionDialog {
     this.fill.style.width = `${nodes.length ? Math.round((100 * finished.size) / nodes.length) : 0}%`;
     if (active) {
       const current = nodes.find((n) => !finished.has(n.uid));
-      const text = run.status === "running" ? `${STEP_NAMES[current?.class_name] ?? "Working"}…` : "Waiting for the card to be free…";
+      this.current = { uid: current?.uid, label: STEP_NAMES[current?.class_name] ?? "Working", waiting: run.status !== "running", shared: nodes.length ? finished.size / nodes.length : 0 };
+      this.watch(id);
       clearTimeout(this.fading);
-      this.say(text);
       this.pill.className = "imp-pill";
-      this.pill.replaceChildren(icon("sparkle", 13), STEP_NAMES[current?.class_name] ?? "…");
       this.pill.hidden = this.dialog.open;
+      this.draw();
       this.timer = setTimeout(() => this.follow(id), POLL_MS);
       return;
     }
+    this.unwatch();
     store(RUN_KEY, {});
     this.drawResult(run);
+  }
+
+  /** The words, the bar and the pill of a run in progress, from the current step and what its node last said about how far it is. */
+  draw() {
+    const now = this.current;
+    if (!now) return;
+    const progress = this.tasks?.of(now.uid) ?? null;
+    this.say(now.waiting ? "Waiting for the card to be free…" : describe(progress, now.label));
+    const fraction = progress?.total ? Math.min(progress.done / progress.total, 1) : now.shared;
+    this.fill.style.width = `${Math.round(100 * fraction)}%`;
+    this.pill.replaceChildren(icon("sparkle", 13), progress?.total ? `${now.label} ${Math.round(100 * fraction)}%` : now.label);
+  }
+
+  /** Listen to the run's `task` frames (the server replays what was said before this page connected). */
+  watch(id) {
+    if (this.watched === id) return;
+    this.unwatch();
+    this.watched = id;
+    this.tasks = new TaskProgress();
+    try {
+      this.source = new EventSource(`/api/v1/monitor/${encodeURIComponent(`run:${id}:task`)}/stream`);
+      this.source.onmessage = (event) => {
+        try { this.tasks.apply(JSON.parse(event.data)); } catch { /* a frame that is not JSON says nothing */ }
+        this.draw();
+      };
+    } catch { /* without the stream the bar still follows the steps */ }
+  }
+
+  unwatch() {
+    this.source?.close();
+    this.source = null;
+    this.watched = null;
+    this.current = null;
   }
 
   drawResult(run) {

@@ -57,10 +57,10 @@ def prepare_tokenizer(tokenizer) -> None:
 class LlavaLoader:
     """Loads a LLaVA checkpoint folder and puts it on a device with its language layers in 6-bit storage."""
 
-    def __init__(self, device: str, quantize: str = "sixbit", group: int = 32, quantize_head: bool = False, dtype: torch.dtype = torch.bfloat16,
+    def __init__(self, device: str, quantize: str = "6bit", group: int = 32, quantize_head: bool = False, dtype: torch.dtype = torch.bfloat16,
                  min_params: int = 1 << 20, release=None, probe=None):
-        if quantize not in ("sixbit", "none"):
-            raise ValueError(f"quantize must be 'sixbit' or 'none', not {quantize!r}")
+        if quantize not in ("6bit", "none"):
+            raise ValueError(f"quantize must be '6bit' or 'none', not {quantize!r}")
         self.device, self.quantize, self.group, self.quantize_head, self.dtype = device, quantize, group, quantize_head, dtype
         self.min_params, self.release = min_params, release
         self.notes: list[str] = []  # what the conversion did, for the run's report
@@ -87,7 +87,7 @@ class LlavaLoader:
 
     def _place(self, model):
         self._mark("loaded on the host")
-        if self.quantize == "sixbit":
+        if self.quantize == "6bit":
             quantize_frozen = sixbit_quantizer()
 
             def convert(part, what):
@@ -157,7 +157,7 @@ class VlmCaptioner(Captioner):
 
 
 def make_joycaption(folder: str = "", device: str = "cpu", max_new_tokens: int = 384, style: str = "descriptive", custom_prompt: str = "",
-                    quantize: str = "sixbit", group: int = 32, quantize_head: bool = False, batch_size: int = 4, temperature: float = 0.6,
+                    quantize: str = "6bit", group: int = 32, quantize_head: bool = False, batch_size: int = 4, temperature: float = 0.6,
                     top_p: float = 0.9, release=None, probe=None, **_ignored) -> VlmCaptioner:
     folder = Path(folder).expanduser()
     if not (folder / "config.json").is_file():

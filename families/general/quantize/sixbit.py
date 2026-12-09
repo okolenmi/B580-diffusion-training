@@ -31,7 +31,7 @@ class SixbitLinear(nn.Module):
 
 
 class SixbitQuantizer(FrozenQuantizer):
-    label = "sixbit"
+    label = "6-bit"
 
     def __init__(self, backend: SixbitBackend, min_params: int = 1 << 20, group: int = 32):
         if group not in GROUPS:

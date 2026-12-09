@@ -54,11 +54,13 @@ def tiny_model(folder: Path) -> None:
     bias = np.array([5.0, 0.0, 2.0, -5.0, -5.0], dtype=np.float32)
     graph = helper.make_graph(
         [helper.make_node("ReduceMean", ["input", "axes"], ["mean"], keepdims=0), helper.make_node("Split", ["mean"], ["p0", "p1", "p2"], axis=1, num_outputs=3),
-         helper.make_node("Concat", ["p0", "p1", "p2"], ["same"], axis=1), helper.make_node("MatMul", ["same", "w"], ["z"]),
+         helper.make_node("Concat", ["p0", "p1", "p2"], ["same"], axis=1), helper.make_node("Reshape", ["same", "shape"], ["flat"], allowzero=1),
+         helper.make_node("MatMul", ["flat", "w"], ["z"]),
          helper.make_node("Add", ["z", "b"], ["logit"]), helper.make_node("Sigmoid", ["logit"], ["prob"])],
         "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 3, 448, 448])],
         [helper.make_tensor_value_info("prob", TensorProto.FLOAT, ["N", 5])],
-        [numpy_helper.from_array(weights, "w"), numpy_helper.from_array(bias, "b"), numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "axes")])
+        [numpy_helper.from_array(weights, "w"), numpy_helper.from_array(bias, "b"), numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "axes"),
+         numpy_helper.from_array(np.array([-1, 3], dtype=np.int64), "shape")])
     save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / "model_prob.onnx"))
     rows = ["tag_id,name,category,count"] + [f"{i},{n},{c},1" for i, (n, c) in enumerate(zip(NAMES, CATEGORIES))]
     (folder / "selected_tags.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")

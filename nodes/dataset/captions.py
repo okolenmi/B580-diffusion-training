@@ -151,8 +151,8 @@ class AutoDescribeNode(EngineNode):
                       doc="What the model is asked. 'custom' uses the prompt below, for example a Danbooru tag list prompt from JoyCaption's README."),
         "custom_prompt": Port("custom_prompt", str, required=False, default="", group="model", visible_when=("style", "custom"),
                               doc="The question to ask for every image."),
-        "quantize": Port("quantize", str, required=False, default="sixbit", choices=("sixbit", "none"), group="run",
-                         doc="'sixbit' keeps the language layers as 6-bit weights (about 7.5 GB for the whole model, so it fits a 12 GB card); "
+        "quantize": Port("quantize", str, required=False, default="6bit", choices=("6bit", "none"), group="run",
+                         doc="'6bit' keeps the language layers as 6-bit weights (about 7.5 GB for the whole model, so it fits a 12 GB card); "
                              "'none' keeps bf16 (17 GB: only for a card or a host that holds it)."),
         "quantize_head": Port("quantize_head", bool, required=False, default=False, group="run",
                               doc="Also store the output layer as 6-bit: about 0.6 GB less, with a small risk to the words chosen."),

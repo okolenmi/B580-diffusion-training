@@ -67,7 +67,7 @@ class _Batch(dict):
 def converted_model_stays_close():
     """6-bit language layers change the logits little, the vision tower stays as it was, the head is converted only when asked."""
     dense, sixbit = tiny_model(), tiny_model()
-    LlavaLoader("cpu", "sixbit", 32, False, torch.float32, min_params=0).place(sixbit)
+    LlavaLoader("cpu", "6bit", 32, False, torch.float32, min_params=0).place(sixbit)
     layers = [m for m in sixbit.model.language_model.modules() if isinstance(m, SixbitLinear)]
     check(len(layers) == 2 * 7, f"every attention and MLP linear of both layers is 6-bit ({len(layers)})")
     check(not any(isinstance(m, SixbitLinear) for m in sixbit.model.vision_tower.modules()) and not isinstance(sixbit.lm_head, SixbitLinear),
@@ -79,7 +79,7 @@ def converted_model_stays_close():
     error = ((a - b).norm() / a.norm()).item()
     check(error < 0.1, f"logits of the 6-bit model are close to the dense model's ({error:.4f})")
     both = tiny_model()
-    LlavaLoader("cpu", "sixbit", 32, True, torch.float32, min_params=0).place(both)
+    LlavaLoader("cpu", "6bit", 32, True, torch.float32, min_params=0).place(both)
     check(isinstance(both.lm_head, SixbitLinear), "the output head is converted on request")
     plain = tiny_model()
     LlavaLoader("cpu", "none", 32, False, torch.float32).place(plain)
@@ -90,7 +90,7 @@ def converted_model_stays_close():
 def batches_match_single_runs():
     """Greedy generation of a batch with padding gives, per image, what that image alone gives; a batch returns one text per image."""
     model = tiny_model(1)
-    LlavaLoader("cpu", "sixbit", 32, False, torch.float32, min_params=0).place(model)
+    LlavaLoader("cpu", "6bit", 32, False, torch.float32, min_params=0).place(model)
     captioner = VlmCaptioner(model, FakeProcessor(), "describe it", max_new_tokens=6, temperature=0.0, batch_size=3, dtype=torch.float32)
     images = [Image.new("RGB", (30 + i, 20), (40 * i, 10, 200 - 30 * i)) for i in range(3)]
     together = captioner.caption_batch(images)

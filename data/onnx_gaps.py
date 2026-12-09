@@ -51,7 +51,31 @@ def register() -> None:
 
     for name in REDUCES:
         add_converter(operation_type=name, version=18)(reduce)
+
+    class ReshapeLiteral(torch.nn.Module, OnnxToTorchModule):
+        """``allowzero=1``: a zero in the shape is a dimension of size zero, which is what ``torch.reshape`` does with it."""
+
+        def forward(self, tensor, shape):
+            return torch.reshape(tensor, shape.tolist())
+
+    _allow_zero(ReshapeLiteral, onnx_mapping_from_node, OperationConverterResult)
     _registered = True
+
+
+def _allow_zero(literal: type, mapping: Any, result: Any) -> None:
+    """The stock Reshape converter refuses ``allowzero=1``; put the literal one in front of it for that case only (the registry has no way to extend a converter)."""
+    from onnx2torch.node_converters import registry
+
+    for version in (5, 13, 14):
+        key = registry.OperationDescription(domain="", operation_type="Reshape", version=version)
+        stock = registry._CONVERTER_REGISTRY[key]  # noqa: SLF001
+
+        def converter(node: Any, graph: Any, stock: Any = stock) -> Any:
+            if node.attributes.get("allowzero", 0) == 1:
+                return result(torch_module=literal(), onnx_mapping=mapping(node=node))
+            return stock(node, graph)
+
+        registry._CONVERTER_REGISTRY[key] = converter  # noqa: SLF001
 
 
 def unsupported(proto: Any) -> list[str]:

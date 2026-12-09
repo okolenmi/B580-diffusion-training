@@ -25,6 +25,7 @@ from .regional import RegionalUpdate
 from .regional_window import RegionalWindow
 from .phases import (Backward, EncodeConditioning, FetchBatch, Forward, Loss, Pipeline, PrepareInputs, StepPhase, Timed)
 from .schedule import LRSchedule
+from .warmup import Warmup
 from .state import StepState, split_batch
 
 
@@ -58,7 +59,7 @@ class Trainer:
                  timed: bool = False, residency=None, density=None, placement=None, balance=None, probe=None, task: Callable[[str], AbstractContextManager] | None = None,
                  graph: Callable[[list[StepPhase]], StepPhase] | None = None,
                  warn: Callable[[str], None] | None = None, plan_chunks: bool = True, perf=None, regional: RegionalUpdate | None = None,
-                 perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, restart=None, say=None,
+                 perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, warmup: Warmup | None = None, say=None,
                  started: Callable[[], None] | None = None, opening: Callable[[], None] | None = None):
         if accumulation < 1 or steps < 0:
             raise ValueError("steps must not be negative and accumulation must be at least 1")
@@ -89,8 +90,9 @@ class Trainer:
         if cleaner is not None and (graph is not None or isinstance(optimizer, FusedOptimizer)):
             raise ValueError("the LoRA cleaner trains gates through the normal step and keeps weights fixed after each update: it needs the plain optimizer (not fused) and no graph replay")
         self._cleaner, self.clean_summary, self._say = cleaner, {}, say
-        self._restart, self.restart_summary = restart, {}
-        self._check_restart(restart, cleaner, steps)
+        self.warmup = warmup
+        self._restart, self.restart_summary = (warmup.scout if warmup is not None else None), {}
+        self._check_restart(cleaner, steps)
         self._started = started
         self._opening = opening
         self._perceptual, self._anchor = perceptual, anchor
@@ -117,7 +119,7 @@ class Trainer:
         if self._cleaner is not None and self._cleaner.passed(start):
             self._cleaner.restore()
         if self._restart is not None:
-            self._restart.arm(start, self.steps)
+            self._restart.arm(start, self.warmup.steps, self.steps)
         if self._started is not None:
             self._started()  # the model as the first step will find it
         attach = getattr(self._perf, "attach_graph", None)
@@ -144,11 +146,11 @@ class Trainer:
         if self.residency is not None:
             self.residency.after_side_passes(why)
 
-    def _check_restart(self, restart, cleaner, steps: int) -> None:
-        """A restart that would undo something, or never arrive, is refused or reported before the run starts."""
-        at = getattr(restart, "at", 0) if restart is not None else 0
-        if not at:
+    def _check_restart(self, cleaner, steps: int) -> None:
+        """A scout restart that would undo something, or never arrive, is refused or reported before the run starts."""
+        if self._restart is None:
             return
+        at = self.warmup.steps
         if cleaner is not None and any(event.at <= at for event in cleaner.events):
             raise ValueError(f"a cleaning at or before step {at} would be thrown away by the warmup restart; "
                              f"move the restart before the cleaning or drop one of them")
@@ -178,6 +180,8 @@ class Trainer:
     def _step(self, step: int) -> float:
         started = time.perf_counter()
         lr = self.schedule.value(step)
+        if self.warmup is not None:
+            lr = self.warmup.rate(step, lr)
         if self.residency is not None:
             self.residency.before_step(step)
         self.optimizer.set_lr(lr)

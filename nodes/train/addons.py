@@ -13,6 +13,7 @@ from engine.step.perceptual import SelfPerceptual, SelfPerceptualLoss
 from engine.step.policy import make_policy
 from engine.step.regional import RegionalUpdate
 from engine.step.restart import WarmupRestart
+from engine.step.warmup import Warmup
 from engine.step.trend import MODES, TrendTracker
 from graph import Addon, Inputs, Port
 
@@ -66,29 +67,34 @@ class AnchorAddon(Addon):
         return _Anchor(inp.weight, inp.every, prompts)
 
 
-class _WarmupRestart(TrainerBound):
-    def __init__(self, at: int, moments: bool):
-        self.at, self.moments = at, moments
+class _Warmup(TrainerBound):
+    def __init__(self, steps: int, start: float, scout: bool, moments: bool):
+        self.steps, self.start, self.scout, self.moments = steps, start, scout, moments
 
-    def attach(self, model: TrainableDenoiser, optimizer: Any, ema: Any) -> WarmupRestart:
-        return WarmupRestart(model.adapted.layers, optimizer, ema, at=self.at, moments=self.moments)
+    def attach(self, model: TrainableDenoiser, optimizer: Any, ema: Any) -> Warmup:
+        restart = WarmupRestart(model.adapted.layers, optimizer, ema, moments=self.moments) if self.scout else None
+        return Warmup(self.steps, self.start, restart)
 
 
-class WarmupRestartAddon(Addon):
-    DISPLAY_NAME = "Warmup restart"
-    SLOT = "restart"
+class WarmupAddon(Addon):
+    DISPLAY_NAME = "Warmup"
+    SLOT = "warmup"
     INPUTS = {
-        "at": Port("at", int, required=False, default=0, minimum=0, unit="step",
-                   doc="At this optimizer step (the trainer counts from 0) the adapter's factors go back to how they entered the run; "
-                       "the optimizer's moments (which levers moved the loss) stay. Set it to a Warmup's `steps`: the warmup becomes a "
-                       "scout phase and the first main-rate step starts from the original factors. 0 = off. A resumed run must start after it."),
+        "steps": Port("steps", int, default=100, minimum=0, doc="Optimizer steps (accumulation windows) spent ramping."),
+        "start": Port("start", float, required=False, default=0.0, minimum=0.0,
+                      doc="Absolute rate at the very start, not a fraction of the schedule's rate. 0 (default) is a cold start: the first step applies "
+                          "target / steps. Above the schedule's rate the rate falls over the warmup (a warm-down): the scout's way of looking for directions."),
+        "scout": Port("scout", bool, required=False, default=False,
+                      doc="The warmup only looks for directions: where it ends the adapter's factors go back to how they entered the run, and the "
+                          "optimizer's moments (which levers moved the loss) stay, so the first step at the main rate starts from the original factors. "
+                          "Use it with a `start` above the main rate. A resumed run must start after the warmup."),
         "moments": Port("moments", bool, required=False, default=False,
-                        doc="Also clear the optimizer's moments and its step count, so the run truly starts cold. Off keeps the "
+                        doc="With `scout`: also clear the optimizer's moments and its step count, so the run truly starts cold. Off keeps the "
                             "directions the warmup found, which is the point."),
     }
 
     def make(self, inp: Inputs) -> TrainerBound:
-        return _WarmupRestart(inp.at, inp.moments)
+        return _Warmup(inp.steps, inp.start, inp.scout, inp.moments)
 
 
 class _Clean(ModelBound):

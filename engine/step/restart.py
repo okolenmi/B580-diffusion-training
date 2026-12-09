@@ -16,25 +16,27 @@ from torch import Tensor
 
 
 class WarmupRestart:
-    """The adapter of ``layers`` is copied at ``arm`` and put back at ``at``.
+    """The adapter of ``layers`` is copied at ``arm`` and put back at ``at``, the step the schedule's warmup ends at.
 
-    ``at`` counts optimizer steps the way the trainer does (0 is the first step), so a run with a warmup of N steps passes
-    ``at = N``: the N warmup updates are the scout, and the first step after them starts from the copy. ``moments`` clears
+    ``at`` counts optimizer steps the way the trainer does (0 is the first step), so a warmup of N steps gives ``at = N``: the N
+    warmup updates are the scout, and the first step after them starts from the copy. The trainer hands ``at`` over in ``arm``,
+    because only the schedule knows where its warmup ends. ``moments`` clears
     the optimizer's moments and its per-stack counts too; off keeps them, which is the point. A resumed run must start
     after ``at``: a checkpoint taken at or before the restart does not hold the starting factors.
     """
 
-    def __init__(self, layers: Mapping[str, Any], optimizer, ema=None, *, at: int = 0, moments: bool = False):
-        if at < 0:
-            raise ValueError(f"the restart step must not be negative, got {at}")
+    def __init__(self, layers: Mapping[str, Any], optimizer, ema=None, *, moments: bool = False):
         self.layers, self.optimizer, self.ema = dict(layers), optimizer, ema
-        self.at, self.moments = at, moments
+        self.at, self.moments = 0, moments
         self._saved: dict[str, dict[str, Tensor]] | None = None
         self.summary: dict[str, Any] = {}
 
-    def arm(self, start: int, total: int | None = None) -> None:
+    def arm(self, start: int, at: int, total: int | None = None) -> None:
         """Take the copy before the first update (``start`` 0), or accept a resumed run that is already past the restart.
-        ``total`` (the run's steps) lets a restart due at or after the end skip the copy: it would never be applied."""
+        ``at`` is the step the warmup ends at; ``total`` (the run's steps) lets a restart due at or after the end skip the copy: it would never be applied."""
+        if at < 0:
+            raise ValueError(f"the restart step must not be negative, got {at}")
+        self.at = at
         if not self.at or start > self.at or (total is not None and self.at >= total):
             return
         if start:

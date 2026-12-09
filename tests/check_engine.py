@@ -32,7 +32,8 @@ from engine.optim.state import Int8BlockStore
 from engine.step.graphed import GraphedCompute, GraphRefused
 from engine.step.loss import MinSNR, Uniform, per_sample_mse
 from engine.runtime.checkpointing import ActivationCheckpointer
-from engine.step.schedule import Constant, Cosine, Staged, Warmup
+from engine.step.schedule import Constant, Cosine, Staged
+from engine.step.warmup import Warmup
 from engine.step.state import StepState
 from engine.step.trainer import Trainer
 from families.api.adapters import TrainableSelection
@@ -106,7 +107,7 @@ def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3
     optimizer = (FusedOptimizer if fused else Optimizer)(AdamW(weight_decay=0.0), groups, 1e-3)
     if restart_at:
         from engine.step.restart import WarmupRestart
-        extra["restart"] = WarmupRestart(adapted.layers, optimizer, None, at=restart_at)
+        extra["warmup"] = Warmup(restart_at, 2e-3, WarmupRestart(adapted.layers, optimizer, None))
     events: list = []
     graph = None
     synchronize = getattr(getattr(torch, torch.device(device).type), "synchronize", lambda: None) if device != "cpu" else (lambda: None)
@@ -409,20 +410,16 @@ def main() -> None:
     pred, target = torch.zeros(2, 1, 2, 2), torch.ones(2, 1, 2, 2)
     mask = torch.tensor([[[[1.0, 1.0], [0.0, 0.0]]], [[[1.0, 1.0], [1.0, 1.0]]]])
     check(torch.allclose(per_sample_mse(pred, target, mask), torch.ones(2)), "masked MSE averages over valid positions only")
-    warm = Warmup(Cosine(1.0, 100), 10)
-    check(warm.value(0) < warm.value(5) < warm.value(10) and abs(Cosine(1.0, 100).value(99) - 0.05) < 1e-9, "warmup ramps into the cosine schedule")
-    cold = Warmup(Constant(2e-6), 80, 0.0)
-    check(abs(cold.value(0) - 2e-6 / 80) < 1e-15 and not cold.notes(2000), "a cold warmup starts at target / steps and is not reported as a warm-down")
-    down = Warmup(Constant(2e-6), 80, 2e-4)
-    check(abs(down.value(0) - (2e-4 + (2e-6 - 2e-4) / 80)) < 1e-15 and down.notes(2000)
-          and "warm-down" in down.notes(2000)[0], "a warmup started above the schedule is reported as a warm-down")
-    from engine.step.schedule import StagedModifier, WarmupModifier
-    from nodes.train.schedules import modified
-    order = [StagedModifier((100,), (1.0, 0.5)), WarmupModifier(10)]
-    ordered = modified(Constant(1.0), order)
-    reversed_order = modified(Constant(1.0), list(reversed(order)))
-    check([ordered.value(s) for s in (0, 5, 10, 100, 150)] == [reversed_order.value(s) for s in (0, 5, 10, 100, 150)],
-          "a warmup sits inside a staged rate whatever order the addons were saved in")
+    warm, cosine = Warmup(10), Cosine(1.0, 100)
+    ramp = [warm.rate(step, cosine.value(step)) for step in (0, 5, 9, 10, 99)]
+    check(ramp[0] < ramp[1] < ramp[2] and ramp[3] == cosine.value(10) and ramp[4] == cosine.value(99), "warmup ramps into the cosine schedule and then leaves it alone")
+    cold = Warmup(80, 0.0)
+    check(abs(cold.rate(0, 2e-6) - 2e-6 / 80) < 1e-15 and not cold.notes(2e-6), "a cold warmup starts at target / steps and is not reported as a warm-down")
+    down = Warmup(80, 2e-4)
+    check(abs(down.rate(0, 2e-6) - (2e-4 + (2e-6 - 2e-4) / 80)) < 1e-15 and "warm-down" in down.notes(2e-6)[0] and "scout" in down.notes(2e-6)[0],
+          "a warmup started above the schedule is reported as a warm-down, with the scout as the hint")
+    check(Warmup(80, 2e-4, scout=object()).notes(2e-6)[0].count("scout") == 0, "and without the hint when it is already a scout")
+    raises(ValueError, lambda: Warmup(0, 1e-3, scout=object()), "a scout without steps is refused", "needs warmup steps")
     staged = Staged(Constant(1.0), (10, 30), (1.0, 0.25, 0.05), warmup=4)
     check([staged.value(s) for s in (0, 9)] == [1.0, 1.0] and [staged.value(s) for s in (10, 11, 13, 14, 29)] == [0.0625, 0.125, 0.25, 0.25, 0.25]
           and abs(staged.value(30) - 0.0125) < 1e-12 and staged.value(60) == 0.05,
@@ -479,20 +476,20 @@ def main() -> None:
     weight = torch.nn.Parameter(torch.ones(4))
     opt = Optimizer(AdamW(weight_decay=0.0), [ParamGroup([weight])], 1e-2)
     layer = Layer(weight)
-    restart = WarmupRestart({"layer": layer}, opt, None, at=2)
-    restart.arm(0)
+    restart = WarmupRestart({"layer": layer}, opt, None)
+    restart.arm(0, 2)
     with torch.no_grad():
         weight.add_(1.0)
     weight.grad = torch.ones_like(weight)
     summary = restart.run()
     check(torch.equal(weight, torch.ones(4)) and summary["moments"] == "kept" and opt.counters() == [0],
           "a warmup restart puts the adapter back and keeps the optimizer's moments")
-    raises(ValueError, lambda: WarmupRestart({"layer": layer}, opt, at=2).arm(1),
+    raises(ValueError, lambda: WarmupRestart({"layer": layer}, opt).arm(1, 2),
            "a resumed run cannot restart from a scout it did not see", "starting factors")
-    restart = WarmupRestart({"layer": layer}, opt, at=1, moments=True)
+    restart = WarmupRestart({"layer": layer}, opt, moments=True)
     weight.grad = torch.ones_like(weight)
     opt.step()
-    restart.arm(0)
+    restart.arm(0, 1)
     restart.run()
     check(opt.counters() == [0], "with moments on, the restart also clears the optimizer's counts")
 

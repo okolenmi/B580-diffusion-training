@@ -259,6 +259,23 @@ def ladder_run_check() -> None:
               f"batch sizes {sizes}, lr {[round(v, 6) for v in lrs]} ({outcome.error})")
 
 
+def scout_run_check() -> None:
+    """The scout warmup through the trainer node: the rate falls over the warmup, the adapter starts over where it ends, the run finishes."""
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        (tmp / "images").mkdir()
+        make_images(tmp / "images")
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(tmp / "images")
+        library.close()
+        doc = graph(tmp, steps=5, save_every=1000, warmup=2, warmup_start=1e-2, warmup_scout=True)
+        _, outcome, trace = execute(store, doc)
+        lrs = [f["summary"]["metrics"]["lr"] for s, f in trace.frames if f.get("name") == "step_finished"]
+        said = [str(f) for s, f in trace.frames if "restart" in str(f).lower() and "adapter" in str(f).lower()]
+        check(outcome.ok and len(lrs) == 5 and lrs[0] > lrs[2] and said, f"lr {[round(v, 5) for v in lrs]}, restart said: {bool(said)} ({outcome.error})")
+
+
 def calibration_check() -> None:
     """Regions with calibrate_every: some steps run each region alone and measure norms, the others are one batch with weights."""
     with tempfile.TemporaryDirectory() as raw:
@@ -510,5 +527,5 @@ def staged_trainer_check() -> None:
 
 
 if __name__ == "__main__":
-    run(noiser_checks, policy_checks, gradnorm_check, trainer_checks, window_check, balance_run_check, stream_check, ladder_check, ladder_run_check, calibration_check, perceptual_checks,
+    run(noiser_checks, policy_checks, gradnorm_check, trainer_checks, window_check, balance_run_check, stream_check, ladder_check, ladder_run_check, scout_run_check, calibration_check, perceptual_checks,
         perceptual_trainer_check, anchor_checks, anchor_trainer_check, cleaner_trainer_check, side_passes_by_region_check, staged_trainer_check, trend_checks, trend_run_check)

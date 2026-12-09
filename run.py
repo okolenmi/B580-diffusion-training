@@ -151,8 +151,8 @@ def _add_run_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--warmup", type=int, default=DEFAULTS.warmup, help="optimizer steps over which the learning rate ramps up linearly from --warmup-start (0 = off)")
     p.add_argument("--warmup-start", type=float, default=DEFAULTS.warmup_start,
                    help="the absolute rate at the start of the warmup (default 0: a cold start). Above --lr the rate falls over the warmup")
-    p.add_argument("--warmup-restart", action="store_true", default=DEFAULTS.warmup_restart,
-                   help="throw away the warmup's weights but keep the optimizer's moments: a warmup at a higher --warmup-start becomes a scout "
+    p.add_argument("--warmup-scout", action="store_true", default=DEFAULTS.warmup_scout,
+                   help="throw away the warmup's weights where it ends but keep the optimizer's moments: a warmup at a higher --warmup-start becomes a scout "
                         "phase, and training starts from scratch with the directions it found")
 
 

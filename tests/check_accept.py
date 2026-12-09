@@ -468,10 +468,10 @@ def training_signal_instruments() -> None:
     best = lambda **kw: parts_of(sdxl_best(model="m.safetensors", dataset="d", output="o", **kw))  # noqa: E731
     found = best()
     check(found[("NoiserNode", "")]["regions"] == 3 and found[("NoiserNode", "")]["layout"] == "strata" and found[("NoiserNode", "RegionLadderAddon")] == {"start": 9, "span": 120}
-          and found[("ConstantLRNode", "WarmupAddon")]["steps"] == 50 and found[("DiffusionTrainerNode", "AlignedInitAddon")]["batches"] == 4
+          and found[("DiffusionTrainerNode", "WarmupAddon")]["steps"] == 50 and found[("DiffusionTrainerNode", "AlignedInitAddon")]["batches"] == 4
           and found[("DiffusionTrainerNode", "GradientPolicyAddon")]["policy"] == "equal" and found[("InjectAdapterNode", "")]["lora_plus"] == 4.0,
           "the best-so-far starter is the regions, ladder, warmup, aligned start, equal policy and LoRA+ 4 as nodes and addons")
-    check(best(warmup=80)[("ConstantLRNode", "WarmupAddon")]["steps"] == 80 and best(regions_from=0).get(("NoiserNode", "RegionLadderAddon")) is None,
+    check(best(warmup=80)[("DiffusionTrainerNode", "WarmupAddon")]["steps"] == 80 and best(regions_from=0).get(("NoiserNode", "RegionLadderAddon")) is None,
           "every value of it is an option that can be changed")
     check(("NoiserNode", "RegionLadderAddon") not in parts() and parts()[("NoiserNode", "")].get("regions") is None, "the plain starter has no regions")
     raises(TypeError, lambda: nodes(recipe="best-so-far"), "the plain starter has no recipe option", "recipe")

@@ -45,7 +45,7 @@ class DiffusionTrainerNode(EngineNode):
     GROUPS = (Group("loop", "Loop"), Group("speed", "Speed", collapsed=True), Group("diagnostics", "Diagnostics", collapsed=True, advanced=True))
     ADDON_SLOTS = (AddonSlot("perceptual", ModelBound, doc="An extra loss term from the base network's features."),
                    AddonSlot("initializer", ModelBound, doc="Sets the adapter's starting point from the first batches."),
-                   AddonSlot("restart", TrainerBound, doc="Puts the adapter back to its starting point after a warmup that only looked for directions."),
+                   AddonSlot("warmup", TrainerBound, doc="The ramp at the start of the run; as a scout it only looks for directions and the adapter starts over where it ends."),
                    AddonSlot("gradient_policy", RegionPolicy, doc="How the regions of a batch are reconciled (the plain mean without it)."),
                    AddonSlot("cleaner", ModelBound, doc="Finds the useful part of a trained adapter, keeps it and clears the rest."),
                    AddonSlot("anchor", ConditionerBound, doc="Keeps the adapter from changing the model's predictions under prompts unrelated to the dataset."),
@@ -185,11 +185,12 @@ class DiffusionTrainerNode(EngineNode):
         graph = self._graph_factory(inp, model, optimizer, accelerator, residency) if inp.graph else None
         total = self._total_steps(inp)
         schedule = inp.schedule.fitted(total)
-        for note in schedule.notes(total):
+        warmup = self._attached_train("warmup", model, optimizer, session.ema)
+        for note in [*schedule.notes(total), *(warmup.notes(schedule.value(warmup.steps)) if warmup is not None else [])]:
             self._warn(note)
         # Reported, not warned: a low mean against the peak is what a cosine decay (or a scout warmup) is for, and a warning
         # would fire on every such run. The numbers are on the schedule stream for whoever wants them.
-        self.context.report("schedule", {"node": self.uid, **schedule.summary(total)})
+        self.context.report("schedule", {"node": self.uid, **schedule.summary(total, warmup)})
         trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
                           optimizer=optimizer, schedule=schedule, weighting=inp.weighting,
                           steps=total, accumulation=inp.accumulation, device=model.device,
@@ -204,7 +205,7 @@ class DiffusionTrainerNode(EngineNode):
                           perceptual=self._attached("perceptual", model, inp), calibrate_every=self._calibrate_every(inp),
                           initializer=self._attached("initializer", model, inp), trend=self._attached("region_weights", model, inp),
                           anchor=self._anchored(model, inp), cleaner=self._attached("cleaner", model, inp),
-                          restart=self._attached_train("restart", model, optimizer, session.ema),
+                          warmup=warmup,
                           say=lambda message: self.context.report("notes", {"node": self.uid, "message": message}),
                           started=lambda: self.emit("started", RunStarted(inp.start_step)),
                           opening=lambda: self.emit("opening", RunOpening(inp.start_step)),

@@ -53,12 +53,13 @@ def tiny_model(folder: Path) -> None:
     weights[2, 3], weights[0, 4] = 10.0, 10.0  # BGR: channel 2 is red, channel 0 is blue
     bias = np.array([5.0, 0.0, 2.0, -5.0, -5.0], dtype=np.float32)
     graph = helper.make_graph(
-        [helper.make_node("ReduceMean", ["input"], ["mean"], axes=[2, 3], keepdims=0), helper.make_node("MatMul", ["mean", "w"], ["z"]),
+        [helper.make_node("ReduceMean", ["input", "axes"], ["mean"], keepdims=0), helper.make_node("Split", ["mean"], ["p0", "p1", "p2"], axis=1, num_outputs=3),
+         helper.make_node("Concat", ["p0", "p1", "p2"], ["same"], axis=1), helper.make_node("MatMul", ["same", "w"], ["z"]),
          helper.make_node("Add", ["z", "b"], ["logit"]), helper.make_node("Sigmoid", ["logit"], ["prob"])],
         "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 3, 448, 448])],
         [helper.make_tensor_value_info("prob", TensorProto.FLOAT, ["N", 5])],
-        [numpy_helper.from_array(weights, "w"), numpy_helper.from_array(bias, "b")])
-    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=10), str(folder / "model_prob.onnx"))
+        [numpy_helper.from_array(weights, "w"), numpy_helper.from_array(bias, "b"), numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "axes")])
+    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / "model_prob.onnx"))
     rows = ["tag_id,name,category,count"] + [f"{i},{n},{c},1" for i, (n, c) in enumerate(zip(NAMES, CATEGORIES))]
     (folder / "selected_tags.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
@@ -129,6 +130,25 @@ def scorers():
         with mock.patch.object(tag_scorers, "TorchTagScorer", lambda path, _device: on_cpu(path, "cpu")), mock.patch.object(tag_scorers, "_gap", return_value=0.5):
             _scorer, notes = tag_scorers.make_scorer(path, "xpu", "auto")
             check("differs from onnxruntime" in notes[0], f"a converted graph that disagrees is not used ({notes})")
+
+
+def missing_operators():
+    """An operator onnx2torch cannot convert is named with every other such operator of the graph, so one run says everything that is missing."""
+    try:
+        import onnx  # noqa: F401
+        import onnx2torch  # noqa: F401
+    except ImportError as missing:
+        print(f"  skip: {missing.name} is not installed")
+        return
+    from onnx import TensorProto, helper
+
+    from data import onnx_gaps
+
+    onnx_gaps.register()
+    graph = helper.make_graph([helper.make_node("Sigmoid", ["x"], ["y"]), helper.make_node("Frobnicate", ["y"], ["z"], domain=""), helper.make_node("Gizmo", ["z"], ["w"])],
+                              "g", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1])], [helper.make_tensor_value_info("w", TensorProto.FLOAT, [1])])
+    found = onnx_gaps.unsupported(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)]))
+    check(found == ["Frobnicate (opset 18)", "Gizmo (opset 18)"], f"every unsupported operator is listed, the supported ones are not ({found})")
 
 
 def model_failures():
@@ -203,4 +223,4 @@ def starter_graph():
 
 
 if __name__ == "__main__":
-    run(preprocessing, policy, session_and_library, scorers, model_failures, starter_graph)
+    run(preprocessing, policy, session_and_library, scorers, missing_operators, model_failures, starter_graph)

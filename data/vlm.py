@@ -44,6 +44,16 @@ class PromptStyles:
         return cls.STYLES[style]
 
 
+PAD_TOKEN = "<|finetune_right_pad_id|>"  # Llama 3 reserves it for this; the model never writes it
+
+
+def prepare_tokenizer(tokenizer) -> None:
+    """Batches need padding, and generation continues from the last token, so the padding goes in front. Llama 3 checkpoints ship without a pad token."""
+    tokenizer.padding_side = "left"
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = PAD_TOKEN if PAD_TOKEN in tokenizer.get_vocab() else tokenizer.eos_token
+
+
 class LlavaLoader:
     """Loads a LLaVA checkpoint folder and puts it on a device with its language layers in 6-bit storage."""
 
@@ -64,7 +74,7 @@ class LlavaLoader:
             raise RuntimeError(f"this captioner needs the transformers package (pip install transformers): {error}") from error
         processor = AutoProcessor.from_pretrained(folder)
         model = LlavaForConditionalGeneration.from_pretrained(folder, dtype=self.dtype)
-        processor.tokenizer.padding_side = "left"  # generation continues from the last token, so the padding goes in front
+        prepare_tokenizer(processor.tokenizer)
         return self.place(model), processor
 
     def place(self, model):

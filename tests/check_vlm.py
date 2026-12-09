@@ -120,6 +120,29 @@ def failure_carries_its_trace():
         check(False, "a failing load raises")
 
 
+def tokenizer_gets_a_pad_token():
+    """Llama 3 checkpoints have no pad token and a padded batch fails without one: it is given the reserved pad id, or the end token when the vocabulary has none."""
+    from data.vlm import PAD_TOKEN, prepare_tokenizer
+
+    class Bare:
+        pad_token, eos_token, padding_side = None, "<|eot_id|>", "right"
+
+        def __init__(self, vocab):
+            self.vocab = vocab
+
+        def get_vocab(self):
+            return self.vocab
+
+    reserved, plain = Bare({PAD_TOKEN: 5, "<|eot_id|>": 6}), Bare({"<|eot_id|>": 6})
+    for tokenizer in (reserved, plain):
+        prepare_tokenizer(tokenizer)
+    check(reserved.pad_token == PAD_TOKEN and plain.pad_token == "<|eot_id|>" and reserved.padding_side == "left", "a tokenizer without a pad token is given one, and pads on the left")
+    kept = Bare({})
+    kept.pad_token = "<pad>"
+    prepare_tokenizer(kept)
+    check(kept.pad_token == "<pad>", "a pad token the checkpoint has is kept")
+
+
 def prompts():
     """The styles resolve to JoyCaption's questions; 'custom' needs text."""
     check(PromptStyles.resolve("descriptive") == "Write a long descriptive caption for this image in a formal tone.", "the default is the model card's own prompt")
@@ -134,4 +157,4 @@ if __name__ == "__main__":
     except ImportError:
         print("  skip: transformers is not installed (it is an optional package)")
         raise SystemExit(0)
-    run(converted_model_stays_close, batches_match_single_runs, failure_carries_its_trace, prompts)
+    run(converted_model_stays_close, batches_match_single_runs, failure_carries_its_trace, tokenizer_gets_a_pad_token, prompts)

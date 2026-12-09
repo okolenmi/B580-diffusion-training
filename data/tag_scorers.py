@@ -58,7 +58,13 @@ class TorchTagScorer:
         import torch
         from onnx2torch import convert
 
+        from . import onnx_gaps
+
+        onnx_gaps.register()
         proto = onnx.load(str(path))
+        missing = onnx_gaps.unsupported(proto)
+        if missing:
+            raise NotImplementedError(f"onnx2torch has no converter for {', '.join(missing)}")
         first = proto.graph.input[0].type.tensor_type.shape.dim[0]
         self.fixed_batch: int | None = int(first.dim_value) if first.dim_value > 0 else None
         self.tag_count = int(proto.graph.output[0].type.tensor_type.shape.dim[-1].dim_value)

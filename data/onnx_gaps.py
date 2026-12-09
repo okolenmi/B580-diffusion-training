@@ -31,7 +31,7 @@ def register() -> None:
             return torch.split(tensor, sizes, dim=self.axis)
 
     @add_converter(operation_type="Split", version=18)
-    def _split(node: Any, graph: Any) -> Any:
+    def _split(node: Any, _graph: Any) -> Any:
         return OperationConverterResult(torch_module=SplitEqually(node.attributes.get("axis", 0), int(node.attributes.get("num_outputs", len(node.output_values)))),
                                         onnx_mapping=onnx_mapping_from_node(node=node))
 

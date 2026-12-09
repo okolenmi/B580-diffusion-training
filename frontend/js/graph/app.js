@@ -17,9 +17,11 @@ import { FileIO } from "./file_io.js";
 import { arrange, isUnplaced } from "./layout.js";
 import { GraphDoc, endpointHost } from "./doc.js";
 import { Inspector } from "./inspector.js";
+import { GraphChecker } from "./issues.js";
 import { Library } from "./library.js";
 import { Monitor } from "./monitor.js";
 import { NodePreviews } from "./node_preview.js";
+import { NodeRunState } from "./node_run.js";
 import { Views } from "./views.js";
 import { LiveStreams } from "../board/live.js";
 import { InstanceView } from "./instance.js";
@@ -190,7 +192,15 @@ async function boot() {
   new Palette(el("palette"), el("palette-search"), { shapes, onAdd: addAtCenter }).render();
   new SettingsGear(el("graph-gear"), doc, catalog.settings || [], { note: log });
 
-  const issues = new IssuesPanel(el("issues"), { onFocus: (uid) => canvas.focusNode(uid) });
+  const issues = new IssuesPanel(el("issues"), {
+    onFocus: (issue) => canvas.focusIssue(issue),
+    labelOf: (uid) => { const node = doc.nodes.get(uid); return node ? node.title || shapes.info(node.class_name)?.display_name || node.class_name : uid; },
+  });
+  const checker = new GraphChecker({ doc, onResult: (list) => { issues.show(list); canvas.setIssues(list); } });
+  const runState = new NodeRunState({
+    onChange: (uid) => canvas.setRunInfo(uid, runState.of(uid)),
+    onReset: () => { for (const uid of canvas.views.keys()) canvas.setRunInfo(uid, null); },
+  });
   monitor = new Monitor(el("monitor"), doc, shapes, { live });
   let runs = null;
   let saver = null;
@@ -222,7 +232,8 @@ async function boot() {
   el("monitor-section").addEventListener("toggle", () => monitor.shown());
   runs = new Runs(el("exec-list"), canvas, {
     onNote: log,
-    onIssues: (list) => issues.show(list),
+    onIssues: (list) => checker.show(list),
+    onStatusRun: (id, active) => { runState.follow(id); canvas.setRunActive(id !== null && active); },
     onMemoryRefusal: (details, reason) => memory.refusal(details, reason),
     onSelect: (id, active) => { live.setScope(id); if (id === null) monitor.showLive(); else monitor.showRun(id, active); },
     onOpen: (detail) => instance.enter(detail),
@@ -274,7 +285,9 @@ async function boot() {
   doc.on("change", () => {
     el("btn-run").disabled = instance.open || !doc.nodes.size;
     memory.refreshLater();
+    checker.refreshLater();
   });
+  doc.on("reset", () => setTimeout(() => { for (const uid of canvas.views.keys()) canvas.setRunInfo(uid, runState.of(uid)); }, 0));
 
   const restoreDraft = () => {
     const draft = readDraft();
@@ -306,7 +319,7 @@ async function boot() {
     if (!doc.nodes.size) return log("Canvas is empty.", "warn");
     try {
       const answer = await api("/graphs/validate", { method: "POST", body: { graph: doc.runPayload() } });
-      issues.show(answer.issues || []);
+      checker.show(answer.issues || []);
       await memory.refresh();
       log(answer.ok ? "Validation passed." : `Validation: ${answer.issues.length} issue(s).`, answer.ok ? "success" : "warn");
     } catch (err) {
@@ -333,6 +346,7 @@ async function boot() {
   runs.refresh();
   library.refresh();
   memory.refresh();
+  checker.refreshLater();
   log("Graph editor (new) ready.");
 }
 

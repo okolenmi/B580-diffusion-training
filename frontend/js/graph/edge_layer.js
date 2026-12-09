@@ -29,6 +29,7 @@ export class EdgeLayer {
     this.onPick = onPick;
     this.paths = new Map(); // key -> {group, hit, line, edge, kind}
     this.selected = null;
+    this.bad = new Set(); // keys of wires validation found fault with
     this.svg.addEventListener("pointerdown", (e) => {
       const hit = e.target.closest?.("[data-key]");
       if (!hit) return;
@@ -40,6 +41,12 @@ export class EdgeLayer {
   select(edgeKey) {
     this.selected = edgeKey;
     for (const [k, entry] of this.paths) entry.group.classList.toggle("selected", k === edgeKey);
+  }
+
+  /** Draws the wires with these keys as faulty (red); the rest as usual. */
+  markBad(keys) {
+    this.bad = new Set(keys);
+    for (const [k, entry] of this.paths) entry.group.classList.toggle("bad", this.bad.has(k));
   }
 
   keyOf(kind, edge) {
@@ -91,6 +98,7 @@ export class EdgeLayer {
     line.setAttribute("class", `g2-edge ${kind}`);
     for (const p of [hit, line]) p.dataset.key = key(kind, edge);
     group.append(hit, line);
+    group.classList.toggle("bad", this.bad.has(key(kind, edge)));
     this.svg.append(group);
     return { group, hit, line, edge, kind, fresh: true };
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TaskProgress, describe, duration } from "../js/datasets/task_progress.js";
+import { TaskProgress, describe, duration } from "../js/lib/task_progress.js";
 
 const frame = (done, seconds, extra = {}) => ({ node: "n1", title: "Captioning", state: "progress", done, total: 100, seconds, ...extra });
 

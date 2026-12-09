@@ -7,7 +7,7 @@ import { api } from "../api.js";
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { icon } from "./icons.js";
-import { TaskProgress, describe } from "./task_progress.js";
+import { TaskProgress, describe } from "../lib/task_progress.js";
 
 const FORM_KEY = "ds.caption.form.v1";
 const RUN_KEY = "ds.caption.run.v1";

@@ -15,6 +15,7 @@
    --------------------------------------------------------------------------- */
 
 import { pinOffsets, pinnedHeight } from "./geometry.js";
+import { tabOf } from "./issues.js";
 import { activeTab, addonChoices, optionalSockets, shownOptional, tabOfHidden, tabsOf } from "./node_tabs.js";
 import { fieldValues, groupPorts, groupVisible, hasSocket, isField, portVisible } from "./ports.js";
 import { buildControl, isBlockControl } from "./widgets.js";
@@ -47,6 +48,8 @@ export class NodeView {
     this.el = make("div", "g2-node");
     this.el.dataset.uid = node.uid;
     this.status = { state: "idle" };
+    this.issues = [];  // what validation says is wrong with this node (see issues.js)
+    this.run = null;   // what the followed run says it is doing (see node_run.js)
     this.render();
   }
 
@@ -80,6 +83,68 @@ export class NodeView {
       badge.textContent = status.text || (status.state === "idle" ? "" : status.state);
       badge.title = status.title || "";
     }
+  }
+
+  /* ----- what validation found, and what the run is doing ----- */
+
+  /** Outline the card, count the problems in its head, dot the tabs that hold them and mark the field or addon at fault. */
+  setIssues(list) {
+    this.issues = list;
+    this._markIssues();
+  }
+
+  _markIssues(shape = this.shapes.shapeOf(this.node)) {
+    const errors = this.issues.filter((i) => i.severity === "error");
+    this.el.classList.toggle("has-error", errors.length > 0);
+    this.el.classList.toggle("has-warn", errors.length === 0 && this.issues.length > 0);
+    const flag = this.el.querySelector(".g2-flag");
+    if (flag) {
+      flag.hidden = this.issues.length === 0;
+      flag.textContent = String(this.issues.length);
+      flag.title = this.issues.map((i) => i.message).join("\n");
+      flag.classList.toggle("warn", errors.length === 0);
+    }
+    for (const stale of this.el.querySelectorAll(".g2-row.bad, .g2-addon.bad")) { stale.classList.remove("bad"); stale.removeAttribute("title"); }
+    for (const stale of this.el.querySelectorAll(".g2-tab.has-issue")) stale.classList.remove("has-issue");
+    for (const stale of this.el.querySelectorAll(".g2-problem")) stale.remove();
+    if (!shape) return;
+    for (const issue of this.issues) {
+      const tab = tabOf(issue, shape, this.node);
+      if (tab) this.el.querySelector(`.g2-tab[data-tab="${tab}"]`)?.classList.add("has-issue");
+      if (!issue.param) continue;
+      const addon = this.el.querySelector(`.g2-addon[data-addon="${CSS.escape(issue.param)}"]`);
+      const row = addon ? null : this.el.querySelector(`.g2-row[data-port="${CSS.escape(issue.param)}"]`);
+      const target = addon || row;
+      if (!target) continue;
+      target.classList.add("bad");
+      target.title = issue.message;
+      if (addon) addon.append(make("div", `g2-problem${issue.severity === "error" ? "" : " warn"}`, issue.message));
+    }
+  }
+
+  /** The tab and element an issue points at, so a click on the issue list lands on it. */
+  reveal(issue) {
+    const shape = this.shapes.shapeOf(this.node);
+    const tab = shape ? tabOf(issue, shape, this.node) : null;
+    if (tab && tab !== this.node.layout.tab) this.doc.setLayout(this.node.uid, { tab });
+  }
+
+  /** `{state, label, fraction}` from the run (node_run.js), or null: a line under the head that fills, and the node's state in words. */
+  setRun(info) {
+    this.run = info;
+    this._paintRun();
+  }
+
+  _paintRun() {
+    const info = this.run;
+    if (info) this.el.dataset.run = info.state; else delete this.el.dataset.run;
+    const bar = this.el.querySelector(".g2-bar");
+    if (!bar) return;
+    const running = info?.state === "running";
+    bar.classList.toggle("indeterminate", running && info.fraction === null);
+    bar.firstChild.style.width = info && info.fraction !== null ? `${Math.round(100 * info.fraction)}%` : "";
+    const badge = this.el.querySelector(".g2-badge");
+    if (badge && running) { badge.textContent = info.label || "running"; badge.title = info.label || "running"; }
   }
 
   /** The socket element of a port, wherever it is drawn; a port that is not drawn but exists is reached through the hub. */
@@ -152,6 +217,8 @@ export class NodeView {
     this._hub(shape);
     if (!layout.collapsed) this.el.append(this._grip());
     this.setStatus(this.status);
+    this._markIssues(shape);
+    this._paintRun();
     const body = this.el.querySelector(".g2-body");
     if (body) body.scrollTop = keep;
   }
@@ -204,7 +271,10 @@ export class NodeView {
     const title = make("span", "g2-title", this.node.title || (info ? info.display_name : this.node.class_name));
     title.title = info?.doc || this.node.class_name;
     title.addEventListener("dblclick", (e) => { e.stopPropagation(); this.onTitle?.(this.node.uid, title); });
-    head.append(fold, title, make("span", "g2-badge"));
+    const flag = make("span", "g2-flag");
+    flag.hidden = true;
+    head.append(fold, title, flag, make("span", "g2-badge"), make("div", "g2-bar", ""));
+    head.lastChild.append(make("i"));
     return head;
   }
 

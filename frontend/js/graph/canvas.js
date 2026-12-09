@@ -21,6 +21,7 @@ import { EdgeLayer } from "./edge_layer.js";
 import { wheelOwner } from "./wheel.js";
 import { clampZoom, eventPath, toCanvas, wirePath, zoomAround } from "./geometry.js";
 import { NodeView } from "./node_view.js";
+import { groupByNode } from "./issues.js";
 
 const SPRING_MS = 400;
 const MIN_WIDTH = 200;
@@ -221,6 +222,36 @@ export class Canvas {
       view.setStatus({ state: "idle" });
       this.hooks.onNodeStatus?.(uid);
     }
+  }
+
+  /** Marks the nodes, fields and wires validation found fault with (`issues`: the server's list). */
+  setIssues(issues) {
+    const by = groupByNode(issues);
+    for (const [uid, view] of this.views) view.setIssues(by.get(uid) || []);
+    const bad = [];
+    for (const issue of issues) {
+      if (issue.edge_index === null || issue.edge_index === undefined) continue;
+      const event = issue.plane === "event";
+      const edge = (event ? this.doc.eventEdges : this.doc.edges)[issue.edge_index];
+      if (edge) bad.push(this.edges.keyOf(event ? "event" : "data", edge));
+    }
+    this.edges.markBad(bad);
+  }
+
+  /** Brings the node an issue names to the middle and opens the tab that holds what is at fault. */
+  focusIssue(issue) {
+    this.focusNode(issue.node_id);
+    this.views.get(issue.node_id)?.reveal(issue);
+  }
+
+  /** What the followed run says about one node (null: nothing), drawn on its card. */
+  setRunInfo(uid, info) {
+    this.views.get(uid)?.setRun(info);
+  }
+
+  /** While a run is going, cards it has not reached are dimmed: what is waiting reads differently from what was left out. */
+  setRunActive(active) {
+    this.root.classList.toggle("run-active", active);
   }
 
   /** Selects a node and brings it to the middle of the view (an issue chip names it). */

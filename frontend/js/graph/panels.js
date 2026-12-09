@@ -17,9 +17,11 @@ const row = (className, text) => {
 };
 
 export class IssuesPanel {
-  constructor(root, { onFocus }) {
+  /** @param {{onFocus: (issue: object) => void, labelOf?: (uid: string) => string}} hooks  `onFocus` gets the issue itself, to go to the node and the tab. */
+  constructor(root, { onFocus, labelOf = (uid) => uid }) {
     this.root = root;
     this.onFocus = onFocus;
+    this.labelOf = labelOf;
   }
 
   show(issues) {
@@ -28,9 +30,10 @@ export class IssuesPanel {
     for (const issue of issues) {
       const line = row(`issue ${issue.severity === "error" ? "error" : "warn"}`, "");
       if (issue.node_id) {
-        const chip = row("issue-node", issue.node_id);
-        chip.title = "Select this node";
-        chip.addEventListener("click", () => this.onFocus(issue.node_id));
+        const chip = row("issue-node", this.labelOf(issue.node_id));
+        chip.title = "Go to this node";
+        line.classList.add("clickable");
+        line.addEventListener("click", () => this.onFocus(issue));
         line.append(chip);
       }
       line.append(Object.assign(document.createElement("span"), { textContent: issue.message + (issue.param ? ` [${issue.param}]` : "") }));

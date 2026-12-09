@@ -331,9 +331,32 @@ def settings_gear(server, browser):
     check(p.locator(".gs-overlay").is_hidden(), "a click outside closes it")
 
 
+def issue_marks(server, browser):
+    """An addon that does not fit its node is found while editing, not at the run: the card is outlined with a count, the Addons tab carries a dot, the addon is marked with the reason,
+    and the entry in the issue list goes to it. A clean graph has no marks."""
+    clean = app_in_editor(server, browser, "ok", fixtures.image_graph(server.home, steps=3, out="ok-out"))
+    clean.page.wait_for_timeout(1500)
+    check(clean.page.locator(".g2-node.has-error").count() == 0 and clean.page.locator(".g2-flag:not([hidden])").count() == 0, "a valid graph shows no problem marks")
+    graph = fixtures.image_graph(server.home, steps=3, out="bad-out")
+    target = next(n for n in graph["nodes"] if "sampler" in n["class_name"].lower())
+    target.setdefault("addons", []).append({"id": "w1", "kind": "Warmup", "enabled": True, "params": {}})
+    page = app_in_editor(server, browser, "bad", graph)
+    page.page.wait_for_selector(".g2-node.has-error", timeout=8000)
+    card = page.page.locator(".g2-node.has-error")
+    check(card.count() == 1 and card.locator(".g2-flag:not([hidden])").inner_text().strip() == "1", "only the node with the unfitting addon is outlined, with its count")
+    check(card.locator(".g2-tab.has-issue", has_text="Addons").count() == 1, "the Addons tab carries the dot")
+    page.page.locator(".issue.clickable").first.click()
+    page.page.wait_for_selector(".g2-node.has-error .g2-addon.bad .g2-problem", timeout=5000)
+    why = page.page.locator(".g2-addon.bad .g2-problem").inner_text()
+    check("Warmup" in why, f"the issue list opens the tab and the addon says why it does not fit ({why!r})")
+    page.page.locator(".g2-addon.bad .g2-addon-remove").click()
+    page.page.wait_for_function("() => document.querySelectorAll('.g2-node.has-error').length === 0", timeout=8000)
+    check(True, "removing the addon clears the marks")
+
+
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor):
+        for part in (issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

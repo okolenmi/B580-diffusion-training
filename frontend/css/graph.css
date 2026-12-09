@@ -259,3 +259,35 @@ body.mode-watch .ed-executions[open] .ed-list { max-height: none; }
            opacity: .55; border-bottom-right-radius: var(--radius); }
 .g2-node:hover .g2-grip, .g2-node.selected .g2-grip { opacity: 1; }
 body.is-instance .g2-grip { display: none; }
+
+/* ---- what validation found: the card, its tab, the field or addon, the wire ---- */
+.g2-node.has-error { border-color: var(--red); box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 28%, transparent); }
+.g2-node.has-warn { border-color: #f59e0b; box-shadow: 0 0 0 2px color-mix(in srgb, #f59e0b 25%, transparent); }
+.g2-node.selected.has-error { border-color: var(--red); }
+.g2-flag { min-width: 1.3em; padding: 0 0.35em; border-radius: 1em; background: var(--red); color: #fff; font-size: 0.64rem; font-weight: 700; text-align: center; cursor: help; }
+.g2-flag.warn { background: #f59e0b; }
+.g2-tab.has-issue::after { content: ""; width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--red); }
+.g2-row.bad { outline: 1px solid var(--red); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--red) 10%, transparent); }
+.g2-addon.bad { border-color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); }
+.g2-problem { margin-top: 0.25rem; padding: 0.2rem 0.4rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); font-size: 0.7rem; }
+.g2-problem.warn { color: #f59e0b; background: color-mix(in srgb, #f59e0b 14%, transparent); }
+g.bad > .g2-edge { stroke: var(--red); stroke-width: 3; }
+.issue.clickable { cursor: pointer; }
+.issue.clickable:hover { background: var(--surface-alt); }
+
+/* ---- what the run does: a line under the head that fills (or runs, when the end is unknown), and a card that is done, running or waiting ---- */
+.g2-head { position: relative; }
+.g2-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; opacity: 0; }
+.g2-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.4s linear; }
+.g2-node[data-run="running"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+.g2-node[data-run="running"] .g2-bar { opacity: 1; background: var(--accent-soft); }
+.g2-node[data-run="running"] .g2-bar.indeterminate > i { width: 35%; animation: g2-slide 1.2s ease-in-out infinite; }
+.g2-node[data-run="running"] .g2-badge { color: var(--accent); }
+.g2-node[data-run="done"] { border-color: color-mix(in srgb, var(--green) 55%, var(--border)); }
+.g2-node[data-run="done"] .g2-bar { opacity: 1; }
+.g2-node[data-run="done"] .g2-bar > i { width: 100%; background: var(--green); }
+.g2-node[data-run="failed"] { border-color: var(--red); }
+.g2-node[data-run="skipped"] { opacity: 0.55; }
+.run-active .g2-node:not([data-run]):not(.has-error) { opacity: 0.6; }
+@keyframes g2-slide { from { margin-left: -35%; } to { margin-left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .g2-node[data-run="running"] .g2-bar.indeterminate > i { animation: none; width: 100%; opacity: 0.5; } }

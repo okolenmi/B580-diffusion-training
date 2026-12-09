@@ -26,7 +26,7 @@ export function statusRun(items, selected, follow = true) {
 }
 
 export class Runs {
-  constructor(root, canvas, { onNote, onRunState, onIssues, onMemoryRefusal, onSelect, onOpen, request = api }) {
+  constructor(root, canvas, { onNote, onRunState, onIssues, onMemoryRefusal, onSelect, onOpen, onStatusRun, request = api }) {
     this.root = root;
     this.canvas = canvas;
     this._request = request;
@@ -36,6 +36,8 @@ export class Runs {
     this.onMemoryRefusal = onMemoryRefusal || (() => {});
     this.onSelect = onSelect || (() => {});
     this.onOpen = onOpen || (() => {});
+    this.onStatusRun = onStatusRun || (() => {});
+    this._announced = null;
     this.items = [];
     this.selected = null;
     this._statusRun = null; // the run whose results are drawn; null when the cards show none
@@ -83,6 +85,15 @@ export class Runs {
     const active = this.items.some((e) => ACTIVE.has(e.status)) || this._statusActive;
     if (active || failed || this._statusFailed) this._timer = setTimeout(() => this.refresh(), POLL_MS);
     if (!failed) this.onRunState(active);
+    this._announce();
+  }
+
+  /** Tells the page which run the cards follow and whether it is still going, when either changed. */
+  _announce() {
+    const key = `${this._statusRun}|${this._statusActive}`;
+    if (key === this._announced) return;
+    this._announced = key;
+    this.onStatusRun(this._statusRun, this._statusActive);
   }
 
   /** Puts a run's stored results on the cards; never clears the live badges that are already there. */
@@ -124,12 +135,14 @@ export class Runs {
     this._statusFailed = false;
     this.selected = id;
     this._follow = true;
+    this._announce();
     this.render();
     try {
       const detail = await this._request(`/graphs/executions/${id}`);
       if (this._statusRun !== id) return; // another run was picked meanwhile
       if (open) this.onOpen(detail);
       this._statusActive = ACTIVE.has(detail.status);
+      this._announce();
       this._applyResults(detail);
       if (detail.error) this.onNote(`Run #${id}: ${detail.error}`, "error");
       this.onSelect(id, this._statusActive);
@@ -154,6 +167,7 @@ export class Runs {
       this._statusFailed = false;
       this._follow = true;
       this.canvas.clearStatuses();
+      this._announce();
       this.render();
       await this.refresh();
       this.onSelect(exec.execution_id, this._statusActive);
@@ -195,6 +209,7 @@ export class Runs {
     this._statusFailed = false;
     this.render();
     this.canvas.clearStatuses();
+    this._announce();
     this.onSelect(null, false);
   }
 
@@ -247,6 +262,7 @@ export class Runs {
         this._statusRun = ev.execution_id;
         this._statusActive = true;
         this._statusFailed = false;
+        this._announce();
       }
       if (ev.execution_id === this._statusRun) {
         this.canvas.setNodeStatus(ev.node_id, ev.ok ? "done" : "error", seconds(ev.duration_ms || 0), ev.error || "");

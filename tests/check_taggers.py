@@ -45,8 +45,9 @@ def policy():
     raises(ValueError, lambda: parse_strict("solo"), "a limit without a tag is refused", "tag=threshold")
 
 
-def tiny_model(folder: Path) -> None:
-    """A model with the tagger's interface: ``input`` [N,3,448,448] -> ``prob`` [N,5]; red channel mean drives red_theme, blue drives blue_theme."""
+def tiny_model(folder: Path, half: bool = False) -> None:
+    """A model with the tagger's interface: ``input`` [N,3,448,448] -> ``prob`` [N,5]; red channel mean drives red_theme, blue drives blue_theme.
+    ``half`` computes the linear part in float16 between casts, as an fp16 export does."""
     from onnx import TensorProto, helper, numpy_helper, save
 
     weights = np.zeros((3, 5), dtype=np.float32)
@@ -55,11 +56,13 @@ def tiny_model(folder: Path) -> None:
     graph = helper.make_graph(
         [helper.make_node("ReduceMean", ["input", "axes"], ["mean"], keepdims=0), helper.make_node("Split", ["mean"], ["p0", "p1", "p2"], axis=1, num_outputs=3),
          helper.make_node("Concat", ["p0", "p1", "p2"], ["same"], axis=1), helper.make_node("Reshape", ["same", "shape"], ["flat"], allowzero=1),
-         helper.make_node("MatMul", ["flat", "w"], ["z"]),
-         helper.make_node("Add", ["z", "b"], ["logit"]), helper.make_node("Sigmoid", ["logit"], ["prob"])],
+         *([helper.make_node("Cast", ["flat"], ["cut"], to=TensorProto.FLOAT16)] if half else []),
+         helper.make_node("MatMul", ["cut" if half else "flat", "w"], ["z"]),
+         helper.make_node("Add", ["z", "b"], ["wide" if half else "logit"]),
+         *([helper.make_node("Cast", ["wide"], ["logit"], to=TensorProto.FLOAT)] if half else []), helper.make_node("Sigmoid", ["logit"], ["prob"])],
         "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 3, 448, 448])],
         [helper.make_tensor_value_info("prob", TensorProto.FLOAT, ["N", 5])],
-        [numpy_helper.from_array(weights, "w"), numpy_helper.from_array(bias, "b"), numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "axes"),
+        [numpy_helper.from_array(weights.astype(np.float16) if half else weights, "w"), numpy_helper.from_array(bias.astype(np.float16) if half else bias, "b"), numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "axes"),
          numpy_helper.from_array(np.array([-1, 3], dtype=np.int64), "shape")])
     save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / "model_prob.onnx"))
     rows = ["tag_id,name,category,count"] + [f"{i},{n},{c},1" for i, (n, c) in enumerate(zip(NAMES, CATEGORIES))]
@@ -122,6 +125,12 @@ def scorers():
         probe = np.random.default_rng(1).uniform(-1, 1, (3, 3, 448, 448)).astype(np.float32)
         reference = tag_scorers.TagScorer(path)
         check(np.abs(scorer(probe) - reference(probe)).max() < 1e-5, "and scores a batch like onnxruntime")
+        half = model / "half"
+        half.mkdir()
+        tiny_model(half, half=True)
+        cast, notes = tag_scorers.make_scorer(half / "model_prob.onnx", "cpu", "torch")
+        check("agrees" in notes[0] and np.abs(cast(probe) - tag_scorers.TagScorer(half / "model_prob.onnx")(probe)).max() < 1e-2,
+              f"a graph that casts to float16 keeps its own precision instead of meeting float32 weights ({notes})")
         _scorer, notes = tag_scorers.make_scorer(path, "cpu", "auto")
         check("onnxruntime on the CPU" in notes[0] and "not used" not in notes[0], f"auto on the CPU is onnxruntime ({notes})")
         with mock.patch.object(tag_scorers, "TorchTagScorer", side_effect=RuntimeError("no kernel")):

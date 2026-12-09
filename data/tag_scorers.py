@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 RUNTIMES = ("auto", "torch", "onnxruntime")
-AGREE = 1e-3  # largest score difference between the two runtimes that still counts as the same model
+AGREE = 1e-2  # largest score difference between the two runtimes that still counts as the same model (an fp16 graph rounds differently on each)
 
 
 class TagScorer:
@@ -69,7 +69,7 @@ class TorchTagScorer:
         self.fixed_batch: int | None = int(first.dim_value) if first.dim_value > 0 else None
         self.tag_count = int(proto.graph.output[0].type.tensor_type.shape.dim[-1].dim_value)
         self._device = torch.device(device)
-        self._net = convert(proto).eval().to(self._device).float()
+        self._net = convert(proto).eval().to(self._device)  # the graph keeps its own precision: an fp16 export casts to half itself
         del proto
         self.label = f"onnx2torch on {self._device}"
 

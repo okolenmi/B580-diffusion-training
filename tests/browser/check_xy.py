@@ -69,6 +69,15 @@ def plot_behaviour(browser):
       return [Math.abs(x.top - box.top) < 2, Math.abs(y.left - box.left) < 2]; }})()""")
     check(seen == [True, True], f"both headers stay in view while the plot is scrolled ({seen})")
 
+    gone = tab.evaluate("""(async () => {
+      const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/ui/css/graph.css"; document.head.append(css);
+      await new Promise((done) => { css.onload = done; });
+      const card = document.createElement("div"); card.className = "g2-preview";
+      const note = document.createElement("div"); note.className = "bd-empty"; note.hidden = true; card.append(note); document.body.append(card);
+      return getComputedStyle(note).display;
+    })()""")
+    check(gone == "none", f"the empty note of a card stays hidden once there are pictures ({gone})")
+
     tab.evaluate("window.plot.setHeaders({ x: false, y: true })")
     moved = tab.evaluate(f"(() => {{ const s = {scroll}, box = s.getBoundingClientRect(); return document.querySelector('.xy-head-x').getBoundingClientRect().top < box.top - 50; }})()")
     check(moved, "a plot made without active headers scrolls its prompts away")

@@ -2,6 +2,7 @@
    be added. Shared by the templates page and the graph editor (its Monitor and Views). */
 
 .bd-empty { color: var(--text-dim); font-size: 12.5px; text-align: center; padding: 12px 0; }
+.bd-empty[hidden] { display: none !important; } /* the card variants set display too, and a note beside pictures would stay */
 .bd-chart-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
 .bd-chart { flex: 1; min-height: 0; position: relative; }
 /* window / freeze / export: the old Monitor page's chart controls */

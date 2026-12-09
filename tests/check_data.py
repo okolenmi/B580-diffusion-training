@@ -134,7 +134,7 @@ def main() -> None:
         from data.store import DatasetStore
         from nodes.dataset.batching import BatcherNode, BucketerNode, NoiserNode
         from nodes.dataset.images import DatasetLibraryNode
-        from nodes.dataset.prompts import CaptionsNode, TagSwapNode
+        from nodes.dataset.prompts import CaptionsNode, SplitPromptsNode, TagSwapNode
 
         store = DatasetStore(tmp / "store")
         lib = store.library("demo", create=True)
@@ -149,6 +149,10 @@ def main() -> None:
               and node(SwitchNode).build(value=True)["value"] is True, "constant nodes hand their value on, with a default")
         table = node(TagSwapNode).build(prompts=node(CaptionsNode).build(images=got, seed=1)["prompts"])["prompts"]
         check(len(table.stages) == 1, "stage node appends to the table")
+        tags_chain = node(CaptionsNode).build(images=got, channel="tags", seed=1)["prompts"]
+        paired = node(SplitPromptsNode).build(clip_l=tags_chain, clip_g=table)["prompts"]
+        paired.set_epoch(0)
+        check(len(paired) == 6 and set(paired.parts) == {"l", "g"}, "the Prompts per Encoder node pairs two chains over the same images")
         seeded = lambda base, uid: ExecutionContext(settings=SettingsRegistry().snapshot({"seed.base": base})).scoped(  # noqa: E731
             uid, ("seed.base",), "n")
         derive = lambda base, uid, value=None: CaptionsNode(seeded(base, uid)).derived_seed(value)  # noqa: E731
@@ -421,6 +425,17 @@ def prompt_lifetimes_and_store() -> None:
     drop.set_epoch(0)
     check(all(lifetime_of(t) is Lifetime.STABLE for t in drop.snapshot()[1].values()), "dropout draws from a few results and stays stable")
     check(lifetime_of("plain str") is Lifetime.STABLE and Prompt("x", Lifetime.FLEETING) == "x", "a plain str counts as stable and a Prompt equals its text")
+
+    from data.prompts import SplitTable
+    tags = PromptTable(base)
+    descriptions = PromptTable({"a": "a red ball, on grass, sunny", "b": "a blue box, on sand, cloudy", "c": "a green mat, on wood, dim"}, (TagShuffle(),), seed=1)
+    split = SplitTable({"l": tags, "g": descriptions})
+    split.set_epoch(0)
+    sample = split.snapshot()[1]["a"]
+    check(sample.text_for("l") == "red, round, small" and sample.text_for("g") and lifetime_of(sample) is Lifetime.FLEETING,
+          "a split table gives each role its own chain; one fleeting part makes the prompt fleeting")
+    check(len(split) == 3 and len(split.universe()) == 3 and split.snapshot()[1]["b"] != split.snapshot()[1]["c"], "one split prompt per image")
+    raises(ValueError, lambda: split.with_stage(TagShuffle()), "stages after the split are refused", "before the captions are split")
 
     kit = FakeKit()
     store = ConditioningStore(tmp / "cond", "ident", kit)

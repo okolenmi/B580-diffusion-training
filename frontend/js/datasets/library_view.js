@@ -6,6 +6,7 @@ import { errText } from "../lib/errors.js";
 import { datasets, fmtBytes, plural } from "./client.js";
 import { confirmDialog, Lightbox } from "./dialogs.js";
 import { CaptionDialog } from "./caption_dialog.js";
+import { ExportDialog } from "./export_dialog.js";
 import { ImportDialog } from "./import_dialog.js";
 import { icon } from "./icons.js";
 import { Inspector } from "./inspector.js";
@@ -22,6 +23,7 @@ export class LibraryView {
     const lightbox = new Lightbox({ name, url: (id) => datasets.imageUrl(name, id), channel: () => this.state.channel });
     this.importer = new ImportDialog(this.state);
     this.captioner = new CaptionDialog(this.state);
+    this.exporter = new ExportDialog(this.state);
     const hooks = { lightbox, onRemove: () => this.removeSelected(), onImport: () => this.importer.open() };
 
     const toolbarRoot = h("div", { class: "ds-toolbar" });
@@ -34,7 +36,7 @@ export class LibraryView {
     this.toolbar = new Toolbar(toolbarRoot, this.state, this.mosaic);
     this.tabs = new SetTabs(setsRoot, this.state);
     this.inspector = new Inspector(inspectorRoot, this.state, hooks);
-    actions.append(this.importer.pill, this.captioner.pill, h("button", { class: "btn btn-secondary btn-small", onclick: () => this.captioner.open() }, icon("sparkle", 14), "Caption images…"), h("button", { class: "btn btn-start btn-small", onclick: hooks.onImport }, icon("import", 14), "Import images"));
+    actions.append(this.importer.pill, this.captioner.pill, h("button", { class: "btn btn-secondary btn-small", onclick: () => this.captioner.open() }, icon("sparkle", 14), "Caption images…"), h("button", { class: "btn btn-secondary btn-small", onclick: () => this.exporter.open() }, icon("layers", 14), "Export for kohya…"), h("button", { class: "btn btn-start btn-small", onclick: hooks.onImport }, icon("import", 14), "Import images"));
     this.state.addEventListener("summary", () => this.drawSub());
     this.state.start().then(() => this.mosaic.scroller.focus({ preventScroll: true }), (err) => this.fail(err));
   }

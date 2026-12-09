@@ -45,6 +45,16 @@ class SetIn(BaseModel):
     ids: list[str]
 
 
+class ExportIn(BaseModel):
+    folder: str
+    name: str = "dataset"
+    set: str = "all"
+    channel: str = "text"
+    repeats: int = 1
+    resolution: int = 1024
+    link: bool = False
+
+
 class ImportIn(BaseModel):
     folder: str
     recursive: bool = True
@@ -99,6 +109,13 @@ def edit_captions(name: str, body: CaptionEditIn, services: ApplicationServices 
     changed = services.libraries.edit_captions.execute(
         name, ids=body.ids, set_name=body.set, query=body.query, channel=body.channel, mode=body.mode, text=body.text, find=body.find)
     return {"changed": changed}
+
+
+@router.post("/{name}/export/kohya")
+def export_kohya(name: str, body: ExportIn, services: ApplicationServices = Depends(get_services)) -> dict:
+    """Write one set as a kohya sd-scripts dataset (images, ``.txt`` captions of one channel, ``dataset.toml``)."""
+    return services.libraries.export_kohya.execute(
+        name, set_name=body.set, channel=body.channel, folder=body.folder, dataset_name=body.name, repeats=body.repeats, resolution=body.resolution, link=body.link)
 
 
 @router.post("/{name}/ranges")

@@ -107,6 +107,16 @@ class FsImageLibraries(ImageLibraries):
         finally:
             lib.close()
 
+    def export_kohya(self, name: str, *, set_name: str, channel: str, folder: str, dataset_name: str, repeats: int, resolution: int, link: bool) -> dict:
+        lib = self._open(name)
+        try:
+            result = tree.KohyaExport(folder, name=dataset_name, repeats=repeats, channel=channel, resolution=resolution, link=link).write(lib.snapshot(set_name))
+        except (ValueError, FileExistsError, OSError) as exc:
+            raise InvalidQueryError(str(exc)) from exc
+        finally:
+            lib.close()
+        return {"folder": str(result.folder), "images": result.images, "empty": result.empty, "config": str(result.config)}
+
     def report(self, name: str, channel: str) -> dict:
         lib = self._open(name)
         try:

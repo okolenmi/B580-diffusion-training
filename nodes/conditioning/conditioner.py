@@ -10,7 +10,7 @@ import torch
 from data.conditioning_cache import ConditioningCache
 from data.conditioning_store import ConditioningStore
 from data.ids import weights_identity
-from data.prompts import PromptTable
+from data.prompts import PromptTable, SplitTable
 from engine.conditioner import Conditioner
 from engine.devices import Accelerator, resolve_dtype
 from engine.runtime.encoders import OnDemandKit
@@ -54,7 +54,8 @@ class ConditionerNode(EngineNode):
         families = {p.family_id for p in parts.values()}
         if len(families) != 1:
             raise self.error(f"the encoders come from different families ({sorted(families)})")
-        family, device = self.family(families.pop()), self.device
+        family_id = families.pop()
+        family, device = self.family(family_id), self.device
         dtype = {role: self.machine.dtype(p.dtype, "precision.encoders", torch.float16) for role, p in parts.items()}
         autocast = self.context.settings.get("precision.autocast")
         out = resolve_dtype(autocast, torch.bfloat16) if autocast != "off" else torch.float32
@@ -65,7 +66,10 @@ class ConditionerNode(EngineNode):
         if residency is not None:
             residency.ensure_started()
             residency.claim(f"encoders {self.uid}", resident, pinned=True, purpose="text encoders; on the host except while prompts are encoded")
-        self.kit = OnDemandKit(family.conditioning_kit(self.encoder), resident, accelerator, residency)
+        kit = family.conditioning_kit(self.encoder)
+        if isinstance(inp.prompts, SplitTable) and set(inp.prompts.parts) != set(getattr(kit, "split_roles", ())):
+            raise self.error(f"the prompts are split per encoder ({sorted(inp.prompts.parts)}); the {family_id} encoders cannot read them that way")
+        self.kit = OnDemandKit(kit, resident, accelerator, residency)
         store = None
         if inp.persist:
             if not inp.dataset:

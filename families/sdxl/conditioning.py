@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 import torch
 from torch import Tensor
 
+from ..api.conditioning import SplitPrompt
 from ..api.parts import ModelPart, role_dtype
 from ..general.clip.checkpoint import to_tower_state
 from ..general.clip.model import CLIP_G, CLIP_L, CLIPConfig, CLIPTextTower
@@ -132,12 +133,10 @@ class SDXLTextEncoder:
     def encode_text(self, prompts: Sequence[str]) -> list[TextEncoding]:
         if not prompts:
             return []
-        per_prompt = [self.tokenizer.tokenize(p) for p in prompts]
         rows_l, rows_g, owner = [], [], []
-        for index, sections in enumerate(per_prompt):
-            if len(sections["l"]) != len(sections["g"]):
-                raise ValueError("the two towers tokenized a prompt into a different number of sections")
-            for sec_l, sec_g in zip(sections["l"], sections["g"]):
+        for index, prompt in enumerate(prompts):
+            sec_ls, sec_gs = self._sections(prompt)
+            for sec_l, sec_g in zip(sec_ls, sec_gs):
                 rows_l.append(sec_l)
                 rows_g.append(sec_g)
                 owner.append(index)
@@ -159,6 +158,21 @@ class SDXLTextEncoder:
             out.append(TextEncoding(ctx, pooled_all[rows[0]].unsqueeze(0).to(self.out_dtype)))
         return out
 
+    def _sections(self, prompt: str) -> tuple[list[list[int]], list[list[int]]]:
+        """Token sections of each tower. A ``SplitPrompt`` gives each tower its own text; the shorter side is
+        filled with empty sections so both sides join section by section."""
+        if not isinstance(prompt, SplitPrompt):
+            both = self.tokenizer.tokenize(prompt)
+            return both["l"], both["g"]
+        sec_l = self.tokenizer.tokenize(prompt.text_for("l"))["l"]
+        sec_g = self.tokenizer.tokenize(prompt.text_for("g"))["g"]
+        blank = self.tokenizer.tokenize("")
+        while len(sec_l) < len(sec_g):
+            sec_l = sec_l + blank["l"]
+        while len(sec_g) < len(sec_l):
+            sec_g = sec_g + blank["g"]
+        return sec_l, sec_g
+
     def assemble(self, text: TextEncoding, size: tuple[int, int], crop: tuple[int, int] = (0, 0),
                  target: tuple[int, int] | None = None) -> SDXLConditioning:
         """Join cached text with the size embeddings of one image (``size`` is height, width)."""
@@ -168,6 +182,8 @@ class SDXLTextEncoder:
 
 class SDXLConditioningKit:
     """The family-facing surface of the encoder (see api.conditioning)."""
+
+    split_roles = ("l", "g")  # the towers that may read different texts (``SplitPrompt``)
 
     def __init__(self, encoder: SDXLTextEncoder, default_size: tuple[int, int] = (1024, 1024)):
         self.encoder, self.default_size = encoder, default_size

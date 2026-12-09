@@ -11,6 +11,7 @@ import tempfile
 import torch
 from safetensors.torch import save_file
 
+from families.api.conditioning import SplitPrompt
 from families.api.parts import PartInfo, PartKind, make_part
 from families.general.clip import tokenizer as tok
 from families.general.clip.model import CLIPConfig, CLIPTextTower
@@ -90,6 +91,15 @@ def encoder_cases():
         check(enc.encode_text([]) == [], "no prompts, no work")
         half_l, half_g = towers(torch.float16)
         check(not SDXLTextEncoder(half_l, half_g, tokenizer).batching_available(), "float16 towers do not batch")
+        split = enc.encode_text([SplitPrompt({"l": "cat", "g": "cat cat"}), SplitPrompt({"l": "cat " * 100, "g": "cat"}), SplitPrompt({"l": "cat", "g": "cat"})])
+        cat, cat_cat, blank = enc.encode_text(["cat", "cat cat", ""])
+        check(torch.allclose(split[0].ctx[..., :768], cat.ctx[..., :768], atol=1e-5) and torch.allclose(split[0].ctx[..., 768:], cat_cat.ctx[..., 768:], atol=1e-5)
+              and torch.allclose(split[0].pooled, cat_cat.pooled, atol=1e-5),
+              "a split prompt gives CLIP-L its text and CLIP-G its text; the pooled output is CLIP-G's")
+        sections = split[1].ctx.shape[1] // 77
+        check(sections > 1 and torch.allclose(split[1].ctx[:, 77:, 768:], blank.ctx[..., 768:].repeat(1, sections - 1, 1), atol=1e-5),
+              "the tower with fewer sections is filled with empty ones")
+        check(torch.allclose(split[2].ctx, cat.ctx, atol=1e-5), "equal parts encode as the plain prompt")
         kit = SDXLConditioningKit(enc, default_size=(1024, 1024))
         cond = kit.encode(["cat", "cat cat"], [(1024, 1024), (832, 1216)])
         check(cond[0].y.shape == (1, 2816) and cond[0].y.dtype == torch.float32, "y is (1, 2816) float32")

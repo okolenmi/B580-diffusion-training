@@ -6,7 +6,7 @@ from abc import abstractmethod
 from typing import Any
 
 from data.library import CHANNELS
-from data.prompts import CaptionDropout, CaptionPool, PromptTable, TagShuffle, TagSwap
+from data.prompts import CaptionDropout, CaptionPool, PromptTable, SplitTable, TagShuffle, TagSwap
 from graph import Inputs, Node, Port
 from .handles import ImageSet
 
@@ -27,6 +27,23 @@ class CaptionsNode(Node):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         return {"prompts": PromptTable.from_images(inp.images, inp.channel, seed=self.derived_seed(inp.seed))}
+
+
+class SplitPromptsNode(Node):
+    """Each SDXL text encoder reads its own prompts: CLIP-L one chain, CLIP-G another (tags for one, a description for the other)."""
+
+    DISPLAY_NAME = "Prompts per Encoder"
+    CATEGORY = "Dataset"
+    INPUTS = {
+        "clip_l": Port("clip_l", PromptTable, doc="What CLIP-L reads."),
+        "clip_g": Port("clip_g", PromptTable, doc="What CLIP-G reads; its pooled output also steers the whole image."),
+    }
+    OUTPUTS = {"prompts": Port("prompts", PromptTable)}
+
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        if len(inp.clip_l) != len(inp.clip_g):
+            raise self.error("the two chains must start from the same images")
+        return {"prompts": SplitTable({"l": inp.clip_l, "g": inp.clip_g})}
 
 
 class _StageNode(Node, base=True):

@@ -37,6 +37,11 @@ class ListImageIds(_UseCase):
         return self._libraries.ids(name, set_name=set_name, query=query, missing=missing)
 
 
+class ExportKohya(_UseCase):
+    def execute(self, name: str, **options) -> dict:
+        return self._libraries.export_kohya(name, **options)
+
+
 class LibraryReport(_UseCase):
     def execute(self, name: str, channel: str) -> dict:
         return self._libraries.report(name, channel)

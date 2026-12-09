@@ -6,7 +6,7 @@ Pure declarations: no torch import. Tensors appear only as ``Any`` here.
 from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 
 
 @runtime_checkable
@@ -52,3 +52,19 @@ class ConditioningKit(Protocol):
     def blank(self, size: Any = None) -> Conditioning: ...
 
     def bytes_per_prompt(self) -> int: ...
+
+
+class SplitPrompt(str):
+    """One text per encoder tower, for kits that declare ``split_roles``. The string value joins the parts, so two
+    prompts with the same parts are one prompt to caches and stores. ``lifetime`` is set by whoever builds it (the
+    data layer), and read back the same way as for any prompt."""
+
+    parts: Mapping[str, str]
+
+    def __new__(cls, parts: Mapping[str, str]) -> SplitPrompt:
+        obj = super().__new__(cls, "\x1f".join(f"{role}:{text}" for role, text in parts.items()))
+        obj.parts = dict(parts)
+        return obj
+
+    def text_for(self, role: str) -> str:
+        return self.parts[role]

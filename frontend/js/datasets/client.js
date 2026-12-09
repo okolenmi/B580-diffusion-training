@@ -21,6 +21,7 @@ export const datasets = {
   deleteSet: (name, setName) => api(`${base(name)}/sets/${encodeURIComponent(setName)}`, { method: "DELETE" }),
   deleteCache: (name, vae) => api(`${base(name)}/caches/${encodeURIComponent(vae)}`, { method: "DELETE" }),
   startImport: (name, folder, recursive, set) => api(`${base(name)}/imports`, { method: "POST", body: { folder, recursive, set } }),
+  exportKohya: (name, body) => api(`${base(name)}/export/kohya`, { method: "POST", body }),
   imports: (name) => api(`${base(name)}/imports`).then((r) => r.imports),
 };
 

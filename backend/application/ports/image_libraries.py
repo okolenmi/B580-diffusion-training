@@ -36,6 +36,10 @@ class ImageLibraries(ABC):
         """Problems worth seeing before a run (size spread, empty and repeated captions, tag counts) for one caption channel."""
 
     @abstractmethod
+    def export_kohya(self, name: str, *, set_name: str, channel: str, folder: str, dataset_name: str, repeats: int, resolution: int, link: bool) -> dict:
+        """The set written as a kohya dataset under ``folder``: ``{folder, images, empty, config}``. Raises ``InvalidQueryError`` for a bad option or a folder in use."""
+
+    @abstractmethod
     def image(self, name: str, image_id: str, *, thumb: int | None) -> tuple[bytes, str]:
         """The picture bytes and media type, or a thumbnail no larger than ``thumb`` pixels. Raises ``DatasetFileNotFoundError``."""
 

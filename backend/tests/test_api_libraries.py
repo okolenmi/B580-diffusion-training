@@ -67,6 +67,13 @@ def main() -> None:
 
     check(call("/mine/captions", "POST", {"mode": "prepend", "text": "trigger"}) == (200, {"changed": 4}), "a caption edit without ids applies to everything selected by set and search")
     check(call("/mine/captions", "POST", {"mode": "nonsense"})[0] == 422, "an unknown edit kind is refused")
+    out = root / "kohya"
+    status, done = call("/mine/export/kohya", "POST", {"folder": str(out), "name": "set", "repeats": 3, "channel": "text"})
+    written = sorted(p.name for p in (out / "3_set").iterdir())
+    check(status == 200 and done["images"] == 4 and len(written) == 8 and len([n for n in written if n.endswith(".txt")]) == 4 and (out / "dataset.toml").exists(),
+          f"an export writes each image with its caption file and a dataset config ({status} {written})")
+    check(call("/mine/export/kohya", "POST", {"folder": str(out), "name": "set", "repeats": 3})[0] == 422, "an export never writes into a folder that is in use")
+    check(call("/mine/export/kohya", "POST", {"folder": str(root / "k2"), "channel": "nope"})[0] == 422, "an export of an unknown channel is refused")
     check(call("/mine/ranges", "POST", {"ids": [image_id], "low": 0.0, "high": 0.7}) == (200, {"changed": 1}), "an image gets a noise range")
     check(next(i for i in call("/mine/images")[1]["items"] if i["id"] == image_id)["range"] == [0.0, 0.7], "the page shows the range")
     noise = call("")[1]["datasets"][0]["noise"]

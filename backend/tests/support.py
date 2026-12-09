@@ -128,7 +128,7 @@ from backend.infrastructure.graph_run.file_command_channel import FileCommandCha
 from backend.infrastructure.persistence.app_library import SqliteAppLibrary
 from backend.application.services import AppServices, LibraryServices
 from backend.application.use_cases.image_libraries import (
-    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, SetNoiseRanges, LibraryReport, ListImageIds, ListImages, ListImports, ListLibraries, ReadImage,
+    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageIds, ListImages, ListImports, ListLibraries, ReadImage,
     RemoveImages, StartImport,
 )
 from backend.infrastructure.stores.image_libraries import FsImageLibraries
@@ -728,7 +728,7 @@ def build_services(
         ),
         libraries=LibraryServices(
             list=ListLibraries(image_libraries), create=CreateLibrary(image_libraries), delete=DeleteLibrary(image_libraries),
-            images=ListImages(image_libraries), image_ids=ListImageIds(image_libraries), report=LibraryReport(image_libraries), read_image=ReadImage(image_libraries), edit_captions=EditCaptions(image_libraries), set_ranges=SetNoiseRanges(image_libraries),
+            images=ListImages(image_libraries), image_ids=ListImageIds(image_libraries), report=LibraryReport(image_libraries), export_kohya=ExportKohya(image_libraries), read_image=ReadImage(image_libraries), edit_captions=EditCaptions(image_libraries), set_ranges=SetNoiseRanges(image_libraries),
             remove_images=RemoveImages(image_libraries), add_to_set=AddToSet(image_libraries), delete_set=DeleteSet(image_libraries),
             delete_cache=DeleteCache(image_libraries), start_import=StartImport(image_libraries), imports=ListImports(image_libraries),
         ),

@@ -17,6 +17,7 @@ from enum import Enum
 from typing import Protocol
 from collections.abc import Callable, Mapping
 
+from families.api.conditioning import SplitPrompt
 from graph.events import PromptsChanged
 from .ids import image_of
 from .library import split_tags
@@ -241,3 +242,29 @@ class PromptTable:
 
     def knows(self, image_id: str) -> bool:
         return image_id in self._base
+
+
+class SplitTable(PromptTable):
+    """Pairs one table per encoder role: every prompt is a ``SplitPrompt`` whose parts each come from their own table
+    (its own captions and its own stages). Stages cannot be appended after the pairing; append them to the parts."""
+
+    def __init__(self, parts: Mapping[str, PromptTable]):
+        if len(parts) < 2:
+            raise ValueError("a split table needs at least two roles")
+        first = next(iter(parts.values()))
+        super().__init__({i: "" for i in first._base}, seed=first.seed)
+        self.parts = dict(parts)
+        self._distinct = ()
+
+    def with_stage(self, stage: Stage) -> PromptTable:
+        raise ValueError("append stages before the captions are split per encoder, to the table of the role they are for")
+
+    def _compute(self, image_id: str, epoch: int) -> Prompt:
+        computed = {role: table._compute(image_id, epoch) for role, table in self.parts.items()}
+        fleeting = any(lifetime_of(p) is Lifetime.FLEETING for p in computed.values())
+        prompt = SplitPrompt({role: str(p) for role, p in computed.items()})
+        prompt.lifetime = Lifetime.FLEETING if fleeting else Lifetime.STABLE
+        return prompt
+
+    def vocabulary(self) -> Counter:
+        return sum((t.vocabulary() for t in self.parts.values()), Counter())

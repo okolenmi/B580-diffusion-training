@@ -25,13 +25,13 @@ SPEC = {"stages": [{"type": "resize", "size": [448, 448], "interpolation": "bili
 
 def preprocessing():
     """A wide image keeps its shape on a white square; values are -1..1 and the channels are BGR."""
-    pixels = TagPreprocessor(448)(Image.new("RGB", (100, 50), (255, 0, 0)))
+    pixels = TagPreprocessor.kagami(448)(Image.new("RGB", (100, 50), (255, 0, 0)))
     check(pixels.shape == (3, 448, 448) and pixels.dtype == np.float32 and pixels.flags["C_CONTIGUOUS"], "one float32 CHW image")
     check(np.allclose(pixels[:, 0, 0], 1.0) and np.allclose(pixels[:, 447, 447], 1.0), "the border is white (1.0 in every channel)")
     check(np.allclose(pixels[:, 224, 224], [-1.0, -1.0, 1.0]), "red lands in the last channel: B, G, R order")
     check(np.allclose(pixels[:, 100, 224], 1.0) and np.allclose(pixels[:, 340, 224], 1.0) and np.allclose(pixels[2, 150, 224], 1.0) and pixels[0, 150, 224] == -1.0,
           "the picture is centred: white above and below a 448 x 224 band")
-    wd = TagPreprocessor(448, channels_last=True)(Image.new("RGB", (100, 50), (255, 0, 0)))
+    wd = TagPreprocessor.wd(448)(Image.new("RGB", (100, 50), (255, 0, 0)))
     check(wd.shape == (448, 448, 3) and wd.dtype == np.float32 and wd.flags["C_CONTIGUOUS"], "channels last: one float32 HWC image")
     check(np.allclose(wd[0, 0], 255.0) and np.allclose(wd[224, 224], [0.0, 0.0, 255.0]), "values stay 0..255, white border, red in the last channel (BGR)")
     shaped = lambda shape: (TagPreprocessor.for_input(shape).channels_last, TagPreprocessor.for_input(shape).size)
@@ -48,7 +48,11 @@ def preprocessing():
                          ([{**SPEC["stages"][0], "size": [448, 224]}] + SPEC["stages"][1:], "a resize to a non-square")):
             path.write_text(json.dumps({"stages": bad}))
             raises(ValueError, lambda: TagPreprocessor.from_file(path), f"{why} is refused")
-    small = TagPreprocessor(448)(Image.new("RGB", (8, 8), (0, 0, 255)))
+    camie = TagPreprocessor.camie()(Image.new("RGB", (100, 50), (255, 0, 0)))
+    check(camie.shape == (3, 512, 512) and np.allclose(camie[:, 0, 0], (np.array([124, 116, 104]) / 255 - TagPreprocessor.IMAGENET[0]) / TagPreprocessor.IMAGENET[1], atol=1e-5)
+          and np.allclose(camie[:, 256, 256], (np.array([255, 0, 0]) / 255 - TagPreprocessor.IMAGENET[0]) / TagPreprocessor.IMAGENET[1], atol=1e-5),
+          "Camie: grey-brown border (124, 116, 104), RGB order, ImageNet mean and std")
+    small = TagPreprocessor.kagami(448)(Image.new("RGB", (8, 8), (0, 0, 255)))
     check(np.allclose(small[:, 224, 224], [1.0, -1.0, -1.0]) and np.allclose(small[:, 5, 5], [1.0, -1.0, -1.0]), "a small image is enlarged to the long side")
 
 
@@ -69,18 +73,32 @@ def policy():
     characters = TagVocabulary(["solo", "rem_(re:zero)", "blue_hair"], [0, 4, 0])
     chosen = TagPolicy(threshold=0.4).bind(characters)
     check(np.flatnonzero(np.array([0.9, 0.5, 0.8], dtype=np.float32) > chosen).tolist() == [0, 1, 2], "character tags are written by default")
+    with tempfile.TemporaryDirectory() as raw:
+        meta = Path(raw) / "meta.json"
+        tags = {str(i): f"tag_{i}" for i in (0, 1, 2, 10)}  # "10" sorts before "2" as text
+        meta.write_text(json.dumps({"idx_to_tag": {**{str(i): f"tag_{i}" for i in range(11)}}, "tag_to_category": {"tag_3": "character", "tag_4": "rating"}}))
+        found = TagVocabulary.load_camie(meta)
+        check(found.names == [f"tag_{i}" for i in range(11)] and found.categories.tolist() == [0, 0, 0, 4, 9, 0, 0, 0, 0, 0, 0],
+              "Camie's list is read in index order (numerically); a tag without a category is general; words become the usual numbers")
+        meta.write_text(json.dumps({"idx_to_tag": {"0": "a", "2": "b"}}))
+        raises(ValueError, lambda: TagVocabulary.load_camie(meta), "a gap in the indices is refused", "indices")
+        meta.write_text(json.dumps({"idx_to_tag": {"0": "a"}, "tag_to_category": {"a": "mood"}}))
+        raises(ValueError, lambda: TagVocabulary.load_camie(meta), "an unknown category is refused", "unknown categories")
     raises(ValueError, lambda: parse_strict("solo"), "a limit without a tag is refused", "tag=threshold")
 
 
-def tiny_model(folder: Path, half: bool = False, wd: bool = False) -> None:
+def tiny_model(folder: Path, half: bool = False, wd: bool = False, camie: bool = False) -> None:
     """A model with the tagger's interface: ``input`` [N,3,448,448] -> ``prob`` [N,5]; red channel mean drives red_theme, blue drives blue_theme.
     ``half`` computes the linear part in float16 between casts, as an fp16 export does. ``wd`` is the WD tagger's interface instead:
-    ``model.onnx``, input [N,448,448,3] in 0..255."""
+    ``model.onnx``, input [N,448,448,3] in 0..255. ``camie`` is Camie's: RGB ImageNet-normalised [N,3,512,512] in,
+    two logit outputs (a junk ``initial`` first, the real ``refined`` second), ``camie-tagger-v2.onnx`` with its metadata json."""
     from onnx import TensorProto, helper, numpy_helper, save
 
     weights = np.zeros((3, 5), dtype=np.float32)
     weights[2, 3], weights[0, 4] = 10.0, 10.0  # BGR: channel 2 is red, channel 0 is blue
     bias = np.array([5.0, 0.0, 2.0, -5.0, -5.0], dtype=np.float32)
+    if camie:  # red is channel 0 and blue channel 2 in RGB
+        weights[2, 3], weights[0, 4], weights[0, 3], weights[2, 4] = 0.0, 0.0, 10.0, 10.0
     if wd:  # the same function of the picture, written for 0..255 instead of -1..1
         bias, weights = bias - weights.sum(axis=0), weights / 127.5
     graph = helper.make_graph(
@@ -89,12 +107,18 @@ def tiny_model(folder: Path, half: bool = False, wd: bool = False) -> None:
          *([helper.make_node("Cast", ["flat"], ["cut"], to=TensorProto.FLOAT16)] if half else []),
          helper.make_node("MatMul", ["cut" if half else "flat", "w"], ["z"]),
          helper.make_node("Add", ["z", "b"], ["wide" if half else "logit"]),
-         *([helper.make_node("Cast", ["wide"], ["logit"], to=TensorProto.FLOAT)] if half else []), helper.make_node("Sigmoid", ["logit"], ["prob"])],
-        "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 448, 448, 3] if wd else ["N", 3, 448, 448])],
-        [helper.make_tensor_value_info("prob", TensorProto.FLOAT, ["N", 5])],
+         *([helper.make_node("Cast", ["wide"], ["logit"], to=TensorProto.FLOAT)] if half else []),
+         *([helper.make_node("Neg", ["logit"], ["initial"])] if camie else [helper.make_node("Sigmoid", ["logit"], ["prob"])])],
+        "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 448, 448, 3] if wd else ["N", 3, 512, 512] if camie else ["N", 3, 448, 448])],
+        [helper.make_tensor_value_info(name, TensorProto.FLOAT, ["N", 5]) for name in (["initial", "logit"] if camie else ["prob"])],
         [numpy_helper.from_array(weights.astype(np.float16) if half else weights, "w"), numpy_helper.from_array(bias.astype(np.float16) if half else bias, "b"), numpy_helper.from_array(np.array([1, 2] if wd else [2, 3], dtype=np.int64), "axes"),
          numpy_helper.from_array(np.array([-1, 3], dtype=np.int64), "shape")])
-    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / ("model.onnx" if wd else "model_prob.onnx")))
+    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / ("camie-tagger-v2.onnx" if camie else "model.onnx" if wd else "model_prob.onnx")))
+    if camie:
+        words = {0: "general", 9: "rating"}
+        mapping = {"idx_to_tag": {str(i): n for i, n in enumerate(NAMES)}, "tag_to_category": {n: words[c] for n, c in zip(NAMES, CATEGORIES)}}
+        (folder / "camie-tagger-v2-metadata.json").write_text(json.dumps({"dataset_info": {"tag_mapping": mapping, "total_tags": len(NAMES)}}), encoding="utf-8")
+        return
     rows = ["tag_id,name,category,count"] + [f"{i},{n},{c},1" for i, (n, c) in enumerate(zip(NAMES, CATEGORIES))]
     (folder / "selected_tags.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
@@ -134,6 +158,12 @@ def session_and_library():
         wd_captioner = make_captioner("tagger", folder=str(wd), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
         check(wd_captioner.caption_batch([red, blue]) == ["1girl, red theme, solo", "1girl, solo"],
               "a WD-style folder (model.onnx, channels last, 0..255) gives the same tags as the Kagami-style one")
+        camie = tmp / "camie"
+        camie.mkdir()
+        tiny_model(camie, camie=True)
+        camie_captioner = make_captioner("tagger", folder=str(camie), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        check(camie_captioner.caption_batch([red, blue]) == ["red theme, 1girl, solo", "1girl, solo"],
+              "a Camie folder (metadata json, two logit outputs, the second used, RGB ImageNet input) gives the tags, surest first")
         raises(FileNotFoundError, lambda: make_captioner("tagger", folder=str(tmp)), "a folder without the model names what it needs", "model.onnx")
 
         images = tmp / "images"
@@ -184,7 +214,7 @@ def scorers():
             check("not used: RuntimeError: no kernel" in notes[0], f"auto falls back to onnxruntime and says why ({notes})")
             raises(RuntimeError, lambda: tag_scorers.make_scorer(path, "xpu", "torch"), "torch by name raises instead", "no kernel")
         on_cpu = tag_scorers.TorchTagScorer
-        with mock.patch.object(tag_scorers, "TorchTagScorer", lambda path, _device: on_cpu(path, "cpu")), mock.patch.object(tag_scorers, "_gap", return_value=0.5):
+        with mock.patch.object(tag_scorers, "TorchTagScorer", lambda path, _device, _output=0: on_cpu(path, "cpu")), mock.patch.object(tag_scorers, "_gap", return_value=0.5):
             _scorer, notes = tag_scorers.make_scorer(path, "xpu", "auto")
             check("differs from onnxruntime" in notes[0], f"a converted graph that disagrees is not used ({notes})")
 

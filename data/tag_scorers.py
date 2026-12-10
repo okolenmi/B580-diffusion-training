@@ -18,7 +18,7 @@ AGREE = 1e-2  # largest score difference between the two runtimes that still cou
 class TagScorer:
     """The onnxruntime session."""
 
-    def __init__(self, path: Path, providers: list[str] | None = None):
+    def __init__(self, path: Path, providers: list[str] | None = None, output: int = 0):
         import onnxruntime
 
         self._session = onnxruntime.InferenceSession(str(path), providers=providers or ["CPUExecutionProvider"])
@@ -26,12 +26,13 @@ class TagScorer:
         self._input = first.name
         self._dynamic_batch = not isinstance(first.shape[0], int)
         outputs = [o.name for o in self._session.get_outputs()]
-        self._output = "prob" if "prob" in outputs else outputs[0]
+        self._index = output if output < len(outputs) else 0  # a model with fewer outputs than asked for has only the one
+        self._output = "prob" if "prob" in outputs else outputs[self._index]
         self.label = "onnxruntime on the CPU"
 
     @property
     def tag_count(self) -> int:
-        return int(self._session.get_outputs()[0].shape[-1])
+        return int(self._session.get_outputs()[self._index].shape[-1])
 
     @property
     def fixed_batch(self) -> int | None:
@@ -53,7 +54,7 @@ class TagScorer:
 class TorchTagScorer:
     """The graph as torch modules on ``device``. A graph exported with a fixed batch is run in pieces of that size, as with onnxruntime."""
 
-    def __init__(self, path: Path, device: str):
+    def __init__(self, path: Path, device: str, output: int = 0):
         import onnx
         import torch
         from onnx2torch import convert
@@ -67,7 +68,8 @@ class TorchTagScorer:
             raise NotImplementedError(f"onnx2torch has no converter for {', '.join(missing)}")
         first = proto.graph.input[0].type.tensor_type.shape.dim[0]
         self.fixed_batch: int | None = int(first.dim_value) if first.dim_value > 0 else None
-        self.tag_count = int(proto.graph.output[0].type.tensor_type.shape.dim[-1].dim_value)
+        self._index = output if output < len(proto.graph.output) else 0
+        self.tag_count = int(proto.graph.output[self._index].type.tensor_type.shape.dim[-1].dim_value)
         self.input_shape = [d.dim_value or None for d in proto.graph.input[0].type.tensor_type.shape.dim]
         self._device = torch.device(device)
         self._net = convert(proto).eval().to(self._device)  # the graph keeps its own precision: an fp16 export casts to half itself
@@ -82,23 +84,24 @@ class TorchTagScorer:
         with torch.inference_mode():
             for i in range(0, len(batch), step):
                 piece = torch.from_numpy(np.ascontiguousarray(batch[i:i + step])).to(self._device)
-                out.append(self._net(piece).float().cpu().numpy())
+                result = self._net(piece)
+                out.append((result[self._index] if isinstance(result, (tuple, list)) else result).float().cpu().numpy())
         return np.concatenate(out)
 
     def close(self) -> None:
         self._net = None  # type: ignore[assignment]
 
 
-def make_scorer(path: Path, device: str, runtime: str = "auto") -> tuple[object, list[str]]:
+def make_scorer(path: Path, device: str, runtime: str = "auto", output: int = 0) -> tuple[object, list[str]]:
     """The scorer and notes for the run's report. ``auto``: torch on a card when ``onnx2torch`` is installed and the converted graph agrees with
     onnxruntime on a probe batch, onnxruntime on the CPU otherwise (the notes say why); ``torch`` insists; ``onnxruntime`` is the CPU."""
     if runtime not in RUNTIMES:
         raise ValueError(f"unknown tagger runtime {runtime!r}; choose {', '.join(RUNTIMES)}")
-    reference = TagScorer(path)
+    reference = TagScorer(path, output=output)
     if runtime == "onnxruntime" or (runtime == "auto" and device.split(":")[0] == "cpu"):
         return reference, [f"tagger: {reference.label}"]
     try:
-        scorer = TorchTagScorer(path, device)
+        scorer = TorchTagScorer(path, device, output)
         gap = _gap(reference, scorer)
         if gap > AGREE:
             raise RuntimeError(f"the converted graph differs from onnxruntime by {gap:.4f} on a probe batch")
@@ -113,4 +116,7 @@ def make_scorer(path: Path, device: str, runtime: str = "auto") -> tuple[object,
 def _gap(reference: TagScorer, scorer: TorchTagScorer) -> float:
     shape = [d if isinstance(d, int) else 2 for d in reference.input_shape]
     probe = np.random.default_rng(0).uniform(-1, 1, shape).astype(np.float32)
-    return float(np.abs(reference(probe) - scorer(probe)).max())
+    a, b = reference(probe), scorer(probe)
+    if min(a.min(), b.min()) < 0.0 or max(a.max(), b.max()) > 1.0:  # logits: compared as the probabilities they become
+        a, b = 1.0 / (1.0 + np.exp(-np.clip(a, -30, 30))), 1.0 / (1.0 + np.exp(-np.clip(b, -30, 30)))
+    return float(np.abs(a - b).max())

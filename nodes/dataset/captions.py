@@ -115,7 +115,7 @@ class AutoTagNode(EngineNode):
     INPUTS = {
         **shared_ports("tags"),
         "folder": Port("folder", str, group="model",
-                       doc="The folder of the tagger: it holds model_prob.onnx (Kagami-24k, general tags only) or model.onnx (a WD tagger, which also knows characters), and selected_tags.csv. The input is prepared as preprocess.json in the folder says, or else as the model's input shape asks."),
+                       doc="The folder of the tagger: it holds model_prob.onnx (Kagami-24k, general tags only) or model.onnx (a WD tagger, which also knows characters), and selected_tags.csv; or a Camie folder (a .onnx and a *metadata.json). The input is prepared as preprocess.json in the folder says, or else as the model's input shape asks."),
         "threshold": Port("threshold", float, required=False, default=0.4, minimum=0.0, maximum=1.0, group="model",
                           doc="A tag is written when its score is above this. Kagami-24k's card gives 0.37 for the best balance of recall and "
                               "precision per tag and 0.54 per image; lower writes more tags, higher fewer and surer ones."),

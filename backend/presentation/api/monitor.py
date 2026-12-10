@@ -65,7 +65,16 @@ async def monitor_stream_many(
             try:
                 while True:
                     monitor_id, payload = await merged.get()
-                    yield f"data: {json.dumps({'bus': monitor_id, 'frame': json.loads(payload)})}\n\n"
+                    chunk = [f"data: {json.dumps({'bus': monitor_id, 'frame': json.loads(payload)})}\n\n"]
+                    # Drain what is already queued (a replay burst) into one send: per-frame sends to a
+                    # client that has just gone away flood the log with socket.send exceptions.
+                    while len(chunk) < 128:
+                        try:
+                            monitor_id, payload = merged.get_nowait()
+                        except asyncio.QueueEmpty:
+                            break
+                        chunk.append(f"data: {json.dumps({'bus': monitor_id, 'frame': json.loads(payload)})}\n\n")
+                    yield "".join(chunk)
             finally:
                 for pump_task in pumps:
                     pump_task.cancel()

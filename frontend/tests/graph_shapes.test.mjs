@@ -131,3 +131,17 @@ test("resolveNow cancels a pending debounce, so the node is asked once", async (
   await new Promise((r) => setImmediate(r));
   assert.equal(calls, 1);
 });
+
+test("a resolve that never answers times out into the error state instead of spinning", async () => {
+  const timers = fakeTimers();
+  const store = new ShapeStore({ timers, resolve: () => new Promise(() => {}) });
+  store.setCatalog(CATALOG);
+  const node = { uid: "n_1", class_name: "Dyn", params: {} };
+  const pending = store.resolveNow(node);
+  assert.equal(store.stateOf("n_1").state, "resolving");
+  timers.fire();
+  await pending;
+  const { state, message } = store.stateOf("n_1");
+  assert.equal(state, "error");
+  assert.match(message, /did not answer/);
+});

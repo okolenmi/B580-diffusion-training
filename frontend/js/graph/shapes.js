@@ -13,6 +13,8 @@
    --------------------------------------------------------------------------- */
 
 const DEFAULT_DEBOUNCE_MS = 300;
+/** A resolve the browser cannot even send (every per-host connection busy with streams) must fail visibly, not spin. */
+const RESOLVE_TIMEOUT_MS = 15000;
 
 export class ShapeStore {
   /**
@@ -129,9 +131,13 @@ export class ShapeStore {
     entry.state = "resolving";
     this._notify(node.uid);
     let answer;
+    let timer = null;
     try {
-      answer = await this._resolve(node.class_name, { params: node.params, settings: this._settings() });
+      const timedOut = new Promise((_, reject) => { timer = this._timers.set(() => reject(new Error("the server did not answer in time")), RESOLVE_TIMEOUT_MS); });
+      answer = await Promise.race([this._resolve(node.class_name, { params: node.params, settings: this._settings() }), timedOut]);
+      if (timer !== null) this._timers.clear(timer);
     } catch (err) {
+      if (timer !== null) this._timers.clear(timer);
       if (seq !== entry.seq) return;
       entry.state = "error";
       entry.message = err.message || String(err);

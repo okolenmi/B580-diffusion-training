@@ -112,7 +112,7 @@ function bindLayout(onMode) {
 async function boot() {
   let monitor = null;
   let views = null;
-  const layout = bindLayout((mode) => { if (mode === "watch") { monitor?.shown(); views?.shown(); } });
+  const layout = bindLayout((mode) => { if (mode === "watch") { monitor?.shown(); views?.shown(); } else monitor?.hidden(); });
   const doc = new GraphDoc({ shapeOf: (node) => shapes.shapeOf(node), addonKind: (kind) => shapes.addonKinds.get(kind) });
   const shapes = new ShapeStore({
     resolve: (className, body) => api(`/graphs/nodes/${encodeURIComponent(className)}/resolve`, { method: "POST", body }),
@@ -229,7 +229,7 @@ async function boot() {
   views = new Views(el("views"), doc, live, { onRun: startRun, onStop: () => runs.stop(), onNote: log, execution: () => runs?.current() ?? null });
   el("views-section").addEventListener("toggle", () => views.shown());
   if (layout.mode() === "watch") { monitor.shown(); views.shown(); } // the sections opened before the page could listen
-  el("monitor-section").addEventListener("toggle", () => monitor.shown());
+  el("monitor-section").addEventListener("toggle", () => { if (el("monitor-section").open) monitor.shown(); else monitor.hidden(); });
   runs = new Runs(el("exec-list"), canvas, {
     onNote: log,
     onIssues: (list) => checker.show(list),

@@ -40,16 +40,32 @@ class Section {
     this.shown = ALL;
     this.grid = h("div", { class: "mon-grid" });
     this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.tabs, this.chips), this.grid);
-    const stream = monitor.live.acquire(`node:${node.uid}`, () => monitor.schedule(this));
-    this.liveState = stream.state;
-    this.state = stream.state;
-    this.release = stream.release;
+    // The live stream is acquired only while the panel is shown (setLive): every open stream holds one of
+    // the browser's few per-host connections, and sections on a hidden panel would starve ordinary requests.
+    this._live = null;
+    this._recorded = false;
+    this.liveState = new StreamState();
+    this.state = this.liveState;
     this.rename(node, info);
     this.render();
   }
 
+  /** Subscribe to the live stream (panel shown) or drop it again (panel hidden); a replayed run's state stays drawn. */
+  setLive(on) {
+    if (on && !this._live) {
+      const stream = this.monitor.live.acquire(`node:${this.uid}`, () => this.monitor.schedule(this));
+      this._live = stream;
+      this.liveState = stream.state;
+      if (!this._recorded) this.state = stream.state;
+    } else if (!on && this._live) {
+      this._live.release();
+      this._live = null;
+    }
+  }
+
   /** Draw `state` (a replayed run), or the live stream again when null. */
   useState(state) {
+    this._recorded = state !== null;
     this.state = state ?? this.liveState;
     for (const { display } of this.displays.values()) display.destroy();
     this.displays.clear();
@@ -124,7 +140,7 @@ class Section {
 
   destroy() {
     for (const { display } of this.displays.values()) display.destroy();
-    this.release();
+    this.setLive(false);
     this.el.remove();
   }
 }
@@ -144,6 +160,7 @@ export class Monitor {
     this._viewing = null;
     this._queued = new Set();
     this._frame = 0;
+    this._live = false;
     for (const type of ["reset", "node:add", "node:remove", "node:title"]) doc.on(type, () => this.sync());
     this.sync();
   }
@@ -173,7 +190,11 @@ export class Monitor {
       this.sections.delete(uid);
     }
     for (const [uid, { node, info }] of wanted) {
-      if (!this.sections.has(uid)) this.sections.set(uid, new Section(this, node, info));
+      if (!this.sections.has(uid)) {
+        const section = new Section(this, node, info);
+        section.setLive(this._live);
+        this.sections.set(uid, section);
+      }
     }
     this.body.replaceChildren(...(this.sections.size ? [...this.sections.values()].map((s) => s.el) : [this.empty]));
   }
@@ -214,11 +235,19 @@ export class Monitor {
   showLive() {
     this._viewing = null;
     this.bar.hidden = true;
+    this.shown();
     for (const section of this.sections.values()) section.useState(null);
   }
 
-  /** The panel was opened: charts measured while hidden are drawn again. */
+  /** The panel was opened: subscribe the sections again and redraw charts measured while hidden. */
   shown() {
-    for (const s of this.sections.values()) s.redraw();
+    this._live = true;
+    for (const s of this.sections.values()) { s.setLive(true); s.redraw(); }
+  }
+
+  /** The panel was closed: drop the sections' streams so ordinary requests keep a browser connection. */
+  hidden() {
+    this._live = false;
+    for (const s of this.sections.values()) s.setLive(false);
   }
 }

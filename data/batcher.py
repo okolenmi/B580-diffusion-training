@@ -133,7 +133,8 @@ class Batcher:
         x0 = torch.zeros(count, int(self.latents.spec["channels"]), height, width)
         batch = self.noiser(x0, torch.Generator().manual_seed(self.seed))
         batch.update({"samples": [ids[i % len(ids)] for i in range(count)], "prompts": list(like["prompts"][:1]) * count, "epoch": self.epoch,
-                      "prompts_version": like.get("prompts_version"), "sizes_px": [(height * self._factor, width * self._factor)] * count})
+                      "prompts_version": like.get("prompts_version"), "sizes_px": [(height * self._factor, width * self._factor)] * count,
+                      "cond_sizes": [(height * self._factor, width * self._factor, 0, 0, height * self._factor, width * self._factor)] * count})
         return batch
 
     def __len__(self) -> int:
@@ -197,6 +198,10 @@ class Batcher:
             "last_in_epoch": last,
             "prompts_version": version,
             "sizes_px": true_sizes,
+            # (true h, w, crop top, crop left, canvas h, canvas w) in px: what size conditioning must report
+            # for a sample placed at a random offset in a padded canvas; plain sizes_px would claim (0, 0) crops.
+            "cond_sizes": [(h, w, top * self._factor, left * self._factor, height * self._factor, width * self._factor)
+                            for (h, w), (top, left, _, _) in zip(true_sizes, placed, strict=True)],
         })
         if self.pack > 0 or bool((valid == 0).any()):  # with packing every batch carries one, so shapes do not split by mask presence
             batch["valid_mask"] = valid

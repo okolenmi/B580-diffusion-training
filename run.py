@@ -228,6 +228,12 @@ def _add_guidance(p: argparse.ArgumentParser) -> None:
 def _add_batching(p: argparse.ArgumentParser) -> None:
     """Adapter size, optimizer, shapes and padding, packing, graph replay, time balance, dump."""
     p.add_argument("--rank", type=int, default=DEFAULTS.rank)
+    p.add_argument("--lora-compute", default=DEFAULTS.lora_compute, choices=("activation", "float32"),
+                   help="adapter math precision: activation runs the low-rank path in bf16 (fast), float32 keeps it full precision (slower)")
+    p.add_argument("--weighting", default=DEFAULTS.weighting, choices=("uniform", "min_snr", "p2"),
+                   help="loss weighting by noise level (default: the family's starter weighting - min_snr for SDXL, uniform for Anima)")
+    p.add_argument("--latent-mode", default=DEFAULTS.latent_mode, choices=("fit", "center_crop", "pad", "stretch"),
+                   help="how images are fitted to the resolution: fit keeps aspect and splits over-long images into crops, the others make one sample per image")
     p.add_argument("--optimizer", default=DEFAULTS.optimizer, choices=("AdamWNode", "AdafactorNode", "CAMENode"))
     p.add_argument("--fused", action="store_true")
     p.add_argument("--save-every", type=int, default=DEFAULTS.save_every)

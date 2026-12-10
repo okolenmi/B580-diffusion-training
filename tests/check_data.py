@@ -149,7 +149,14 @@ def main() -> None:
               and node(SwitchNode).build(value=True)["value"] is True, "constant nodes hand their value on, with a default")
         table = node(TagSwapNode).build(prompts=node(CaptionsNode).build(images=got, seed=1)["prompts"])["prompts"]
         check(len(table.stages) == 1, "stage node appends to the table")
+        lib = store.library("demo")
+        for image_id in got.ids:
+            lib.set_caption(image_id, "1girl", channel="tags")
+        lib.close()
+        got = node(DatasetLibraryNode).build(dataset="demo")["images"]
         tags_chain = node(CaptionsNode).build(images=got, channel="tags", seed=1)["prompts"]
+        raises(ValueError, lambda: node(CaptionsNode).build(images=got, channel="desc", seed=1),
+               "a caption channel empty for every image while another is filled is refused", "empty for every image")
         paired = node(SplitPromptsNode).build(clip_l=tags_chain, clip_g=table)["prompts"]
         paired.set_epoch(0)
         check(len(paired) == 6 and set(paired.parts) == {"l", "g"}, "the Prompts per Encoder node pairs two chains over the same images")

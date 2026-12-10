@@ -41,7 +41,7 @@ from .addons import ConditionerBound, ModelBound, RegionPolicy, TrainerBound
 class DiffusionTrainerNode(EngineNode):
     DISPLAY_NAME = "Diffusion Trainer"
     CATEGORY = "Training"
-    READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance")
+    READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance", "seed.base")
     GROUPS = (Group("loop", "Loop"), Group("speed", "Speed", collapsed=True), Group("diagnostics", "Diagnostics", collapsed=True, advanced=True))
     ADDON_SLOTS = (AddonSlot("perceptual", ModelBound, doc="An extra loss term from the base network's features."),
                    AddonSlot("initializer", ModelBound, doc="Sets the adapter's starting point from the first batches."),
@@ -218,7 +218,23 @@ class DiffusionTrainerNode(EngineNode):
         dtype = resolve_dtype(self.machine.precision(part.dtype, "precision.denoiser"), torch.bfloat16)
         builder = AdapterBuilder(self.family(part.family_id), self.device, dtype, lambda: self.context.env.service("models"), self.context.task,
                                  lambda kind, message: self.context.report(kind, {"node": self.uid, "message": message}), self.error)
-        return TrainingSession.open(plan, builder, inp.optimizer, inp.ema)
+        # Adapter factor init draws from the global generator; seed it from the graph seed (scoped, so
+        # training-time draws keep their own streams) or every run starts from a different adapter.
+        # Saved/restored manually: fork_rng's device handling assumes a CUDA build.
+        device = torch.device(self.device)
+        cpu_state = torch.get_rng_state()
+        gpu_state = None
+        if device.type == "xpu" and torch.xpu.is_available():
+            gpu_state = torch.xpu.get_rng_state(device)
+        elif device.type == "cuda" and torch.cuda.is_available():
+            gpu_state = torch.cuda.get_rng_state(device)
+        try:
+            torch.manual_seed(self.derived_seed(None))
+            return TrainingSession.open(plan, builder, inp.optimizer, inp.ema)
+        finally:
+            torch.set_rng_state(cpu_state)
+            if gpu_state is not None:
+                (torch.xpu if device.type == "xpu" else torch.cuda).set_rng_state(gpu_state, device)
 
     def run(self) -> dict[str, Any]:
         session, trainer, inp = self._session, self._trainer, self._inp

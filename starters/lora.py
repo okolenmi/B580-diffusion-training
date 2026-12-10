@@ -34,6 +34,9 @@ class SdxlLoraOptions:
     rank: int = 16
     alpha: float | None = None
     lora_plus: float = 1.0
+    lora_compute: str = "activation"  # activation: bf16 low-rank path (fast); float32: full-precision adapter math (slower, cleaner)
+    weighting: str = ""  # empty: the family's starter weighting (SDXL min_snr, Anima uniform)
+    latent_mode: str = "fit"  # fit splits over-long images into crops; center_crop/pad/stretch keep one sample per image
     init_adapter: str = ""
     lr_regions: str = ""
     clean: float = 0.0
@@ -54,9 +57,9 @@ class SdxlLoraOptions:
     checkpointing: bool = True
     graph: bool = False
     persist_conditioning: bool = False
-    max_shapes: int = 16
+    max_shapes: int = 0
     batch_area: float = 0.0
-    pack: float = 0.3
+    pack: float = 0.0
     fill: str = "zero"
     auto_caption: bool = False
     tag_swap: bool = False
@@ -121,7 +124,8 @@ class _SdxlLora:
     A family with other model files, encoders or objective subclasses it and overrides the hooks below."""
 
     SCHEDULES = {"constant": "ConstantLRNode", "cosine": "CosineLRNode"}
-    LATENT_STEP: dict = {}
+    LATENT_STEP: dict = {"step": 64}  # sides snapped to the 64px grid inference buckets use, so shapes need no merged-shape padding
+    BUCKET_MULTIPLE = 8  # latent px; 64px at SDXL's factor of 8
     WEIGHTING = "min_snr"
     SAMPLES_SAMPLER = "dpmpp_2m"
     vae_node = "model"
@@ -158,13 +162,13 @@ class _SdxlLora:
         o, b, dataset = self.o, self.b, self.dataset
         self._load_models()
         b.add("images", "DatasetLibraryNode", dataset=dataset)
-        b.add("latents", "LatentCacheNode", dataset=dataset, base=o.resolution, mode="fit", **self.LATENT_STEP)
+        b.add("latents", "LatentCacheNode", dataset=dataset, base=o.resolution, mode=o.latent_mode, **self.LATENT_STEP)
         b.add("captions", "CaptionsNode")
         if o.auto_caption:  # fills empty captions in the library first, then the prompts read them
             b.add("autocaption", "AutoCaptionNode", dataset=dataset)
         if o.tag_swap:  # reduces every caption to one random tag per epoch: an experiment, not a default
             b.add("tag_swap", "TagSwapNode")
-        b.add("buckets", "BucketerNode", multiple=4, max_shapes=o.max_shapes, batch_area=o.batch_area, pack=o.pack, fill=o.fill, keep_incomplete=True)  # 32 px steps, padded and masked
+        b.add("buckets", "BucketerNode", multiple=self.BUCKET_MULTIPLE, max_shapes=o.max_shapes, batch_area=o.batch_area, pack=o.pack, fill=o.fill, keep_incomplete=True)
         b.add("noiser", "NoiserNode", **self._noiser_params(), **({"regions": o.regions, "layout": "strata"} if o.regions > 1 else {}))
         b.add("batcher", "BatcherNode", batch_size=o.batch_size)
         b.add("blend", "BlendConditioningNode")  # identity until its strength is raised
@@ -182,7 +186,7 @@ class _SdxlLora:
 
     def _model_and_optimizer(self) -> None:
         o, b = self.o, self.b
-        b.add("adapter", "InjectAdapterNode", rank=o.rank, alpha=float(o.alpha if o.alpha is not None else o.rank), checkpointing=o.checkpointing, lora_plus=o.lora_plus,
+        b.add("adapter", "InjectAdapterNode", rank=o.rank, alpha=float(o.alpha if o.alpha is not None else o.rank), checkpointing=o.checkpointing, lora_plus=o.lora_plus, lora_compute=o.lora_compute,
               **({"lr_regions": o.lr_regions} if o.lr_regions else {}))
         trained = "adapter"
         if o.init_adapter:  # training continues an adapter made earlier
@@ -203,7 +207,7 @@ class _SdxlLora:
             ends = [sum(stage.steps for stage in self.stages[:i + 1]) for i in range(len(self.stages))]
             b.addon("schedule", "stages", "StagedRateAddon", boundaries=",".join(map(str, ends[:-1])), warmup=o.stage_warmup,
                     ratios=",".join(f"{(stage.lr or o.lr) / o.lr:g}" for stage in self.stages))
-        b.add("weighting", "LossWeightingNode", kind=self.WEIGHTING)
+        b.add("weighting", "LossWeightingNode", kind=o.weighting or self.WEIGHTING)
         b.wires.append(("model", "denoiser", "adapter", "denoiser"))
 
     def _training_and_saving(self) -> None:
@@ -311,13 +315,15 @@ class AnimaLoraOptions(SdxlLoraOptions):
     vae: str = ""
     sampler: str = "sigmoid"
     shift: float | None = None
-    max_shapes: int = 16
+    max_shapes: int = 16  # Anima keeps shape merging for now: its bucketing is not yet retuned or card-tested
+    pack: float = 0.3
 
 
 class _AnimaLora(_SdxlLora):
     """Anima: three files (DiT with its text adapter, Qwen3, VAE), flow matching, latents on a 16 px grid."""
 
     LATENT_STEP = {"step": 16}
+    BUCKET_MULTIPLE = 4
     WEIGHTING = "uniform"
     SAMPLES_SAMPLER = "euler"
     vae_node = "vae"

@@ -39,7 +39,7 @@ class AnchorLoss(StepPhase):
         count = i.x_t.shape[0]
         generator = torch.Generator().manual_seed(self._seed + state.step * 1009 + state.micro)  # the same picks after a resume
         picks = [self.prompts[k] for k in torch.randint(0, len(self.prompts), (count,), generator=generator).tolist()]
-        conditioning = self._conditioner.encode(picks, state.batch["sizes_px"])
+        conditioning = self._conditioner.encode(picks, state.batch.get("cond_sizes") or state.batch.get("sizes_px"))
         with torch.no_grad(), self._gate.override(torch.zeros(1, device=i.x_t.device)):
             base = self._denoiser.predict(i.x_t, i.t, conditioning)
         distance = self.distance(self._denoiser.predict(i.x_t, i.t, conditioning), base)

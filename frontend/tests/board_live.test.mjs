@@ -99,3 +99,31 @@ test("a scope points the open streams at one run's own copy, keeping the shared 
   await tick();
   assert.ok(decodeURIComponent(opened[3].path).includes("ids=graph:run"));
 });
+
+test("a stream acquired again keeps the state object a display was built around, refilled from the replay", async () => {
+  const { opened, live } = fake();
+  const first = live.acquire("node:t", () => {});
+  await tick();
+  msg(opened[0], "node:t", { step: 1, loss: 0.5 });
+  assert.equal(first.state.rows.length, 1);
+  first.release();
+  await tick();
+  assert.equal(first.state.rows.length, 0, "released: emptied, and not connected");
+  assert.equal(first.state.conn, "disconnected");
+  assert.deepEqual(live.openIds, []);
+  const again = live.acquire("node:t", () => {});
+  await tick();
+  assert.strictEqual(again.state, first.state, "the same object, so a display built on it still follows the stream");
+  assert.equal(again.state.conn, "connecting");
+  msg(opened[opened.length - 1], "node:t", { step: 1, loss: 0.5 });
+  assert.equal(first.state.rows.length, 1, "what the replay sends reaches the display's own state");
+});
+
+test("changing the scope leaves a released stream closed", async () => {
+  const { opened, live } = fake();
+  live.acquire("node:t", () => {}).release();
+  live.setScope(9);
+  await tick();
+  assert.deepEqual(live.openIds, []);
+  assert.ok(opened.every((s) => s.closed) || !opened.some((s) => decodeURIComponent(s.path).includes("run:9")));
+});

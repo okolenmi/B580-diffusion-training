@@ -26,9 +26,11 @@ SEEN = """() => { window.__seen = {texts: [], images: new Set(), live: 0};
   }).observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true}); }"""
 
 
-def app_in_editor(server, browser, name: str, graph: dict):
+def app_in_editor(server, browser, name: str, graph: dict, init_script: str | None = None):
     server.api("PUT", f"/api/v1/graphs/library/{name}", graph)
     page = browser.new_page()
+    if init_script:
+        page.page.add_init_script(init_script)
     create_app(page, name, start=f"A copy of {name} ({len(graph['nodes'])} nodes)")
     open_app_graph(page, name)
     page.page.wait_for_selector("#g2-canvas .g2-node")
@@ -173,6 +175,44 @@ def watch_monitor(server, browser):
     page.page.click('.watch-tab[data-tab="runs"]')
     check(page.page.locator("#exec-section").is_visible() and not page.page.locator("#views-section").is_visible(), "the Runs tab shows the runs and nothing else")
     check(all(c["h"] >= 300 for c in cards if not c["note"] and c["title"] in ("Loss", "Device memory", "Learning rate")), f"its charts are tall enough ({[(c['title'], c['h']) for c in cards]})")
+
+
+FAKE_MONITOR = """
+const Native = window.EventSource;
+window.__monitor = [];
+window.EventSource = class {
+  constructor(url, init) {
+    if (!String(url).startsWith('/api/v1/monitor/stream')) return new Native(url, init);
+    this.url = String(url); this.closed = false;
+    window.__monitor.push(this);
+  }
+  close() { this.closed = true; }
+};
+window.__send = (bus, frame) => { const live = window.__monitor.filter((s) => !s.closed).pop(); live.onmessage({ data: JSON.stringify({ bus, frame }) }); };
+window.__nodeBus = () => { const live = window.__monitor.filter((s) => !s.closed).pop(); return live ? new URL(live.url, location.href).searchParams.getAll('ids').find((i) => i.startsWith('node:')) : null; };
+"""
+
+
+def watch_follows_after_reopen(server, browser):
+    """The Monitor panel keeps following its stream after Build and Watch have been switched back and forth (the displays must not stay on a dead stream)."""
+    dataset = fixtures.toy_dataset(server.home, "reopen")
+    page = app_in_editor(server, browser, "reopen", fixtures.lora_graph(server.home, dataset, steps=4, save_every=100, out="reopen-out"), init_script=FAKE_MONITOR)
+    p = page.page
+    count = ".mon-section .bd-progress-count"
+    p.click("#mode-watch")
+    p.wait_for_selector(".mon-section .mon-cell", state="visible", timeout=15000)
+    p.wait_for_function("window.__nodeBus() !== null")
+    bus = p.evaluate("window.__nodeBus()")
+    p.evaluate("([bus]) => window.__send(bus, {step: 3, total: 10, loss: 0.5, t: 1})", [bus])
+    p.wait_for_timeout(200)
+    check("3 / 10" in p.locator(count).first.inner_text(), f"the first time, a step report reaches the display ({p.locator(count).first.inner_text()})")
+    p.click("#mode-build")
+    p.wait_for_timeout(300)
+    p.click("#mode-watch")
+    p.wait_for_function("window.__nodeBus() !== null")
+    p.evaluate("([bus]) => window.__send(bus, {step: 7, total: 10, loss: 0.4, t: 2})", [bus])
+    p.wait_for_timeout(200)
+    check("7 / 10" in p.locator(count).first.inner_text(), f"after Build and back to Watch the display follows the new stream ({p.locator(count).first.inner_text()})")
 
 
 def app_graph_opens_in_build(server, browser):
@@ -356,7 +396,7 @@ def issue_marks(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor):
+        for part in (issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, watch_follows_after_reopen):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

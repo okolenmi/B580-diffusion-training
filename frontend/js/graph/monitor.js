@@ -56,7 +56,7 @@ class Section {
       const stream = this.monitor.live.acquire(`node:${this.uid}`, () => this.monitor.schedule(this));
       this._live = stream;
       this.liveState = stream.state;
-      if (!this._recorded) this.state = stream.state;
+      if (!this._recorded && this.state !== stream.state) this.useState(null); // the displays were built on another state: build them on this one
     } else if (!on && this._live) {
       this._live.release();
       this._live = null;

@@ -9,7 +9,10 @@
    (monitor sections, run following) starves ordinary requests behind them.
 
    `LiveStreams.acquire(id, onChange)` hands back the shared `StreamState` for a
-   stream and closes its subscription when the last block lets go. Blocks never
+   stream and closes its subscription when the last block lets go. The state object
+   outlives the subscription (emptied on release, refilled by the replay on the next
+   acquire): displays are built around it, so a new object each time would leave the
+   ones already drawn reading a stream nobody feeds. Blocks never
    hold sockets, so collapsing, removing or re-adding one costs nothing and a page
    with five views of one trainer opens one stream, not five.
 
@@ -121,8 +124,8 @@ export class LiveStreams {
     for (const [id, entry] of this._streams) {
       try { entry.drop?.(); } catch { /* already dropped */ }
       entry.state.reset();
-      entry.state.setConn("connecting");
-      entry.drop = this._connect(id, entry);
+      entry.drop = entry.drop ? this._connect(id, entry) : null; // a released stream stays closed until it is acquired again
+      if (entry.drop) entry.state.setConn("connecting");
       entry.listeners.forEach((fn) => fn(id));
     }
   }
@@ -142,6 +145,10 @@ export class LiveStreams {
     if (!entry) {
       entry = { state: new StreamState(), drop: null, listeners: new Set() };
       this._streams.set(id, entry);
+    }
+    if (!entry.drop) {
+      entry.state.reset();
+      entry.state.setConn("connecting");
       entry.drop = this._connect(id, entry);
     }
     entry.listeners.add(onChange);
@@ -154,14 +161,16 @@ export class LiveStreams {
         entry.listeners.delete(onChange);
         if (entry.listeners.size === 0) {
           try { entry.drop?.(); } catch { /* already dropped */ }
-          this._streams.delete(id);
+          entry.drop = null;
+          entry.state.reset();
+          entry.state.setConn("disconnected");
         }
       },
     };
   }
 
   /** Streams currently open (for tests and the page's connection line). */
-  get openIds() { return [...this._streams.keys()]; }
+  get openIds() { return [...this._streams].filter(([, entry]) => entry.drop).map(([id]) => id); }
 
   closeAll() {
     for (const entry of this._streams.values()) {

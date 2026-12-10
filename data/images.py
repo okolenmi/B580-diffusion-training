@@ -62,6 +62,42 @@ def fit_boxes(width: int, height: int, policy: SizePolicy) -> tuple[tuple[int, i
 
 
 
+_TRANSPOSING = (5, 6, 7, 8)  # EXIF orientations that swap width and height
+_BACKGROUND = (255, 255, 255)
+
+
+def to_rgb(opened):
+    """An opened PIL image as upright 8-bit RGB, the way a viewer shows it.
+
+    The EXIF orientation is applied, transparency is flattened onto white (a plain ``convert`` would
+    show whatever colour hides under the transparent pixels, usually black) and 16-bit greyscale is
+    scaled down instead of clipped.
+    """
+    from PIL import Image, ImageOps
+
+    image = ImageOps.exif_transpose(opened)
+    if image.mode == "I;16":
+        import numpy as np
+
+        image = Image.fromarray((np.asarray(image, dtype=np.uint32) // 257).astype("uint8"), "L")
+    if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
+        rgba = image.convert("RGBA")
+        flat = Image.new("RGBA", rgba.size, _BACKGROUND + (255,))
+        return Image.alpha_composite(flat, rgba).convert("RGB")
+    return image.convert("RGB")
+
+
+def image_size(path: str | Path) -> tuple[int, int]:
+    """(width, height) of an image as it is shown upright, read from the header only."""
+    from PIL import Image
+
+    with Image.open(path) as opened:
+        width, height = opened.size
+        if opened.getexif().get(0x0112) in _TRANSPOSING:
+            width, height = height, width
+    return width, height
+
+
 def load_crops(path: str | Path, policy: SizePolicy):
     """The crops of one image as uint8 arrays (H, W, 3), in crop order."""
     import numpy as np
@@ -69,7 +105,7 @@ def load_crops(path: str | Path, policy: SizePolicy):
 
     lanczos = Image.Resampling.LANCZOS
     with Image.open(path) as opened:
-        image = opened.convert("RGB")
+        image = to_rgb(opened)
     w, h = image.size
     base = policy.base
     if policy.mode == "fit":

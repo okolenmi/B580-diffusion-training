@@ -92,7 +92,7 @@ class ImageLibrary:
         Captions already in the library are replaced only by a sidecar that exists; an image without
         sidecars keeps whatever it had.
         """
-        from PIL import Image
+        from .images import image_size
 
         root = Path(folder)
         files = sorted(p for p in (root.rglob("*") if recursive else root.glob("*"))
@@ -108,8 +108,7 @@ class ImageLibrary:
                     known += 1
                     self._db.execute("update images set path=? where id=?", (str(file), image_id))
                 else:
-                    with Image.open(file) as image:
-                        width, height = image.size
+                    width, height = image_size(file)
                     self._db.execute("insert into images values(?,?,?,?,?,?)",
                                      (image_id, str(file), width, height, file.stat().st_size, time.time()))
                     added += 1

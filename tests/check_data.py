@@ -16,7 +16,7 @@ from PIL import Image
 
 from data.batcher import Batcher
 from data.ids import vae_identity
-from data.images import SizePolicy
+from data.images import SizePolicy, image_size, load_crops
 from data.latent_cache import INDEX, CacheMismatch, LatentCache
 from data.library import ImageLibrary, report
 from data.noise import Noiser
@@ -510,5 +510,38 @@ def library_browsing() -> None:
     check(store.names() == [] and (tmp / "p0.png").is_file(), "deleting a library leaves the image files alone")
 
 
+def image_decoding() -> None:
+    print("image decoding: orientation, transparency")
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        policy = SizePolicy(base=64, mode="stretch", multiple=8)
+
+        wide = Image.new("RGB", (96, 48), (200, 30, 30))
+        exif = Image.Exif()
+        exif[0x0112] = 6  # stored sideways: shown rotated a quarter turn, so 48 x 96
+        wide.save(tmp / "rotated.jpg", exif=exif)
+        check(image_size(tmp / "rotated.jpg") == (48, 96), "the library records the upright size")
+        wide.save(tmp / "plain.jpg")
+        check(image_size(tmp / "plain.jpg") == (96, 48), "an image without orientation keeps its size")
+
+        grid = Image.new("RGB", (64, 32), (0, 0, 255))
+        grid.paste((255, 0, 0), (0, 0, 32, 32))  # left half red
+        grid.save(tmp / "grid.png", exif=exif)
+        upright = load_crops(tmp / "grid.png", SizePolicy(base=64, mode="fit", multiple=8, max_aspect=4.0))[0]
+        check(upright.shape[0] > upright.shape[1], "a rotated photo is cut upright, not sideways")
+        check(upright[2, 32, 0] > 200 and upright[-3, 32, 2] > 200, "orientation 6 turns the left half to the top")
+
+        ghost = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        ghost.putpixel((0, 0), (10, 200, 10, 255))
+        ghost.save(tmp / "ghost.png")
+        flat = load_crops(tmp / "ghost.png", policy)[0]
+        check(flat[-1, -1].tolist() == [255, 255, 255], "transparent pixels become white, not the colour hidden under them")
+
+        palette = Image.new("P", (16, 16), 0)
+        palette.putpalette([0, 0, 0] + [0] * 765)
+        palette.save(tmp / "palette.png", transparency=0)
+        check(load_crops(tmp / "palette.png", policy)[0][4, 4].tolist() == [255, 255, 255], "a palette image with a transparent index is flattened too")
+
+
 if __name__ == "__main__":
-    run(main, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_browsing)
+    run(main, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_browsing)

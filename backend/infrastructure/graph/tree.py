@@ -16,10 +16,10 @@ from graph.registry import NodeRegistry
 from graph.resolve import diagnose_node, resolve_node
 from graph.runtime import GraphRunner
 from engine.generate.artifacts import ArtifactFolder
-from starters import CaptionOptions, caption_dataset, AnimaImageOptions, AnimaLoraOptions, BestSoFarOptions, SdxlImageOptions, SdxlLoraOptions, anima_image, anima_lora, sdxl_best, sdxl_image, sdxl_lora
+from starters import CaptionOptions, caption_dataset, AnimaImageOptions, AnimaLoraOptions, BestSoFarOptions, FixedBucketOptions, SdxlImageOptions, SdxlLoraOptions, anima_image, anima_lora, sdxl_best, sdxl_fixed, sdxl_image, sdxl_lora
 
-__all__ = ["CaptionOptions", "caption_dataset", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "ArtifactFolder", "DatasetStore", "Environment", "GraphRunner", "KohyaExport", "ModelLibrary", "NodeRegistry", "to_rgb", "SdxlImageOptions", "SdxlLoraOptions", "anima_image", "anima_lora",
-           "build_catalog", "comfy_folders", "diagnose_node", "library_report", "list_families", "make_runtime", "resolve_node", "sdxl_best", "sdxl_image", "sdxl_lora"]
+__all__ = ["CaptionOptions", "caption_dataset", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "ArtifactFolder", "DatasetStore", "Environment", "GraphRunner", "KohyaExport", "ModelLibrary", "NodeRegistry", "to_rgb", "SdxlImageOptions", "SdxlLoraOptions", "anima_image", "anima_lora",
+           "build_catalog", "comfy_folders", "diagnose_node", "library_report", "list_families", "make_runtime", "resolve_node", "sdxl_best", "sdxl_fixed", "sdxl_image", "sdxl_lora"]
 
 
 def make_runtime(context, warm=None):

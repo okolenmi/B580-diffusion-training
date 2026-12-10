@@ -40,6 +40,7 @@ Hardware results are not guessed here: `TESTING.md` (root) lists what still has 
 | Parent links between stages and a run record as a commit graph; Sampler loading any stage by id | not built |
 | Command line: `python -m run sdxl-lora` and `anima-lora` | built |
 | Starter `sdxl-lora-best` (SDXL, "best so far"): the plain starter with the tested regions, ladder, warmup, aligned start and LoRA+ 4 as the defaults of its own form (`BestSoFarOptions`) | built, CPU-tested (`check_accept`, `test_node_catalog`); a training through the page with it is not run |
+| Starter `sdxl-lora-fixed` (SDXL, fixed bucketing): the plain starter with the Kohya-verified route as its form defaults - 512px, fp32 LoRA path, uniform weighting, tags caption channel (only captioned images train), sample pictures every 250 steps (`FixedBucketOptions`); the starter options `caption_channel`, `lora_compute`, `weighting` and `latent_mode` are also on the plain starter and the CLI | built, CPU-tested (`check_sdxl`, `test_node_catalog`); the route itself was trained and rendered on the card before becoming a preset |
 
 ## Declared but not working
 

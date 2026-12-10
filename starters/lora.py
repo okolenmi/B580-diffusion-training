@@ -37,6 +37,7 @@ class SdxlLoraOptions:
     lora_compute: str = "activation"  # activation: bf16 low-rank path (fast); float32: full-precision adapter math (slower, cleaner)
     weighting: str = ""  # empty: the family's starter weighting (SDXL min_snr, Anima uniform)
     latent_mode: str = "fit"  # fit splits over-long images into crops; center_crop/pad/stretch keep one sample per image
+    caption_channel: str = ""  # empty: the Captions node's own default; set to train only images captioned in that channel
     init_adapter: str = ""
     lr_regions: str = ""
     clean: float = 0.0
@@ -161,9 +162,10 @@ class _SdxlLora:
     def _data(self) -> None:
         o, b, dataset = self.o, self.b, self.dataset
         self._load_models()
-        b.add("images", "DatasetLibraryNode", dataset=dataset)
+        b.add("images", "DatasetLibraryNode", dataset=dataset,
+              **({"caption_required": o.caption_channel} if o.caption_channel else {}))
         b.add("latents", "LatentCacheNode", dataset=dataset, base=o.resolution, mode=o.latent_mode, **self.LATENT_STEP)
-        b.add("captions", "CaptionsNode")
+        b.add("captions", "CaptionsNode", **({"channel": o.caption_channel} if o.caption_channel else {}))
         if o.auto_caption:  # fills empty captions in the library first, then the prompts read them
             b.add("autocaption", "AutoCaptionNode", dataset=dataset)
         if o.tag_swap:  # reduces every caption to one random tag per epoch: an experiment, not a default
@@ -374,6 +376,24 @@ def sdxl_best(*, model: str, dataset: str, output: str, settings: dict | None = 
               overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
     """``sdxl_lora`` with the defaults of ``BestSoFarOptions``: the same graph, every value of the combination an option that can be changed."""
     return _SdxlLora(model, dataset, output, BestSoFarOptions(**options), source).build(settings, overrides)
+
+
+@dataclass(frozen=True)
+class FixedBucketOptions(SdxlLoraOptions):
+    """The route verified against Kohya on the card (512px, fixed bucketing, fp32 LoRA path, uniform weighting, tags channel, samples every 250 steps)."""
+
+    resolution: int = 512
+    weighting: str = "uniform"
+    lora_compute: str = "float32"
+    caption_channel: str = "tags"
+    samples_every: int = 250
+    samples_prompts: str = "1girl, solo, portrait, looking at viewer, detailed face, detailed eyes|scenery, sky, clouds, landscape, no humans"
+
+
+def sdxl_fixed(*, model: str, dataset: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
+               overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
+    """``sdxl_lora`` with the defaults of ``FixedBucketOptions``: the Kohya-verified fixed-bucketing route, every value changeable."""
+    return _SdxlLora(model, dataset, output, FixedBucketOptions(**options), source).build(settings, overrides)
 
 
 def anima_lora(*, model: str, dataset: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,

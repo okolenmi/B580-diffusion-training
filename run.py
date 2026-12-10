@@ -135,6 +135,8 @@ def _add_model_files(p: argparse.ArgumentParser, anima: bool) -> None:
 def _add_run_options(p: argparse.ArgumentParser) -> None:
     """What is trained on, where it goes and how long, with the learning rate and the saves."""
     p.add_argument("--dataset", required=True)
+    p.add_argument("--caption-channel", default=DEFAULTS.caption_channel, choices=("text", "tags", "desc"),
+                   help="caption channel the prompts are read from; only images captioned there train (default: the Captions node's own channel)")
     p.add_argument("--output", required=True)
     p.add_argument("--name", default=DEFAULTS.name)
     p.add_argument("--resolution", type=int, default=DEFAULTS.resolution)

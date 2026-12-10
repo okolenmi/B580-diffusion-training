@@ -275,5 +275,21 @@ def fused_geglu_cases():
     check("without a device the fused kernel stays off and says why", bool(reason) and attention_module.GEGLU.fused is None)
 
 
+def fixed_preset_cases():
+    """The sdxl-lora-fixed preset carries the Kohya-verified route: fixed buckets, fp32 LoRA path, uniform weighting, tags channel, samples."""
+    import starters
+
+    doc = starters.sdxl_fixed(model="m.safetensors", dataset="d", output="/tmp/o")
+    by_title = {n.title: n.params for n in doc.nodes}
+    check(by_title["latents"]["step"] == 64 and by_title["latents"]["base"] == 512, "the fixed preset snaps latents to the 64px grid at 512")
+    check(by_title["buckets"]["multiple"] == 8 and by_title["buckets"]["max_shapes"] == 0 and by_title["buckets"]["pack"] == 0.0,
+          "and buckets without shape merging or packing")
+    check(by_title["captions"].get("channel") == "tags" and by_title["images"].get("caption_required") == "tags",
+          "and reads the tags channel, training only captioned images")
+    check(by_title["adapter"]["lora_compute"] == "float32" and by_title["weighting"]["kind"] == "uniform",
+          "and fp32 LoRA math with uniform loss weighting")
+    check(by_title["samples"]["every"] == 250, "and draws sample pictures every 250 steps")
+
+
 if __name__ == "__main__":
-    run(conditioning_ops, encoder_cases, loading_cases, denoiser_cases, attention_modes_cases, fused_geglu_cases)
+    run(conditioning_ops, encoder_cases, loading_cases, denoiser_cases, attention_modes_cases, fused_geglu_cases, fixed_preset_cases)

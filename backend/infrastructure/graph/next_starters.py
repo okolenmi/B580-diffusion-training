@@ -63,6 +63,15 @@ _SDXL_BEST = _Starter(
      ("lora_plus", "LoRA+ ratio", "float", {}, "How many times faster the up-projection matrices learn. 1 is the plain rate.")),
     ("model", "dataset", "output"), tree.BestSoFarOptions, lambda values: tree.sdxl_best(**values).as_dict())
 
+_SDXL_FIXED = _Starter(
+    "sdxl-lora-fixed", "SDXL LoRA training: fixed bucketing",
+    "The fixed-bucketing route verified against Kohya on the card: 512px, 64px-grid buckets with no shape merging or packing, fp32 LoRA path, uniform loss weighting, tags caption channel (only images captioned there train), and sample pictures every 250 steps. Every value can be changed here or on the canvas.",
+    (*_SDXL_FIELDS,
+     ("caption_channel", "Caption channel", "string", {"choices": ["text", "tags", "desc"]}, "Captions the training prompts are read from; images without a caption in this channel are skipped."),
+     ("lora_compute", "LoRA precision", "string", {"choices": ["float32", "activation"]}, "float32 keeps the adapter math in full precision; activation runs the low-rank path in bf16 (faster)."),
+     ("weighting", "Loss weighting", "string", {"choices": ["uniform", "min_snr", "p2"]}, "How each sample counts by its noise level.")),
+    ("model", "dataset", "output"), tree.FixedBucketOptions, lambda values: tree.sdxl_fixed(**values).as_dict())
+
 _ANIMA = _Starter(
     "anima-lora", "Anima LoRA training",
     "The same graph for Anima: its DiT, Qwen3 text encoder and VAE as three Load Model nodes, flow-matching noiser, 16 px latent grid.",
@@ -125,7 +134,7 @@ _CAPTIONS = _Starter(
 
 class NextStarters(GraphStarters):
     def __init__(self) -> None:
-        self._starters = {starter.name: starter for starter in (_SDXL, _SDXL_BEST, _ANIMA, _IMAGE, _ANIMA_IMAGE, _CAPTIONS)}
+        self._starters = {starter.name: starter for starter in (_SDXL, _SDXL_BEST, _SDXL_FIXED, _ANIMA, _IMAGE, _ANIMA_IMAGE, _CAPTIONS)}
 
     def starters(self) -> list[dict]:
         listed = []

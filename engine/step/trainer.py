@@ -323,7 +323,7 @@ class Trainer:
         done = 0
         for micro, (batch, sizes) in enumerate(plans):
             total, loss, per_sample, fractions = sum(sizes), 0.0, [], []
-            for part, size in zip(split_batch(batch, sizes), sizes):
+            for part, size in zip(split_batch(batch, sizes), sizes, strict=True):
                 state = StepState(step, micro, self.device, batch=part, scale=size / total)
                 try:
                     self.pipeline.run(state)
@@ -352,7 +352,7 @@ class Trainer:
         """A batch's (or one region's) forward and backward, as chunks when it is too big; adds its gradient (times ``share``) to the parameters'."""
         sizes = self._chunks(part, attempt)
         total, loss, per_sample, fractions, timing = sum(sizes), 0.0, [], [], {}
-        for piece, size in zip(split_batch(part, sizes), sizes):
+        for piece, size in zip(split_batch(part, sizes), sizes, strict=True):
             state = StepState(step, micro, self.device, batch=piece, scale=share * size / total)
             self.pipeline.run(state)
             loss = loss + (state.loss if state.reported is None else state.reported).detach() * state.scale

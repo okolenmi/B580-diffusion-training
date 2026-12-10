@@ -58,10 +58,10 @@ class ConditioningCache:
         for start in range(0, len(todo), self.batch_size):
             chunk = todo[start:start + self.batch_size]
             encoded = [t.to("cpu") for t in self.kit.encode_text(chunk)]
-            for prompt, text in zip(chunk, encoded):
+            for prompt, text in zip(chunk, encoded, strict=True):
                 self._put(self.kit.cache_key(prompt), prompt, text)
             if self.store is not None:
-                self.store.put_many([(p, t) for p, t in zip(chunk, encoded) if lifetime_of(p) is Lifetime.STABLE])
+                self.store.put_many([(p, t) for p, t in zip(chunk, encoded, strict=True) if lifetime_of(p) is Lifetime.STABLE])
             if progress:
                 progress(min(start + self.batch_size, len(todo)), len(todo))
         return len(todo)
@@ -69,8 +69,10 @@ class ConditioningCache:
     def get(self, prompts: Sequence[str], sizes: Sequence[Size | None] | Size | None = None) -> Conditioning:
         """One stacked conditioning for a batch (``sizes``: one per prompt, or one for all), encoding what is missing."""
         per_item = list(sizes) if isinstance(sizes, list) else [sizes] * len(prompts)
+        if len(per_item) != len(prompts):
+            raise ValueError(f"{len(prompts)} prompts but {len(per_item)} sizes")
         found = []
-        for prompt, size in zip(prompts, per_item):
+        for prompt, size in zip(prompts, per_item, strict=True):
             key = self.kit.cache_key(prompt)
             if key not in self._items:
                 self.warm([prompt])

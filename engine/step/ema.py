@@ -87,12 +87,12 @@ class PowerEma:
     def applied(self, index: int) -> Iterator[None]:
         """Inside the block the parameters hold average ``index`` (swapped, not copied), afterwards their own values."""
         shadow = self._shadows[index]
-        for p, s in zip(self._params, shadow):
+        for p, s in zip(self._params, shadow, strict=True):
             p.data, s.data = s.data, p.data
         try:
             yield
         finally:
-            for p, s in zip(self._params, shadow):
+            for p, s in zip(self._params, shadow, strict=True):
                 p.data, s.data = s.data, p.data
 
     def label(self, index: int) -> str:

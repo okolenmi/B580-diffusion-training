@@ -136,7 +136,7 @@ class SDXLTextEncoder:
         rows_l, rows_g, owner = [], [], []
         for index, prompt in enumerate(prompts):
             sec_ls, sec_gs = self._sections(prompt)
-            for sec_l, sec_g in zip(sec_ls, sec_gs):
+            for sec_l, sec_g in zip(sec_ls, sec_gs, strict=True):
                 rows_l.append(sec_l)
                 rows_g.append(sec_g)
                 owner.append(index)
@@ -202,7 +202,7 @@ class SDXLConditioningKit:
     def encode(self, prompts: Sequence[str], sizes: Sequence[tuple[int, int]] | None = None) -> list[SDXLConditioning]:
         texts = self.encode_text(prompts)
         sizes = sizes or [None] * len(prompts)
-        return [self.assemble(t, s) for t, s in zip(texts, sizes)]
+        return [self.assemble(t, s) for t, s in zip(texts, sizes, strict=True)]
 
     @staticmethod
     def stack(items: Sequence[SDXLConditioning]) -> SDXLConditioning:

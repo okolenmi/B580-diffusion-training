@@ -421,6 +421,12 @@ def prompt_lifetimes_and_store() -> None:
     kinds = {t: lifetime_of(t) for t in shuffled.snapshot()[1].values()}
     check(any(k is Lifetime.FLEETING for k in kinds.values()) and all(isinstance(t, str) for t in kinds),
           "a shuffled caption is fleeting, and still an ordinary string")
+    swapped = PromptTable(base, (CaptionDropout(p=1.0, mode="substitute"),), seed=5)
+    own = 0
+    for epoch in range(30):
+        swapped.set_epoch(epoch)
+        own += sum(swapped.prompt_for(i) == base[i] for i in base)
+    check(own == 0, "a substituted caption is always another image's, never the image's own")
     drop = PromptTable(base, (CaptionDropout(p=1.0, mode="empty"),))
     drop.set_epoch(0)
     check(all(lifetime_of(t) is Lifetime.STABLE for t in drop.snapshot()[1].values()), "dropout draws from a few results and stays stable")
@@ -439,6 +445,7 @@ def prompt_lifetimes_and_store() -> None:
 
     kit = FakeKit()
     store = ConditioningStore(tmp / "cond", "ident", kit)
+    raises(ValueError, lambda: ConditioningCache(kit).get(["a", "b"], [(64, 64)]), "a batch asked with fewer sizes than prompts is refused, not shortened", "2 prompts but 1 sizes")
     first = ConditioningCache(kit, store=store)
     prompts = [Prompt("keep me"), Prompt("let go", Lifetime.FLEETING)]
     check(first.warm(prompts) == 2 and len(store) == 1, "only the stable prompt is written to disk")

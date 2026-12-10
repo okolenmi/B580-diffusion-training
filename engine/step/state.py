@@ -44,7 +44,7 @@ def split_batch(batch: dict, sizes: list[int]) -> list[dict]:
         return [batch]
     chunks: list[dict] = [dict(batch) for _ in sizes]
     start = 0
-    for chunk, size in zip(chunks, sizes):
+    for chunk, size in zip(chunks, sizes, strict=True):
         for key, value in batch.items():
             if isinstance(value, Tensor) and value.ndim >= 1 and value.shape[0] == count or isinstance(value, list) and len(value) == count:
                 chunk[key] = value[start:start + size]

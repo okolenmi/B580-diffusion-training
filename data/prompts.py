@@ -123,7 +123,11 @@ class CaptionDropout:
             return text
         if self.mode == "empty":
             return ""
-        return ctx.rng.choice(ctx.distinct) if len(ctx.distinct) >= 2 else text
+        pool = ctx.distinct
+        if len(pool) < 2:
+            return text
+        pick = pool[ctx.rng.randrange(len(pool))]
+        return pick if pick != text else pool[(pool.index(pick) + 1) % len(pool)]
 
 
 @dataclass(frozen=True)

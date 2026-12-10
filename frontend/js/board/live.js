@@ -1,11 +1,17 @@
 /* ---------------------------------------------------------------------------
-   board/live.js -- one connection per stream, shared by every block on it.
+   board/live.js -- every monitor stream over ONE connection, shared by every block on it.
 
-   `LiveStreams.acquire(id, onChange)` opens `/api/v1/monitor/<id>/stream` the
-   first time anyone wants it, hands back the shared `StreamState`, and closes
-   the connection when the last block lets go. Blocks never hold sockets, so
-   collapsing, removing or re-adding one costs nothing and a page with five
-   views of one trainer opens one connection, not five.
+   `MonitorSources.subscribe(id, onRaw)` registers interest in a bus; the sources
+   multiplexer opens a single `/api/v1/monitor/stream?ids=...` EventSource for the
+   whole wanted set (reopening it when the set changes) and routes each enveloped
+   `{bus, frame}` back to its subscribers. One connection matters: browsers cap
+   simultaneous connections per host, and a page holding one SSE per stream
+   (monitor sections, run following) starves ordinary requests behind them.
+
+   `LiveStreams.acquire(id, onChange)` hands back the shared `StreamState` for a
+   stream and closes its subscription when the last block lets go. Blocks never
+   hold sockets, so collapsing, removing or re-adding one costs nothing and a page
+   with five views of one trainer opens one stream, not five.
 
    `onChange(id)` is called after every frame that changed state; the board
    coalesces those into at most one redraw per animation frame.
@@ -21,21 +27,90 @@
 
 import { StreamState } from "./series.js";
 
-const defaultOpen = (id, handlers) => {
-  const source = new EventSource(`/api/v1/monitor/${encodeURIComponent(id)}/stream`);
+const defaultOpen = (path, handlers) => {
+  const source = new EventSource(path);
   source.onmessage = handlers.onMessage;
   source.onerror = handlers.onError;
   return source;
 };
 
-export class LiveStreams {
-  /** @param {{open?: Function, now?: () => number}} [opts] */
-  constructor({ open = defaultOpen, now = () => Date.now() } = {}) {
+/** One EventSource carrying every wanted monitor bus, reopened whenever the wanted set changes. */
+export class MonitorSources {
+  /** @param {{open?: Function}} [opts] open(path, {onMessage, onError}) -> {close()} */
+  constructor({ open = defaultOpen } = {}) {
     this._open = open;
+    this._subs = new Map(); // bus id -> Set<{onRaw, onError}>
+    this._source = null;
+    this._path = null;
+    this._queued = false;
+  }
+
+  /** Listen to one bus's frames (raw JSON texts, opener included). Returns the unsubscribe. */
+  subscribe(id, onRaw, onError = () => {}) {
+    let set = this._subs.get(id);
+    if (!set) this._subs.set(id, (set = new Set()));
+    const sub = { onRaw, onError };
+    set.add(sub);
+    this._schedule();
+    let gone = false;
+    return () => {
+      if (gone) return;
+      gone = true;
+      set.delete(sub);
+      if (!set.size) this._subs.delete(id);
+      this._schedule();
+    };
+  }
+
+  _schedule() {
+    if (this._queued) return;
+    this._queued = true;
+    queueMicrotask(() => {
+      this._queued = false;
+      this._sync();
+    });
+  }
+
+  _sync() {
+    const ids = [...this._subs.keys()];
+    const path = ids.length ? `/api/v1/monitor/stream?${ids.map((id) => `ids=${encodeURIComponent(id)}`).join("&")}` : null;
+    if (path === this._path) return;
+    this._path = path;
+    try { this._source?.close(); } catch { /* already closed */ }
+    this._source = path ? this._open(path, {
+      onMessage: (ev) => this._route(ev),
+      onError: () => { for (const set of this._subs.values()) for (const sub of set) sub.onError(); },
+    }) : null;
+  }
+
+  _route(ev) {
+    let envelope;
+    try { envelope = JSON.parse(ev.data); } catch { return; }
+    const set = this._subs.get(envelope?.bus);
+    if (!set) return;
+    const text = JSON.stringify(envelope.frame);
+    for (const sub of [...set]) sub.onRaw(text);
+  }
+
+  close() {
+    this._subs.clear();
+    try { this._source?.close(); } catch { /* already closed */ }
+    this._source = null;
+    this._path = null;
+  }
+}
+
+export class LiveStreams {
+  /** @param {{open?: Function, now?: () => number, sources?: MonitorSources}} [opts] open is the multiplexed factory: open(path, handlers) */
+  constructor({ open = defaultOpen, now = () => Date.now(), sources = null } = {}) {
+    this._sources = sources || new MonitorSources({ open });
     this._now = now;
-    this._streams = new Map(); // id -> {state, source, listeners:Set}
+    this._streams = new Map(); // id -> {state, drop, listeners:Set}
     this._scope = null;
   }
+
+  /** The shared connection multiplexer (run following subscribes through it too). */
+  get sources() { return this._sources; }
 
   /** Which run the streams show (null: the plain streams, the latest start). */
   get scope() { return this._scope; }
@@ -44,10 +119,10 @@ export class LiveStreams {
     if (scope === this._scope) return;
     this._scope = scope;
     for (const [id, entry] of this._streams) {
-      try { entry.source.close(); } catch { /* already closed */ }
+      try { entry.drop?.(); } catch { /* already dropped */ }
       entry.state.reset();
       entry.state.setConn("connecting");
-      entry.source = this._connect(id, entry);
+      entry.drop = this._connect(id, entry);
       entry.listeners.forEach((fn) => fn(id));
     }
   }
@@ -55,22 +130,19 @@ export class LiveStreams {
   _connect(id, entry) {
     const busId = this._scope == null ? id : `run:${this._scope}:${id}`;
     const notify = () => entry.listeners.forEach((fn) => fn(id));
-    return this._open(busId, {
-      onMessage: (ev) => {
-        const r = entry.state.applyRaw(ev.data, this._now());
-        if (r.kind !== "ignored") notify();
-      },
-      onError: () => { entry.state.setConn("disconnected"); notify(); },
-    });
+    return this._sources.subscribe(busId, (text) => {
+      const r = entry.state.applyRaw(text, this._now());
+      if (r.kind !== "ignored") notify();
+    }, () => { entry.state.setConn("disconnected"); notify(); });
   }
 
   /** Connect (or join) a stream. Returns `{state, release}`. */
   acquire(id, onChange) {
     let entry = this._streams.get(id);
     if (!entry) {
-      entry = { state: new StreamState(), source: null, listeners: new Set() };
+      entry = { state: new StreamState(), drop: null, listeners: new Set() };
       this._streams.set(id, entry);
-      entry.source = this._connect(id, entry);
+      entry.drop = this._connect(id, entry);
     }
     entry.listeners.add(onChange);
     let released = false;
@@ -81,7 +153,7 @@ export class LiveStreams {
         released = true;
         entry.listeners.delete(onChange);
         if (entry.listeners.size === 0) {
-          try { entry.source.close(); } catch { /* already closed */ }
+          try { entry.drop?.(); } catch { /* already dropped */ }
           this._streams.delete(id);
         }
       },
@@ -93,8 +165,9 @@ export class LiveStreams {
 
   closeAll() {
     for (const entry of this._streams.values()) {
-      try { entry.source.close(); } catch { /* already closed */ }
+      try { entry.drop?.(); } catch { /* already dropped */ }
     }
     this._streams.clear();
+    this._sources.close();
   }
 }

@@ -4,38 +4,47 @@ import { LiveStreams } from "../js/board/live.js";
 
 function fake() {
   const opened = [];
-  const open = (id, handlers) => {
-    const src = { id, handlers, closed: false, close() { this.closed = true; } };
+  const open = (path, handlers) => {
+    const src = { path, handlers, closed: false, close() { this.closed = true; } };
     opened.push(src);
     return src;
   };
   return { opened, live: new LiveStreams({ open, now: () => 1234 }) };
 }
-const msg = (src, obj) => src.handlers.onMessage({ data: JSON.stringify(obj) });
+const tick = () => new Promise((r) => setImmediate(r));
+const msg = (src, bus, obj) => src.handlers.onMessage({ data: JSON.stringify({ bus, frame: obj }) });
 
-test("one connection per stream however many blocks watch it; closes with the last", () => {
+test("every stream rides one multiplexed connection; it closes with the last subscriber", async () => {
   const { opened, live } = fake();
   const a = live.acquire("node:t", () => {});
   const b = live.acquire("node:t", () => {});
   live.acquire("graph:run", () => {});
-  assert.equal(opened.length, 2);
+  await tick();
+  assert.equal(opened.length, 1);
+  assert.ok(opened[0].path.startsWith("/api/v1/monitor/stream?"));
+  assert.ok(decodeURIComponent(opened[0].path).includes("ids=node:t") && decodeURIComponent(opened[0].path).includes("ids=graph:run"));
   assert.strictEqual(a.state, b.state);
   a.release(); a.release();                       // releasing twice is harmless
   assert.equal(opened[0].closed, false);
   b.release();
+  await tick();                                    // the wanted set shrank: reopen without node:t
   assert.equal(opened[0].closed, true);
+  assert.equal(opened.length, 2);
+  assert.ok(!decodeURIComponent(opened[1].path).includes("node:t"));
   assert.deepEqual(live.openIds, ["graph:run"]);
 });
 
-test("frames reach every listener; ignored frames do not; errors mark disconnected", () => {
+test("frames route by bus to their listeners; foreign buses and ignored frames do not notify; errors mark disconnected", async () => {
   const { opened, live } = fake();
   let n1 = 0, n2 = 0;
   const a = live.acquire("s", () => n1++);
   live.acquire("s", () => n2++);
+  await tick();
   const src = opened[0];
-  msg(src, { type: "connected" });
-  msg(src, { step: 1, loss: 2 });
-  msg(src, { type: "mystery" });
+  msg(src, "s", { type: "connected" });
+  msg(src, "other", { step: 9, loss: 9 });
+  msg(src, "s", { step: 1, loss: 2 });
+  msg(src, "s", { type: "mystery" });
   assert.deepEqual([n1, n2], [2, 2]);
   assert.equal(a.state.rows.length, 1);
   assert.equal(a.state.rows[0].at, 1234);
@@ -44,38 +53,49 @@ test("frames reach every listener; ignored frames do not; errors mark disconnect
   assert.equal(n1, 3);
 });
 
-test("re-acquiring after the last release starts a fresh, empty stream", () => {
+test("re-acquiring after the last release starts a fresh, empty stream", async () => {
   const { opened, live } = fake();
   const a = live.acquire("s", () => {});
-  msg(opened[0], { step: 1, loss: 2 });
+  await tick();
+  msg(opened[0], "s", { step: 1, loss: 2 });
   a.release();
+  await tick();
   const b = live.acquire("s", () => {});
+  await tick();
   assert.equal(opened.length, 2);
   assert.equal(b.state.rows.length, 0);
 });
 
-test("closeAll closes everything", () => {
+test("closeAll closes everything", async () => {
   const { opened, live } = fake();
   live.acquire("a", () => {}); live.acquire("b", () => {});
+  await tick();
   live.closeAll();
+  await tick();
   assert.ok(opened.every((s) => s.closed));
   assert.deepEqual(live.openIds, []);
 });
 
-test("a scope points the open streams at one run's own copy, keeping the shared state objects", () => {
+test("a scope points the open streams at one run's own copy, keeping the shared state objects", async () => {
   const { opened, live } = fake();
   const a = live.acquire("node:t", () => {});
-  msg(opened[0], { type: "connected" });
-  msg(opened[0], { step: 1, loss: 2 });
+  await tick();
+  msg(opened[0], "node:t", { type: "connected" });
+  msg(opened[0], "node:t", { step: 1, loss: 2 });
   assert.equal(a.state.rows.length, 1);
   live.setScope(7);
+  await tick();
   assert.equal(opened[0].closed, true);
-  assert.equal(opened[1].id, "run:7:node:t");
+  assert.ok(decodeURIComponent(opened[1].path).includes("ids=run:7:node:t"));
   assert.equal(a.state.rows.length, 0);              // refilled by the server's replay
   assert.equal(a.state.conn, "connecting");
   live.setScope(7);
+  await tick();
   assert.equal(opened.length, 2);                    // same scope: nothing reconnects
   live.setScope(null);
-  assert.equal(opened[2].id, "node:t");
-  assert.equal(live.acquire("graph:run", () => {}) && opened[3].id, "graph:run");
+  await tick();
+  assert.ok(decodeURIComponent(opened[2].path).includes("ids=node:t"));
+  live.acquire("graph:run", () => {});
+  await tick();
+  assert.ok(decodeURIComponent(opened[3].path).includes("ids=graph:run"));
 });

@@ -200,6 +200,8 @@ async function boot() {
   const runState = new NodeRunState({
     onChange: (uid) => canvas.setRunInfo(uid, runState.of(uid)),
     onReset: () => { for (const uid of canvas.views.keys()) canvas.setRunInfo(uid, null); },
+    // Run following rides the monitor sections' single multiplexed connection instead of opening its own per stream.
+    open: (busId, onMessage) => ({ close: live.sources.subscribe(busId, (text) => onMessage(text)) }),
   });
   monitor = new Monitor(el("monitor"), doc, shapes, { live });
   let runs = null;

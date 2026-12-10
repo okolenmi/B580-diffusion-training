@@ -178,6 +178,60 @@ def test_subscriber_backlog_is_bounded() -> None:
         asyncio.run(scenario())
 
 
+def test_monitor_stream_many() -> None:
+    print("\n== GET /api/v1/monitor/stream?ids=... (multiplexed buses, one connection) ==")
+    with tempfile.TemporaryDirectory() as tmp:
+        container, app = _build(tmp)
+        bus = container.monitor_bus
+        bus.report("mon-a", {"step": 1, "loss": 0.5})
+        bus.report("mon-b", {"step": 3, "loss": 0.9})
+
+        async def stream() -> list[bytes]:
+            chunks: list[bytes] = []
+            stage = {"n": 0}
+            done = asyncio.Event()
+
+            async def receive():
+                if done.is_set():
+                    return {"type": "http.disconnect"}
+                await done.wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                if message["type"] == "http.response.body":
+                    chunks.append(message.get("body", b""))
+                    body = b"".join(chunks)
+                    if stage["n"] == 0 and b'"bus": "mon-a"' in body and b'"bus": "mon-b"' in body:
+                        stage["n"] = 1
+                        # Both histories replayed: a live report on one bus arrives enveloped under its own id.
+                        bus.report("mon-b", {"step": 4, "loss": 0.8})
+                    elif stage["n"] == 1 and b'"step": 4' in body:
+                        done.set()
+
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0", "spec_version": "2.3"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": "/api/v1/monitor/stream",
+                "raw_path": b"/api/v1/monitor/stream",
+                "query_string": b"ids=mon-a&ids=mon-b",
+                "root_path": "",
+                "headers": [(b"host", b"localhost"), (b"accept", b"text/event-stream")],
+                "client": ("1.2.3.4", 1234),
+                "server": ("localhost", 8766),
+            }
+            await asyncio.wait_for(app(scope, receive, send), timeout=5.0)
+            return chunks
+
+        body = b"".join(asyncio.run(stream()))
+        check(b'"bus": "mon-a"' in body and b'"step": 1' in body, "mon-a history enveloped under its bus id")
+        check(b'"bus": "mon-b"' in body and b'"step": 3' in body, "mon-b history enveloped under its bus id")
+        check(b'"bus": "mon-b"' in body and body.index(b'"step": 4') > body.index(b'"step": 3'), "live mon-b report follows its history")
+        check(body.count(b'"connected"') == 2, "one connected opener per bus")
+
+
 def main() -> None:
     """Call every test in this file, then report.
 
@@ -187,6 +241,7 @@ def main() -> None:
     never wake up survived in the gate.
     """
     test_monitor_stream()
+    test_monitor_stream_many()
     test_api_miss_keeps_error_envelope()
     test_subscriber_backlog_is_bounded()
     finish()

@@ -42,6 +42,7 @@ with int8 state was 2x slower, leave it.
 | [manual/speed.md](manual/speed.md) | graph replay, measured checkpoint placement, caches, prefetch, timing |
 | [manual/quality.md](manual/quality.md) | learning rate, loss weighting, time balance, padding and masks, seeds, run length, resume, merge adapter, blend |
 | [manual/data.md](manual/data.md) | dataset and bucket parameters, auto caption, the `data:` line |
+| [manual/taggers.md](manual/taggers.md) | which files to download for each tagger (Kagami, WD, PixAI, Camie), with links |
 | [manual/diagnostics.md](manual/diagnostics.md) | memory log, ledger, events, probe, gradient alignment, warnings |
 | [manual/persistence-and-unbuilt.md](manual/persistence-and-unbuilt.md) | what is kept on disk; settings that exist but do nothing yet |
 

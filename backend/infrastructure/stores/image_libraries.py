@@ -141,10 +141,11 @@ class FsImageLibraries(ImageLibraries):
         if not cached.is_file():
             from PIL import Image
 
-            with Image.open(source) as picture:
-                picture.thumbnail((thumb, thumb))
-                buffer = io.BytesIO()
-                picture.convert("RGB").save(buffer, "WEBP", quality=80)
+            with Image.open(source) as opened:
+                picture = tree.to_rgb(opened)
+            picture.thumbnail((thumb, thumb))
+            buffer = io.BytesIO()
+            picture.save(buffer, "WEBP", quality=80)
             cached.parent.mkdir(parents=True, exist_ok=True)
             # Written aside and renamed: a parallel request for the same thumbnail never reads a half-written file.
             partial = cached.with_name(f"{cached.name}.{uuid.uuid4().hex[:6]}.part")

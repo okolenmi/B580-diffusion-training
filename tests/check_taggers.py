@@ -3,6 +3,7 @@ through a real onnxruntime session on a tiny stand-in model. Needs the ``onnx`` 
 
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -16,6 +17,10 @@ from .support import check, raises, run
 
 NAMES = ["1girl", "solo", "looking_at_viewer", "red_theme", "blue_theme"]
 CATEGORIES = [0, 0, 0, 0, 9]  # the last is a rating
+
+
+SPEC = {"stages": [{"type": "resize", "size": [448, 448], "interpolation": "bilinear", "antialias": None, "max_size": None},
+        {"type": "to_tensor"}, {"type": "normalize", "mean": [0.5] * 3, "std": [0.5] * 3}]}
 
 
 def preprocessing():
@@ -32,6 +37,17 @@ def preprocessing():
     shaped = lambda shape: (TagPreprocessor.for_input(shape).channels_last, TagPreprocessor.for_input(shape).size)
     check(shaped([None, 448, 448, 3]) == (True, 448) and shaped([1, 3, 384, 384]) == (False, 384) and shaped(["batch", 3, "h", "w"]) == (False, 448),
           "the model's input shape picks WD (channels last, 0..255) or Kagami (channels first, -1..1) and the size")
+    with tempfile.TemporaryDirectory() as raw:
+        path = Path(raw) / "preprocess.json"
+        path.write_text(json.dumps(SPEC))
+        fromfile = TagPreprocessor.from_file(path)
+        picture = fromfile(Image.new("RGB", (100, 50), (255, 0, 0)))
+        check(picture.shape == (3, 448, 448) and np.allclose(picture[:, 0, 0], [1.0, -1.0, -1.0]) and np.allclose(picture[:, -1, -1], [1.0, -1.0, -1.0]),
+              "a preprocess.json model gets the picture stretched over the square (no white border), RGB, -1..1")
+        for bad, why in ((SPEC["stages"] + [{"type": "center_crop", "size": 448}], "a stage that is not supported"),
+                         ([{**SPEC["stages"][0], "size": [448, 224]}] + SPEC["stages"][1:], "a resize to a non-square")):
+            path.write_text(json.dumps({"stages": bad}))
+            raises(ValueError, lambda: TagPreprocessor.from_file(path), f"{why} is refused")
     small = TagPreprocessor(448)(Image.new("RGB", (8, 8), (0, 0, 255)))
     check(np.allclose(small[:, 224, 224], [1.0, -1.0, -1.0]) and np.allclose(small[:, 5, 5], [1.0, -1.0, -1.0]), "a small image is enlarged to the long side")
 
@@ -102,6 +118,16 @@ def session_and_library():
               "a batch returns one caption per image, in order, and blue_theme (a rating) is not written")
         wide = make_captioner("tagger", folder=str(model), categories="0 9", max_tags=2)
         check(wide.caption(blue) == "1girl, blue theme", f"categories widen and max_tags cuts the weakest ({wide.caption(blue)!r})")
+        stretched = tmp / "stretched"
+        stretched.mkdir()
+        tiny_model(stretched)
+        (stretched / "preprocess.json").write_text(json.dumps(SPEC))
+        pixai = make_captioner("tagger", folder=str(stretched))
+        check(pixai._preprocess.stretch, "a folder with preprocess.json is prepared as that file says")
+        check(pixai._probabilities(np.array([[0.2, 0.9]], dtype=np.float32)).tolist() == [[np.float32(0.2), np.float32(0.9)]], "probabilities are used as they are")
+        logits = make_captioner("tagger", folder=str(stretched))
+        check(np.allclose(logits._probabilities(np.array([[-2.0, 3.0]], dtype=np.float32)), [[0.1192, 0.9526]], atol=1e-3),
+              "scores outside 0..1 are logits and get a sigmoid")
         wd = tmp / "wd"
         wd.mkdir()
         tiny_model(wd, wd=True)

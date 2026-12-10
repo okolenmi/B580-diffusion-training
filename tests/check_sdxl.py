@@ -105,6 +105,11 @@ def encoder_cases():
         check(cond[0].y.shape == (1, 2816) and cond[0].y.dtype == torch.float32, "y is (1, 2816) float32")
         check(not torch.equal(cond[0].y[:, 1280:], cond[1].y[:, 1280:]) and torch.allclose(cond[0].y[:, :1280], enc.encode_text(["cat"])[0].pooled.float(), atol=1e-5),
               "sizes change only the size half of y")
+        text = kit.encode_text(["cat"])[0]
+        placed = kit.assemble(text, (832, 1216, 64, 32, 1024, 1280))
+        check(torch.allclose(placed.y[:, 1280:], enc.assemble(text, (832, 1216), (64, 32), (1024, 1280)).y[:, 1280:])
+              and not torch.equal(placed.y, kit.assemble(text, (832, 1216)).y) and kit.encode(["cat"], [(832, 1216, 64, 32, 1024, 1280)])[0].y.equal(placed.y),
+              "assemble reports crop and canvas for a placed sample (the cache path calls it, not encode)")
         check(kit.cache_key("cat") != kit.cache_key("dog") and torch.equal(kit.assemble(kit.encode_text(["cat"])[0]).y, kit.encode(["cat"])[0].y),
               "the cache key is the prompt alone; assembling with no size uses the kit's default")
         check(kit.blank().ctx.shape == (1, 77, 2048) and kit.bytes_per_prompt() == 77 * 2048 * 4 + 2816 * 4, "blank and bytes per prompt")

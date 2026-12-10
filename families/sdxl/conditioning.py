@@ -208,22 +208,18 @@ class SDXLConditioningKit:
         """The size-independent part, the thing worth caching."""
         return self.encoder.encode_text(prompts)
 
-    def assemble(self, text: TextEncoding, size: tuple[int, int] | None = None,
-                 crop: tuple[int, int] = (0, 0), target: tuple[int, int] | None = None) -> SDXLConditioning:
-        """Join cached text with the size embedding of one image (``size`` is height, width)."""
-        return self.encoder.assemble(text, tuple(size) if size is not None else self.default_size, crop, target)
+    def assemble(self, text: TextEncoding, size: Sequence[int] | None = None) -> SDXLConditioning:
+        """Join cached text with the size embedding of one image. ``size`` is (height, width), or for a sample placed in a
+        padded canvas (height, width, crop top, crop left, canvas height, canvas width), all in pixels."""
+        if size is None:
+            size = self.default_size
+        if len(size) == 6:
+            return self.encoder.assemble(text, tuple(size[:2]), tuple(size[2:4]), tuple(size[4:]))
+        return self.encoder.assemble(text, tuple(size))
 
     def encode(self, prompts: Sequence[str], sizes: Sequence | None = None) -> list[SDXLConditioning]:
-        """``sizes`` items are (height, width) or (height, width, crop top, crop left, target h, w) for padded placements."""
         texts = self.encode_text(prompts)
-        sizes = sizes or [None] * len(prompts)
-        out = []
-        for text, size in zip(texts, sizes, strict=True):
-            if size is not None and len(size) == 6:
-                out.append(self.assemble(text, size[:2], size[2:4], size[4:]))
-            else:
-                out.append(self.assemble(text, size))
-        return out
+        return [self.assemble(t, s) for t, s in zip(texts, sizes or [None] * len(prompts), strict=True)]
 
     @staticmethod
     def stack(items: Sequence[SDXLConditioning]) -> SDXLConditioning:

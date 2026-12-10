@@ -32,7 +32,12 @@ class SDXLConditioning:
 
     @staticmethod
     def stack(items: Sequence[SDXLConditioning]) -> SDXLConditioning:
-        return SDXLConditioning(torch.cat([c.ctx for c in items]), torch.cat([c.y for c in items]))
+        # Prompts past one 77-token section carry longer contexts; pad shorter ones with zero tokens so a
+        # batch can mix section counts (the padded tokens are attended with zero values).
+        longest = max(c.ctx.shape[1] for c in items)
+        ctxs = [c.ctx if c.ctx.shape[1] == longest else torch.nn.functional.pad(c.ctx, (0, 0, 0, longest - c.ctx.shape[1]))
+                for c in items]
+        return SDXLConditioning(torch.cat(ctxs), torch.cat([c.y for c in items]))
 
     def to(self, device=None, dtype=None) -> SDXLConditioning:
         return SDXLConditioning(self.ctx.to(device=device, dtype=dtype), self.y.to(device=device))
@@ -61,8 +66,16 @@ class SDXLConditioning:
         unknown = names - set(SEGMENT_NAMES)
         if unknown:
             raise ValueError(f"unknown segment(s) {sorted(unknown)}; choose from {SEGMENT_NAMES}")
-        if self.ctx.shape[1:] != other.ctx.shape[1:]:
+        if self.ctx.shape[0] != other.ctx.shape[0] or self.ctx.shape[2:] != other.ctx.shape[2:]:
             raise ValueError(f"cannot blend contexts of shape {tuple(self.ctx.shape)} and {tuple(other.ctx.shape)}")
+        if self.ctx.shape[1] != other.ctx.shape[1]:  # different section counts: zero-pad the shorter context
+            longest = max(self.ctx.shape[1], other.ctx.shape[1])
+            self_pad = torch.nn.functional.pad(self.ctx, (0, 0, 0, longest - self.ctx.shape[1]))
+            other_pad = torch.nn.functional.pad(other.ctx, (0, 0, 0, longest - other.ctx.shape[1]))
+            other = SDXLConditioning(other_pad, other.y)
+            ctx_self = self_pad
+        else:
+            ctx_self = self.ctx
         weight = torch.as_tensor(p, dtype=torch.float32, device=self.ctx.device)
         weight = weight.view(-1, 1) if weight.ndim else weight.view(1, 1)
         ctx_w = torch.zeros(self.ctx.shape[-1], device=self.ctx.device)
@@ -71,7 +84,7 @@ class SDXLConditioning:
         y_w = torch.zeros(self.y.shape[-1], device=self.y.device)
         y_w[:G_WIDTH] = "pooled" in names
         y_w[G_WIDTH:] = "size" in names
-        ctx_mix = (self.ctx.float() * (1 - weight[:, :, None] * ctx_w) + other.ctx.float() * (weight[:, :, None] * ctx_w))
+        ctx_mix = (ctx_self.float() * (1 - weight[:, :, None] * ctx_w) + other.ctx.float() * (weight[:, :, None] * ctx_w))
         y_mix = self.y * (1 - weight * y_w) + other.y.to(self.y.dtype) * (weight * y_w)
         return SDXLConditioning(ctx_mix.to(self.ctx.dtype), y_mix)
 

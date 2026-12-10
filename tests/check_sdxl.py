@@ -61,7 +61,7 @@ def conditioning_ops():
     per_sample = a.blend(b, torch.tensor([0.0, 1.0]))
     check(torch.equal(per_sample.ctx[0], a.ctx[0]) and torch.allclose(per_sample.ctx[1], b.ctx[1], atol=1e-6), "per-sample blend weights")
     raises(ValueError, lambda: a.blend(b, 0.5, ["nope"]), "unknown segment", "nope")
-    raises(ValueError, lambda: a.blend(SDXLConditioning(torch.randn(2, 154, 2048), y), 0.5), "mismatched lengths", "cannot blend")
+    raises(ValueError, lambda: a.blend(SDXLConditioning(torch.randn(3, 77, 2048), y), 0.5), "mismatched batch", "cannot blend")
     seg = a.segments()
     check(seg["clip_l"].shape[-1] == 768 and seg["clip_g"].shape[-1] == 1280 and seg["pooled"].shape[-1] == 1280
           and seg["size"].shape[-1] == 1536, "segments cover ctx and y")
@@ -291,5 +291,19 @@ def fixed_preset_cases():
     check(by_title["samples"]["every"] == 250, "and draws sample pictures every 250 steps")
 
 
+def mixed_length_cases():
+    """A batch mixing one-section and two-section prompts stacks (zero-padded) instead of refusing to cat."""
+    short = SDXLConditioning(torch.ones(1, 3, 4), torch.ones(1, 6))
+    long = SDXLConditioning(torch.full((1, 5, 4), 2.0), torch.full((1, 6), 2.0))
+    stacked = SDXLConditioning.stack([short, long])
+    check(tuple(stacked.ctx.shape) == (2, 5, 4), "mixed context lengths stack to the longest")
+    check(float(stacked.ctx[0, 4].abs().sum()) == 0.0 and float(stacked.ctx[0, 0].abs().sum()) == 4.0,
+          "the short context keeps its tokens and is zero-padded after them")
+    blended = short.blend(SDXLConditioning.stack([long]).index(0), 0.5)
+    check(tuple(blended.ctx.shape) == (1, 5, 4), "blending different section counts pads instead of refusing")
+    check(float(blended.ctx[0, 4].abs().sum()) == 4.0, "the padded region blends the long side's tokens at half weight")
+
+
 if __name__ == "__main__":
-    run(conditioning_ops, encoder_cases, loading_cases, denoiser_cases, attention_modes_cases, fused_geglu_cases, fixed_preset_cases)
+    run(conditioning_ops, encoder_cases, loading_cases, denoiser_cases, attention_modes_cases, fused_geglu_cases, fixed_preset_cases,
+        mixed_length_cases)

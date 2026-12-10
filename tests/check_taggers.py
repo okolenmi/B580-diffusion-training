@@ -15,7 +15,7 @@ from data.taggers import TagPolicy, TagPreprocessor, TagVocabulary, parse_names,
 from .support import check, raises, run
 
 NAMES = ["1girl", "solo", "looking_at_viewer", "red_theme", "blue_theme"]
-CATEGORIES = [0, 0, 0, 0, 4]
+CATEGORIES = [0, 0, 0, 0, 9]  # the last is a rating
 
 
 def preprocessing():
@@ -26,6 +26,12 @@ def preprocessing():
     check(np.allclose(pixels[:, 224, 224], [-1.0, -1.0, 1.0]), "red lands in the last channel: B, G, R order")
     check(np.allclose(pixels[:, 100, 224], 1.0) and np.allclose(pixels[:, 340, 224], 1.0) and np.allclose(pixels[2, 150, 224], 1.0) and pixels[0, 150, 224] == -1.0,
           "the picture is centred: white above and below a 448 x 224 band")
+    wd = TagPreprocessor(448, channels_last=True)(Image.new("RGB", (100, 50), (255, 0, 0)))
+    check(wd.shape == (448, 448, 3) and wd.dtype == np.float32 and wd.flags["C_CONTIGUOUS"], "channels last: one float32 HWC image")
+    check(np.allclose(wd[0, 0], 255.0) and np.allclose(wd[224, 224], [0.0, 0.0, 255.0]), "values stay 0..255, white border, red in the last channel (BGR)")
+    shaped = lambda shape: (TagPreprocessor.for_input(shape).channels_last, TagPreprocessor.for_input(shape).size)
+    check(shaped([None, 448, 448, 3]) == (True, 448) and shaped([1, 3, 384, 384]) == (False, 384) and shaped(["batch", 3, "h", "w"]) == (False, 448),
+          "the model's input shape picks WD (channels last, 0..255) or Kagami (channels first, -1..1) and the size")
     small = TagPreprocessor(448)(Image.new("RGB", (8, 8), (0, 0, 255)))
     check(np.allclose(small[:, 224, 224], [1.0, -1.0, -1.0]) and np.allclose(small[:, 5, 5], [1.0, -1.0, -1.0]), "a small image is enlarged to the long side")
 
@@ -35,26 +41,32 @@ def policy():
     vocabulary = TagVocabulary(NAMES, CATEGORIES)
     scores = np.array([0.95, 0.5, 0.88, 0.7, 0.99], dtype=np.float32)
     pick = lambda **kw: [vocabulary.names[i] for i in np.flatnonzero(scores > TagPolicy(**kw).bind(vocabulary))]
-    check(pick() == ["1girl", "solo", "looking_at_viewer", "red_theme"], "the default takes general tags above 0.4 and not the other category")
+    check(pick() == ["1girl", "solo", "looking_at_viewer", "red_theme"], "the default takes general and character tags above 0.4 and not a rating")
     check(pick(threshold=0.9) == ["1girl"], "the threshold is a strict greater-than on the score")
     check(pick(strict={"looking_at_viewer": 0.95}) == ["1girl", "solo", "red_theme"], "a tag can have a stricter limit of its own")
     check(pick(exclude=frozenset({"solo"})) == ["1girl", "looking_at_viewer", "red_theme"], "an excluded tag is never written")
-    check(pick(categories=frozenset({0, 4})) == NAMES, "categories can be widened")
+    check(pick(categories=frozenset({0, 9})) == NAMES, "categories can be widened")
     check(parse_names("Looking at viewer , solo,") == frozenset({"Looking_at_viewer", "solo"}) and parse_strict("looking at viewer=0.85, solo=0.6") == {"looking_at_viewer": 0.85, "solo": 0.6},
           "names and limits are read with spaces for underscores")
     check([spoken(n) for n in ("looking_at_viewer", "^_^", ">_<", "red_theme")] == ["looking at viewer", "^_^", ">_<", "red theme"],
           "a kaomoji keeps its underscore, other tags get spaces")
+    characters = TagVocabulary(["solo", "rem_(re:zero)", "blue_hair"], [0, 4, 0])
+    chosen = TagPolicy(threshold=0.4).bind(characters)
+    check(np.flatnonzero(np.array([0.9, 0.5, 0.8], dtype=np.float32) > chosen).tolist() == [0, 1, 2], "character tags are written by default")
     raises(ValueError, lambda: parse_strict("solo"), "a limit without a tag is refused", "tag=threshold")
 
 
-def tiny_model(folder: Path, half: bool = False) -> None:
+def tiny_model(folder: Path, half: bool = False, wd: bool = False) -> None:
     """A model with the tagger's interface: ``input`` [N,3,448,448] -> ``prob`` [N,5]; red channel mean drives red_theme, blue drives blue_theme.
-    ``half`` computes the linear part in float16 between casts, as an fp16 export does."""
+    ``half`` computes the linear part in float16 between casts, as an fp16 export does. ``wd`` is the WD tagger's interface instead:
+    ``model.onnx``, input [N,448,448,3] in 0..255."""
     from onnx import TensorProto, helper, numpy_helper, save
 
     weights = np.zeros((3, 5), dtype=np.float32)
     weights[2, 3], weights[0, 4] = 10.0, 10.0  # BGR: channel 2 is red, channel 0 is blue
     bias = np.array([5.0, 0.0, 2.0, -5.0, -5.0], dtype=np.float32)
+    if wd:  # the same function of the picture, written for 0..255 instead of -1..1
+        bias, weights = bias - weights.sum(axis=0), weights / 127.5
     graph = helper.make_graph(
         [helper.make_node("ReduceMean", ["input", "axes"], ["mean"], keepdims=0), helper.make_node("Split", ["mean"], ["p0", "p1", "p2"], axis=1, num_outputs=3),
          helper.make_node("Concat", ["p0", "p1", "p2"], ["same"], axis=1), helper.make_node("Reshape", ["same", "shape"], ["flat"], allowzero=1),
@@ -62,11 +74,11 @@ def tiny_model(folder: Path, half: bool = False) -> None:
          helper.make_node("MatMul", ["cut" if half else "flat", "w"], ["z"]),
          helper.make_node("Add", ["z", "b"], ["wide" if half else "logit"]),
          *([helper.make_node("Cast", ["wide"], ["logit"], to=TensorProto.FLOAT)] if half else []), helper.make_node("Sigmoid", ["logit"], ["prob"])],
-        "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 3, 448, 448])],
+        "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 448, 448, 3] if wd else ["N", 3, 448, 448])],
         [helper.make_tensor_value_info("prob", TensorProto.FLOAT, ["N", 5])],
-        [numpy_helper.from_array(weights.astype(np.float16) if half else weights, "w"), numpy_helper.from_array(bias.astype(np.float16) if half else bias, "b"), numpy_helper.from_array(np.array([2, 3], dtype=np.int64), "axes"),
+        [numpy_helper.from_array(weights.astype(np.float16) if half else weights, "w"), numpy_helper.from_array(bias.astype(np.float16) if half else bias, "b"), numpy_helper.from_array(np.array([1, 2] if wd else [2, 3], dtype=np.int64), "axes"),
          numpy_helper.from_array(np.array([-1, 3], dtype=np.int64), "shape")])
-    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / "model_prob.onnx"))
+    save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / ("model.onnx" if wd else "model_prob.onnx")))
     rows = ["tag_id,name,category,count"] + [f"{i},{n},{c},1" for i, (n, c) in enumerate(zip(NAMES, CATEGORIES))]
     (folder / "selected_tags.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
@@ -87,10 +99,16 @@ def session_and_library():
         red, blue = Image.new("RGB", (64, 64), (255, 0, 0)), Image.new("RGB", (64, 64), (0, 0, 255))
         check(captioner.caption(red) == "1girl, red theme, solo", f"red picture: tags by score, spaces for underscores ({captioner.caption(red)!r})")
         check(captioner.caption_batch([red, blue, red]) == ["1girl, red theme, solo"] * 1 + ["1girl, solo"] + ["1girl, red theme, solo"],
-              "a batch returns one caption per image, in order, and blue_theme (another category) is not written")
-        wide = make_captioner("tagger", folder=str(model), categories="0 4", max_tags=2)
+              "a batch returns one caption per image, in order, and blue_theme (a rating) is not written")
+        wide = make_captioner("tagger", folder=str(model), categories="0 9", max_tags=2)
         check(wide.caption(blue) == "1girl, blue theme", f"categories widen and max_tags cuts the weakest ({wide.caption(blue)!r})")
-        raises(FileNotFoundError, lambda: make_captioner("tagger", folder=str(tmp)), "a folder without the model names what it needs", "model_prob.onnx")
+        wd = tmp / "wd"
+        wd.mkdir()
+        tiny_model(wd, wd=True)
+        wd_captioner = make_captioner("tagger", folder=str(wd), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        check(wd_captioner.caption_batch([red, blue]) == ["1girl, red theme, solo", "1girl, solo"],
+              "a WD-style folder (model.onnx, channels last, 0..255) gives the same tags as the Kagami-style one")
+        raises(FileNotFoundError, lambda: make_captioner("tagger", folder=str(tmp)), "a folder without the model names what it needs", "model.onnx")
 
         images = tmp / "images"
         images.mkdir()

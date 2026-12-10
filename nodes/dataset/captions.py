@@ -115,7 +115,7 @@ class AutoTagNode(EngineNode):
     INPUTS = {
         **shared_ports("tags"),
         "folder": Port("folder", str, group="model",
-                       doc="The folder of the tagger: it holds model_prob.onnx and selected_tags.csv (Kagami-24k, or a WD tagger in the same layout)."),
+                       doc="The folder of the tagger: it holds model_prob.onnx (Kagami-24k, general tags only) or model.onnx (a WD tagger, which also knows characters), and selected_tags.csv. The input layout and value range are read from the model."),
         "threshold": Port("threshold", float, required=False, default=0.4, minimum=0.0, maximum=1.0, group="model",
                           doc="A tag is written when its score is above this. Kagami-24k's card gives 0.37 for the best balance of recall and "
                               "precision per tag and 0.54 per image; lower writes more tags, higher fewer and surer ones."),
@@ -123,9 +123,9 @@ class AutoTagNode(EngineNode):
                        doc="Tags that need a higher score of their own, as 'tag=score, tag=score', for tags the model over-reports "
                            "(for example 'looking at viewer=0.85')."),
         "exclude": Port("exclude", str, required=False, default="", group="model", doc="Tags never written, separated by commas."),
-        "categories": Port("categories", str, required=False, default="0", group="model",
-                           doc="Category numbers of selected_tags.csv to write, separated by spaces. 0 is the general tags."),
-        "max_tags": Port("max_tags", int, required=False, default=0, minimum=0, group="model", doc="Keep at most this many tags, the surest first; 0 = no limit."),
+        "categories": Port("categories", str, required=False, default="0 4", group="model",
+                           doc="Category numbers of selected_tags.csv to write, separated by spaces: 0 general tags, 4 characters, 9 ratings (WD taggers). Characters are written first."),
+        "max_tags": Port("max_tags", int, required=False, default=0, minimum=0, group="model", doc="Keep at most this many tags, characters and then the surest first; 0 = no limit."),
         "batch_size": Port("batch_size", int, required=False, default=8, minimum=1, group="run", doc="Images scored together."),
         "runtime": Port("runtime", str, required=False, default="auto", choices=tuple(RUNTIMES), group="run",
                         doc="auto: the card, through torch, when the converted model agrees with onnxruntime (the summary says which was used); onnxruntime: the CPU. torch: the card, and an error when it cannot."),

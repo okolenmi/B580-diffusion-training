@@ -68,6 +68,7 @@ class TorchTagScorer:
         first = proto.graph.input[0].type.tensor_type.shape.dim[0]
         self.fixed_batch: int | None = int(first.dim_value) if first.dim_value > 0 else None
         self.tag_count = int(proto.graph.output[0].type.tensor_type.shape.dim[-1].dim_value)
+        self.input_shape = [d.dim_value or None for d in proto.graph.input[0].type.tensor_type.shape.dim]
         self._device = torch.device(device)
         self._net = convert(proto).eval().to(self._device)  # the graph keeps its own precision: an fp16 export casts to half itself
         del proto

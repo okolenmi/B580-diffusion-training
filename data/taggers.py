@@ -16,7 +16,8 @@ import numpy as np
 from .captioning import Captioner, register_captioner
 from .tag_scorers import TagScorer, make_scorer  # noqa: F401 -- TagScorer is part of this module's surface
 
-WEIGHTS = "model_prob.onnx"
+WEIGHTS = ("model_prob.onnx", "model.onnx")  # Kagami names its file the first way, the WD taggers the second
+CHARACTER = 4
 TAGS = "selected_tags.csv"
 
 
@@ -49,10 +50,15 @@ class TagVocabulary:
 
 
 class TagPreprocessor:
-    """RGB image -> float32 ``[3, size, size]``: long side to ``size`` (bicubic), centred on white, scaled to -1..1, channels reversed (BGR)."""
+    """RGB image -> float32 square of ``size``: long side to ``size`` (bicubic), centred on white, channels reversed (BGR).
 
-    def __init__(self, size: int = 448):
+    Two input conventions exist. Kagami takes ``[3, size, size]`` scaled to -1..1; the WD taggers take
+    ``[size, size, 3]`` (channels last) in 0..255.
+    """
+
+    def __init__(self, size: int = 448, channels_last: bool = False):
         self.size = size
+        self.channels_last = channels_last
 
     def __call__(self, image) -> np.ndarray:
         from PIL import Image
@@ -61,8 +67,17 @@ class TagPreprocessor:
         width, height = max(1, round(image.size[0] * scale)), max(1, round(image.size[1] * scale))
         canvas = Image.new("RGB", (self.size, self.size), (255, 255, 255))
         canvas.paste(image.convert("RGB").resize((width, height), Image.BICUBIC), ((self.size - width) // 2, (self.size - height) // 2))
-        pixels = np.asarray(canvas, dtype=np.float32) / 255.0
-        return np.ascontiguousarray(((pixels - 0.5) / 0.5)[:, :, ::-1].transpose(2, 0, 1))
+        pixels = np.asarray(canvas, dtype=np.float32)[:, :, ::-1]
+        if self.channels_last:
+            return np.ascontiguousarray(pixels)
+        return np.ascontiguousarray(((pixels / 255.0 - 0.5) / 0.5).transpose(2, 0, 1))
+
+    @classmethod
+    def for_input(cls, shape: list) -> TagPreprocessor:
+        """The convention a model's input shape (batch, then 3 channels first or last, then the picture size) asks for."""
+        last = len(shape) == 4 and shape[-1] == 3
+        side = shape[1] if last else shape[-1]
+        return cls(side if isinstance(side, int) and side > 0 else 448, channels_last=last)
 
 
 @dataclass
@@ -72,7 +87,7 @@ class TagPolicy:
     threshold: float = 0.4
     strict: dict[str, float] = field(default_factory=dict)  # tag name -> its own threshold, for tags the model over-reports
     exclude: frozenset[str] = frozenset()
-    categories: frozenset[int] = frozenset({0})
+    categories: frozenset[int] = frozenset({0, CHARACTER})
     max_tags: int = 0  # 0 = no limit
 
     def bind(self, vocabulary: TagVocabulary) -> np.ndarray:
@@ -104,20 +119,20 @@ def parse_strict(text: str) -> dict[str, float]:
 
 
 class TaggerCaptioner(Captioner):
-    """Writes the tags above the policy's thresholds, most certain first, as ``a, b, c`` with spaces in place of underscores (kaomoji such as ``^_^`` keep theirs)."""
+    """Writes the tags above the policy's thresholds, characters first and then the most certain first, as ``a, b, c`` with spaces in place of underscores (kaomoji such as ``^_^`` keep theirs)."""
 
-    def __init__(self, folder: str = "", threshold: float = 0.4, strict: str = "", exclude: str = "", categories: str = "0",
+    def __init__(self, folder: str = "", threshold: float = 0.4, strict: str = "", exclude: str = "", categories: str = "0 4",
                  max_tags: int = 0, batch_size: int = 8, device: str = "cpu", runtime: str = "auto", release=None, **_ignored):
         folder = Path(folder).expanduser()
-        for name in (WEIGHTS, TAGS):
-            if not (folder / name).is_file():
-                raise FileNotFoundError(f"the tagger folder {folder} has no {name}; folder must be the folder that holds {WEIGHTS} and {TAGS}")
+        weights = next((folder / name for name in WEIGHTS if (folder / name).is_file()), None)
+        if weights is None or not (folder / TAGS).is_file():
+            raise FileNotFoundError(f"the tagger folder {folder} must hold {' or '.join(WEIGHTS)} and {TAGS}")
         self.vocabulary = TagVocabulary.load(folder / TAGS)
         self.policy = TagPolicy(float(threshold), parse_strict(strict), parse_names(exclude),
                                 frozenset(int(c) for c in categories.replace(",", " ").split()), int(max_tags))
         self._limits = self.policy.bind(self.vocabulary)
-        self._preprocess = TagPreprocessor()
-        self._scorer, self.notes = make_scorer(folder / WEIGHTS, device, runtime)
+        self._scorer, self.notes = make_scorer(weights, device, runtime)
+        self._preprocess = TagPreprocessor.for_input(self._scorer.input_shape)
         self._release = release
         self.batch_size = max(1, int(batch_size))
         if len(self.vocabulary) != self._scorer.tag_count:
@@ -126,6 +141,7 @@ class TaggerCaptioner(Captioner):
     def tags(self, scores: np.ndarray) -> list[str]:
         chosen = np.flatnonzero(scores > self._limits)
         chosen = chosen[np.argsort(-scores[chosen], kind="stable")]
+        chosen = np.concatenate([chosen[self.vocabulary.categories[chosen] == CHARACTER], chosen[self.vocabulary.categories[chosen] != CHARACTER]])
         if self.policy.max_tags:
             chosen = chosen[: self.policy.max_tags]
         return [spoken(self.vocabulary.names[i]) for i in chosen]

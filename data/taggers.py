@@ -20,6 +20,16 @@ WEIGHTS = "model_prob.onnx"
 TAGS = "selected_tags.csv"
 
 
+# Face tags made of punctuation: their underscore is part of the tag, not a space.
+KAOMOJI = frozenset({"0_0", "(o)_(o)", "+_+", "+_-", "._.", "<o>_<o>", "<|>_<|>", "=_=", ">_<", "3_3", "6_9", ">_o", "@_@", "^_^",
+                     "o_o", "u_u", "x_x", "|_|", "||_||"})
+
+
+def spoken(name: str) -> str:
+    """A vocabulary name as caption text: underscores become spaces, except inside a kaomoji."""
+    return name if name in KAOMOJI else name.replace("_", " ")
+
+
 class TagVocabulary:
     """The names and categories of the model's outputs, in output order (``selected_tags.csv``: columns ``name`` and ``category``)."""
 
@@ -94,7 +104,7 @@ def parse_strict(text: str) -> dict[str, float]:
 
 
 class TaggerCaptioner(Captioner):
-    """Writes the tags above the policy's thresholds, most certain first, as ``a, b, c`` with spaces in place of underscores."""
+    """Writes the tags above the policy's thresholds, most certain first, as ``a, b, c`` with spaces in place of underscores (kaomoji such as ``^_^`` keep theirs)."""
 
     def __init__(self, folder: str = "", threshold: float = 0.4, strict: str = "", exclude: str = "", categories: str = "0",
                  max_tags: int = 0, batch_size: int = 8, device: str = "cpu", runtime: str = "auto", release=None, **_ignored):
@@ -118,7 +128,7 @@ class TaggerCaptioner(Captioner):
         chosen = chosen[np.argsort(-scores[chosen], kind="stable")]
         if self.policy.max_tags:
             chosen = chosen[: self.policy.max_tags]
-        return [self.vocabulary.names[i].replace("_", " ") for i in chosen]
+        return [spoken(self.vocabulary.names[i]) for i in chosen]
 
     def caption(self, image) -> str:
         return self.caption_batch([image])[0]

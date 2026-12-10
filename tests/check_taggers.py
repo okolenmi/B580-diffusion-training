@@ -11,7 +11,7 @@ from PIL import Image
 
 from data.captioning import caption_images, make_captioner
 from data.library import ImageLibrary
-from data.taggers import TagPolicy, TagPreprocessor, TagVocabulary, parse_names, parse_strict
+from data.taggers import TagPolicy, TagPreprocessor, TagVocabulary, parse_names, parse_strict, spoken
 from .support import check, raises, run
 
 NAMES = ["1girl", "solo", "looking_at_viewer", "red_theme", "blue_theme"]
@@ -42,6 +42,8 @@ def policy():
     check(pick(categories=frozenset({0, 4})) == NAMES, "categories can be widened")
     check(parse_names("Looking at viewer , solo,") == frozenset({"Looking_at_viewer", "solo"}) and parse_strict("looking at viewer=0.85, solo=0.6") == {"looking_at_viewer": 0.85, "solo": 0.6},
           "names and limits are read with spaces for underscores")
+    check([spoken(n) for n in ("looking_at_viewer", "^_^", ">_<", "red_theme")] == ["looking at viewer", "^_^", ">_<", "red theme"],
+          "a kaomoji keeps its underscore, other tags get spaces")
     raises(ValueError, lambda: parse_strict("solo"), "a limit without a tag is refused", "tag=threshold")
 
 

@@ -25,28 +25,25 @@ class CaptionsNode(Node):
     }
     OUTPUTS = {"prompts": Port("prompts", PromptTable)}
 
+    @staticmethod
+    def _filled_elsewhere(images, channel: str) -> list[str]:
+        """Other channels that hold captions when ``channel`` is empty for every image (empty prompts train unconditionally
+        and quietly ruin a run: the channel choice, not the data, is wrong). A library with no captions anywhere gives none."""
+        if images is None or not len(images) or any(images.caption(i, channel).strip() for i in images.ids):
+            return []
+        return [c for c in CHANNELS if c != channel and any(images.caption(i, c).strip() for i in images.ids)]
+
     def make(self, inp: Inputs) -> dict[str, Any]:
-        images = inp.images
-        if images is not None and len(images) and not any(images.caption(i, inp.channel).strip() for i in images.ids):
-            # Empty prompts train unconditionally and quietly ruin a run; another filled channel means the
-            # channel choice, not the data, is wrong (a library with no captions anywhere still passes).
-            filled = [c for c in CHANNELS if c != inp.channel and any(images.caption(i, c).strip() for i in images.ids)]
-            if filled:
-                raise self.error(f"channel {inp.channel!r} is empty for every image but {filled} has captions; "
-                                   f"set the channel to one that is filled instead of training on empty prompts")
+        if filled := self._filled_elsewhere(inp.images, inp.channel):
+            raise self.error(f"channel {inp.channel!r} is empty for every image but {filled} has captions; "
+                             f"set the channel to one that is filled instead of training on empty prompts")
         return {"prompts": PromptTable.from_images(inp.images, inp.channel, seed=self.derived_seed(inp.seed))}
 
     def diagnostics(self, inp: Inputs) -> dict[str, list[str]]:
-        images = inp.images
-        if images is None or not len(images):
-            return {}
-        if any(images.caption(i, inp.channel).strip() for i in images.ids):
-            return {}
-        filled = [c for c in CHANNELS if c != inp.channel and any(images.caption(i, c).strip() for i in images.ids)]
-        if not filled:
-            return {}
-        return {"channel": [f"channel {inp.channel!r} is empty for every image but {filled} has captions; "
-                             "training would run on empty prompts - set the channel to one that is filled"]}
+        if filled := self._filled_elsewhere(inp.images, inp.channel):
+            return {"channel": [f"channel {inp.channel!r} is empty for every image but {filled} has captions; "
+                                "training would run on empty prompts - set the channel to one that is filled"]}
+        return {}
 
 
 class SplitPromptsNode(Node):

@@ -144,7 +144,7 @@ export class NodeView {
     bar.classList.toggle("indeterminate", running && info.fraction === null);
     bar.firstChild.style.width = info && info.fraction !== null ? `${Math.round(100 * info.fraction)}%` : "";
     const badge = this.el.querySelector(".g2-badge");
-    if (badge && running) { badge.textContent = info.label || "running"; badge.title = info.label || "running"; }
+    if (badge) { badge.textContent = running ? info.label || "running" : ""; badge.title = badge.textContent; }
   }
 
   /** The socket element of a port, wherever it is drawn; a port that is not drawn but exists is reached through the hub. */

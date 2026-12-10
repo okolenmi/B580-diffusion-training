@@ -47,6 +47,18 @@ export class NodeRunState {
 
   close() { this.follow(null); }
 
+  /** The followed run is over (finished, failed or stopped): a node still marked running never got its terminal
+   *  frame (a hard stop kills the child before it can send one), so settle it as skipped instead of leaving
+   *  the card spinning on a dead run. Terminal states already received are untouched. */
+  finish() {
+    for (const [uid, state] of this.states) {
+      if (state !== "running") continue;
+      this.states.set(uid, "skipped");
+      this._unwatchSteps(uid);
+      this._onChange(uid);
+    }
+  }
+
   _connect(stream, onFrame) {
     const run = this._run;
     const source = this._open(`run:${run}:${stream}`, (text) => {

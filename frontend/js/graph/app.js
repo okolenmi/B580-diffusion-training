@@ -235,7 +235,7 @@ async function boot() {
   runs = new Runs(el("exec-list"), canvas, {
     onNote: log,
     onIssues: (list) => checker.show(list),
-    onStatusRun: (id, active) => { runState.follow(id); canvas.setRunActive(id !== null && active); },
+    onStatusRun: (id, active) => { runState.follow(id); if (!active) runState.finish(); canvas.setRunActive(id !== null && active); },
     onMemoryRefusal: (details, reason) => memory.refusal(details, reason),
     onSelect: (id, active) => { live.setScope(id); if (id === null) monitor.showLive(); else monitor.showRun(id, active); },
     onOpen: (detail) => instance.enter(detail),

@@ -55,6 +55,18 @@ test("a stream that connects again is replayed from its start, so what it taught
   assert.equal(h.state.of("a"), null);
 });
 
+test("finish settles a node still marked running (a hard stop sends no terminal frame) and leaves terminal states alone", () => {
+  const h = harness();
+  h.state.follow(6);
+  h.send("run:6:graph:run", { kind: "node_state", uid: "tr", state: "running" });
+  h.send("run:6:graph:run", { kind: "node_state", uid: "enc", state: "done" });
+  h.state.finish();
+  assert.equal(h.state.of("tr").state, "skipped");
+  assert.equal(h.sources.get("run:6:node:tr").closed, true);
+  assert.equal(h.state.of("enc").state, "done");
+  assert.ok(h.changed.includes("tr"));
+});
+
 test("frames of a run that is no longer followed are ignored", () => {
   const h = harness();
   h.state.follow(4);

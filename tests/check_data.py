@@ -510,6 +510,29 @@ def library_browsing() -> None:
     check(store.names() == [] and (tmp / "p0.png").is_file(), "deleting a library leaves the image files alone")
 
 
+def broken_encoder() -> None:
+    print("a VAE that overflows is refused, not cached")
+
+    class Overflowing(FakeEncoder):
+        def encode(self, images):
+            latents = super().encode(images)
+            latents[-1, 0, 0, 0] = float("nan")
+            return latents
+
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        folder = tmp / "images"
+        folder.mkdir()
+        make_images(folder)
+        images = ImageLibrary(tmp / "lib.sqlite")
+        images.ingest(folder)
+        snapshot = images.snapshot()
+        cache = LatentCache(tmp / "cache", "v", LATENTS)
+        policy = SizePolicy(base=64, mode="fit", multiple=8)
+        raises(RuntimeError, lambda: cache.build(snapshot, policy, Overflowing(), batch_size=4), "NaN latents are not written")
+        check(len(cache.missing(snapshot, policy)) == len(snapshot.ids), "nothing from the failed build is kept")
+
+
 def image_decoding() -> None:
     print("image decoding: orientation, transparency")
     with tempfile.TemporaryDirectory() as raw:
@@ -544,4 +567,4 @@ def image_decoding() -> None:
 
 
 if __name__ == "__main__":
-    run(main, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_browsing)
+    run(main, broken_encoder, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_browsing)

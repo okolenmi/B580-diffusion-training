@@ -256,6 +256,11 @@ class _Encoding:
             while len(group) >= self.limit or (force and group):
                 chunk, group = group[:self.limit], group[self.limit:]
                 latents = self._encode(chunk)
+                bad = ~torch.isfinite(latents).flatten(1).all(dim=1)
+                if bad.any():
+                    first = chunk[int(bad.nonzero()[0])][0]
+                    raise RuntimeError(f"the VAE produced NaN or infinite latents ({int(bad.sum())} of {len(chunk)} samples in this batch, "
+                                       f"first {first}); a VAE can overflow in half precision, so encode it in float32 or bfloat16")
                 self.encoded.update({c[0]: latents[k] for k, c in enumerate(chunk)})
             rest += group
         self.pending = rest

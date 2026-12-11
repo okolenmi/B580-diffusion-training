@@ -1,7 +1,7 @@
 /* graph palette: which classes fit a dropped wire, search, grouping. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byCategory, compatibleClasses, matches } from "../js/graph/palette.js";
+import { byCategory, compatibleClasses, matches, offered } from "../js/graph/palette.js";
 
 const port = (name, type, mro = [type, "object"], extra = {}) => ({ name, label: name, type, type_mro: mro, ...extra });
 const NODES = [
@@ -35,4 +35,10 @@ test("search matches name, class and category; grouping sorts both levels", () =
   const groups = byCategory(NODES);
   assert.deepEqual(groups.map(([c, l]) => [c, l.map((n) => n.class_name)]), [["Primitive", ["Make", "Text"]], ["Schedule", ["Use"]]]);
   assert.deepEqual(byCategory(NODES, "float").map(([c]) => c), ["Schedule"]);
+});
+
+test("research nodes are offered only in research mode", () => {
+  const nodes = [...NODES, { class_name: "Trial", display_name: "Trial", category: "Research", research: true, inputs: [], outputs: [] }];
+  assert.deepEqual(offered(nodes, false).map((n) => n.class_name), ["Make", "Use", "Text"]);
+  assert.equal(offered(nodes, true).length, 4);
 });

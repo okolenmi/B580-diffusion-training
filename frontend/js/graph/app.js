@@ -25,7 +25,7 @@ import { NodeRunState } from "./node_run.js";
 import { Views } from "./views.js";
 import { LiveStreams } from "../board/live.js";
 import { InstanceView } from "./instance.js";
-import { Palette, QuickAdd, compatibleClasses } from "./palette.js";
+import { Palette, QuickAdd, compatibleClasses, offered } from "./palette.js";
 import { IssuesPanel, MemoryPanel } from "./panels.js";
 import { Runs } from "./runs.js";
 import { SettingsGear } from "./settings_gear.js";
@@ -114,6 +114,7 @@ async function boot() {
   let views = null;
   const layout = bindLayout((mode) => { if (mode === "watch") { monitor?.shown(); views?.shown(); } else monitor?.hidden(); });
   const doc = new GraphDoc({ shapeOf: (node) => shapes.shapeOf(node), addonKind: (kind) => shapes.addonKinds.get(kind) });
+  const researching = () => doc.settings["graph.research"] === true;
   const shapes = new ShapeStore({
     resolve: (className, body) => api(`/graphs/nodes/${encodeURIComponent(className)}/resolve`, { method: "POST", body }),
     settings: () => doc.settings,
@@ -167,7 +168,7 @@ async function boot() {
         const shape = shapes.shapeOf(doc.nodes.get(from.uid));
         const port = (reverse ? shape?.inputs : shape?.outputs)?.find((p) => p.name === from.port);
         if (!port) return;
-        quick.open(client, compatibleClasses(catalog.nodes, port, !reverse), "Add and connect");
+        quick.open(client, compatibleClasses(offered(catalog.nodes, researching()), port, !reverse), "Add and connect");
         quick.pending = { from, reverse, point };
       },
     },
@@ -176,6 +177,7 @@ async function boot() {
 
   quick = new QuickAdd({
     shapes,
+    research: researching,
     onPick: (className, port, possible) => {
       const where = quick.pending?.point || canvas.viewCenter();
       const uid = addAt(className, where);
@@ -189,7 +191,10 @@ async function boot() {
     },
   });
 
-  new Palette(el("palette"), el("palette-search"), { shapes, onAdd: addAtCenter }).render();
+  const palette = new Palette(el("palette"), el("palette-search"), { shapes, onAdd: addAtCenter, research: researching });
+  palette.render();
+  doc.on("settings", (e) => { if (e.key === "graph.research") palette.render(); });
+  doc.on("reset", () => palette.render());
   new SettingsGear(el("graph-gear"), doc, catalog.settings || [], { note: log });
 
   const issues = new IssuesPanel(el("issues"), {

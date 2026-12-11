@@ -121,6 +121,9 @@ class _Validator:
                 self.add(ERROR, "unknown_class", f"no node class named {spec.class_name!r} is registered", uid=spec.uid)
                 continue
             self.cls_of[spec.uid] = cls
+            if cls.RESEARCH and not self.doc.settings.get("graph.research"):
+                self.add(ERROR, "research_node", f"{cls.DISPLAY_NAME or spec.class_name} is a research node; turn on Research mode in the graph's settings to use it",
+                         uid=spec.uid)
             try:
                 res = cls.resolve(dict(spec.params), self.env)
             except Exception as exc:  # noqa: BLE001 -- the node's bug becomes an issue

@@ -65,6 +65,7 @@ def node_info(cls: type[Node]) -> dict:
         "class_name": cls.__name__,
         "display_name": cls.DISPLAY_NAME or _auto_display_name(cls.__name__),
         "category": cls.CATEGORY,
+        "research": cls.RESEARCH,
         "doc": (cls.__doc__ or "").strip().split("\n\n")[0],
         "inputs": [port_info(p) for p in cls.INPUTS.values()],
         "outputs": [port_info(p) for p in cls.OUTPUTS.values()],

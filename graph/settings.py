@@ -152,6 +152,8 @@ CORE_SETTINGS: tuple[SettingSpec, ...] = (
                 doc="Size of the encoded-prompt cache; 'auto' derives it from the budget."),
     SettingSpec("conditioning.prewarm", "Prewarm encoder cache", "bool", True, group="Conditioning",
                 doc="Encode the prompts before training starts."),
+    SettingSpec("graph.research", "Research mode", "bool", False, group="Graph",
+                doc="Offer the research nodes (experiments that are not proven; docs/research/) in the node list and accept them in this graph."),
     SettingSpec("seed.base", "Base seed", "int", -1, minimum=-1, group="Reproducibility",
                 doc="Nodes with an empty seed derive theirs from this and their uid. -1 leaves them at 0, so every run sees the same order and noise."),
 )

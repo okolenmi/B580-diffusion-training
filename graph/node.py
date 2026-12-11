@@ -236,6 +236,8 @@ class Node(ABC):
     DYNAMIC: ClassVar[DynamicShape | None] = None
     DISPLAY_NAME: ClassVar[str | None] = None
     CATEGORY: ClassVar[str] = "Other"
+    #: An experiment that is not proven (``docs/research/``): offered by the editor and accepted by validation only in a graph whose Research mode is on.
+    RESEARCH: ClassVar[bool] = False
     ACCEPTS_UNFINISHED: ClassVar[bool] = False
 
     def __init__(self, context: ExecutionContext | None = None):

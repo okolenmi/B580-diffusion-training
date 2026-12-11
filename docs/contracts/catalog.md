@@ -40,6 +40,7 @@ Python: `graph/catalog.py`.
   "settings": [ SettingSpec ],            // contributed by this class
   "dynamic": null | { "depends_on": ["scope", "file"], "debounce_ms": 300 },
   "has_diagnostics": false,
+  "research": false,                         // an experiment: offered and accepted only in a graph whose Research mode (setting graph.research) is on
   "accepts_unfinished": false
 }
 ```

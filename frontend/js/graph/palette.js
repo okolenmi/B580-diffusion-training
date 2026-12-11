@@ -26,6 +26,11 @@ export function compatibleClasses(nodes, port, fromOutput) {
   return found;
 }
 
+/** Research nodes (experiments that are not proven) are offered only while the graph is in research mode. */
+export function offered(nodes, research) {
+  return research ? nodes : nodes.filter((n) => !n.research);
+}
+
 /** Search over display name, class name and category; an empty query keeps everything. */
 export function matches(info, query) {
   const q = query.trim().toLowerCase();
@@ -53,7 +58,8 @@ const make = (tag, className, text) => {
 
 /** The sidebar list: a click adds the node at the centre of the view, offset so successive nodes do not stack. */
 export class Palette {
-  constructor(root, search, { shapes, onAdd }) {
+  constructor(root, search, { shapes, onAdd, research = () => false }) {
+    this.research = research;
     this.root = root;
     this.search = search;
     this.shapes = shapes;
@@ -73,7 +79,7 @@ export class Palette {
       this.root.append(box);
     }
     const query = this.search.value;
-    for (const [category, list] of byCategory(catalog.nodes, query)) {
+    for (const [category, list] of byCategory(offered(catalog.nodes, this.research()), query)) {
       const details = make("details", "ed-domain");
       details.open = Boolean(query) || list.length <= 6;
       details.append(make("summary", "", `${category} (${list.length})`));
@@ -90,7 +96,8 @@ export class Palette {
 
 /** The floating list shown where a wire was dropped or the canvas was double-clicked. */
 export class QuickAdd {
-  constructor({ shapes, onPick }) {
+  constructor({ shapes, onPick, research = () => false }) {
+    this.research = research;
     this.shapes = shapes;
     this.onPick = onPick;
     this.box = make("div", "g2-quick");
@@ -105,7 +112,7 @@ export class QuickAdd {
 
   /** @param {{x:number,y:number}} client where to show it; @param {Array<{info, port, possible}>|null} choices null lists every class */
   open(client, choices, title) {
-    const all = choices || this.shapes.catalog.nodes.map((info) => ({ info, port: null }));
+    const all = choices || offered(this.shapes.catalog.nodes, this.research()).map((info) => ({ info, port: null }));
     this.box.replaceChildren(make("div", "g2-quick-title", title));
     const input = make("input", "cfg-input");
     input.placeholder = "type to filter…";

@@ -23,6 +23,14 @@ class ConstNode(Node):
         return {"value": float(inputs["value"])}
 
 
+class ExperimentNode(Node):
+    RESEARCH = True
+    OUTPUTS = {"value": Port("value", float)}
+
+    def make(self, inputs):
+        return {"value": 1.0}
+
+
 class AddNode(Node):
     INPUTS = {"terms": Port("terms", float, required=False, multi=True)}
     OUTPUTS = {"sum": Port("sum", float)}

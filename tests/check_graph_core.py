@@ -126,6 +126,9 @@ def validation():
           "required wire missing")
     check("invalid_choice" in codes(runner().validate(doc([("ChoiceNode", {"mode": "z"})]))), "invalid choice")
     check("type_mismatch" in codes(runner().validate(doc([("ConstNode", {"value": "x"})]))), "type mismatch")
+    check("research_node" in codes(runner().validate(doc([("ExperimentNode", {})]))) and "research_node" not in codes(runner().validate(
+        doc([("ExperimentNode", {})], settings={"graph.research": True}))) and "research_node" not in codes(runner().validate(doc([("ConstNode", {})]))),
+          "a research node is refused unless the graph's Research mode is on; other nodes are not affected")
     check("unknown_param" in codes(runner().validate(doc([("ConstNode", {"bogus": 1})]))), "unknown param")
     check("out_of_range" in codes(runner().validate(doc([("ChoiceNode", {"n": 11})]))), "above maximum")
     check("incompatible_types" in codes(runner().validate(

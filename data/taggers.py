@@ -197,7 +197,7 @@ class TaggerFiles:
     weights: Path
     vocabulary: TagVocabulary
     preprocess: TagPreprocessor | None = None
-    output: int = 0
+    output: int | None = None
 
     @classmethod
     def find(cls, folder: Path) -> TaggerFiles:
@@ -221,13 +221,11 @@ class TaggerCaptioner(Captioner):
         self.policy = TagPolicy(float(threshold), parse_strict(strict), parse_names(exclude),
                                 frozenset(int(c) for c in categories.replace(",", " ").split()), int(max_tags))
         self._limits = self.policy.bind(self.vocabulary)
-        self._scorer, self.notes = make_scorer(files.weights, device, runtime, files.output)
+        self._scorer, self.notes = make_scorer(files.weights, device, runtime, files.output, len(self.vocabulary))
         self._preprocess = files.preprocess or TagPreprocessor.for_input(self._scorer.input_shape)
         self._logits: bool | None = None
         self._release = release
         self.batch_size = max(1, int(batch_size))
-        if len(self.vocabulary) != self._scorer.tag_count:
-            raise ValueError(f"the tag list has {len(self.vocabulary)} tags but the model scores {self._scorer.tag_count}")
 
     def tags(self, scores: np.ndarray) -> list[str]:
         chosen = np.flatnonzero(scores > self._limits)

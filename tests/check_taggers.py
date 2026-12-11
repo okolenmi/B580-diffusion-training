@@ -87,11 +87,12 @@ def policy():
     raises(ValueError, lambda: parse_strict("solo"), "a limit without a tag is refused", "tag=threshold")
 
 
-def tiny_model(folder: Path, half: bool = False, wd: bool = False, camie: bool = False) -> None:
+def tiny_model(folder: Path, half: bool = False, wd: bool = False, camie: bool = False, pixai: bool = False) -> None:
     """A model with the tagger's interface: ``input`` [N,3,448,448] -> ``prob`` [N,5]; red channel mean drives red_theme, blue drives blue_theme.
     ``half`` computes the linear part in float16 between casts, as an fp16 export does. ``wd`` is the WD tagger's interface instead:
     ``model.onnx``, input [N,448,448,3] in 0..255. ``camie`` is Camie's: RGB ImageNet-normalised [N,3,512,512] in,
-    two logit outputs (a junk ``initial`` first, the real ``refined`` second), ``camie-tagger-v2.onnx`` with its metadata json."""
+    two logit outputs (a junk ``initial`` first, the real ``refined`` second), ``camie-tagger-v2.onnx`` with its metadata json.
+    ``pixai`` is PixAI's outputs: a wider ``embedding`` first, then ``logits`` and ``prediction`` (the probabilities) as wide as the tag list."""
     from onnx import TensorProto, helper, numpy_helper, save
 
     weights = np.zeros((3, 5), dtype=np.float32)
@@ -108,9 +109,11 @@ def tiny_model(folder: Path, half: bool = False, wd: bool = False, camie: bool =
          helper.make_node("MatMul", ["cut" if half else "flat", "w"], ["z"]),
          helper.make_node("Add", ["z", "b"], ["wide" if half else "logit"]),
          *([helper.make_node("Cast", ["wide"], ["logit"], to=TensorProto.FLOAT)] if half else []),
-         *([helper.make_node("Neg", ["logit"], ["initial"])] if camie else [helper.make_node("Sigmoid", ["logit"], ["prob"])])],
+         *([helper.make_node("Neg", ["logit"], ["initial"])] if camie else [helper.make_node("Sigmoid", ["logit"], ["prediction" if pixai else "prob"])]),
+         *([helper.make_node("Concat", ["flat", "flat"], ["embedding"], axis=1), helper.make_node("Identity", ["logit"], ["logits"])] if pixai else [])],
         "tiny", [helper.make_tensor_value_info("input", TensorProto.FLOAT, ["N", 448, 448, 3] if wd else ["N", 3, 512, 512] if camie else ["N", 3, 448, 448])],
-        [helper.make_tensor_value_info(name, TensorProto.FLOAT, ["N", 5]) for name in (["initial", "logit"] if camie else ["prob"])],
+        [helper.make_tensor_value_info(name, TensorProto.FLOAT, ["N", 5]) for name in (["initial", "logit"] if camie else ["prob"])]
+        if not pixai else [helper.make_tensor_value_info("embedding", TensorProto.FLOAT, ["N", 6])] + [helper.make_tensor_value_info(name, TensorProto.FLOAT, ["N", 5]) for name in ("logits", "prediction")],
         [numpy_helper.from_array(weights.astype(np.float16) if half else weights, "w"), numpy_helper.from_array(bias.astype(np.float16) if half else bias, "b"), numpy_helper.from_array(np.array([1, 2] if wd else [2, 3], dtype=np.int64), "axes"),
          numpy_helper.from_array(np.array([-1, 3], dtype=np.int64), "shape")])
     save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(folder / ("camie-tagger-v2.onnx" if camie else "model.onnx" if wd else "model_prob.onnx")))
@@ -164,6 +167,15 @@ def session_and_library():
         camie_captioner = make_captioner("tagger", folder=str(camie), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
         check(camie_captioner.caption_batch([red, blue]) == ["red theme, 1girl, solo", "1girl, solo"],
               "a Camie folder (metadata json, two logit outputs, the second used, RGB ImageNet input) gives the tags, surest first")
+        pix = tmp / "pix"
+        pix.mkdir()
+        tiny_model(pix, pixai=True)
+        pix_captioner = make_captioner("tagger", folder=str(pix), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        check(pix_captioner.caption_batch([red, blue]) == ["1girl, red theme, solo", "1girl, solo"],
+              "a PixAI-shaped model (a wider embedding output first, then logits and prediction) is scored by the probabilities as wide as the tag list")
+        short = pix / "selected_tags.csv"
+        short.write_text("\n".join(short.read_text(encoding="utf-8").splitlines()[:-1]) + "\n", encoding="utf-8")
+        raises(ValueError, lambda: make_captioner("tagger", folder=str(pix)), "a tag list that fits no output lists the outputs and their widths", "embedding (6)")
         raises(FileNotFoundError, lambda: make_captioner("tagger", folder=str(tmp)), "a folder without the model names what it needs", "model.onnx")
 
         images = tmp / "images"
@@ -214,7 +226,7 @@ def scorers():
             check("not used: RuntimeError: no kernel" in notes[0], f"auto falls back to onnxruntime and says why ({notes})")
             raises(RuntimeError, lambda: tag_scorers.make_scorer(path, "xpu", "torch"), "torch by name raises instead", "no kernel")
         on_cpu = tag_scorers.TorchTagScorer
-        with mock.patch.object(tag_scorers, "TorchTagScorer", lambda path, _device, _output=0: on_cpu(path, "cpu")), mock.patch.object(tag_scorers, "_gap", return_value=0.5):
+        with mock.patch.object(tag_scorers, "TorchTagScorer", lambda path, _device, *_rest: on_cpu(path, "cpu")), mock.patch.object(tag_scorers, "_gap", return_value=0.5):
             _scorer, notes = tag_scorers.make_scorer(path, "xpu", "auto")
             check("differs from onnxruntime" in notes[0], f"a converted graph that disagrees is not used ({notes})")
 

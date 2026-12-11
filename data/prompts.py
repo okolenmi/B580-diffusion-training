@@ -228,6 +228,10 @@ class PromptTable:
         if self.listener:
             self.listener(PromptsChanged(self.version, changed, len(self._base)))
 
+    def prompt_at(self, sample: str, epoch: int) -> str:
+        """The prompt ``sample`` gets in ``epoch``, computed without touching the table's state."""
+        return self._compute(image_of(sample), epoch)
+
     def prompt_for(self, sample: str) -> str:
         if self.epoch < 0:
             raise RuntimeError("PromptTable.set_epoch() has not been called; the batcher does this before each epoch")

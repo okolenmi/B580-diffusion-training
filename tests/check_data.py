@@ -188,6 +188,63 @@ def main() -> None:
               != vae_identity(read_header(b), "first_stage_model.", LATENTS),
               "same layout, different weights: different identity")
         memory_pressure(tmp / "pressure")
+        training_pictures(tmp / "pictures")
+
+
+class FakeVAE:
+    """Decodes a latent value back to an 8x8 grey block, the inverse of ``FakeEncoder``."""
+
+    dtype = torch.float32
+
+    def decode(self, latents: torch.Tensor) -> torch.Tensor:
+        grey = (latents[:, :1].clamp(0, 1) * 255).round().to(torch.uint8)
+        return grey.repeat(1, 3, 1, 1).repeat_interleave(8, dim=2).repeat_interleave(8, dim=3)
+
+
+class FakeFamily:
+    def load_vae(self, part, device="cpu", dtype=torch.float32):
+        return FakeVAE()
+
+
+def training_pictures(tmp: Path) -> None:
+    """The picture check: what the step sees of a padded batch, without the padding, and written to files."""
+    print("training pictures")
+    import json
+
+    from families.api.parts import PartInfo, PartKind, make_part
+    from graph import Environment, ExecutionContext
+    from nodes.dataset.pictures import TrainingPicturesNode, batch_indices
+
+    *_, latents, prompts, padded, _, _, _ = build(tmp, multiple=16, batch_size=3)
+    seen = list(padded.examples(0, range(len(padded))))
+    check(len(seen) == 6 and {e.canvas for e in seen} == {(16, 16)}, "every picture of the epoch comes once, on the bucket's 16x16 canvas")
+    check(all(e.latent.shape[-2:] == (e.size_px[0] // 8, e.size_px[1] // 8) and e.latent.shape[-2:] != (16, 16) for e in seen),
+          "each is cut to its own size: the padding is not in it")
+    batch = next(iter(padded))
+    first = next(iter(padded.examples(0, [0])))
+    top, left = first.offset
+    placed = [k for k, s in enumerate(batch["samples"]) if s == first.sample][0]
+    check(torch.equal(batch["valid_mask"][placed, :, top:top + first.latent.shape[-2], left:left + first.latent.shape[-1]],
+                      torch.ones(1, *first.latent.shape[-2:])) and float(batch["valid_mask"][placed].sum()) == first.latent.shape[-2] * first.latent.shape[-1],
+          "the offset and size are those of the validity mask the step gets")
+    check(list(map(tuple, batch["sizes_px"][placed].tolist() if hasattr(batch["sizes_px"], "tolist") else [batch["sizes_px"][placed]])) == [tuple(first.size_px)],
+          "and the true size is the one the batch reports")
+    check([e.prompt for e in seen] == [padded.prompts.prompt_at(e.sample, 0) for e in seen], "prompts are those of the epoch, computed without changing the table")
+    check(batch_indices(10, 4) == [0, 3, 6, 9] and batch_indices(2, 5) == [0, 1] and batch_indices(5, 0) == list(range(5)),
+          "batches are spread evenly over the epoch; 0 or too many means all")
+
+    ctx = ExecutionContext(env=Environment({"families": lambda _id: FakeFamily()}))
+    node = TrainingPicturesNode(ctx.scoped("n", TrainingPicturesNode.READS_SETTINGS, "TrainingPicturesNode"))
+    part = make_part("sdxl", "vae.safetensors", PartInfo(PartKind.VAE, "vae", "", 1, "F16", 1))
+    out = tmp / "out"
+    saved = node.build(batches=padded, vae=part, batches_shown=0, directory=str(out))["saved"]
+    index = json.loads((out / "index.json").read_text(encoding="utf8"))
+    sizes = {Image.open(out / e["file"]).size for e in index}
+    check(saved == 6 and len(index) == 6 and sizes == {(64, 96), (96, 64)}, f"six PNGs at the pictures' own sizes, not the canvas's ({sizes})")
+    check(all(e["prompt"] and e["canvas_latent"] == [16, 16] and "offset_latent" in e for e in index), "the index lists prompt, canvas and offset of each")
+    node.build(batches=padded, vae=part, batches_shown=1, directory=str(out))
+    check(len(list(out.glob("*.png"))) == 3 and len(json.loads((out / "index.json").read_text(encoding="utf8"))) == 3,
+          "a second export replaces the files of the first")
 
 
 class TightEncoder(FakeEncoder):

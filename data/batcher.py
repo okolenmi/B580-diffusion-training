@@ -8,7 +8,8 @@ so a handler of ``EpochEnding`` runs while nothing of the next epoch has been re
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 
 import torch
 
@@ -21,6 +22,21 @@ from .prefetch import Prefetch
 from .ramp import BatchRamp
 from .prompts import PromptTable
 from .ids import image_of
+
+
+@dataclass(frozen=True)
+class Example:
+    """One picture of a batch as the step uses it: ``latent`` (C, h, w) without the bucket's padding, placed at ``offset`` (top, left) on a ``canvas`` (H, W)
+    of latent pixels; ``size_px`` is its true size in pixels."""
+
+    sample: str
+    epoch: int
+    batch: int
+    latent: torch.Tensor
+    offset: tuple[int, int]
+    canvas: tuple[int, int]
+    size_px: tuple[int, int]
+    prompt: str
 
 
 class Batcher:
@@ -162,8 +178,9 @@ class Batcher:
         self.emit(EpochEnding(epoch, served))
         self.epoch = epoch + 1
 
-    def _make(self, index: int, ids: tuple[str, ...], shape: tuple[int, int], epoch: int, version: int,
-              texts: dict[str, str], last: bool = False, first: int = 0) -> dict:
+    def _canvas(self, index: int, ids: tuple[str, ...], shape: tuple[int, int], epoch: int) -> tuple[torch.Generator, torch.Tensor, torch.Tensor, list, list]:
+        """The clean side of a batch: the noise generator, the latents placed on the batch's canvas (``mirror-signal`` fill included), the validity
+        mask, the true sizes in pixels and where each latent sits. Everything is drawn from the batch's own seed, so asking again gives the same batch."""
         rng = random.Random(f"{self.seed}:batch:{epoch}:{index}")
         generator = torch.Generator().manual_seed(rng.getrandbits(62))
         height, width = shape
@@ -183,6 +200,26 @@ class Batcher:
             for k, (top, left, h, w) in enumerate(placed):
                 if (h, w) != (height, width):
                     x0[k] = mirror_fill(x0[k], top, left, h, w)
+        return generator, x0, valid, true_sizes, placed
+
+    def examples(self, epoch: int, indices: Iterable[int]) -> Iterator[Example]:
+        """The pictures of the given batches of ``epoch`` as the step sees them: each latent cut out of the canvas by its validity mask,
+        with the prompt it gets. Reads nothing the run changes (no events, no epoch change), so it can run beside a training run."""
+        plan = self.plan_for(epoch)
+        for index in indices:
+            ids, shape = plan.batches[index]
+            _, x0, valid, true_sizes, placed = self._canvas(index, ids, shape, epoch)
+            for k, sample in enumerate(ids):
+                top, left, h, w = placed[k]
+                crop = valid[k, :, top:top + h, left:left + w]
+                if not bool(crop.all()):
+                    raise RuntimeError(f"the validity mask of {sample} does not cover its own latent")
+                yield Example(sample, epoch, index, x0[k, :, top:top + h, left:left + w], (top, left), shape, true_sizes[k], self.prompts.prompt_at(sample, epoch))
+
+    def _make(self, index: int, ids: tuple[str, ...], shape: tuple[int, int], epoch: int, version: int,
+              texts: dict[str, str], last: bool = False, first: int = 0) -> dict:
+        generator, x0, valid, true_sizes, placed = self._canvas(index, ids, shape, epoch)
+        height, width = shape
         copies = self.noiser.regions_at(first + index) if len(ids) else 1
         if copies > 1:  # one copy of the images per region, region by region
             x0, valid, true_sizes, placed, ids = x0.repeat(copies, 1, 1, 1), valid.repeat(copies, 1, 1, 1), true_sizes * copies, placed * copies, ids * copies

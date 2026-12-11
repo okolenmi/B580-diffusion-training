@@ -104,3 +104,4 @@ Machine-checked by `python -m tests.browser` (what a failing run would show is i
 | 30 padding sheet by eye | folded into 17 |
 
 `python -m accept judge <folder with matrix/> speed` judges a bundle from `python -m perf hwcheck` without running anything.
+- **126. Look at what the step trains on.** Add `Training Pictures` (category Debug) to a graph with your real dataset, Batcher and the VAE the cache was built with; `epoch` 0, `batches_shown` 0 for every picture or a few for a quick look. Open the PNGs (and `index.json`): are they upright, uncropped where you expect, the right aspect ratio, without stripes, edges or colour damage, and does each prompt fit its picture? With bucketing on (`multiple`, `pack`, padding fill), the pictures must come out at their own size, not the bucket's. Try the same with the Latents node's size policy changed. Say what looks wrong; checked here only with a stand-in VAE.

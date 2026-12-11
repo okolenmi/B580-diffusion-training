@@ -236,7 +236,7 @@ def _add_batching(p: argparse.ArgumentParser) -> None:
                    help="loss weighting by noise level (default: the family's starter weighting - min_snr for SDXL, uniform for Anima)")
     p.add_argument("--latent-mode", default=DEFAULTS.latent_mode, choices=("fit", "center_crop", "pad", "stretch"),
                    help="how images are fitted to the resolution: fit keeps aspect and splits over-long images into crops, the others make one sample per image")
-    p.add_argument("--optimizer", default=DEFAULTS.optimizer, choices=("AdamWNode", "AdafactorNode", "CAMENode"))
+    p.add_argument("--optimizer", default=DEFAULTS.optimizer, choices=("AdamWNode", "AdafactorNode", "CAMENode", "MuonNode"))
     p.add_argument("--fused", action="store_true")
     p.add_argument("--save-every", type=int, default=DEFAULTS.save_every)
     p.add_argument("--no-checkpointing", dest="checkpointing", action="store_false")

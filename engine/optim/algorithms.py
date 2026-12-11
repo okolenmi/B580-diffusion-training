@@ -174,4 +174,59 @@ class CAME(Algorithm):
         return (update * lr).reshape(grad.shape), decay
 
 
-ALGORITHMS: dict[str, type[Algorithm]] = {"adamw": AdamW, "adafactor": Adafactor, "came": CAME}
+class Muon(Algorithm):
+    """Momentum, then every matrix update is replaced by the nearest matrix with all singular values equal (a few Newton-Schulz
+    iterations), so each direction of the update moves by the same amount whatever the gradient's spectrum. Convolution kernels
+    are matrices of (out, in * kernel); parameters that are not matrices (vectors, scalars) get AdamW's update.
+
+    ``lr_scale`` decides how the orthogonal step is sized: ``match_adamw`` multiplies it by ``0.2 * sqrt(max(rows, cols))`` so its
+    RMS equals AdamW's typical one and AdamW's learning rate and weight decay carry over; ``spectral`` by ``sqrt(max(1, rows / cols))``
+    (the rate then lives near 0.02); ``none`` leaves unit singular values.
+    """
+
+    name = "muon"
+    COEFFICIENTS = (3.4445, -4.7750, 2.0315)  # a quintic whose iterates push every singular value towards 1 (they end in about 0.7..1.2)
+    SCALES = ("match_adamw", "spectral", "none")
+
+    def __init__(self, momentum: float = 0.95, nesterov: bool = True, ns_steps: int = 5, weight_decay: float = 1e-2,
+                 lr_scale: str = "match_adamw", ns_dtype: str = "float32", betas=(0.9, 0.999), eps: float = 1e-8):
+        if lr_scale not in self.SCALES:
+            raise ValueError(f"lr_scale must be one of {self.SCALES}, not {lr_scale!r}")
+        if ns_steps < 1:
+            raise ValueError("Muon needs at least one orthogonalisation step")
+        self.momentum, self.nesterov, self.ns_steps = momentum, nesterov, ns_steps
+        self.weight_decay, self.lr_scale, self.ns_dtype = weight_decay, lr_scale, getattr(torch, ns_dtype)
+        self._adam = AdamW(betas, eps, weight_decay)
+
+    def state_shapes(self, shape):
+        return {"m": tuple(shape)} if len(shape) >= 2 else self._adam.state_shapes(shape)
+
+    def orthogonalize(self, stack: Tensor) -> Tensor:
+        """Each member of a (k, rows, cols) stack with its singular values pushed to about 1. A zero member stays zero."""
+        a, b, c = self.COEFFICIENTS
+        tall = stack.shape[1] > stack.shape[2]
+        x = (stack.transpose(1, 2) if tall else stack).to(self.ns_dtype)  # the small Gram matrix side first: rank-sized for a LoRA factor
+        x = x / (x.flatten(1).norm(dim=1).view(-1, 1, 1) + 1e-7)
+        for _ in range(self.ns_steps):
+            gram = x @ x.transpose(1, 2)
+            x = a * x + (b * gram + c * (gram @ gram)) @ x
+        return (x.transpose(1, 2) if tall else x).float()
+
+    def _scale(self, rows: int, cols: int) -> float:
+        if self.lr_scale == "match_adamw":
+            return 0.2 * math.sqrt(max(rows, cols))
+        return math.sqrt(max(1.0, rows / cols)) if self.lr_scale == "spectral" else 1.0
+
+    def update(self, grad, state, lr, params, step):
+        if grad.dim() < 3:
+            return self._adam.update(grad, state, lr, params, step)
+        k, rows, cols = grad.shape[0], grad.shape[1], math.prod(grad.shape[2:])
+        g = grad.reshape(k, rows, cols)
+        buf = state["m"].view(k, rows, cols)
+        buf.lerp_(g, 1.0 - self.momentum)
+        direction = g.lerp(buf, self.momentum) if self.nesterov else buf
+        delta = self.orthogonalize(direction).mul_(lr * self._scale(rows, cols)).reshape(grad.shape)
+        return delta, (1.0 - lr * self.weight_decay) if self.weight_decay else None
+
+
+ALGORITHMS: dict[str, type[Algorithm]] = {"adamw": AdamW, "adafactor": Adafactor, "came": CAME, "muon": Muon}

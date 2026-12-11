@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import Any
 
-from engine.optim.algorithms import CAME, AdamW, Adafactor, Algorithm
+from engine.optim.algorithms import CAME, AdamW, Adafactor, Algorithm, Muon
 from engine.optim.spec import OptimizerSpec
 from engine.optim.state import STORES
 from graph import Group, Inputs, Node, Port
@@ -73,3 +73,24 @@ class CAMENode(OptimizerNode):
 
     def algorithm(self, inp):
         return CAME(clip_threshold=inp.clip_threshold, betas=(inp.beta1, inp.beta2, inp.beta3), weight_decay=inp.weight_decay)
+
+
+class MuonNode(OptimizerNode):
+    DISPLAY_NAME = "Muon"
+    INPUTS = {**OptimizerNode.COMMON,
+              "momentum": Port("momentum", float, required=False, default=0.95, minimum=0.0, maximum=0.999, group="rule"),
+              "nesterov": Port("nesterov", bool, required=False, default=True, group="rule"),
+              "ns_steps": Port("ns_steps", int, required=False, default=5, minimum=1, maximum=10, group="rule",
+                               doc="Newton-Schulz iterations that make each matrix update orthogonal; more is slower and barely changes the result."),
+              "lr_scale": Port("lr_scale", str, required=False, default="match_adamw", choices=Muon.SCALES, group="rule",
+                               doc="match_adamw sizes the step like AdamW's, so an AdamW learning rate and weight decay carry over; "
+                                   "spectral is the original recipe (learning rate near 0.02); none leaves unit singular values."),
+              "weight_decay": Port("weight_decay", float, required=False, default=0.01, group="rule"),
+              "beta1": Port("beta1", float, required=False, default=0.9, group="rule", doc="AdamW's moments, for parameters that are not matrices."),
+              "beta2": Port("beta2", float, required=False, default=0.999, group="rule"),
+              "eps": Port("eps", float, required=False, default=1e-8, group="rule"),
+              "ns_dtype": Port("ns_dtype", str, required=False, default="float32", choices=("float32", "bfloat16"), group="execution",
+                               doc="Precision of the orthogonalisation; bfloat16 is the original recipe, float32 costs little for adapter-sized matrices.")}
+
+    def algorithm(self, inp):
+        return Muon(inp.momentum, inp.nesterov, inp.ns_steps, inp.weight_decay, inp.lr_scale, inp.ns_dtype, (inp.beta1, inp.beta2), inp.eps)

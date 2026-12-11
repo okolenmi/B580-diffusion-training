@@ -10,6 +10,7 @@ state offload and quantized-state round trips.
 from __future__ import annotations
 
 import contextlib
+import math
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,7 +27,7 @@ from data.library import ImageLibrary
 from data.noise import Noiser
 from data.prompts import PromptTable
 from engine.conditioner import Conditioner
-from engine.optim.algorithms import AdamW
+from engine.optim.algorithms import AdamW, Muon
 from engine.optim.handle import FusedOptimizer, Optimizer, ParamGroup
 from engine.optim.state import Int8BlockStore
 from engine.step.graphed import GraphedCompute, GraphRefused
@@ -504,6 +505,75 @@ def main() -> None:
           "a weight average restarted after the adapter was put back begins from those weights")
 
 
+def muon_rule():
+    print("the Muon update rule")
+    torch.manual_seed(0)
+    rule = Muon()
+    grads = torch.randn(3, 8, 32)
+    ortho = rule.orthogonalize(grads)
+    values = torch.stack([torch.linalg.svdvals(m) for m in ortho])
+    check(values.min() > 0.6 and values.max() < 1.25, f"every singular value of an orthogonalised matrix is near 1 ({values.min():.2f}..{values.max():.2f})")
+    tall = torch.randn(2, 32, 8)
+    check(torch.allclose(rule.orthogonalize(tall), rule.orthogonalize(tall.transpose(1, 2)).transpose(1, 2), atol=1e-5),
+          "a tall matrix is treated as the transpose of a wide one")
+    check(torch.equal(rule.orthogonalize(torch.zeros(2, 4, 6)), torch.zeros(2, 4, 6)), "a zero gradient stays zero (a LoRA factor whose partner is still zero)")
+
+    def step_of(rule, grad, lr=1e-3):
+        shape = tuple(grad.shape[1:])
+        state = {k: torch.zeros(grad.shape[0], *v) for k, v in rule.state_shapes(shape).items()}
+        return rule.update(grad, state, lr, [], 1)[0]
+
+    delta = step_of(rule, grads)
+    rms = delta.pow(2).mean().sqrt().item() / 1e-3
+    check(0.12 < rms < 0.3, f"match_adamw gives a step with an AdamW-like RMS of about 0.2 x lr ({rms:.3f})")
+    alone = torch.stack([step_of(rule, grads[i:i + 1])[0] for i in range(3)])
+    check(torch.allclose(delta, alone, atol=1e-7), "a stack's members are updated as if alone")
+    check(torch.allclose(step_of(rule, grads[:1]), step_of(rule, grads[:1].transpose(1, 2)).transpose(1, 2), atol=1e-8),
+          "the step for a matrix is the transpose of the step for its transpose")
+    kernel = torch.randn(2, 6, 3, 3, 3)
+    check(torch.allclose(step_of(rule, kernel).reshape(2, 6, 27), step_of(rule, kernel.reshape(2, 6, 27)), atol=1e-8),
+          "a convolution kernel is updated as an (out, in x kernel) matrix")
+    bias = torch.randn(2, 5)
+    check(torch.allclose(step_of(rule, bias), step_of(AdamW(), bias)), "a vector gets AdamW's update")
+    for scale, expected in (("spectral", math.sqrt(4)), ("none", 1.0)):
+        unit = step_of(Muon(lr_scale=scale), torch.randn(1, 16, 4), lr=1.0)
+        check(abs(torch.linalg.svdvals(unit[0]).mean().item() / expected - 1) < 0.25, f"lr_scale {scale} sizes the step as documented")
+    raises(ValueError, lambda: Muon(lr_scale="big"), "an unknown scale is refused", "lr_scale")
+
+    target = torch.randn(8, 32)
+    weight = torch.nn.Parameter(torch.zeros(8, 32))
+    opt = Optimizer(Muon(weight_decay=0.0), [ParamGroup([weight])], 5e-2)
+    first = (weight - target).pow(2).mean().item()
+    for _ in range(150):
+        weight.grad = 2 * (weight.detach() - target) / target.numel()
+        opt.step()
+    last = (weight - target).pow(2).mean().item()
+    check(last < 0.1 * first, f"it fits a matrix through the optimizer ({first:.3f} -> {last:.4f})")
+
+    squeezed = torch.nn.Parameter(torch.zeros(8, 32))
+    opt = Optimizer(Muon(weight_decay=0.0), [ParamGroup([squeezed])], 5e-2, store=Int8BlockStore())
+    for _ in range(150):
+        squeezed.grad = 2 * (squeezed.detach() - target) / target.numel()
+        opt.step()
+    check((squeezed - target).pow(2).mean().item() < 0.1 * first, "it also fits with its momentum kept in int8 blocks")
+
+    pair = [torch.nn.Parameter(torch.randn(8, 4) * 0.1) for _ in range(2)]
+    twin = [torch.nn.Parameter(p.detach().clone()) for p in pair]
+    plain, fused = Optimizer(Muon(), [ParamGroup(pair)], 1e-2), FusedOptimizer(Muon(), [ParamGroup(twin)], 1e-2)
+    for _ in range(3):
+        weights = [torch.randn(8, 4) for _ in pair]
+        for p, w in zip(pair, weights):
+            p.grad = w.clone()
+        plain.step()
+        fused.begin_step(1)
+        sum((p * w).sum() for p, w in zip(twin, weights)).backward()
+    check(all(torch.allclose(a, b, atol=1e-6) for a, b in zip(pair, twin)), "applied one member at a time on the gradient hook (fused) it gives the plain optimizer's result")
+    saved = plain.state_tensors()
+    again = Optimizer(Muon(), [ParamGroup([torch.nn.Parameter(torch.zeros(8, 4)) for _ in range(2)])], 1e-2)
+    again.load_state_tensors(saved)
+    check(all(torch.equal(saved[k], v) for k, v in again.state_tensors().items()), "the momentum survives a save and load of the optimizer state")
+
+
 def time_balance():
     from engine.step.balance import TimeBalance
 
@@ -711,4 +781,4 @@ def time_probe():
 
 
 if __name__ == "__main__":
-    run(main, time_balance, step_summary_keeps_every_metric, gradient_alignment, power_average, resumable_state, time_probe, blended_conditioning, epochs, graphed, graph_must_pay)
+    run(main, muon_rule, time_balance, step_summary_keeps_every_metric, gradient_alignment, power_average, resumable_state, time_probe, blended_conditioning, epochs, graphed, graph_must_pay)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import math
 import shutil
 import tempfile
 import threading
@@ -181,6 +182,33 @@ def full_run():
         check(not other.ok and "different run" in str(other.error), f"a state of another run (different learning rate) is refused ({other.error})")
 
 
+def muon_run() -> None:
+    """The starter trains with the Muon rule, plain and fused, through the graph runner."""
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        folder = tmp / "images"
+        folder.mkdir()
+        make_images(folder)
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(folder)
+        library.close()
+        for fused in (False, True):
+            out = tmp / ("fused" if fused else "plain")
+            doc = starters.sdxl_lora(model="", dataset="toy", output=str(out), name="toy", resolution=64, batch_size=2, steps=6, lr=1e-3, rank=4,
+                                     save_every=100, settings=SETTINGS, optimizer="MuonNode", fused=fused,
+                                     source=("TinyModelSource", {"file": str(tmp / "model.safetensors")}),
+                                     overrides={"latents": {"batch_size": 2}, "buckets": {"multiple": 1}, "batcher": {"seed": 3}})
+            validation, outcome, trace = execute(store, doc)
+            check(validation.ok and outcome.ok, f"a run with MuonNode{' fused' if fused else ''} finishes ({outcome.error})")
+            losses = [f["loss"] for st, f in trace.frames if st.startswith("node:") and "loss" in f and "kind" not in f]
+            check(len(losses) == 6 and all(math.isfinite(x) for x in losses), f"its losses are finite ({losses[:3]})")
+            state, _ = TinyFamily().read_adapter(str(next(out.glob("*.safetensors"))))
+            ups = [t for k, t in state.items() if "lora_up" in k or "lora_B" in k]
+            check(ups and all(torch.isfinite(t).all() for t in state.values()) and any(t.abs().sum() > 0 for t in ups),
+                  "the adapter it saved is finite and its up factors have moved off zero")
+
+
 def trainer_stages() -> None:
     """What the trainer hands out after training: the stage as a denoiser part, the adapter alone, and every adapter of the stage."""
     with tempfile.TemporaryDirectory() as raw:
@@ -251,4 +279,4 @@ def sessions_from_one_plan() -> None:
 
 
 if __name__ == "__main__":
-    run(full_run, trainer_stages, sessions_from_one_plan)
+    run(full_run, muon_run, trainer_stages, sessions_from_one_plan)

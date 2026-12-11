@@ -81,8 +81,9 @@ class NoiserNode(EngineNode):
         "scale": Port("scale", float, required=False, default=None, minimum=0.1, group="objective",
                       doc="Flow families (Anima): spread of the sigmoid / logit_normal sampler; empty = 1."),
         "mode": Port("mode", str, required=False, default="uniform", group="timesteps",
-                     choices=("uniform", "low", "mid", "high", "logit", "sigmoid", "logit_normal", "cosmap"),
-                     doc="SDXL: uniform, low, mid, high, logit. Flow families (Anima): uniform, sigmoid, logit_normal, cosmap."),
+                     choices=("uniform", "low", "mid", "high", "logit_normal", "sigmoid", "cosmap"),
+                     doc="SDXL: uniform, low, mid, high, logit_normal. Flow families (Anima): uniform, sigmoid, logit_normal, cosmap. "
+                         "The graph says which of these the connected model takes."),
         "low": Port("low", float, required=False, default=None, group="timesteps", doc="Smallest timestep; empty = objective's."),
         "high": Port("high", float, required=False, default=None, group="timesteps", doc="Largest timestep; empty = objective's."),
         "balance": Port("balance", TimeBalance, required=False, doc="Steers the draw towards the thirds of the range that are behind."),
@@ -102,11 +103,25 @@ class NoiserNode(EngineNode):
     }
     OUTPUTS = {"noiser": Port("noiser", Noiser)}
 
+    @staticmethod
+    def _mode(mode: str, offered: tuple[str, ...]) -> str:
+        """SDXL's logit-normal draw is called ``logit`` by its objective; the node names it the way the flow families do."""
+        return "logit" if mode == "logit_normal" and mode not in offered and "logit" in offered else mode
+
+    def diagnostics(self, inp: Inputs) -> dict[str, list[str]]:
+        if inp.denoiser is None:
+            return {}
+        offered = tuple(self.family(inp.denoiser.family_id).objective.timestep_modes)
+        if self._mode(inp.mode, offered) in offered:
+            return {}
+        names = tuple("logit_normal" if m == "logit" else m for m in offered)
+        return {"mode": [f"this model's objective takes {', '.join(names)}, not {inp.mode}"]}
+
     def make(self, inp: Inputs) -> dict[str, Any]:
         family = self.family(inp.denoiser.family_id)
         given = {"parameterization": inp.parameterization, "zero_terminal_snr": inp.zero_terminal_snr, "shift": inp.shift, "scale": inp.scale}
         objective = family.objective(**{name: given[name] for name in family.objective.OPTIONS})
-        policy = TimestepPolicy(inp.mode, inp.low, inp.high, _numbers(inp.values), regions=inp.regions, layout=inp.layout,
+        policy = TimestepPolicy(self._mode(inp.mode, tuple(objective.timestep_modes)), inp.low, inp.high, _numbers(inp.values), regions=inp.regions, layout=inp.layout,
                                 perturb=_numbers(inp.perturb))
         return {"noiser": Noiser(objective, policy, inp.balance, self.addons.one("ladder"), self.addons.one("windows"))}
 

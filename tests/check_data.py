@@ -167,6 +167,14 @@ def main() -> None:
               "a node seed left empty is 0 without a base, else derived from base and node id; an explicit seed wins")
         info = PartInfo(PartKind.DENOISER, "denoiser", "", 1, "F16", 1)
         noiser = node(NoiserNode).build(denoiser=make_part("sdxl", "x.safetensors", info), parameterization="v")["noiser"]
+        denoiser = make_part("sdxl", "x.safetensors", info)
+        drawn = node(NoiserNode).build(denoiser=denoiser, mode="logit_normal")["noiser"]
+        check(drawn.policy.mode == "logit", "the Noiser node's logit_normal is the SDXL objective's logit draw")
+        from graph.inputs import Inputs
+        advice = lambda mode, wired=denoiser: node(NoiserNode).diagnostics(  # noqa: E731
+            Inputs("NoiserNode", NoiserNode.INPUTS, {"denoiser": wired, "mode": mode}, strict=False))
+        check(advice("logit_normal") == {} and "uniform" in advice("sigmoid")["mode"][0] and "logit_normal" in advice("sigmoid")["mode"][0],
+              "a mode the connected model does not take is explained before the run, with the ones it takes")
         buckets = node(BucketerNode).build(latents=latents, multiple=1)["buckets"]
         fed = node(BatcherNode).build(latents=latents, prompts=table, noiser=noiser, buckets=buckets, batch_size=2)["batches"]
         check(len(list(fed)) == len(fed), "Batcher node serves one epoch of the planned length")

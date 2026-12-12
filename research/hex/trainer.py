@@ -6,10 +6,11 @@ import copy
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from pathlib import Path
 
 import torch
 from torch import Tensor
+
+from engine.savable import Savable
 
 from .flow import RectifiedFlow
 from .grid import Grid
@@ -32,23 +33,25 @@ class TrainConfig:
 
 
 @dataclass
-class HexModel:
+class HexModel(Savable):
     """A trained network's averaged weights, the step they are from, the training settings and the settings that rebuild the network (``extra``)."""
+
+    KIND = "hex_model"
 
     state: dict
     step: int
     config: dict
     extra: dict
 
-    def save(self, path: Path) -> Path:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save({"model": self.state, "step": self.step, "config": self.config, **self.extra}, path)
-        return path
+    def parts(self):
+        return self.state, {"step": self.step, "config": self.config, "extra": self.extra}
 
     @classmethod
-    def load(cls, path: Path) -> HexModel:
-        saved = torch.load(path, map_location="cpu")
-        return cls(saved.pop("model"), saved.pop("step"), saved.pop("config"), saved)
+    def from_parts(cls, tensors, settings):
+        return cls(tensors, settings["step"], settings["config"], settings["extra"])
+
+    def label(self) -> str:
+        return f"step{self.step}"
 
 
 class GridData:

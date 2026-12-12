@@ -1,0 +1,189 @@
+"""A variational autoencoder that lives entirely on a grid: pictures are converted once, the network works on the lattice, the loss is taken on the lattice."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass
+from typing import Callable
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor, nn
+from torch.utils.checkpoint import checkpoint
+
+from engine.savable import Savable
+
+from .grid import Grid
+
+
+class Block(nn.Module):
+    def __init__(self, grid: Grid, cin: int, cout: int, level: int, groups: int):
+        super().__init__()
+        self.norm1, self.conv1 = grid.norm(cin, level, groups), grid.conv(cin, cout, level)
+        self.norm2, self.conv2 = grid.norm(cout, level, groups), grid.conv(cout, cout, level)
+        self.skip = grid.pointwise(cin, cout) if cin != cout else nn.Identity()
+
+    def forward(self, x: Tensor) -> Tensor:
+        h = self.conv2(F.silu(self.norm2(self.conv1(F.silu(self.norm1(x))))))
+        return self.skip(x) + h
+
+
+class GridVAE(nn.Module):
+    """Encoder and decoder halve the grid ``grid.levels`` times (one entry of ``widths`` per level, finest first). The latent has ``latent`` channels at the coarsest level."""
+
+    def __init__(self, grid: Grid, widths: tuple[int, ...] = (32, 64, 128, 128), blocks: int = 1, latent: int = 4, channels: int = 3, groups: int = 8,
+                 checkpointing: bool = False):
+        super().__init__()
+        if len(widths) != grid.levels + 1:
+            raise ValueError(f"{len(widths)} widths for a grid halved {grid.levels} times (need {grid.levels + 1})")
+        self.grid, self.latent, self.checkpointing = grid, latent, checkpointing
+        last = grid.levels
+        self.stem = grid.conv(channels, widths[0], 0)
+        self.enc, self.downs = nn.ModuleList(), nn.ModuleList()
+        cin = widths[0]
+        for level, width in enumerate(widths):
+            for _ in range(blocks):
+                self.enc.append(Block(grid, cin, width, level, groups))
+                cin = width
+            if level < last:
+                self.downs.append(grid.down(cin, cin, level))
+        self.mid_in = nn.Sequential(Block(grid, cin, cin, last, groups), Block(grid, cin, cin, last, groups))
+        self.moments = nn.Sequential(grid.norm(cin, last, groups), nn.SiLU(), grid.pointwise(cin, 2 * latent))
+        self.expand = grid.pointwise(latent, cin)
+        self.mid_out = nn.Sequential(Block(grid, cin, cin, last, groups), Block(grid, cin, cin, last, groups))
+        self.dec, self.ups = nn.ModuleList(), nn.ModuleList()
+        for level in reversed(range(len(widths))):
+            for _ in range(blocks + 1):
+                self.dec.append(Block(grid, cin, widths[level], level, groups))
+                cin = widths[level]
+            if level > 0:
+                self.ups.append(nn.ModuleList([grid.up(level - 1), grid.conv(cin, cin, level - 1)]))
+        self.out_norm, self.out = grid.norm(cin, 0, groups), grid.conv(cin, channels, 0)
+        self.blocks = blocks
+
+    def _run(self, module: nn.Module, h: Tensor) -> Tensor:
+        if self.checkpointing and self.training and torch.is_grad_enabled():
+            return checkpoint(module, h, use_reentrant=False)
+        return module(h)
+
+    def encode(self, x: Tensor) -> tuple[Tensor, Tensor]:
+        h, k = self.stem(x), 0
+        for level in range(self.grid.levels + 1):
+            for _ in range(self.blocks):
+                h = self._run(self.enc[k], h)
+                k += 1
+            if level < self.grid.levels:
+                h = self.downs[level](h)
+        mean, logvar = self.moments(self._run(self.mid_in, h)).chunk(2, dim=1)
+        return mean, logvar.clamp(-30.0, 20.0)
+
+    def decode(self, z: Tensor) -> Tensor:
+        h, k = self._run(self.mid_out, self.expand(z)), 0
+        for level in reversed(range(self.grid.levels + 1)):
+            for _ in range(self.blocks + 1):
+                h = self._run(self.dec[k], h)
+                k += 1
+            if level > 0:
+                up, conv = self.ups[self.grid.levels - level]
+                h = conv(up(h))
+        return self.out(F.silu(self.out_norm(h)))
+
+    def sample(self, mean: Tensor, logvar: Tensor) -> Tensor:
+        """A draw from the posterior; the cells outside the picture stay empty."""
+        z = mean + torch.exp(0.5 * logvar) * torch.randn_like(mean)
+        mask = self.grid.mask(self.grid.levels)
+        return z if mask is None else z * mask.to(z)
+
+    def forward(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        mean, logvar = self.encode(x)
+        return self.decode(self.sample(mean, logvar)), mean, logvar
+
+
+def masked_mean(value: Tensor, mask: Tensor | None) -> Tensor:
+    if mask is None:
+        return value.mean()
+    mask = mask.to(value)
+    return (value * mask).sum() / (mask.expand_as(value).sum())
+
+
+@dataclass
+class VAEConfig:
+    steps: int = 2000
+    batch: int = 4
+    lr: float = 1e-4
+    warmup: int = 100
+    kl: float = 1e-6
+    seed: int = 0
+
+
+@dataclass
+class HexVAEModel(Savable):
+    """The weights of a ``GridVAE`` and the settings that rebuild it (``extra``: grid, density, widths, blocks, latent, crop)."""
+
+    KIND = "hex_vae"
+
+    state: dict
+    step: int
+    config: dict
+    extra: dict
+
+    def parts(self):
+        return self.state, {"step": self.step, "config": self.config, "extra": self.extra}
+
+    @classmethod
+    def from_parts(cls, tensors, settings):
+        return cls(tensors, settings["step"], settings["config"], settings["extra"])
+
+    def label(self) -> str:
+        return f"step{self.step}"
+
+
+class VAETrainer:
+    """``source(batch)`` returns pictures ``(B, 3, H, W)`` in [-1, 1] on ``device``. They are converted to the grid once per draw; the loss (L1 on the grid, plus a small
+    KL) never leaves it."""
+
+    def __init__(self, model: GridVAE, source: Callable[[int], Tensor], config: VAEConfig, device: torch.device, autocast: torch.dtype | None = None):
+        self.model, self.source, self.config, self.device, self.autocast = model.to(device), source, config, device, autocast
+        self.grid = model.grid
+        self.optimizer = torch.optim.AdamW(model.parameters(), lr=config.lr, weight_decay=0.0, betas=(0.9, 0.99))
+        self.step_count = 0
+
+    def _lr(self) -> float:
+        return self.config.lr * min(1.0, (self.step_count + 1) / max(self.config.warmup, 1))
+
+    def step(self) -> dict[str, float]:
+        for group in self.optimizer.param_groups:
+            group["lr"] = self._lr()
+        target = self.grid.from_square(self.source(self.config.batch).to(self.device))
+        self.model.train()
+        with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
+            recon, mean, logvar = self.model(target)
+        mask = self.grid.mask(0)
+        l1 = masked_mean((recon.float() - target.float()).abs(), mask)
+        kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), self.grid.mask(self.grid.levels))
+        loss = l1 + self.config.kl * kl
+        self.optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+        self.optimizer.step()
+        self.step_count += 1
+        return {"loss": loss.item(), "l1": l1.item(), "kl": kl.item()}
+
+    @torch.no_grad()
+    def evaluate(self, square: Tensor) -> dict[str, float]:
+        """On pictures never trained on, in the picture domain (what a person sees): the whole trip, and the conversion alone."""
+        self.model.eval()
+        square = square.to(self.device)
+        grid_in = self.grid.from_square(square)
+        mean, _ = self.model.encode(grid_in)
+        trip = self.grid.to_square(self.model.decode(mean))
+        floor = self.grid.to_square(grid_in)
+        psnr = lambda a, b: float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))  # noqa: E731  (range 2: [-1, 1])
+        return {"psnr": psnr(trip, square), "conversion_psnr": psnr(floor, square), "latent_samples": self._cells(self.grid.levels)}
+
+    def _cells(self, level: int) -> float:
+        mask = self.grid.mask(level)
+        return float(mask.sum()) if mask is not None else float(math.prod(self.grid.noise_shape(1, 1, level)[2:]))
+
+    def export(self, extra: dict) -> HexVAEModel:
+        return HexVAEModel({k: v.detach().cpu() for k, v in self.model.state_dict().items()}, self.step_count, asdict(self.config), extra)

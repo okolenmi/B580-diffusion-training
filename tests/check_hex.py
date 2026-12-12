@@ -223,6 +223,60 @@ def memory() -> None:
     check(len(a) == len(b_) and all(torch.allclose(u, w, atol=1e-5) for u, w in zip(a, b_)), "checkpointed blocks give the same gradients")
 
 
+def vae() -> None:
+    """The grid VAE and its node: it learns on both grids, the margin stays empty, the held-out numbers separate the trip from the conversion."""
+    print("hex vae")
+    import tempfile
+
+    from pathlib import Path
+
+    import numpy as np
+    from PIL import Image as Picture
+
+    from data.library import ImageSet
+    from engine.savable import read, write
+    from graph import Environment, ExecutionContext
+    from graph.settings import SettingsRegistry
+    from nodes.model.save import SaveNode
+    from nodes.research.hex_vae import HexVAETrainerNode
+    from research.hex.lattice import HexLattice
+    from research.hex.pictures import PictureCrops
+    from research.hex.vae import GridVAE, HexVAEModel, VAEConfig, VAETrainer
+
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        x, y = np.meshgrid(np.linspace(0, 1, 80), np.linspace(0, 1, 80))
+        paths = {}
+        for k in range(6):
+            pixels = np.stack([np.sin(6 * x + k) * 0.5 + 0.5, np.cos(5 * y - k) * 0.5 + 0.5, (x * y + k / 8) % 1.0], axis=-1)
+            Picture.fromarray((pixels * 255).astype("uint8")).save(tmp / f"p{k}.png")
+            paths[f"p{k}"] = str(tmp / f"p{k}.png")
+        crops = PictureCrops(list(paths.values()), 32, 0)
+        batch = crops(3)
+        check(batch.shape == (3, 3, 32, 32) and -1 <= batch.min() and batch.max() <= 1 and torch.equal(crops.fixed(2), crops.fixed(2)), "crops are drawn at the pixel scale; the fixed ones repeat")
+        for name, grid in (("square", SquareGrid(32, 32, 2)), ("hex", HexGrid(HexLattice(32, 32, levels=2)))):
+            torch.manual_seed(0)
+            net = GridVAE(grid, (8, 16, 16), blocks=1, latent=4, groups=4, checkpointing=True)
+            trainer = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=30, batch=2, lr=3e-3, warmup=3), torch.device("cpu"))
+            first = trainer.step()["l1"]
+            for _ in range(29):
+                last = trainer.step()["l1"]
+            check(last < first, f"{name}: the reconstruction loss falls ({first:.3f} -> {last:.3f})")
+            scores = trainer.evaluate(crops.fixed(2))
+            check(scores["conversion_psnr"] > 30 and scores["latent_samples"] > 0, f"{name}: the conversion alone is reported apart from the trip ({scores['conversion_psnr']:.0f} dB)")
+            mean, _ = net.encode(grid.from_square(crops.fixed(2)))
+            mask = grid.mask(2)
+            check(mask is None or float((net.decode(net.sample(mean, mean * 0)).abs() * (1 - grid.mask(0)).to(mean)).sum()) == 0.0, f"{name}: nothing is drawn outside the picture")
+            saved = read(write(trainer.export({"grid": name}), tmp, f"vae_{name}"), HexVAEModel)
+            check(saved.step == 30 and saved.extra == {"grid": name}, f"{name}: the weights go through Save")
+        ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
+        images = ImageSet(tuple(paths), paths, {i: (80, 80) for i in paths}, dataset="d")
+        for grid_name in ("hex", "square"):
+            node = HexVAETrainerNode(ctx.scoped("v", HexVAETrainerNode.READS_SETTINGS, "HexVAETrainerNode"))
+            out = node.build(dataset=images, grid=grid_name, crop=32, steps=4, batch_size=2, widths="8 16 16", latent=4, warmup=1, eval_every=2, directory=str(tmp / f"node_{grid_name}"))
+            check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 4, f"{grid_name}: the node trains and writes reconstructions of held-out crops")
+
+
 def node() -> None:
     """The graph node: latents of the modal shape, fake text and picture decoder in, weights and sample pictures out, on both grids."""
     print("hex trainer node")
@@ -273,4 +327,4 @@ def node() -> None:
 
 
 if __name__ == "__main__":
-    run(geometry, layers, conversion, tiny_model, trainer, memory, node)
+    run(geometry, layers, conversion, tiny_model, trainer, memory, vae, node)

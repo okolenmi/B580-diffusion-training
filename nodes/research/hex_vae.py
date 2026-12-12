@@ -1,0 +1,118 @@
+"""Hex VAE Trainer: a picture autoencoder whose latent lives on a hexagonal lattice (or on the square grid as its twin)."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from engine.devices import Accelerator, resolve_dtype
+from engine.generate.recipe import Image, ImageStore, Recipe
+from graph import DisplayModule, Group, Inputs, Port
+from nodes.base import EngineNode
+from nodes.dataset.handles import ImageSet
+from nodes.research.hex_trainer import numbers
+from research.hex.grid import HexGrid, SquareGrid
+from research.hex.lattice import HexLattice
+from research.hex.pictures import PictureCrops
+from research.hex.vae import GridVAE, HexVAEModel, VAEConfig, VAETrainer
+
+
+class HexVAETrainerNode(EngineNode):
+    """Trains an autoencoder from scratch on crops of the dataset's pictures. A crop is converted to the grid once (the hexagonal picture format of research/hex), the encoder
+    and decoder work on the lattice only, and the reconstruction loss is taken on the lattice. The status line reports, on pictures held out of training, the whole trip in
+    picture terms and the conversion alone, so what the lattice costs and what the network costs are separate. ``square`` runs the same network on the ordinary grid."""
+
+    DISPLAY_NAME = "Hex VAE Trainer"
+    CATEGORY = "Research"
+    RESEARCH = True
+    READS_SETTINGS = ("device.default", "precision.autocast")
+    GROUPS = (Group("run", "Run"), Group("model", "Network"), Group("loop", "Training", collapsed=True))
+    INPUTS = {
+        "dataset": Port("dataset", ImageSet, doc="Pictures to train on; one in ten (at least one) is held out for the reported numbers."),
+        "grid": Port("grid", str, required=False, default="hex", choices=("hex", "square"), group="run"),
+        "crop": Port("crop", int, required=False, default=256, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels (a multiple of 8)."),
+        "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
+        "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
+        "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),
+        "density": Port("density", float, required=False, default=1.0, minimum=0.5, maximum=3.0, group="model",
+                        doc="Hexagonal samples per picture pixel. 1.75 and more hold the pixels' whole band; the lattice (and the cost) grows with it."),
+        "widths": Port("widths", str, required=False, default="32 64 128 128", group="model", doc="Channels per level, finest first; four numbers halve the grid three times (8 x 8 fewer cells)."),
+        "blocks": Port("blocks", int, required=False, default=1, minimum=1, maximum=4, group="model"),
+        "latent": Port("latent", int, required=False, default=4, minimum=1, maximum=64, group="model", doc="Channels of the latent (SDXL's has 4)."),
+        "checkpointing": Port("checkpointing", bool, required=False, default=True, group="loop", doc="Recompute blocks in the backward pass instead of keeping their activations."),
+        "warmup": Port("warmup", int, required=False, default=100, minimum=0, group="loop"),
+        "kl": Port("kl", float, required=False, default=1e-6, minimum=0.0, group="loop", doc="Weight of the KL term."),
+        "eval_every": Port("eval_every", int, required=False, default=250, minimum=0, group="loop", doc="Steps between reconstructions of held-out crops and the reported numbers; 0 = at the end."),
+        "seed": Port("seed", int, required=False, default=0, minimum=0, group="loop"),
+        "directory": Port("directory", str, required=False, default="output/hex_vae", group="loop", doc="Reconstruction pictures go here (the weights are saved by Save)."),
+    }
+    OUTPUTS = {"model": Port("model", HexVAEModel, doc="The weights; wire it to Save.")}
+    MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, held-out PSNR (the trip and the conversion alone), speed, peak memory."),
+               DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: original left, reconstruction right."))
+
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        if inp.crop % 8:
+            raise self.error("the crop must be a multiple of 8")
+        device = torch.device(self.device)
+        widths = numbers(inp.widths)
+        paths = [inp.dataset.paths[i] for i in inp.dataset.ids]
+        held = max(1, len(paths) // 10)
+        if len(paths) <= held:
+            raise self.error("the dataset needs at least two pictures: one is held out")
+        train, test = PictureCrops(paths[:-held], inp.crop, inp.seed), PictureCrops(paths[-held:], inp.crop, inp.seed)
+        levels = len(widths) - 1
+        grid = SquareGrid(inp.crop, inp.crop, levels) if inp.grid == "square" else HexGrid(HexLattice(inp.crop, inp.crop, density=inp.density, levels=levels))
+        torch.manual_seed(inp.seed)
+        net = GridVAE(grid, widths, inp.blocks, inp.latent, groups=8 if min(widths) % 8 == 0 else 1, checkpointing=inp.checkpointing)
+        autocast = self.context.settings.get("precision.autocast")
+        trainer = VAETrainer(net, train, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed), device,
+                             None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16))
+        fixed = test.fixed(min(8, max(inp.batch_size, 4)))
+        header = f"{inp.grid} {inp.crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"
+        memory, started, shown, scores, loss = Accelerator(str(device)), time.time(), [], {}, {}
+        memory.reset_peak()
+        directory = Path(inp.directory)
+        with self.context.task("Training", total=inp.steps) as task:
+            for n in range(inp.steps):
+                if self.context.should_cancel():
+                    break
+                try:
+                    loss = trainer.step()
+                except torch.OutOfMemoryError as error:
+                    raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, density {inp.density}, checkpointing "
+                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size, crop, widths or density; the card said: {error}") from error
+                task.update(n + 1)
+                last = n + 1 == inp.steps
+                if (inp.eval_every and (n + 1) % inp.eval_every == 0) or last:
+                    scores = trainer.evaluate(fixed)
+                    shown = self._pictures(trainer, fixed, n + 1, directory, inp.grid)
+                if (n + 1) % 20 == 0 or last:
+                    held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
+                    self._status(f"step {n + 1}/{inp.steps}  l1 {loss['l1']:.4f}{held_out}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}", shown)
+        return {"model": trainer.export({"grid": inp.grid, "density": inp.density, "widths": inp.widths, "blocks": inp.blocks, "latent": inp.latent, "crop": inp.crop})}
+
+    def _status(self, text: str, shown: list[dict] | None = None) -> None:
+        frame: dict[str, Any] = {"step": 1, "status": text}
+        if shown:
+            frame["images"] = shown
+        self.context.report(f"node:{self.uid}", frame)
+
+    @torch.no_grad()
+    def _pictures(self, trainer: VAETrainer, fixed: torch.Tensor, step: int, directory: Path, grid: str) -> list[dict]:
+        trainer.model.eval()
+        grid_in = trainer.grid.from_square(fixed.to(trainer.device))
+        mean, _ = trainer.model.encode(grid_in)
+        recon = trainer.grid.to_square(trainer.model.decode(mean)).float().cpu()
+        pairs = torch.cat([fixed, recon], dim=3).clamp(-1, 1)
+        images = [Image(Recipe(prompt=f"original | reconstruction (step {step})", width=p.shape[-1], height=p.shape[-2]), ((p + 1) * 127.5).round().to(torch.uint8), {"step": step, "grid": grid})
+                  for p in pairs]
+        store = ImageStore(directory / "reconstructions")
+        for k, image in enumerate(images):
+            store.save(image, stem=f"step{step:06d}_{k}")
+        if not self.context.env.has("artifacts"):
+            return []
+        paths = self.context.env.service("artifacts").put(self.uid, images)
+        return [{"path": p, "seed": 0, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for p, i in zip(paths, images)]

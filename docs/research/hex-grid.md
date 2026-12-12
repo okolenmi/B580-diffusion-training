@@ -66,23 +66,28 @@ queries in blocks whose scores stay under 256 MB, recomputed in the backward pas
 batch default 4. The status line shows the peak memory. Attention at a lattice level costs `(density * cells / 4^level)^2`: for a large latent leave level 1 out
 (`attention_levels` 2) before reducing anything else.
 
-## The VAE is the real boundary (owner's point, 2026-12-12)
+## The VAE (owner's design, 2026-12-12)
 
-SDXL's VAE is a square-grid autoencoder: its latents are samples of a square field, so converting them to a lattice (what the trainer does now) is a stopgap that
-loses detail (table above) and tests the denoiser only. A complete hexagonal system has a **hexagonal VAE**: the encoder maps pixels to a lattice of latent cells and
-the decoder back, with the resampling learned instead of interpolated. The pixels stay square, so the switch happens inside the VAE: square convolutions down to a
-coarse level, one learned strided layer evaluated at the lattice's positions (a square kernel read at the hexagonal cell centres; no interpolation), hexagonal layers
-at the latent end; the decoder mirrors it. The student denoiser then lives in a latent space made for it, and the conversion floor is the VAE's reconstruction error,
-which training minimises. Two ways, to be decided before building:
+SDXL's VAE is a square-grid autoencoder: its latents are samples of a square field, so converting them to a lattice (what the Hex Trainer does) is a stopgap that
+loses detail (table above) and tests the denoiser only. The complete system, as the owner put it: **picture -> hexagonal picture -> hexagonal VAE encode -> decode ->
+loss on the difference of hexagonal pictures.** The conversion happens once, at the pixels, where it is mild (pictures are close to the 1/f fields of the table: 0.126
+relative RMS at density 1, 0.017 at 1.75, and the loss never sees even that, since the target is the hexagonal picture itself); everything after it is native.
 
-- **Distil the SDXL VAE.** Targets for free: the lattice latent regressed on `H(SDXL latent)` (so the denoiser's data keeps its distribution) and the pixels on the
-  SDXL decoder's output or the originals; no adversarial or perceptual network needed, because the frozen SDXL encoder/decoder provide the feature targets.
-  Smaller VAE (a third of SDXL's 84 M parameters is plausible, an estimate) on 256-512 px crops fits 12 GB.
-- **Train from scratch** on the dataset (pixel loss, a perceptual term, a small KL). More freedom for extra latent channels (the lossless-lattice idea), but sharp
-  decoders usually need a perceptual or adversarial loss and many hours; unknown here how far a few hours on this card get.
+*The hexagonal picture format* is the two-array brick layout of this page (even rows and odd rows shifted half a spacing, `(B, C, 2, I, J)`), at the pixel scale. It is
+the "offset coordinates" family of hexagonal image storage; other published formats (axial, cube, Generalized Balanced Ternary, HECS) were named from memory only and not
+compared. The brick layout was chosen because it wastes no cells, maps the row neighbours to a plain convolution and makes a coarser lattice a strided subset.
 
-Either way the first measurement is the same: reconstruction PSNR/LPIPS of the SDXL VAE against the hexagonal VAE at equal latent size (samples x channels), same pictures.
-Not built; the Hex Trainer above is the denoiser half only.
+Built (`research/hex/vae.py`, `research/hex/pictures.py`, node **Hex VAE Trainer**): encoder and decoder of residual blocks with the strided hexagonal down- and gather up-sampling
+of the denoiser, masked norms, three halvings (8 x 8 fewer cells), a `latent` of any number of channels, L1 on the lattice plus a small KL, no perceptual or adversarial term (so
+expect softer pictures than SDXL's VAE; whether that matters for the comparison is open). The `square` twin is the same network on the ordinary grid. The node trains on crops at
+native pixel scale, holds out one picture in ten, and reports on them in picture terms: PSNR of the whole trip, and of the conversion alone, so the cost of the lattice and of the
+network are separate numbers; it writes original | reconstruction pictures and returns the weights for **Save**. Checked: tiny networks on a CPU with synthetic pictures (the loss falls on both
+grids, nothing is drawn outside the picture, the files round-trip). Not run on real pictures or the card; no speed or memory numbers; the hexagonal run on a CPU was about three times
+slower than the square one in a toy run, which is not a measurement of the card.
+
+*Not built:* encoding the dataset to hexagonal latents and a denoiser trainer that reads them (the Hex Trainer still reads SDXL's square latents); a distilled VAE that targets
+SDXL's latent; a perceptual loss. The first measurement to make with the node: held-out PSNR of the hexagonal VAE against its square twin at the same latent size (samples x
+channels; at density 1 and 3 halvings the hexagonal latent has about as many samples as the square one), same pictures, same steps.
 
 ## What the trainer is and is not
 

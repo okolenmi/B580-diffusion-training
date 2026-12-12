@@ -157,7 +157,7 @@ def trainer() -> None:
     from pathlib import Path
     from pathlib import Path
 
-    from research.hex.trainer import GridData, HexTrainer, Order, TrainConfig
+    from research.hex.trainer import GridData, HexModel, HexTrainer, Order, TrainConfig
     from research.hex.unet import GridUNet
 
     g = torch.Generator().manual_seed(1)
@@ -180,8 +180,10 @@ def trainer() -> None:
         out = trainer.generate(["a", "b"], seed=3)
         check(out.shape == (2, 4, 32, 32) and torch.isfinite(out).all() and torch.equal(out, trainer.generate(["a", "b"], seed=3)), f"{name}: a sample has the picture's shape and is repeatable from its seed")
         with tempfile.TemporaryDirectory() as tmp:
-            trainer.save(Path(tmp) / "m.pt", {"grid": name})
-            check(torch.load(Path(tmp) / "m.pt")["step"] == 40, f"{name}: the averaged weights are saved with the step")
+            path = trainer.export({"grid": name}).save(Path(tmp) / "m.pt")
+            back = HexModel.load(path)
+            check(back.step == 40 and back.extra == {"grid": name} and torch.equal(back.state["out_norm.weight"], trainer.average.state_dict()["out_norm.weight"].cpu()),
+                  f"{name}: the averaged weights are saved with the step and the settings, and load back")
 
 
 def memory() -> None:
@@ -233,6 +235,8 @@ def node() -> None:
     from graph import Environment, ExecutionContext
     from graph.settings import SettingsRegistry
     from nodes.research.hex_trainer import HexTrainerNode
+    from nodes.research.save_hex import SaveHexModelNode
+    from research.hex.trainer import HexModel
     from tests.check_data import FakeFamily, build
 
     class FakeText(Conditioner):
@@ -260,8 +264,9 @@ def node() -> None:
             out = tmp / grid
             result = node.build(latents=latents, prompts=prompts, conditioner=text, vae=part, grid=grid, widths="16 32 32", blocks=1, attention_levels="2",
                                 steps=6, batch_size=2, warmup=2, sample_every=3, samples=2, sample_steps=3, directory=str(out))
-            saved = torch.load(result["checkpoint"])
-            check(saved["step"] == 6 and saved["grid"] == grid, f"{grid}: the node trained 6 steps and saved the averaged weights")
+            saver = SaveHexModelNode(ctx.scoped("s", SaveHexModelNode.READS_SETTINGS, "SaveHexModelNode"))
+            saved = HexModel.load(Path(saver.build(model=result["model"], directory=str(out))["path"]))
+            check(saved.step == 6 and saved.extra["grid"] == grid, f"{grid}: the node trained 6 steps; Save Hex Model wrote the averaged weights")
             check(len(list((out / "samples").glob("*.png"))) >= 2 and text.warmed > 0, f"{grid}: sample pictures were written and the prompts encoded ahead")
 
 

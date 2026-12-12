@@ -23,7 +23,7 @@ from nodes.dataset.pictures import prompt_text
 from nodes.generate.shelf_access import shelf_of
 from research.hex.grid import HexGrid, SquareGrid
 from research.hex.lattice import HexLattice
-from research.hex.trainer import GridData, HexTrainer, TrainConfig
+from research.hex.trainer import GridData, HexModel, HexTrainer, TrainConfig
 from research.hex.unet import GridUNet
 
 POOLED = 1280  # the pooled-text part of an SDXL conditioning's vector (the size embeddings after it are not used)
@@ -38,7 +38,7 @@ def numbers(text: str, count: int | None = None) -> tuple[int, ...]:
 
 class HexTrainerNode(EngineNode):
     """Trains a small text-conditioned diffusion model (rectified flow) from scratch on the latents of a dataset, on a hexagonal lattice (``hex``) or on the
-    ordinary square grid (``square``), and writes its averaged weights and sample pictures. The noise is drawn on the lattice itself and only the clean latents are
+    ordinary square grid (``square``), and returns its averaged weights and writes sample pictures. The noise is drawn on the lattice itself and only the clean latents are
     converted (once, with the conversion's error reported), so the model never has to read white noise through an interpolation. Wire the same dataset, seed and
     settings to a ``square`` twin to compare. Text comes from the Conditioner (SDXL's encoders; its pooled vector and tokens are used)."""
 
@@ -59,7 +59,7 @@ class HexTrainerNode(EngineNode):
         "widths": Port("widths", str, required=False, default="128 256 512", group="model", doc="Channels per level, finest first; three numbers halve the grid twice."),
         "blocks": Port("blocks", int, required=False, default=2, minimum=1, maximum=6, group="model", doc="Residual blocks per level."),
         "attention_levels": Port("attention_levels", str, required=False, default="1 2", group="model", doc="Levels (0 = finest) that attend over cells and to the text."),
-        "checkpointing": Port("checkpointing", bool, required=False, default=True, group="model",
+        "checkpointing": Port("checkpointing", bool, required=False, default=True, group="loop",
                               doc="Recompute each block's activations in the backward pass instead of keeping them: about a third more time for a fraction of the memory. Turn off only when memory is plentiful."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
@@ -73,9 +73,9 @@ class HexTrainerNode(EngineNode):
         "samples": Port("samples", int, required=False, default=4, minimum=1, maximum=16, group="samples", doc="Prompts of the dataset to draw pictures for."),
         "sample_steps": Port("sample_steps", int, required=False, default=28, minimum=2, group="samples"),
         "seed": Port("seed", int, required=False, default=0, minimum=0, group="loop", doc="Weights, data order, noise and samples; the same in a twin."),
-        "directory": Port("directory", str, required=False, default="output/hex", group="run", doc="Weights (model.pt) and sample pictures go here."),
+        "directory": Port("directory", str, required=False, default="output/hex", group="run", doc="Sample pictures go here (the weights are saved by Save Hex Model)."),
     }
-    OUTPUTS = {"checkpoint": Port("checkpoint", str, doc="The weights file.")}
+    OUTPUTS = {"model": Port("model", HexModel, doc="The averaged weights; wire it to Save Hex Model.")}
     MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, speed and the conversion's error."),
                DisplayModule("images", "image", "Samples", value_key="images", size=(6, 6), group="pictures", doc="Pictures of the averaged weights."))
 
@@ -118,10 +118,8 @@ class HexTrainerNode(EngineNode):
                 if (inp.sample_every and (n + 1) % inp.sample_every == 0) or n + 1 == inp.steps:
                     shown = self._samples(inp, trainer, samples, n + 1, directory)
                     self._status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  |  {header}; {floor}", shown)
-        path = directory / "model.pt"
-        trainer.save(path, {"grid": inp.grid, "density": inp.density, "widths": inp.widths, "blocks": inp.blocks, "attention_levels": inp.attention_levels,
-                            "latent": [height, width]})
-        return {"checkpoint": str(path)}
+        return {"model": trainer.export({"grid": inp.grid, "density": inp.density, "widths": inp.widths, "blocks": inp.blocks, "attention_levels": inp.attention_levels,
+                                         "latent": [height, width]})}
 
     @staticmethod
     def _grid(inp: Inputs, height: int, width: int):

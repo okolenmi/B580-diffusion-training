@@ -31,6 +31,26 @@ class TrainConfig:
     sample_steps: int = 28
 
 
+@dataclass
+class HexModel:
+    """A trained network's averaged weights, the step they are from, the training settings and the settings that rebuild the network (``extra``)."""
+
+    state: dict
+    step: int
+    config: dict
+    extra: dict
+
+    def save(self, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"model": self.state, "step": self.step, "config": self.config, **self.extra}, path)
+        return path
+
+    @classmethod
+    def load(cls, path: Path) -> HexModel:
+        saved = torch.load(path, map_location="cpu")
+        return cls(saved.pop("model"), saved.pop("step"), saved.pop("config"), saved)
+
+
 class GridData:
     """The cached latents moved onto the grid once (clean signal only: noise is always drawn on the grid itself), kept on the host in half precision."""
 
@@ -128,6 +148,6 @@ class HexTrainer:
         self.average.train(was)
         return self.grid.to_square(x0.float())
 
-    def save(self, path: Path, extra: dict) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save({"model": self.average.state_dict(), "step": self.step_count, "config": asdict(self.config), **extra}, path)
+    def export(self, extra: dict) -> HexModel:
+        """The averaged weights (on the host) with what is needed to build the network again."""
+        return HexModel({k: v.detach().cpu() for k, v in self.average.state_dict().items()}, self.step_count, asdict(self.config), extra)

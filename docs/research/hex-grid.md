@@ -1,7 +1,8 @@
 # Hexagonal grids for the network
 
-Status: planned, 2026-12-12. Idea by the owner. Built so far: `research/hexgrid.py` (lattice, axial storage, masked convolution) and
-`tests/check_research.py`. Nothing here has been run on real latents or a real model.
+Status: trainer built, 2026-12-12. Idea by the owner. Built: `research/hex/` (lattice and conversion, grid layers, U-Net, rectified flow, trainer), the graph
+node **Hex Trainer** (`nodes/research/hex_trainer.py`, Research mode) and `tests/check_hex.py`. Run only on synthetic fields and tiny models on a CPU; nothing
+has been run on real latents, the real VAE or text encoders, or the card.
 
 ## The idea
 
@@ -18,29 +19,49 @@ fewer parameters or learns more with the same ones. The test is a hexagonal netw
   (for CIFAR-10 they say the loss is acceptable). Results (error, CIFAR-10): square 11.50, axial square 11.25, p6 axial 9.98, p6m axial 8.64, but the
   larger gains come from the rotation-symmetry groups, not from the lattice alone; on AID square 19.3 vs p6 axial 8.7 (the baseline there is not like for like). Only these
   two small classification benchmarks were tested; costs the paper names: padding in axial storage, masking overhead, an offset layout that needs a custom kernel.
-- Not found in a quick look: a diffusion model or U-Net on a hexagonal lattice. Search before building further.
+- Not found in a quick look: a diffusion model or U-Net on a hexagonal lattice.
 - The 3D lattice with 12 equal neighbours is the face-centred cubic (close-packed) one, cells rhombic dodecahedra. The body-centred one (truncated
   octahedra) has 8 near and 6 farther neighbours, so it does not have the property. (Geometry, not literature.)
 
-## What the build already shows (synthetic signals, `tests/check_research.py`)
+## What is built, and how the conversion's downsides are closed
 
-- The six taps of the masked kernel are one spacing from the centre; a square grid's eight are at two distances. One impulse through the hexagonal
-  convolution reaches exactly seven cells.
-- Equal sample density: a lattice over a 64 x 64 grid has 4,012 samples for the 3,969 pixel-centre area.
-- **The conversion loses detail.** Relative RMS error of square -> hex -> square (bilinear both ways), measured on a 64 x 64 stand-in: smooth field 0.023
-  (bicubic 0.012), fine stripes near the pixel limit 0.59, white noise 0.64. Noise is the worst case, and **diffusion noise is white noise**.
-- **Axial storage wastes cells**: the strip that holds a square picture is 63 % inside (128 x 128 latent: 16,235 samples in 25,893 cells), so a naive
-  implementation spends about 1.6x the compute and memory per sample before the 7/9 saving of the kernel. The offset layout avoids it and needs a
-  custom kernel (HexaConv's own remark). This cost is real and unsolved here.
+**Layout.** Two dense arrays, even rows `E` and odd rows `Õ` (shifted half a spacing), stacked as `(B, C, 2, I, J)`. No cell is wasted (an axial strip
+holding a square picture is only 63 % inside). A coarser lattice (spacing 2a) is a subset of the finer one, so down-sampling is a strided pick.
 
-## What changes for a U-Net
+**Layers** (`research/hex/grid.py`). `HexConv` is a 1x3 convolution inside each row parity plus a 2x2 cross term between parities (shared weights): 7 taps
+instead of 9. `HexDown` evaluates only at the cells that survive (4 small strided convolutions). `HexUp` is a gather table (copy coincident points, mean of the two
+ends for edge midpoints; exact for linear fields). `MaskedGroupNorm` takes statistics over the cells inside the picture only, attention masks margin cells as keys,
+and the loss is masked, so the margin cannot leak into anything. Every layer is checked against a brute-force position-based reference.
+`SquareGrid` implements the same interface, so the **twin** is the same U-Net on the other grid.
 
-- Convolutions: hexagonal masked 3x3. Down-sampling: taking every second `q` and `r` of a lattice is again a hexagonal lattice at twice the spacing
-  (4 times fewer samples), so stride 2 works. Up-sampling the same way.
-- Attention has no position code in SDXL's U-Net (position comes from the convolutions), so it works on any token set; the cells outside the picture
-  must be masked out of the keys.
-- Latents come from SDXL's VAE on a square grid; the student's input is the lattice sampling of them and its output is read back to the square grid, so a
-  hexagonal student can sit in an ordinary sampler. That makes the conversion part of the model, and its loss a floor on what the student can do.
+**Conversion.** Square latents to the lattice use a radial jinc-Lanczos kernel (a 1-D sinc is wrong in 2-D) and iterative back-projection (`refine`); at density
+1.75 and above the lattice holds the pixels' whole square band (separable kernel). Conversion happens **once per clean latent** (at load) and once at the end of
+sampling. **Noise is drawn on the lattice itself and never resampled**; this removes the biggest downside (white noise does not survive interpolation: 0.64 error
+with the first bilinear lattice). The student is a rectified-flow velocity model, so it never needs the teacher's noise either.
+
+Measured round trip square -> hex -> square (relative RMS, 64 x 64 synthetic fields; real VAE latents not measured):
+
+| density (samples per pixel) | 1/f field | white noise | constants |
+|---|---|---|---|
+| 1.0 | 0.126 | 0.37 | exact (1e-6) |
+| 1.3 | 0.119 | 0.35 | exact |
+| 1.75 | 0.017 | 0.053 | exact |
+
+So at density 1 the conversion floor is real for fine detail; at 1.75 it is small, at 1.75x the samples (about 1.36x the compute of the square twin after the 7/9 taps).
+The node reports the floor on your own latents before it trains, and warns above 5 %.
+
+## Optimizations that fit this design
+
+Built: dense brick layout (no padding waste); 7/9 of the multiplications of a 3x3; strided convolution evaluated only at the cells that are kept; 2-tap gather
+up-sampling; exact masked norm and attention; conversion once on clean data (the data lives on the lattice in memory); bf16 autocast; EMA weights for sampling and
+the saved file. Possible next: a fused custom kernel for `HexConv` (it is now two framework convolutions plus an add), a learned conversion codec with extra channels
+(a trained encoder to the lattice, not built), and caching a teacher's outputs on the lattice.
+
+## What the trainer is and is not
+
+Plain rectified-flow training on cached latents (logit-normal time, optional shift, caption dropout for guidance, AdamW with warmup, EMA), text from the SDXL
+encoders through the Conditioner. **It is not distillation**: the stage-1 teacher measurement and a teacher loss are not built. A small student trained from scratch on
+a small dataset will show the lattice's effect on loss and pictures; it will not be a usable SDXL replacement.
 
 ## The central problem: noise
 
@@ -53,7 +74,7 @@ into the square latent. Two clean ways, to be decided by measurement:
 - **B. Wrapped student.** Noise stays square; the student is `R(S(H(x_t)))`. The output (noise-like) has to pass through `R`, which cannot reproduce
   white noise, so the sampler's step is wrong at the high-frequency end by construction. Expected to be worse at high noise.
 
-Stage 1 below measures whether A is viable at all.
+Choice A is what is built. Whether the teacher can read resampled noise (needed only for distillation) is stage 1 below.
 
 ## Plan, in stages (each stage is a decision point)
 
@@ -61,7 +82,7 @@ Stage 1 below measures whether A is viable at all.
    teacher's clean-image prediction from `R(H(x0) + sigma * hex noise)` against its prediction from the genuine square noisy latent and against the true
    `x0`, over timesteps. If the teacher cannot read resampled-noise inputs, A is dead before any student exists; if the error at low `t` is above what a
    student could make up, the lattice is too lossy. Needs: the SDXL UNet frozen, the latent cache, the lattice. Cheap.
-2. **Twin students, same budget** (the comparison that answers the question). A small U-Net (hundreds of millions of parameters at most, well below SDXL's
+2. **Twin students, same budget** (built without the teacher loss: the Hex Trainer node with `grid` hex or square; the comparison that answers the question). A small U-Net (hundreds of millions of parameters at most, well below SDXL's
    2.6 billion), once with square convolutions and once with hexagonal ones, same width and depth, trained with the same distillation loss on the same
    data and steps; compare the loss curves and the pictures at equal steps and equal parameters. Hexagonal also has 7/9 of the taps, so a second pair
    with equal compute is needed to say which advantage it is. The teacher stays a frozen SDXL UNet in bf16 (about 5 GB) next to the student, or its
@@ -98,6 +119,6 @@ Not before stage 2 has an answer. Recorded so it is not lost:
 ## Risks and what would stop the line
 
 - The conversion loss at the pixel limit, and white noise being the worst case (above). If stage 1 shows the teacher cannot read resampled noise, stop A.
-- The axial overhead (63 % valid) may cost more than 7/9 of the taps saves; without a custom kernel the speed comparison favours the square twin.
+- The brick layout wastes nothing, but `HexConv` is two framework convolutions plus an add and is untimed; the speed comparison against the square twin may favour the twin until a fused kernel exists.
 - A hexagonal student of a few hundred million parameters may be limited by its size, not its lattice; the twin comparison is meant to separate these.
 - Gains reported in the literature come from small classification tasks with rotation-symmetric architectures; none is for denoising.

@@ -1,0 +1,233 @@
+"""The hexagonal grid (``research/hex``): the lattice geometry, that the fast layers read exactly the six neighbours a brute-force search over positions finds,
+the up-sampling, how much the square <-> hexagonal conversion loses, and a tiny model that learns on either grid."""
+
+from __future__ import annotations
+
+import math
+
+import torch
+
+from research.hex.grid import HexConv, HexDown, HexGrid, MaskedGroupNorm, SquareGrid
+from research.hex.lattice import HexLattice
+from tests.support import check, run
+
+# neighbour offsets in units of (spacing, row pitch)
+TAPS = {"ul": (-0.5, -1), "ur": (0.5, -1), "ll": (-0.5, 1), "lr": (0.5, 1), "left": (-1, 0), "right": (1, 0)}
+
+
+def positions_of(lattice: HexLattice, level: int) -> tuple[torch.Tensor, torch.Tensor, dict]:
+    x, y = lattice.positions(level)
+    pts = torch.stack([x.flatten(), y.flatten()], 1).double()
+    return x, y, {(round(float(px) * 1000), round(float(py) * 1000)): n for n, (px, py) in enumerate(pts)}
+
+
+def reference(lattice: HexLattice, level: int, field: torch.Tensor, center: torch.Tensor, bias: torch.Tensor, cross: torch.Tensor,
+              at: torch.Tensor | None = None, at_level: int | None = None) -> torch.Tensor:
+    """Hexagonal convolution by looking neighbours up by position. ``at`` lists the target points (flat cell numbers of ``at_level``); default every cell."""
+    spacing, pitch = lattice.spacing * (1 << level), lattice.spacing * math.sqrt(3) / 2 * (1 << level)
+    _, _, table = positions_of(lattice, level)
+    tx, ty = lattice.positions(level if at_level is None else at_level)
+    tx, ty = tx.flatten(), ty.flatten()
+    flat = field.flatten(2)  # (B, C, N)
+    targets = range(len(tx)) if at is None else at.tolist()
+    out = torch.zeros(field.shape[0], center.shape[0], len(targets))
+    weights = {"left": center[..., 0, 0, 0], "self": center[..., 0, 0, 1], "right": center[..., 0, 0, 2],
+               "ul": cross[..., 0, 0], "ur": cross[..., 0, 1], "ll": cross[..., 1, 0], "lr": cross[..., 1, 1]}
+    for k, n in enumerate(targets):
+        acc = bias[None, :].expand(field.shape[0], -1).clone()
+        for name, w in weights.items():
+            dx, dy = (0, 0) if name == "self" else TAPS[name]
+            hit = table.get((round(float(tx[n] + dx * spacing) * 1000), round(float(ty[n] + dy * pitch) * 1000)))
+            if hit is not None:
+                acc = acc + flat[:, :, hit] @ w.T
+        out[:, :, k] = acc
+    return out
+
+
+def geometry() -> None:
+    lattice = HexLattice(32, 40, levels=2)
+    x, y, table = positions_of(lattice, 0)
+    spacing = lattice.spacing
+    ok = all(((x[0, 3, 5] + dx * spacing).item() > -1e9) for dx, _ in TAPS.values())
+    lengths = {round(math.hypot(dx * spacing, dy * spacing * math.sqrt(3) / 2), 6) for dx, dy in TAPS.values()}
+    check(ok and lengths == {round(spacing, 6)}, f"the six neighbours of a cell are one spacing away ({lengths})")
+    check(abs(lattice.count() / (32 * 40) - 1.0) < 0.03, f"about as many samples as pixels at density 1 ({lattice.count()} for {32 * 40})")
+    check(HexLattice(32, 40, density=1.75).count() > 1.7 * 32 * 40 * 0.97, "density scales the number of samples")
+    fine, coarse = positions_of(lattice, 0)[2], positions_of(lattice, 1)
+    cx, cy = lattice.positions(1)
+    inside = [(round(float(px) * 1000), round(float(py) * 1000)) for px, py in zip(cx.flatten(), cy.flatten()) if px >= 0 and py >= 0]
+    check(sum(key in fine for key in inside) / len(inside) > 0.95, "a coarser lattice is made of points of the finer one")
+    check(all(s % (1 << 2) == 0 for s in lattice.shape), "array sizes are multiples of 2**levels")
+
+
+def layers() -> None:
+    torch.manual_seed(0)
+    lattice = HexLattice(24, 30, levels=2)
+    mask = lattice.mask(0)
+    conv = HexConv(3, 5, mask)
+    x = torch.randn(2, 3, 2, *lattice.shape) * mask
+    got = conv(x)
+    want = reference(lattice, 0, x, conv.center.weight.detach(), conv.center.bias.detach(), conv.cross.weight.detach())
+    sel = mask.flatten().bool()
+    check(torch.allclose(got.flatten(2)[:, :, sel], want[:, :, sel], atol=1e-5), "the fast hexagonal convolution reads exactly the cell and its six neighbours")
+    check(float((got.detach() * (1 - mask)).abs().sum()) == 0.0, "cells outside the picture stay zero")
+    down = HexDown(3, 4, lattice.mask(1))
+    out = down(x)
+    cells = torch.arange(out[0, 0].numel())
+    want = reference(lattice, 0, x, down.center.weight.detach()[:, :, None], down.center.bias.detach(), down.cross.weight.detach(), at=None)
+    # the coarse lattice's cells sit on fine cells: find them by position and compare there
+    fx, fy = lattice.positions(0)
+    _, _, fine_table = positions_of(lattice, 0)
+    cx, cy = lattice.positions(1)
+    cmask = lattice.mask(1).flatten().bool()
+    matches = [(c, fine_table.get((round(float(a) * 1000), round(float(b) * 1000)))) for c, (a, b) in enumerate(zip(cx.flatten(), cy.flatten())) if cmask[c]]
+    check(len(matches) > 50 and all(f is not None for _, f in matches), "every coarse cell of the picture is a fine cell")
+    pick = torch.tensor([f for _, f in matches])
+    cells = torch.tensor([c for c, _ in matches])
+    check(torch.allclose(out.flatten(2)[:, :, cells], want[:, :, pick], atol=1e-5), "the strided convolution equals the convolution read at the coarse cells")
+    ramp = lambda level: (lambda xy: 0.7 * xy[0] - 0.3 * xy[1] + 2.0)(lattice.positions(level))  # noqa: E731
+    coarse, fine = ramp(1)[None, None], ramp(0)
+    up = HexGrid(lattice).up(0)
+    got = up(coarse)[0, 0]
+    inner = (lattice.mask(0) > 0) & (fine.abs() < 1e9)
+    edge = HexLattice(24, 30, levels=2).mask(0) > 0
+    check(float(((got - fine).abs() * (edge & (torch.arange(lattice.shape[0])[None, :, None] < lattice.shape[0] - 4))).max()) < 1e-3,
+          "up-sampling reproduces a linear field exactly away from the array's far edge")
+    norm = MaskedGroupNorm(2, 4, mask)
+    z = torch.randn(3, 4, 2, *lattice.shape) * 3 + 1
+    y = norm(z).detach()
+    sel = mask.bool().expand(3, 4, -1, -1, -1)
+    check(abs(float(y[sel].mean())) < 1e-4 and abs(float(y[sel].std()) - 1) < 0.02 and float((y * (1 - mask)).abs().sum()) == 0.0,
+          "masked group norm normalises the cells inside the picture and leaves the margin zero")
+
+
+def conversion() -> None:
+    """What the square -> lattice -> square round trip loses (relative RMS, away from the border), on fields with the fine detail of a picture and on white noise."""
+    n = 64
+    g = torch.Generator().manual_seed(0)
+
+    def field(power: float) -> torch.Tensor:
+        f = torch.fft.fft2(torch.randn(1, 1, n, n, generator=g))
+        r = (torch.fft.fftfreq(n)[None, :] ** 2 + torch.fft.fftfreq(n)[:, None] ** 2).sqrt().clamp(min=1 / n)
+        out = torch.fft.ifft2(f / r ** power).real
+        return out / out.std()
+
+    fields = {"1/f": field(1.0), "noise": torch.randn(1, 1, n, n, generator=g)}
+    rows = {}
+    for density in (1.0, 1.3, 1.75):
+        lattice = HexLattice(n, n, density=density)
+        for name, f in fields.items():
+            e = (lattice.round_trip(f) - f)[..., 6:-6, 6:-6]
+            rows[(density, name)] = float(e.pow(2).mean().sqrt() / f[..., 6:-6, 6:-6].std())
+    print("  round-trip relative error:", ", ".join(f"d={d} {k}: {v:.3f}" for (d, k), v in rows.items()))
+    check(rows[(1.0, "1/f")] < 0.2 and rows[(1.0, "noise")] < 0.5, "at equal sample count a picture-like field keeps most detail and white noise loses its corners")
+    check(rows[(1.75, "1/f")] < 0.03 and rows[(1.75, "noise")] < 0.08, "from density 1.75 the lattice holds the pixels' whole band: even white noise comes back")
+    flat = HexLattice(n, n).round_trip(torch.ones(1, 1, n, n))
+    check(float((flat - 1).abs().max()) < 1e-3, "a constant stays constant, borders included")
+
+
+def tiny_model() -> None:
+    from research.hex.unet import GridUNet
+
+    torch.manual_seed(0)
+    for name, grid in (("square", SquareGrid(32, 32, levels=2)), ("hex", HexGrid(HexLattice(32, 32, levels=2)))):
+        net = GridUNet(grid, in_channels=4, widths=(16, 32, 32), blocks=1, attention=(2,), context_dim=8, pooled_dim=6, groups=4, heads=2)
+        x = torch.randn(*grid.noise_shape(2, 4))
+        mask = grid.mask(0)
+        x = x if mask is None else x * mask
+        ctx, y, t = torch.randn(2, 5, 8), torch.randn(2, 6), torch.rand(2)
+        target = x.flip(0) * 0.5
+        opt = torch.optim.AdamW(net.parameters(), 3e-3)
+        first = last = 0.0
+        for step in range(60):
+            loss = ((net(x, t, ctx, y) - target) ** 2 * (1 if mask is None else mask)).mean()
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            first, last = (loss.item(), last) if step == 0 else (first, loss.item())
+        out = net(x, t, ctx, y)
+        check(out.shape == x.shape and torch.isfinite(out).all() and last < 0.5 * first, f"a tiny {name} U-Net learns a fixed mapping ({first:.3f} -> {last:.3f})")
+        if mask is not None:
+            check(float((out * (1 - mask)).abs().sum()) == 0.0, "its output is zero outside the picture")
+
+
+def trainer() -> None:
+    """The loop on both grids with stand-in latents and text: the loss falls, a sample has the picture's shape, twins see the same data in the same order."""
+    import tempfile
+    from pathlib import Path
+    from pathlib import Path
+
+    from research.hex.trainer import GridData, HexTrainer, Order, TrainConfig
+    from research.hex.unet import GridUNet
+
+    g = torch.Generator().manual_seed(1)
+    latents = {f"i{n}": torch.randn(4, 32, 32, generator=g).clamp(-2, 2) * 0.5 + (n % 2) for n in range(12)}
+
+    def text(prompts):
+        seeds = [sum(map(ord, p)) % 97 for p in prompts]
+        return (torch.stack([torch.randn(5, 8, generator=torch.Generator().manual_seed(s)) for s in seeds]),
+                torch.stack([torch.randn(6, generator=torch.Generator().manual_seed(s + 1)) for s in seeds]))
+
+    order = Order(12, 4, 0)
+    check([order.at(k) for k in range(8)] == [Order(12, 4, 0).at(k) for k in range(8)] and order.at(0)[1] != order.at(3)[1], "the data order is a function of the seed alone")
+    for name, grid in (("square", SquareGrid(32, 32, levels=2)), ("hex", HexGrid(HexLattice(32, 32, levels=2)))):
+        torch.manual_seed(0)
+        net = GridUNet(grid, widths=(16, 32, 32), blocks=1, attention=(2,), context_dim=8, pooled_dim=6, groups=4, heads=2)
+        data = GridData(grid, list(latents), latents.__getitem__, "cpu")
+        trainer = HexTrainer(net, grid, data, lambda s, e: f"caption {s} {e % 2}", text, TrainConfig(steps=40, batch=4, lr=2e-3, warmup=5, ema=0.9, sample_steps=3), "cpu")
+        losses = [trainer.step() for _ in range(40)]
+        check(sum(losses[-8:]) < sum(losses[:8]) and all(map(torch.isfinite, map(torch.tensor, losses))), f"{name}: the loss falls over 40 steps ({sum(losses[:8]) / 8:.2f} -> {sum(losses[-8:]) / 8:.2f})")
+        out = trainer.generate(["a", "b"], seed=3)
+        check(out.shape == (2, 4, 32, 32) and torch.isfinite(out).all() and torch.equal(out, trainer.generate(["a", "b"], seed=3)), f"{name}: a sample has the picture's shape and is repeatable from its seed")
+        with tempfile.TemporaryDirectory() as tmp:
+            trainer.save(Path(tmp) / "m.pt", {"grid": name})
+            check(torch.load(Path(tmp) / "m.pt")["step"] == 40, f"{name}: the averaged weights are saved with the step")
+
+
+def node() -> None:
+    """The graph node: latents of the modal shape, fake text and picture decoder in, weights and sample pictures out, on both grids."""
+    print("hex trainer node")
+    import tempfile
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from data.latent_cache import LatentSet
+    from engine.conditioner import Conditioner
+    from families.api.parts import PartInfo, PartKind, make_part
+    from graph import Environment, ExecutionContext
+    from graph.settings import SettingsRegistry
+    from nodes.research.hex_trainer import HexTrainerNode
+    from tests.check_data import FakeFamily, build
+
+    class FakeText(Conditioner):
+        def __init__(self):
+            self.warmed = 0
+
+        def encode(self, prompts, sizes=None):
+            seeds = [sum(map(ord, p)) % 97 for p in prompts]
+            return SimpleNamespace(ctx=torch.stack([torch.randn(4, 2048, generator=torch.Generator().manual_seed(s)) for s in seeds]),
+                                   y=torch.stack([torch.randn(2816, generator=torch.Generator().manual_seed(s)) for s in seeds]))
+
+        def warm(self, prompts):
+            self.warmed = len(prompts)
+            return 0
+
+    part = make_part("sdxl", "vae.safetensors", PartInfo(PartKind.VAE, "vae", "", 1, "F16", 1))
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        _, _, _, latents, prompts, _, _, _, _ = build(tmp, multiple=16, batch_size=3)
+        text = FakeText()
+        settings = SettingsRegistry().snapshot({"device.default": "cpu", "precision.vae": "fp32"})
+        ctx = ExecutionContext(env=Environment({"families": lambda _id: FakeFamily()}), settings=settings)
+        for grid in ("hex", "square"):
+            node = HexTrainerNode(ctx.scoped("n", HexTrainerNode.READS_SETTINGS, "HexTrainerNode"))
+            out = tmp / grid
+            result = node.build(latents=latents, prompts=prompts, conditioner=text, vae=part, grid=grid, widths="16 32 32", blocks=1, attention_levels="2",
+                                steps=6, batch_size=2, warmup=2, sample_every=3, samples=2, sample_steps=3, directory=str(out))
+            saved = torch.load(result["checkpoint"])
+            check(saved["step"] == 6 and saved["grid"] == grid, f"{grid}: the node trained 6 steps and saved the averaged weights")
+            check(len(list((out / "samples").glob("*.png"))) >= 2 and text.warmed > 0, f"{grid}: sample pictures were written and the prompts encoded ahead")
+
+
+if __name__ == "__main__":
+    run(geometry, layers, conversion, tiny_model, trainer, node)

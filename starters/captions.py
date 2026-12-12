@@ -40,10 +40,10 @@ def caption_dataset(*, settings: dict | None = None, **options) -> GraphDoc:
     common = {"limit": o.limit, "overwrite": o.overwrite}
     if o.tags_folder.strip():
         b.add("tags", "AutoTagNode", folder=o.tags_folder.strip(), threshold=o.threshold, strict=o.strict, exclude=o.exclude, batch_size=o.tag_batch, **common)
-        b.wires.append((last, "images", "tags", "images"))
+        b.wires.append((last, "dataset", "tags", "dataset"))
         last = "tags"
     if o.describe_folder.strip():
         b.add("describe", "AutoDescribeNode", folder=o.describe_folder.strip(), style=o.style, batch_size=o.describe_batch, max_new_tokens=o.max_new_tokens,
               quantize_head=o.quantize_head, **common)
-        b.wires.append((last, "images", "describe", "images"))
+        b.wires.append((last, "dataset", "describe", "dataset"))
     return b.doc(settings or {})

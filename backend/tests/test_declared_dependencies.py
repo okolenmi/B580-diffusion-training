@@ -72,7 +72,7 @@ REPO = Path(__file__).resolve().parents[2]
 #: This project's own packages, which are not dependencies of each other in
 #: any way an installer should be told about.
 LOCAL = frozenset({
-    "accept", "console", "data", "engine", "families", "graph", "lab", "nodes", "perf", "run", "starters",
+    "accept", "console", "data", "engine", "families", "graph", "lab", "nodes", "perf", "research", "run", "starters",
     "backend", "paths", "run_tests", "monitor_bus",
     # `scripts` is this project's own measurement harness (hw_validate.py and
     # the sweep drivers), and the analysis scripts under "shapes diversity
@@ -94,7 +94,7 @@ LOCAL = frozenset({
 #: environment, which is the wrong dependency direction. The trainer
 #: reaches its training deps only through the manifest below.
 #: The trainer tree: what the backend is built on top of.
-TRAINER_PREFIXES = tuple(f"{d}/" for d in ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf", "starters")) + (
+TRAINER_PREFIXES = tuple(f"{d}/" for d in ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf", "research", "starters")) + (
     "console.py", "run.py")
 
 EXCLUDED_PREFIXES = (

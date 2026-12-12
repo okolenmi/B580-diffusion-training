@@ -18,7 +18,7 @@ class CaptionsNode(Node):
     CATEGORY = "Dataset"
     READS_SETTINGS = ("seed.base",)
     INPUTS = {
-        "images": Port("images", ImageSet),
+        "dataset": Port("dataset", ImageSet, doc="The dataset's items; their captions in the chosen channel are the prompts."),
         "channel": Port("channel", str, required=False, default="text", choices=CHANNELS),
         "seed": Port("seed", int, required=False, minimum=0,
                      doc="Seeds every stage after this node; the same seed gives the same prompts in every epoch. Empty derives it from the graph's base seed."),
@@ -34,13 +34,13 @@ class CaptionsNode(Node):
         return [c for c in CHANNELS if c != channel and any(images.caption(i, c).strip() for i in images.ids)]
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        if filled := self._filled_elsewhere(inp.images, inp.channel):
+        if filled := self._filled_elsewhere(inp.dataset, inp.channel):
             raise self.error(f"channel {inp.channel!r} is empty for every image but {filled} has captions; "
                              f"set the channel to one that is filled instead of training on empty prompts")
-        return {"prompts": PromptTable.from_images(inp.images, inp.channel, seed=self.derived_seed(inp.seed))}
+        return {"prompts": PromptTable.from_images(inp.dataset, inp.channel, seed=self.derived_seed(inp.seed))}
 
     def diagnostics(self, inp: Inputs) -> dict[str, list[str]]:
-        if filled := self._filled_elsewhere(inp.images, inp.channel):
+        if filled := self._filled_elsewhere(inp.dataset, inp.channel):
             return {"channel": [f"channel {inp.channel!r} is empty for every image but {filled} has captions; "
                                 "training would run on empty prompts - set the channel to one that is filled"]}
         return {}

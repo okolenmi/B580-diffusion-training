@@ -180,7 +180,8 @@ class PromptTable:
     """Prompts for the images of one set. Chain tables with ``with_stage``; each keeps the same base."""
 
     def __init__(self, base: Mapping[str, str], stages: tuple[Stage, ...] = (), *, seed: int = 0,
-                 listener: Callable[[PromptsChanged], None] | None = None):
+                 listener: Callable[[PromptsChanged], None] | None = None, dataset: str = ""):
+        self.dataset = dataset  # the dataset the images belong to (where its stored encodings live)
         self._base = dict(base)
         self.stages = tuple(stages)
         self.seed = seed
@@ -192,7 +193,7 @@ class PromptTable:
 
     @classmethod
     def from_images(cls, images, channel: str = "text", *, seed: int = 0) -> PromptTable:
-        return cls({i: images.caption(i, channel) for i in images.ids}, seed=seed)
+        return cls({i: images.caption(i, channel) for i in images.ids}, seed=seed, dataset=getattr(images, "dataset", "") or "")
 
     @staticmethod
     def _distinct_of(base: Mapping[str, str]) -> tuple[str, ...]:
@@ -200,7 +201,7 @@ class PromptTable:
 
     def with_stage(self, stage: Stage) -> PromptTable:
         """A new table with ``stage`` appended; base captions and seed are shared, state is not."""
-        return PromptTable(self._base, self.stages + (stage,), seed=self.seed)
+        return PromptTable(self._base, self.stages + (stage,), seed=self.seed, dataset=self.dataset)
 
     def __len__(self) -> int:
         return len(self._base)
@@ -260,7 +261,7 @@ class SplitTable(PromptTable):
         if len(parts) < 2:
             raise ValueError("a split table needs at least two roles")
         first = next(iter(parts.values()))
-        super().__init__({i: "" for i in first._base}, seed=first.seed)
+        super().__init__({i: "" for i in first._base}, seed=first.seed, dataset=first.dataset)
         self.parts = dict(parts)
         self._distinct = ()
 

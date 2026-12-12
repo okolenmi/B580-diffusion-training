@@ -23,14 +23,12 @@ _SERVICE = "datasets"
 class LatentCacheNode(EngineNode):
     DISPLAY_NAME = "Latent Cache"
     CATEGORY = "Dataset"
-    GROUPS = (Group("source", "Source"), Group("size", "Size policy"), Group("encode", "Encoding", collapsed=True))
+    GROUPS = (Group("size", "Size policy"), Group("encode", "Encoding", collapsed=True))
     READS_SETTINGS = ("precision.vae",)
     MEMORY_FIELDS = ("base", "mode", "max_aspect", "step")
     INPUTS = {
-        "images": Port("images", ImageSet),
+        "dataset": Port("dataset", ImageSet, doc="From Dataset Library; the latents are cached in that dataset's folder."),
         "vae": Port("vae", VAEPart),
-        "dataset": Port("dataset", str, required=False, default="", picker="dataset", group="source",
-                        doc="The dataset whose folder holds the caches. Empty: the one the images came from."),
         "base": Port("base", int, required=False, default=1024, minimum=64, step=64, unit="px", group="size",
                      doc="Short side of every image after resizing."),
         "mode": Port("mode", str, required=False, default="fit", choices=CROP_MODES, group="size",
@@ -56,10 +54,10 @@ class LatentCacheNode(EngineNode):
         if policy.multiple % required:
             raise self.error(f"step {policy.multiple} must be a multiple of {required} for {part.family_id} "
                              f"(the VAE's factor {spec.spatial_factor} times the network's patch grid); set step to {required}")
-        images: ImageSet = inp.images
+        images: ImageSet = inp.dataset
         header = read_header(part.source.path)
         identity = vae_identity(header, part.source.prefix, spec)
-        cache = LatentCache(self.context.env.service(_SERVICE).caches(inp.dataset or images.dataset), identity, spec,
+        cache = LatentCache(self.context.env.service(_SERVICE).caches(images.dataset), identity, spec,
                             label=f"{part.family_id} VAE {part.source.path.rsplit('/', 1)[-1]}")
         todo = cache.missing(images, policy)
         skipped = False

@@ -38,9 +38,7 @@ class ConditionerNode(EngineNode):
                                  doc="Keep the encoders on the host and bring them to the device only to encode (wire prompts so the whole set is encoded up front)."),
         "persist": Port("persist", bool, required=False, default=False, group="cache",
                         doc="Keep the encodings of stable prompts (captions of the set and the few variants of dropout) on disk next to the "
-                            "dataset, so a later run neither loads the encoders nor encodes. Fleeting prompts (shuffles, pools) are never written."),
-        "dataset": Port("dataset", str, required=False, picker="dataset", group="cache", visible_when=("persist", True),
-                        doc="The dataset whose folder holds the cache."),
+                            "dataset of the wired prompts, so a later run neither loads the encoders nor encodes. Fleeting prompts (shuffles, pools) are never written."),
         "max_disk_mb": Port("max_disk_mb", int, required=False, default=4096, minimum=16, unit="MB", group="cache",
                             visible_when=("persist", True), doc="The store stops writing here; the run carries on from memory."),
         "cache_mb": Port("cache_mb", int, required=False, minimum=64, unit="MB", group="cache",
@@ -72,9 +70,9 @@ class ConditionerNode(EngineNode):
         self.kit = OnDemandKit(kit, resident, accelerator, residency)
         store = None
         if inp.persist:
-            if not inp.dataset:
-                raise self.error("persist needs the dataset whose folder holds the cache")
-            store = ConditioningStore(self.context.env.service("datasets").caches(inp.dataset) / "conditioning",
+            if inp.prompts is None or not inp.prompts.dataset:
+                raise self.error("persist needs prompts wired from a dataset: the encodings are stored in that dataset's folder")
+            store = ConditioningStore(self.context.env.service("datasets").caches(inp.prompts.dataset) / "conditioning",
                                       self._identity(parts, dtype, out), self.kit, max_bytes=inp.max_disk_mb << 20)
         cache = ConditioningCache(self.kit, max_bytes=self._cache_mb(inp) << 20, store=store)
         self.conditioner = Conditioner(cache, device, out)

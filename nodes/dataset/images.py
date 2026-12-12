@@ -25,7 +25,7 @@ class DatasetLibraryNode(Node):
         "caption_required": Port("caption_required", str, required=False, default="", group="filter",
                                  choices=("", *CHANNELS), doc="Skip images with no caption in this channel."),
     }
-    OUTPUTS = {"images": Port("images", ImageSet, doc="Image ids, paths, sizes and captions. No pixels are read.")}
+    OUTPUTS = {"dataset": Port("dataset", ImageSet, doc="The dataset's items: image ids, paths, sizes and captions, and which dataset they belong to (its caches and library). No pixels are read.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         library = self.context.env.service(_SERVICE).library(inp.dataset)
@@ -35,4 +35,4 @@ class DatasetLibraryNode(Node):
             library.close()
         if not len(images):
             raise self.error(f"{inp.dataset!r} has no images in set {inp.set!r} after the filters")
-        return {"images": replace(images, dataset=inp.dataset)}
+        return {"dataset": replace(images, dataset=inp.dataset)}

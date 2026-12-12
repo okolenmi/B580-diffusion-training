@@ -164,22 +164,22 @@ class _SdxlLora:
         self._load_models()
         b.add("images", "DatasetLibraryNode", dataset=dataset,
               **({"caption_required": o.caption_channel} if o.caption_channel else {}))
-        b.add("latents", "LatentCacheNode", dataset=dataset, base=o.resolution, mode=o.latent_mode, **self.LATENT_STEP)
+        b.add("latents", "LatentCacheNode", base=o.resolution, mode=o.latent_mode, **self.LATENT_STEP)
         b.add("captions", "CaptionsNode", **({"channel": o.caption_channel} if o.caption_channel else {}))
         if o.auto_caption:  # fills empty captions in the library first, then the prompts read them
-            b.add("autocaption", "AutoCaptionNode", dataset=dataset)
+            b.add("autocaption", "AutoCaptionNode")
         if o.tag_swap:  # reduces every caption to one random tag per epoch: an experiment, not a default
             b.add("tag_swap", "TagSwapNode")
         b.add("buckets", "BucketerNode", multiple=self.BUCKET_MULTIPLE, max_shapes=o.max_shapes, batch_area=o.batch_area, pack=o.pack, fill=o.fill, keep_incomplete=True)
         b.add("noiser", "NoiserNode", **self._noiser_params(), **({"regions": o.regions, "layout": "strata"} if o.regions > 1 else {}))
         b.add("batcher", "BatcherNode", batch_size=o.batch_size)
         b.add("blend", "BlendConditioningNode")  # identity until its strength is raised
-        b.add("conditioner", "ConditionerNode", persist=o.persist_conditioning, **({"dataset": dataset} if o.persist_conditioning else {}))
-        captioned = [("images", "images", "autocaption", "images"), ("autocaption", "images", "captions", "images")] if o.auto_caption \
-            else [("images", "images", "captions", "images")]
+        b.add("conditioner", "ConditionerNode", persist=o.persist_conditioning)
+        captioned = [("images", "dataset", "autocaption", "dataset"), ("autocaption", "dataset", "captions", "dataset")] if o.auto_caption \
+            else [("images", "dataset", "captions", "dataset")]
         if o.tag_swap:
             b.wires.append(("captions", "prompts", "tag_swap", "prompts"))
-        b.wires += [*captioned, (self.vae_node, "vae", "latents", "vae"), ("images", "images", "latents", "images"),
+        b.wires += [*captioned, (self.vae_node, "vae", "latents", "vae"), ("images", "dataset", "latents", "dataset"),
                     ("latents", "latents", "buckets", "latents"),
                     ("model", "denoiser", "noiser", "denoiser"), ("latents", "latents", "batcher", "latents"),
                     (self.prompts, "prompts", "batcher", "prompts"), ("noiser", "noiser", "batcher", "noiser"),

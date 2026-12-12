@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf", "starters", "tests")
+PACKAGES = ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf", "research", "starters", "tests")
 MODULES = ("console", "run")
 NOT_OURS = {"backend", "frontend", "scripts", "paths"}
 #: The only files that import ComfyUI, and what they must do to keep our folders from shadowing it.
@@ -43,7 +43,8 @@ LAYERS: dict[str, tuple[set[str], bool]] = {
     "engine": ({"engine", "graph", "families.api", "families.registry", "data"}, False),
     "perf": ({"perf", "graph", "families.api", "families.registry", "families.general", "data", "engine"}, False),
     "accept": ({"accept", "perf", "graph", "families.<name>", "families.api", "families.registry", "families.general", "data", "engine"}, False),
-    "nodes": ({"nodes", "perf", "graph", "families.api", "families.registry", "data", "engine"}, False),
+    "research": ({"research", "graph", "families.api", "families.registry", "data", "engine"}, False),  # experiments: the product does not depend on them, except through nodes/research
+    "nodes": ({"nodes", "perf", "research", "graph", "families.api", "families.registry", "data", "engine"}, False),
     "starters": ({"starters", "graph"}, True),  # graphs are written with class names, so no node module is imported
     "tests": (set(), False),  # may import anything in the trainer tree
 }

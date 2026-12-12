@@ -19,11 +19,11 @@ from .handles import ImageSet
 
 def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict[str, Any]:
     """The pass both nodes share: load the model, caption what is empty, release the model, hand back the images with the new captions."""
-    images: ImageSet = inp.images
+    images: ImageSet = inp.dataset
     channel, device = inp.channel, node.device
-    dataset = inp.dataset or images.dataset
+    dataset = images.dataset
     if not dataset:
-        raise node.error("the images do not say which dataset they came from; pick the dataset on this node")
+        raise node.error("the items do not say which dataset they came from; wire them from Dataset Library")
     library = node.context.env.service("datasets").library(dataset)
     captioner, notes = None, []
     try:
@@ -43,7 +43,7 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
     summary = "; ".join([report.summary(), *notes])
     node.context.report("captions", {"node": node.uid, "summary": summary, "errors": report.errors})
     captions = {**images.captions, channel: {**images.captions.get(channel, {}), **report.written}}
-    return {"images": replace(images, captions=captions), "summary": summary}
+    return {"dataset": replace(images, captions=captions), "summary": summary}
 
 
 def card_line(device: str) -> str:
@@ -64,9 +64,7 @@ def card_note(device: str) -> list[str]:
 def shared_ports(channel: str) -> dict[str, Port]:
     """The ports every captioning node has: what to caption, where to write, and how to tidy the result."""
     return {
-        "images": Port("images", ImageSet),
-        "dataset": Port("dataset", str, required=False, default="", picker="dataset", group="target",
-                        doc="The dataset whose library receives the captions. Empty: the one the images came from."),
+        "dataset": Port("dataset", ImageSet, doc="The dataset's items; the captions are written to that dataset's library."),
         "channel": Port("channel", str, required=False, default=channel, choices=CHANNELS, group="target",
                         doc="Caption channel to fill (the prompts node decides which channel training reads)."),
         "overwrite": Port("overwrite", bool, required=False, default=False, group="run",
@@ -81,7 +79,7 @@ def shared_ports(channel: str) -> dict[str, Port]:
     }
 
 
-OUTPUTS = {"images": Port("images", ImageSet, doc="The same images with the new captions in place; wire it on to the prompts."),
+OUTPUTS = {"dataset": Port("dataset", ImageSet, doc="The same items with the new captions in place; wire it on to the prompts."),
            "summary": Port("summary", str, doc="How many images were captioned, and why any were not.")}
 GROUPS = (Group("target", "Write to"), Group("model", "Model"), Group("run", "Run", collapsed=True), Group("text", "Text", collapsed=True))
 

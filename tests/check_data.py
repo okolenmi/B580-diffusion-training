@@ -142,20 +142,20 @@ def main() -> None:
         lib.close()
         ctx = ExecutionContext(env=Environment({"datasets": store}))
         node = lambda cls: cls(ctx.scoped("n", cls.READS_SETTINGS, cls.__name__))  # noqa: E731
-        got = node(DatasetLibraryNode).build(dataset="demo")["images"]
+        got = node(DatasetLibraryNode).build(dataset="demo")["dataset"]
         check(len(got) == 6, "Dataset Library node returns the set")
         from nodes.primitive.values import FloatNode, SwitchNode, TextNode
         check(node(FloatNode).build(value=2.5)["value"] == 2.5 and node(FloatNode).build()["value"] == 0.0 and node(TextNode).build(value="a")["value"] == "a"
               and node(SwitchNode).build(value=True)["value"] is True, "constant nodes hand their value on, with a default")
-        table = node(TagSwapNode).build(prompts=node(CaptionsNode).build(images=got, seed=1)["prompts"])["prompts"]
+        table = node(TagSwapNode).build(prompts=node(CaptionsNode).build(dataset=got, seed=1)["prompts"])["prompts"]
         check(len(table.stages) == 1, "stage node appends to the table")
         lib = store.library("demo")
         for image_id in got.ids:
             lib.set_caption(image_id, "1girl", channel="tags")
         lib.close()
-        got = node(DatasetLibraryNode).build(dataset="demo")["images"]
-        tags_chain = node(CaptionsNode).build(images=got, channel="tags", seed=1)["prompts"]
-        raises(ValueError, lambda: node(CaptionsNode).build(images=got, channel="desc", seed=1),
+        got = node(DatasetLibraryNode).build(dataset="demo")["dataset"]
+        tags_chain = node(CaptionsNode).build(dataset=got, channel="tags", seed=1)["prompts"]
+        raises(ValueError, lambda: node(CaptionsNode).build(dataset=got, channel="desc", seed=1),
                "a caption channel empty for every image while another is filled is refused", "empty for every image")
         paired = node(SplitPromptsNode).build(clip_l=tags_chain, clip_g=table)["prompts"]
         paired.set_epoch(0)

@@ -1,6 +1,6 @@
 # Connection quality by a cycle check (idea)
 
-Status: idea, 2026-12-12. Owner's concept, analysed on paper only; nothing built or measured.
+Status: tested on a toy, 2026-12-12: **not supported** in the form below. Owner's concept; code in `research/cycle/`, run with `python -m research.cycle.experiment` (about 4 minutes on a CPU).
 
 ## The idea
 
@@ -40,3 +40,21 @@ BCM / homeostatic plasticity (sliding input range per neuron), magnitude and sal
 3. Only if both hold: use it as a per-parameter factor (learning rate or decay) on a small model, against the same model without it, same seed and budget.
 
 Could also serve as a quality score for an adapter (connections that carry only noise), next to the existing `cleaner` addon.
+
+## Result on the toy (2026-12-12)
+
+Toy: 64-dimensional points on a 6-dimensional subspace (4 clusters), Gaussian noise 0.8, MLP 64-128-128-64 (ReLU), trained 3000 steps; the reverse path is the transposed
+weights times a fixed scale. A toy with a known structure, **not** an image network: nothing here says what happens in a U-Net with norms, attention and skips.
+
+1. **Detector: reversed or absent.** Chance that noise of the same norm has a larger round-trip error than structured input: 0.31 / 0.60 / 0.12 per layer (0.5 = nothing).
+   Structured input had the larger error in two of three layers.
+2. **Importance: wrong sign.** Per-unit error correlates *positively* with the cost of removing the unit (+0.7), because busy units have large absolute error (activity alone: +0.9).
+   Per connection, the gradient of the round-trip loss on a weight correlates +0.2, the same as plain magnitude (+0.23). The idea expected a negative sign.
+3. **Weakening by the error.** Removing 30 % of connections: lowest round-trip blame first 33x the full net's loss; highest blame first 3.95x (the idea's rule; better than
+   random, 14x); smallest magnitude 1.20x; smallest |w| times activity 1.09x. The rule does not beat the plain baselines.
+4. **Training.** Round-trip loss as an extra term: 0.001 slightly worse (0.0516 against 0.0492), 0.01 clearly worse, 0.1 collapses the network (error 1.5). Weakening weights of units by their
+   round-trip error (decay 1e-2) gives 0.1191 at noise 1.4 against 0.1266 plain, but **the same decay for every unit gives 0.1192**: the effect is ordinary weight decay, not the error. Both cost accuracy at low noise (0.0271 and 0.0253 against 0.0168).
+
+What it means: a layer that must discard information (a denoiser does) is penalised by a reconstruction-type check, as listed under "Where it can fail"; here it also
+gave no usable noise detector. Not tried: a check on features that should be kept (bottleneck codes), scales or reverse paths other than the transpose, an image network,
+the check as a score for a trained adapter's connections. Four seeds, one toy; the margins of the larger effects are far above the seed spread (about 0.001).

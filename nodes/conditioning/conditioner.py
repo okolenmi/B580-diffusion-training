@@ -17,7 +17,7 @@ from engine.runtime.encoders import OnDemandKit
 from engine.runtime.residents import ModulesResident
 from families.api.header import read_header
 from families.api.parts import ModelPart
-from graph import EventIn, Group, Inputs, Port
+from graph import DynamicShape, EventIn, Group, Inputs, Port, Resolution
 from nodes.base import EngineNode
 from graph.settings import AUTO
 from graph.events import PromptsChanged
@@ -45,7 +45,19 @@ class ConditionerNode(EngineNode):
                          doc="Host memory for encoded prompts; empty follows the conditioning.cache_mb setting (auto: 4096)."),
     }
     OUTPUTS = {"conditioner": Port("conditioner", Conditioner)}
+    DYNAMIC = DynamicShape(wired=("encoders",))
     EVENTS_IN = {"prompts_changed": EventIn(PromptsChanged, handler="on_prompts_changed")}
+
+    @classmethod
+    def resolve(cls, params: dict, env=None, wired: dict | None = None) -> Resolution:
+        """One prompts input per wired encoder: each text encoder may read its own prompts (tags for CLIP-L, a description for CLIP-G)."""
+        inputs = dict(cls.INPUTS)
+        for role in dict.fromkeys((wired or {}).get("encoders", [])):
+            name = f"prompts_{role}"
+            label = role.upper().replace("_", "-")
+            inputs[name] = Port(name, PromptTable, required=False, label=f"{label} prompts",
+                                doc=f"What {label} reads. Give every wired encoder its own, or wire the single `prompts` for all of them.")
+        return Resolution("ready", inputs, dict(cls.OUTPUTS))
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         parts = {p.role: p for p in inp.encoders}
@@ -65,20 +77,34 @@ class ConditionerNode(EngineNode):
             residency.ensure_started()
             residency.claim(f"encoders {self.uid}", resident, pinned=True, purpose="text encoders; on the host except while prompts are encoded")
         kit = family.conditioning_kit(self.encoder)
-        if isinstance(inp.prompts, SplitTable) and set(inp.prompts.parts) != set(getattr(kit, "split_roles", ())):
-            raise self.error(f"the prompts are split per encoder ({sorted(inp.prompts.parts)}); the {family_id} encoders cannot read them that way")
+        prompts = self._prompts(inp, parts, kit, family_id)
         self.kit = OnDemandKit(kit, resident, accelerator, residency)
         store = None
         if inp.persist:
-            if inp.prompts is None or not inp.prompts.dataset:
+            if prompts is None or not prompts.dataset:
                 raise self.error("persist needs prompts wired from a dataset: the encodings are stored in that dataset's folder")
-            store = ConditioningStore(self.context.env.service("datasets").caches(inp.prompts.dataset) / "conditioning",
+            store = ConditioningStore(self.context.env.service("datasets").caches(prompts.dataset) / "conditioning",
                                       self._identity(parts, dtype, out), self.kit, max_bytes=inp.max_disk_mb << 20)
         cache = ConditioningCache(self.kit, max_bytes=self._cache_mb(inp) << 20, store=store)
         self.conditioner = Conditioner(cache, device, out)
-        self.prompts, self.release = inp.prompts, inp.release_encoders
+        self.prompts, self.release = prompts, inp.release_encoders
         self.kit.hold = not self.release
         return {"conditioner": self.conditioner}
+
+    def _prompts(self, inp: Inputs, parts: dict[str, ModelPart], kit, family_id: str) -> PromptTable | None:
+        own = {role: inp.get(f"prompts_{role}") for role in parts if inp.get(f"prompts_{role}") is not None}
+        if not own:
+            return inp.prompts
+        if inp.prompts is not None:
+            raise self.error("wire either the single prompts or one prompts input per encoder, not both")
+        if set(own) != set(parts):
+            raise self.error(f"every encoder needs its prompts; missing for {sorted(set(parts) - set(own))}")
+        towers = getattr(kit, "split_parts", {})
+        if set(towers) != set(parts):
+            raise self.error(f"the {family_id} encoders cannot read separate prompts (it has {sorted(towers) or 'no'} such encoders)")
+        if len({len(t) for t in own.values()}) != 1:
+            raise self.error("the prompts of the encoders must start from the same images")
+        return SplitTable({towers[role]: table for role, table in own.items()})
 
     def _cache_mb(self, inp: Inputs) -> int:
         if inp.cache_mb:

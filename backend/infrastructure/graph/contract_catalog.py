@@ -65,11 +65,11 @@ class ContractNodeCatalog(NodeCatalog):
                 self._document = tree.build_catalog(self._registry, families=tree.list_families())
             return self._document
 
-    def resolve(self, class_name: str, params: dict, settings: dict) -> dict:  # noqa: ARG002 -- the contract carries settings; a shape does not read them yet
+    def resolve(self, class_name: str, params: dict, settings: dict, wired: dict | None = None) -> dict:  # noqa: ARG002 -- the contract carries settings; a shape does not read them yet
         classes, _ = self._registry.load()
         if class_name not in classes:
             raise NodeClassNotFoundError(f"unknown node class {class_name!r}")
-        return tree.resolve_node(self._registry, class_name, params, self._environment())
+        return tree.resolve_node(self._registry, class_name, params, self._environment(), wired)
 
     def model_files(self, scope: str) -> list[str]:
         models = self._environment().services.get("models")

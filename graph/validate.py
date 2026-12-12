@@ -125,7 +125,8 @@ class _Validator:
                 self.add(ERROR, "research_node", f"{cls.DISPLAY_NAME or spec.class_name} is a research node; turn on Research mode in the graph's settings to use it",
                          uid=spec.uid)
             try:
-                res = cls.resolve(dict(spec.params), self.env)
+                wired = {p: [e.from_port for e in self.doc.edges_to(spec.uid) if e.to_port == p] for p in cls.DYNAMIC.wired} if cls.DYNAMIC else None
+                res = cls.resolve(dict(spec.params), self.env, wired)
             except Exception as exc:  # noqa: BLE001 -- the node's bug becomes an issue
                 self.add(ERROR, "shape_resolution_failed",
                          f"{spec.class_name}.resolve raised {type(exc).__name__}: {exc}", uid=spec.uid)

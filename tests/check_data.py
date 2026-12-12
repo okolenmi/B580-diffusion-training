@@ -134,7 +134,7 @@ def main() -> None:
         from data.store import DatasetStore
         from nodes.dataset.batching import BatcherNode, BucketerNode, NoiserNode
         from nodes.dataset.images import DatasetLibraryNode
-        from nodes.dataset.prompts import CaptionsNode, SplitPromptsNode, TagSwapNode
+        from nodes.dataset.prompts import CaptionsNode, TagSwapNode
 
         store = DatasetStore(tmp / "store")
         lib = store.library("demo", create=True)
@@ -157,9 +157,14 @@ def main() -> None:
         tags_chain = node(CaptionsNode).build(dataset=got, channel="tags", seed=1)["prompts"]
         raises(ValueError, lambda: node(CaptionsNode).build(dataset=got, channel="desc", seed=1),
                "a caption channel empty for every image while another is filled is refused", "empty for every image")
-        paired = node(SplitPromptsNode).build(clip_l=tags_chain, clip_g=table)["prompts"]
+        from data.prompts import SplitTable
+        paired = SplitTable({"l": tags_chain, "g": table})
         paired.set_epoch(0)
-        check(len(paired) == 6 and set(paired.parts) == {"l", "g"}, "the Prompts per Encoder node pairs two chains over the same images")
+        check(len(paired) == 6 and set(paired.parts) == {"l", "g"}, "two chains over the same images pair into one table")
+        from nodes.conditioning.conditioner import ConditionerNode
+        none, two = ConditionerNode.resolve({}, None, None), ConditionerNode.resolve({}, None, {"encoders": ["clip_l", "clip_g"]})
+        check("prompts_clip_l" not in none.inputs and {"prompts_clip_l", "prompts_clip_g"} <= set(two.inputs) and two.inputs["prompts_clip_g"].label == "CLIP-G prompts",
+              "the Conditioner grows a prompts input for each wired encoder, and none when nothing is wired")
         seeded = lambda base, uid: ExecutionContext(settings=SettingsRegistry().snapshot({"seed.base": base})).scoped(  # noqa: E731
             uid, ("seed.base",), "n")
         derive = lambda base, uid, value=None: CaptionsNode(seeded(base, uid)).derived_seed(value)  # noqa: E731

@@ -46,23 +46,6 @@ class CaptionsNode(Node):
         return {}
 
 
-class SplitPromptsNode(Node):
-    """Each SDXL text encoder reads its own prompts: CLIP-L one chain, CLIP-G another (tags for one, a description for the other)."""
-
-    DISPLAY_NAME = "Prompts per Encoder"
-    CATEGORY = "Dataset"
-    INPUTS = {
-        "clip_l": Port("clip_l", PromptTable, doc="What CLIP-L reads."),
-        "clip_g": Port("clip_g", PromptTable, doc="What CLIP-G reads; its pooled output also steers the whole image."),
-    }
-    OUTPUTS = {"prompts": Port("prompts", PromptTable)}
-
-    def make(self, inp: Inputs) -> dict[str, Any]:
-        if len(inp.clip_l) != len(inp.clip_g):
-            raise self.error("the two chains must start from the same images")
-        return {"prompts": SplitTable({"l": inp.clip_l, "g": inp.clip_g})}
-
-
 class _StageNode(Node, base=True):
     """A node that returns its input table with one stage appended."""
 

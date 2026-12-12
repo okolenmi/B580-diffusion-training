@@ -21,9 +21,10 @@ export class ShapeStore {
    * @param {{resolve: (className:string, body:object)=>Promise<object>, settings?: ()=>object,
    *          timers?: {set:Function, clear:Function}}} io  `resolve` posts to /graphs/nodes/{class}/resolve.
    */
-  constructor({ resolve, settings = () => ({}), timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) } }) {
+  constructor({ resolve, settings = () => ({}), wiredOf = () => ({}), timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) } }) {
     this._resolve = resolve;
     this._settings = settings;
+    this._wiredOf = wiredOf;
     this._timers = timers;
     this.classes = new Map(); // class_name -> NodeInfo
     this.addonKinds = new Map(); // kind -> AddonInfo
@@ -86,6 +87,12 @@ export class ShapeStore {
     return Boolean(info && info.dynamic && info.dynamic.depends_on.includes(param));
   }
 
+  /** Whether the class's ports depend on what feeds input `port` (the wires, not the params). */
+  dependsOnWire(className, port) {
+    const info = this.info(className);
+    return Boolean(info && info.dynamic && (info.dynamic.wired || []).includes(port));
+  }
+
   /** Resolves now (a node just added, or a document just loaded). Static classes stay static. */
   resolveNow(node) {
     const info = this.info(node.class_name);
@@ -134,7 +141,7 @@ export class ShapeStore {
     let timer = null;
     try {
       const timedOut = new Promise((_, reject) => { timer = this._timers.set(() => reject(new Error("the server did not answer in time")), RESOLVE_TIMEOUT_MS); });
-      answer = await Promise.race([this._resolve(node.class_name, { params: node.params, settings: this._settings() }), timedOut]);
+      answer = await Promise.race([this._resolve(node.class_name, { params: node.params, settings: this._settings(), wired: this._wiredOf(node) }), timedOut]);
       if (timer !== null) this._timers.clear(timer);
     } catch (err) {
       if (timer !== null) this._timers.clear(timer);

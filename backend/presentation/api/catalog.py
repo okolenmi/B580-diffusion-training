@@ -22,6 +22,7 @@ router = APIRouter(prefix="/api/v1", tags=["catalog"])
 class ResolveIn(BaseModel):
     params: dict = Field(default_factory=dict)
     settings: dict = Field(default_factory=dict)
+    wired: dict = Field(default_factory=dict)  # input name -> output-port names of the wires feeding it
 
 
 @router.get("/catalog")
@@ -58,4 +59,4 @@ def build_starter(name: str, body: StarterIn, services: ApplicationServices = De
 
 @router.post("/graphs/nodes/{class_name}/resolve", responses={404: {"description": "unknown node class"}})
 def resolve_node(class_name: str, body: ResolveIn, services: ApplicationServices = Depends(get_services)) -> dict:
-    return services.graphs.resolve_node.execute(class_name, body.params, body.settings)
+    return services.graphs.resolve_node.execute(class_name, body.params, body.settings, body.wired)

@@ -16,7 +16,7 @@ class NodeCatalog(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def resolve(self, class_name: str, params: dict, settings: dict) -> dict:
+    def resolve(self, class_name: str, params: dict, settings: dict, wired: dict | None = None) -> dict:
         """One node's shape for these params (contract ``resolve.md``).
 
         Raises ``NodeClassNotFoundError`` for an unknown class; bad params are an ``error`` state in the answer, never an exception.

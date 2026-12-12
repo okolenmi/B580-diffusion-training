@@ -33,5 +33,5 @@ class ResolveNode:
     def __init__(self, catalog: NodeCatalog) -> None:
         self._catalog = catalog
 
-    def execute(self, class_name: str, params: dict, settings: dict | None = None) -> dict:
-        return self._catalog.resolve(class_name, dict(params), dict(settings or {}))
+    def execute(self, class_name: str, params: dict, settings: dict | None = None, wired: dict | None = None) -> dict:
+        return self._catalog.resolve(class_name, dict(params), dict(settings or {}), dict(wired or {}))

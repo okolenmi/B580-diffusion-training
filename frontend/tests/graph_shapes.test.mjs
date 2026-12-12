@@ -6,6 +6,7 @@ import { ShapeStore } from "../js/graph/shapes.js";
 const CATALOG = { nodes: [
   { class_name: "Static", inputs: [{ name: "a" }], outputs: [] },
   { class_name: "Dyn", inputs: [{ name: "file" }], outputs: [{ name: "old" }], dynamic: { depends_on: ["file"], debounce_ms: 50 } },
+  { class_name: "Wired", inputs: [{ name: "feeds" }], outputs: [], dynamic: { depends_on: [], debounce_ms: 50, wired: ["feeds"] } },
   { class_name: "Dyn2", inputs: [], outputs: [{ name: "old2" }], dynamic: { depends_on: ["file"], debounce_ms: 50 } },
 ] };
 
@@ -144,4 +145,13 @@ test("a resolve that never answers times out into the error state instead of spi
   const { state, message } = store.stateOf("n_1");
   assert.equal(state, "error");
   assert.match(message, /did not answer/);
+});
+
+test("a class whose ports follow a wire is resolved with the wires' source ports", async () => {
+  const bodies = [];
+  const store = new ShapeStore({ wiredOf: () => ({ feeds: ["clip_l", "clip_g"] }), resolve: async (cls, body) => { bodies.push(body.wired); return { state: "ready", inputs: [], outputs: [] }; } });
+  store.setCatalog(CATALOG);
+  assert.ok(store.dependsOnWire("Wired", "feeds") && !store.dependsOnWire("Wired", "other") && !store.dependsOnWire("Dyn", "feeds"));
+  await store.resolveNow({ uid: "n_1", class_name: "Wired", params: {} });
+  assert.deepEqual(bodies, [{ feeds: ["clip_l", "clip_g"] }]);
 });

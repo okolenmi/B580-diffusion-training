@@ -83,7 +83,7 @@ def node_info(cls: type[Node]) -> dict:
         "actions": [a.as_dict() for a in cls.ACTIONS],
         "reads_settings": list(cls.READS_SETTINGS),
         "settings": [s.as_dict() for s in cls.SETTINGS],
-        "dynamic": ({"depends_on": list(cls.DYNAMIC.depends_on), "debounce_ms": cls.DYNAMIC.debounce_ms}
+        "dynamic": ({"depends_on": list(cls.DYNAMIC.depends_on), "debounce_ms": cls.DYNAMIC.debounce_ms, "wired": list(cls.DYNAMIC.wired)}
                     if cls.DYNAMIC else None),
         "has_diagnostics": has_diagnostics(cls),
         "accepts_unfinished": cls.ACCEPTS_UNFINISHED,

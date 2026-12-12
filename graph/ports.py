@@ -90,14 +90,15 @@ class Group:
 
 @dataclass(frozen=True)
 class DynamicShape:
-    """Marks a node whose ports depend on its params; ``resolve`` computes them."""
+    """Marks a node whose ports depend on its params, and on what feeds the input ports named in ``wired``; ``resolve`` computes them."""
 
-    depends_on: tuple[str, ...]
+    depends_on: tuple[str, ...] = ()
     debounce_ms: int = 300
+    wired: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.depends_on or not all(isinstance(n, str) for n in self.depends_on):
-            raise TypeError("DynamicShape.depends_on must be a non-empty tuple of port names")
+        if not (self.depends_on or self.wired) or not all(isinstance(n, str) for n in (*self.depends_on, *self.wired)):
+            raise TypeError("DynamicShape needs depends_on or wired: a tuple of port names")
         if self.debounce_ms < 0:
             raise ValueError("DynamicShape.debounce_ms must not be negative")
 

@@ -249,8 +249,10 @@ class Node(ABC):
         return self.context.uid
 
     @classmethod
-    def resolve(cls, params: dict, env: Environment | None = None) -> Resolution:
-        """Editing-time shape. Default: the static ports. Dynamic nodes override."""
+    def resolve(cls, params: dict, env: Environment | None = None, wired: dict[str, list[str]] | None = None) -> Resolution:
+        """Editing-time shape. Default: the static ports. Dynamic nodes override.
+
+        ``wired`` maps each input named in ``DYNAMIC.wired`` to the output-port names of the wires that feed it, in wire order."""
         return Resolution("ready", dict(cls.INPUTS), dict(cls.OUTPUTS))
 
     @classmethod

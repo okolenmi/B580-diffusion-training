@@ -87,7 +87,7 @@ class LoadModelNode(Node):
     POSSIBLE_OUTPUTS = {role: Port(role, cls, label=ROLE_LABELS[role]) for role, cls in ROLE_CLASSES.items()}
 
     @classmethod
-    def resolve(cls, params: dict, env: Environment | None = None) -> Resolution:
+    def resolve(cls, params: dict, env: Environment | None = None, wired: dict | None = None) -> Resolution:
         inputs = {n: p for n, p in cls.INPUTS.items() if n not in _OWN.values()}
         detection, problem = _detect(params, env)
         if problem:

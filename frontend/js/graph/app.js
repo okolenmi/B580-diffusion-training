@@ -118,6 +118,10 @@ async function boot() {
   const shapes = new ShapeStore({
     resolve: (className, body) => api(`/graphs/nodes/${encodeURIComponent(className)}/resolve`, { method: "POST", body }),
     settings: () => doc.settings,
+    wiredOf: (node) => {
+      const ports = shapes.info(node.class_name)?.dynamic?.wired || [];
+      return Object.fromEntries(ports.map((p) => [p, doc.edgesInto(node.uid, p).map((e) => e.from_port)]));
+    },
   });
 
   let catalog;

@@ -173,7 +173,7 @@ class DynamicNode(Node):
     DYNAMIC = DynamicShape(depends_on=("file",))
 
     @classmethod
-    def resolve(cls, params, env=None):
+    def resolve(cls, params, env=None, wired=None):
         name = params.get("file") or ""
         if name == "ambiguous":
             return Resolution("needs_choice", dict(cls.INPUTS), {}, choices={"file": ("a", "b")},
@@ -195,6 +195,22 @@ class DynamicNode(Node):
         if inputs.get("file") == "unreadable":
             raise ValueError("path does not resolve")
         return {"file": [f"looked at {inputs.get('file')!r}"]}
+
+
+class WiredNode(Node):
+    """One extra input per output port that feeds ``feeds``, named after that port (a conditioner's input per text encoder)."""
+
+    INPUTS = {"feeds": Port("feeds", Table, multi=True, required=False)}
+    OUTPUTS = {}
+    DYNAMIC = DynamicShape(wired=("feeds",))
+
+    @classmethod
+    def resolve(cls, params, env=None, wired=None):
+        extra = {f"for_{n}": Port(f"for_{n}", int, required=False) for n in (wired or {}).get("feeds", [])}
+        return Resolution("ready", {**cls.INPUTS, **extra}, {})
+
+    def make(self, inputs):
+        return {}
 
 
 class GroupedNode(Node):

@@ -100,6 +100,8 @@ export class Canvas {
       doc.on(type, (e) => {
         const ends = new Set([endpointHost(e.edge.from_node), endpointHost(e.edge.to_node)]);
         for (const uid of ends) this.views.get(uid)?.render();
+        const target = doc.nodes.get(e.edge.to_node);
+        if (target && shapes.dependsOnWire(target.class_name, e.edge.to_port)) shapes.schedule(target);
         this.edges.update(ends);
       });
     }

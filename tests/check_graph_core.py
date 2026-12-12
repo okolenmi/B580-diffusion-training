@@ -164,6 +164,8 @@ def validation():
     # dynamic shape
     dyn = lambda f: doc([("DynamicNode", {"file": f}), ("SaverNode", {})], edges=[(0, "denoiser", 1, "model")])  # noqa: E731
     check("unknown_output_port" in codes(runner().validate(dyn("small"))), "wire to a vanished port is reported")
+    wired = runner().validate(doc([("DynamicNode", {"file": "full"}), ("WiredNode", {})], edges=[(0, "denoiser", 1, "feeds")]))
+    check(any("for_denoiser" in r.inputs for r in wired.resolutions.values()), "a node's ports can follow what is wired into it (resolve gets the source port names)")
     check("needs_choice" in codes(runner().validate(doc([("DynamicNode", {"file": "ambiguous"})]))), "needs_choice is an error")
     check("resolve_error" in codes(runner().validate(doc([("DynamicNode", {"file": "broken"})]))), "resolve error")
     check("shape_resolution_failed" in codes(runner().validate(doc([("DynamicNode", {"file": "raises"})]))),
@@ -322,7 +324,7 @@ def dynamic_and_catalog():
     check(cat["catalog_format"] == 1 and not cat["load_errors"], f"catalog builds ({cat['load_errors']})")
     info = {n["class_name"]: n for n in cat["nodes"]}
     check(info["DynamicNode"]["has_diagnostics"] is True and info["AddNode"]["has_diagnostics"] is False, "diagnostics are flagged")
-    check(info["DynamicNode"]["dynamic"] == {"depends_on": ["file"], "debounce_ms": 300}, "dynamic marker is served")
+    check(info["DynamicNode"]["dynamic"] == {"depends_on": ["file"], "debounce_ms": 300, "wired": []}, "dynamic marker is served")
     check([g["id"] for g in info["GroupedNode"]["groups"]] == ["main", "more"], "groups are served")
     check(info["AddNode"]["inputs"][0]["multi"] is True, "multi flag is served")
     check(info["EpochLoopNode"]["events_out"][0]["payload"] == "EpochEnding", "event ports are served")

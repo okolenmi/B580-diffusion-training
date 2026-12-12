@@ -197,6 +197,7 @@ class SDXLConditioningKit:
     """The family-facing surface of the encoder (see api.conditioning)."""
 
     split_roles = ("l", "g")  # the towers that may read different texts (``SplitPrompt``)
+    split_parts = {"clip_l": "l", "clip_g": "g"}  # which encoder part feeds which tower
 
     def __init__(self, encoder: SDXLTextEncoder, default_size: tuple[int, int] = (1024, 1024)):
         self.encoder, self.default_size = encoder, default_size

@@ -66,6 +66,24 @@ queries in blocks whose scores stay under 256 MB, recomputed in the backward pas
 batch default 4. The status line shows the peak memory. Attention at a lattice level costs `(density * cells / 4^level)^2`: for a large latent leave level 1 out
 (`attention_levels` 2) before reducing anything else.
 
+## The VAE is the real boundary (owner's point, 2026-12-12)
+
+SDXL's VAE is a square-grid autoencoder: its latents are samples of a square field, so converting them to a lattice (what the trainer does now) is a stopgap that
+loses detail (table above) and tests the denoiser only. A complete hexagonal system has a **hexagonal VAE**: the encoder maps pixels to a lattice of latent cells and
+the decoder back, with the resampling learned instead of interpolated. The pixels stay square, so the switch happens inside the VAE: square convolutions down to a
+coarse level, one learned strided layer evaluated at the lattice's positions (a square kernel read at the hexagonal cell centres; no interpolation), hexagonal layers
+at the latent end; the decoder mirrors it. The student denoiser then lives in a latent space made for it, and the conversion floor is the VAE's reconstruction error,
+which training minimises. Two ways, to be decided before building:
+
+- **Distil the SDXL VAE.** Targets for free: the lattice latent regressed on `H(SDXL latent)` (so the denoiser's data keeps its distribution) and the pixels on the
+  SDXL decoder's output or the originals; no adversarial or perceptual network needed, because the frozen SDXL encoder/decoder provide the feature targets.
+  Smaller VAE (a third of SDXL's 84 M parameters is plausible, an estimate) on 256-512 px crops fits 12 GB.
+- **Train from scratch** on the dataset (pixel loss, a perceptual term, a small KL). More freedom for extra latent channels (the lossless-lattice idea), but sharp
+  decoders usually need a perceptual or adversarial loss and many hours; unknown here how far a few hours on this card get.
+
+Either way the first measurement is the same: reconstruction PSNR/LPIPS of the SDXL VAE against the hexagonal VAE at equal latent size (samples x channels), same pictures.
+Not built; the Hex Trainer above is the denoiser half only.
+
 ## What the trainer is and is not
 
 Plain rectified-flow training on cached latents (logit-normal time, optional shift, caption dropout for guidance, AdamW with warmup, EMA), text from the SDXL

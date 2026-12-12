@@ -7,6 +7,7 @@ import math
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
+from torch.utils.checkpoint import checkpoint
 
 from .grid import Grid
 
@@ -16,6 +17,9 @@ def timestep_embedding(t: Tensor, dim: int) -> Tensor:
     freqs = torch.exp(-math.log(10000.0) * torch.arange(half, device=t.device, dtype=torch.float32) / half)
     angle = t.float()[:, None] * 1000.0 * freqs[None]
     return torch.cat([angle.cos(), angle.sin()], dim=1)
+
+
+SCORES_MB = 256  # most memory one block of attention scores may take
 
 
 class ResBlock(nn.Module):
@@ -45,20 +49,29 @@ class Attention(nn.Module):
         self.k2, self.v2 = nn.Linear(context_dim, channels), nn.Linear(context_dim, channels)
         self.norm_t1, self.norm_t2 = nn.LayerNorm(channels), nn.LayerNorm(channels)
         keys = grid.key_mask(level)
-        self.register_buffer("keys", None if keys is None else keys[None, None, None], persistent=False)
+        self.register_buffer("valid", None if keys is None else keys.nonzero().flatten(), persistent=False)
 
-    def _attend(self, q: Tensor, k: Tensor, v: Tensor, mask: Tensor | None) -> Tensor:
+    def _attend(self, q: Tensor, k: Tensor, v: Tensor) -> Tensor:
+        """Queries in blocks so the score matrix never exceeds ``SCORES_MB`` (the fused kernel is not always the one that runs); in training a block's scores are
+        recomputed in the backward pass instead of kept."""
         b, n, c = q.shape
         split = lambda z: z.reshape(b, z.shape[1], self.heads, c // self.heads).transpose(1, 2)  # noqa: E731
-        out = F.scaled_dot_product_attention(split(q), split(k), split(v), attn_mask=mask)
-        return out.transpose(1, 2).reshape(b, n, c)
+        q, k, v = split(q), split(k), split(v)
+        block = max(256, (SCORES_MB << 20) // max(b * self.heads * k.shape[2] * q.element_size(), 1))
+        if block >= n:
+            return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, c)
+        attend = lambda part: F.scaled_dot_product_attention(part, k, v)  # noqa: E731
+        keep = torch.is_grad_enabled() and q.requires_grad
+        parts = [checkpoint(attend, q[:, :, i:i + block], use_reentrant=False) if keep else attend(q[:, :, i:i + block]) for i in range(0, n, block)]
+        return torch.cat(parts, dim=2).transpose(1, 2).reshape(b, n, c)
 
     def forward(self, x: Tensor, context: Tensor) -> Tensor:
         tokens = self.grid.to_tokens(self.norm(x))
         h = self.norm_t1(tokens)
-        tokens = tokens + self.o1(self._attend(self.q1(h), self.k1(h), self.v1(h), self.keys))
+        seen = h if self.valid is None else h[:, self.valid]  # the cells outside the picture are not keys
+        tokens = tokens + self.o1(self._attend(self.q1(h), self.k1(seen), self.v1(seen)))
         h = self.norm_t2(tokens)
-        tokens = tokens + self.o2(self._attend(self.q2(h), self.k2(context), self.v2(context), None))
+        tokens = tokens + self.o2(self._attend(self.q2(h), self.k2(context), self.v2(context)))
         return x + self.grid.from_tokens(tokens, x)
 
 
@@ -66,8 +79,9 @@ class GridUNet(nn.Module):
     """Predicts a velocity from a noisy field, the timestep and the text. ``widths`` has one entry per level (finest first); ``attention`` lists the levels that attend."""
 
     def __init__(self, grid: Grid, in_channels: int = 4, widths: tuple[int, ...] = (128, 256, 512), blocks: int = 2, attention: tuple[int, ...] = (1, 2),
-                 context_dim: int = 2048, pooled_dim: int = 1280, groups: int = 32, heads: int = 8):
+                 context_dim: int = 2048, pooled_dim: int = 1280, groups: int = 32, heads: int = 8, checkpointing: bool = False):
         super().__init__()
+        self.checkpointing = checkpointing
         if len(widths) != grid.levels + 1:
             raise ValueError(f"{len(widths)} widths for a grid halved {grid.levels} times (need {grid.levels + 1})")
         self.grid, self.widths, self.in_channels = grid, widths, in_channels
@@ -103,23 +117,30 @@ class GridUNet(nn.Module):
         if hasattr(self.out, "cross"):
             nn.init.zeros_(self.out.cross.weight)
 
+    def _unit(self, block: nn.Module, attn: nn.Module, h: Tensor, emb: Tensor, context: Tensor) -> Tensor:
+        """A residual block and its attention; in training with ``checkpointing`` their activations are recomputed in the backward pass instead of kept."""
+        def run(h, emb, context):
+            h = block(h, emb)
+            return attn(h, context) if isinstance(attn, Attention) else h
+        if self.checkpointing and self.training and torch.is_grad_enabled():
+            return checkpoint(run, h, emb, context, use_reentrant=False)
+        return run(h, emb, context)
+
     def forward(self, x: Tensor, t: Tensor, context: Tensor, pooled: Tensor) -> Tensor:
         emb = self.time(timestep_embedding(t, self.widths[0]).to(x.dtype)) + self.pooled(pooled.to(x.dtype))
         context = context.to(x.dtype)
         h, saved, b = self.stem(x), [], len(self.down_blocks) // len(self.widths)
         saved.append(h)
         for n, (block, attn) in enumerate(zip(self.down_blocks, self.down_attn)):
-            h = block(h, emb)
-            h = attn(h, context) if isinstance(attn, Attention) else h
+            h = self._unit(block, attn, h, emb, context)
             saved.append(h)
             if n % b == b - 1 and n // b < len(self.downs):
                 h = self.downs[n // b](h)
                 saved.append(h)
-        h = self.mid2(self.mid_attn(self.mid1(h, emb), context), emb)
+        h = self.mid2(self._unit(self.mid1, self.mid_attn, h, emb, context), emb)
         per = b + 1
         for n, (block, attn) in enumerate(zip(self.up_blocks, self.up_attn)):
-            h = block(torch.cat([h, saved.pop()], dim=1), emb)
-            h = attn(h, context) if isinstance(attn, Attention) else h
+            h = self._unit(block, attn, torch.cat([h, saved.pop()], dim=1), emb, context)
             if n % per == per - 1 and n // per < len(self.ups):
                 up, conv = self.ups[n // per]
                 h = conv(up(h))

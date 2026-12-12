@@ -57,6 +57,15 @@ up-sampling; exact masked norm and attention; conversion once on clean data (the
 the saved file. Possible next: a fused custom kernel for `HexConv` (it is now two framework convolutions plus an add), a learned conversion codec with extra channels
 (a trained encoder to the lattice, not built), and caching a teacher's outputs on the lattice.
 
+## Memory
+
+The first run on the card ran out of memory (a 7.9 GiB request at density 1, 24.7 GiB at 1.75; the ratio matches a score matrix of self-attention over about 5,800
+tokens at level 1 growing with the square of the density; that is an inference from the numbers, not a measurement). Levers now in the code, all tested for equal
+results on a CPU, none measured on the card: attention gathers the keys from the cells inside the picture (no mask, so the fused kernel is not ruled out) and runs the
+queries in blocks whose scores stay under 256 MB, recomputed in the backward pass; residual blocks with their attention are checkpointed (`checkpointing`, on by default);
+batch default 4. The status line shows the peak memory. Attention at a lattice level costs `(density * cells / 4^level)^2`: for a large latent leave level 1 out
+(`attention_levels` 2) before reducing anything else.
+
 ## What the trainer is and is not
 
 Plain rectified-flow training on cached latents (logit-normal time, optional shift, caption dropout for guidance, AdamW with warmup, EMA), text from the SDXL

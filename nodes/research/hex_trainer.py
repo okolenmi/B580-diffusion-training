@@ -59,8 +59,10 @@ class HexTrainerNode(EngineNode):
         "widths": Port("widths", str, required=False, default="128 256 512", group="model", doc="Channels per level, finest first; three numbers halve the grid twice."),
         "blocks": Port("blocks", int, required=False, default=2, minimum=1, maximum=6, group="model", doc="Residual blocks per level."),
         "attention_levels": Port("attention_levels", str, required=False, default="1 2", group="model", doc="Levels (0 = finest) that attend over cells and to the text."),
+        "checkpointing": Port("checkpointing", bool, required=False, default=True, group="model",
+                              doc="Recompute each block's activations in the backward pass instead of keeping them: about a third more time for a fraction of the memory. Turn off only when memory is plentiful."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
-        "batch_size": Port("batch_size", int, required=False, default=8, minimum=1, group="run"),
+        "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=2e-4, minimum=0.0, group="run"),
         "warmup": Port("warmup", int, required=False, default=100, minimum=0, group="loop"),
         "ema": Port("ema", float, required=False, default=0.999, minimum=0.0, maximum=0.99999, group="loop", doc="The averaged weights that samples and the saved file use."),
@@ -87,7 +89,7 @@ class HexTrainerNode(EngineNode):
             data = GridData(grid, samples, inp.latents.get, device)
         floor = self._floor(grid, inp.latents, samples, device)
         net = GridUNet(grid, in_channels=int(inp.latents.spec["channels"]), widths=numbers(inp.widths), blocks=inp.blocks,
-                       attention=numbers(inp.attention_levels), groups=32 if min(numbers(inp.widths)) % 32 == 0 else 8)
+                       attention=numbers(inp.attention_levels), checkpointing=inp.checkpointing, groups=32 if min(numbers(inp.widths)) % 32 == 0 else 8)
         config = TrainConfig(inp.steps, inp.batch_size, inp.learning_rate, 0.01, inp.warmup, inp.ema, inp.caption_dropout, inp.shift, inp.seed, inp.guidance, inp.sample_steps)
         torch.manual_seed(inp.seed)
         autocast = self.context.settings.get("precision.autocast")
@@ -99,15 +101,20 @@ class HexTrainerNode(EngineNode):
         header = f"{inp.grid} {height}x{width} latents, {len(samples)} images ({len(inp.latents.samples) - len(samples)} left out), {parameters / 1e6:.0f}M parameters"
         self._status(f"{header}; {floor}")
         shown: list[dict] = []
-        started, losses = time.time(), []
+        started, losses, memory = time.time(), [], Accelerator(str(device))
+        memory.reset_peak()
         with self.context.task("Training", total=inp.steps) as task:
             for n in range(inp.steps):
                 if self.context.should_cancel():
                     break
-                losses.append(trainer.step())
+                try:
+                    losses.append(trainer.step())
+                except torch.OutOfMemoryError as error:
+                    raise RuntimeError(f"out of memory in step {n + 1} (batch {inp.batch_size}, latent {height}x{width}, {inp.grid}, density {inp.density}, checkpointing "
+                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size, attention_levels or widths, or density; the card said: {error}") from error
                 task.update(n + 1)
                 if (n + 1) % 20 == 0 or n + 1 == inp.steps:
-                    self._status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  {(n + 1) / (time.time() - started):.2f} it/s  |  {header}; {floor}", shown)
+                    self._status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}; {floor}", shown)
                 if (inp.sample_every and (n + 1) % inp.sample_every == 0) or n + 1 == inp.steps:
                     shown = self._samples(inp, trainer, samples, n + 1, directory)
                     self._status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  |  {header}; {floor}", shown)

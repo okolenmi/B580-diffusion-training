@@ -184,6 +184,42 @@ def trainer() -> None:
             check(torch.load(Path(tmp) / "m.pt")["step"] == 40, f"{name}: the averaged weights are saved with the step")
 
 
+def memory() -> None:
+    """The memory levers change nothing but memory: blocked attention, keys of the picture only, and checkpointed blocks give the plain result."""
+    print("memory levers")
+    import research.hex.unet as unet
+    from research.hex.grid import HexGrid
+    from research.hex.lattice import HexLattice
+    from research.hex.unet import Attention, GridUNet
+
+    grid = HexGrid(HexLattice(24, 24, levels=2))
+    torch.manual_seed(0)
+    attention = Attention(grid, 16, 1, 2, 8, 4)
+    x, context = torch.randn(2, 16, *grid.mask(1).shape[-3:]), torch.randn(2, 5, 8)
+    plain = attention(x, context)
+    unet.SCORES_MB = 0  # one block of 256 queries at a time
+    blocked = attention(x, context)
+    unet.SCORES_MB = 256
+    check(torch.allclose(plain, blocked, atol=1e-5), "attention in query blocks equals attention in one piece")
+    tokens = grid.to_tokens(attention.norm(x))
+    h = attention.norm_t1(tokens)
+    q, k, v = attention.q1(h), attention.k1(h), attention.v1(h)
+    b, n, c = q.shape
+    split = lambda z: z.reshape(b, n, 2, c // 2).transpose(1, 2)  # noqa: E731
+    reference = torch.nn.functional.scaled_dot_product_attention(split(q), split(k), split(v), attn_mask=grid.key_mask(1)[None, None, None]).transpose(1, 2).reshape(b, n, c)
+    mine = attention._attend(q, attention.k1(h[:, attention.valid]), attention.v1(h[:, attention.valid]))
+    check(torch.allclose(mine, reference, atol=1e-5), "keys gathered from the picture's cells equal keys masked out")
+
+    def grads(checkpointing: bool):
+        torch.manual_seed(1)
+        net = GridUNet(grid, widths=(8, 8, 8), blocks=1, attention=(1, 2), context_dim=8, pooled_dim=6, groups=4, heads=2, checkpointing=checkpointing)
+        out = net(torch.randn(2, 4, *grid.noise_shape(1, 4)[2:]), torch.rand(2), torch.randn(2, 5, 8), torch.randn(2, 6))
+        (out.pow(2).sum() + sum(p.sum() for p in net.parameters()) * 0 + net.out.center.weight.sum()).backward()
+        return [p.grad for p in net.parameters() if p.grad is not None]
+    a, b_ = grads(False), grads(True)
+    check(len(a) == len(b_) and all(torch.allclose(u, w, atol=1e-5) for u, w in zip(a, b_)), "checkpointed blocks give the same gradients")
+
+
 def node() -> None:
     """The graph node: latents of the modal shape, fake text and picture decoder in, weights and sample pictures out, on both grids."""
     print("hex trainer node")
@@ -230,4 +266,4 @@ def node() -> None:
 
 
 if __name__ == "__main__":
-    run(geometry, layers, conversion, tiny_model, trainer, node)
+    run(geometry, layers, conversion, tiny_model, trainer, memory, node)

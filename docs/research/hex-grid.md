@@ -103,6 +103,12 @@ taken on the hexagonal picture itself, so the conversion floor is a diagnostic o
 inside a fused graph, so compiling makes the memory lever nearly free (without compile, checkpointing costs 43 ms; with it, 32 ms). If the backend cannot run the
 graph the step falls back to eager and the status line says so. Saved weights are unaffected (the compiled wrapper is not the exported module).
 
+**Real pictures against synthetic crops.** The first real run (181 pictures, batch 4, hex density 1.0, no compile) reported 1.13 it/s, about 885 ms a step, where the
+synthetic timing above is 253 ms. The difference was not measured on the card. The suspect is decoding on the training thread: the picture cache held 48 pictures of
+181, so most draws decoded and resized a file (a JPEG of 1800x1200 cost 74 ms a batch against 22 ms cached on a 2-core CPU here; a large photo costs far more). The
+cache is now sized in bytes (1.5 GB by default, so 181 pictures of at most 1536 px stay decoded) and the crops are drawn on a worker thread a few batches ahead
+(`CropsAhead`), with the same batches in the same order. Whether that closes the gap is for the next real run to say.
+
 The model is small (1.5M parameters), so a step is mostly launch overhead rather than arithmetic: the 4.8x of the hex run over the twin is far more than the 7/9 of
 the multiplications or 1.75x of the cells would explain, and that overhead is what `compile` recovers. `checkpointing` was the node's default and costs ~15 % more
 step time at these sizes, so it is now off by default (the denoiser node keeps its own default separately, since there attention dominates memory); it is the lever

@@ -2,31 +2,38 @@
 
 from __future__ import annotations
 
+import threading
 from collections import OrderedDict
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 import torch
 from PIL import Image
 from torch import Tensor
 
-MAX_SIDE = 1536  # larger pictures are shrunk once on reading so a handful of them stay in memory
+from data.prefetch import Prefetch
+
+MAX_SIDE = 1536  # larger pictures are shrunk once on reading, so a picture is at most about 7 MB in memory
 
 
 class PictureCrops:
     """``__call__(batch)`` draws ``batch`` crops of ``crop`` x ``crop`` pixels (a flip at random) from random pictures; ``fixed(n)`` always returns the same ``n``."""
 
-    def __init__(self, paths: Sequence[str], crop: int, seed: int = 0, keep: int = 48):
+    def __init__(self, paths: Sequence[str], crop: int, seed: int = 0, budget_mb: int = 1536):
+        """Decoded pictures stay in memory up to ``budget_mb``, the least recently used going first: a set that fits is decoded once, one that does not is decoded again as it is drawn."""
         if not paths:
             raise ValueError("no pictures to draw crops from")
-        self.paths, self.crop, self.keep = list(paths), crop, keep
+        self.paths, self.crop, self.budget = list(paths), crop, budget_mb << 20
         self.generator = np.random.default_rng(seed)
         self.cache: OrderedDict[str, np.ndarray] = OrderedDict()
+        self._held = 0
+        self._lock = threading.Lock()  # a thread that reads ahead and the one that evaluates share the cache
 
     def _picture(self, path: str) -> np.ndarray:
-        if path in self.cache:
-            self.cache.move_to_end(path)
-            return self.cache[path]
+        with self._lock:
+            if path in self.cache:
+                self.cache.move_to_end(path)
+                return self.cache[path]
         with Image.open(path) as image:
             image = image.convert("RGB")
             scale = min(1.0, MAX_SIDE / max(image.size))
@@ -35,9 +42,12 @@ class PictureCrops:
             if factor != 1.0:
                 image = image.resize((max(self.crop, round(image.width * factor)), max(self.crop, round(image.height * factor))), Image.LANCZOS)
             array = np.asarray(image)
-        self.cache[path] = array
-        if len(self.cache) > self.keep:
-            self.cache.popitem(last=False)
+        with self._lock:
+            if path not in self.cache:
+                self.cache[path] = array
+                self._held += array.nbytes
+            while self._held > self.budget and len(self.cache) > 1:
+                self._held -= self.cache.popitem(last=False)[1].nbytes
         return array
 
     def _crop(self, path: str, rng: np.random.Generator, flip: bool) -> np.ndarray:
@@ -57,3 +67,21 @@ class PictureCrops:
     def fixed(self, count: int, seed: int = 1234) -> Tensor:
         rng = np.random.default_rng(seed)
         return self._tensor([self._crop(self.paths[i % len(self.paths)], rng, False) for i in range(count)])
+
+
+class CropsAhead:
+    """``source(batch)`` drawn on a worker thread a few batches ahead, so decoding and cropping overlap with the card's work. The batches come in the order the source
+    would have drawn them, so a seed gives the same run. ``close()`` stops the thread."""
+
+    def __init__(self, source: PictureCrops, batch: int, depth: int = 3):
+        self.batch = batch
+        self._prefetch = Prefetch(lambda: iter(lambda: source(batch), None), depth)  # the source never returns None: the pass ends only when closed
+        self._feed = iter(self._prefetch)
+
+    def __call__(self, batch: int) -> Tensor:
+        if batch != self.batch:
+            raise ValueError(f"this feed was made for batches of {self.batch}, not {batch}")
+        return next(self._feed)
+
+    def close(self) -> None:
+        self._prefetch.close()

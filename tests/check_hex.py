@@ -9,7 +9,7 @@ import torch
 
 from research.hex.grid import HexConv, HexDown, HexGrid, MaskedGroupNorm, SquareGrid
 from research.hex.lattice import HexLattice
-from tests.support import check, run
+from tests.support import check, raises, run
 
 # neighbour offsets in units of (spacing, row pitch)
 TAPS = {"ul": (-0.5, -1), "ur": (0.5, -1), "ll": (-0.5, 1), "lr": (0.5, 1), "left": (-1, 0), "right": (1, 0)}
@@ -240,7 +240,7 @@ def vae() -> None:
     from nodes.model.save import SaveNode
     from nodes.research.hex_vae import HexVAETrainerNode
     from research.hex.lattice import HexLattice
-    from research.hex.pictures import PictureCrops
+    from research.hex.pictures import CropsAhead, PictureCrops
     from research.hex.vae import GridVAE, HexVAEModel, VAEConfig, VAETrainer
 
     with tempfile.TemporaryDirectory() as raw:
@@ -281,6 +281,33 @@ def vae() -> None:
         check(torch.isfinite(trainer.step()["l1"]) and trainer.compile_error == "RuntimeError: inductor refused" and trainer._compiled is None,
               "hex: a compiler that refuses its graph falls back to eager and records why")
         check(all(not key.startswith("_orig_mod.") for key in trainer.export({}).state), "hex: a compiled run saves plain weight names")
+        # the backward graph is compiled at the first backward: a failure there falls back as well, with the step redone from clean gradients
+        torch.manual_seed(0)
+        net = GridVAE(HexGrid(HexLattice(32, 32, levels=2)), (8, 16, 16), blocks=1, latent=4, groups=4)
+        trainer = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=1, batch=2, lr=1e-3, warmup=1), torch.device("cpu"), compile=True)
+
+        def fails_in_backward(target):
+            outputs = net(target)
+
+            def refuse(_grad):
+                raise RuntimeError("backward refused")
+
+            outputs[0].register_hook(refuse)
+            return outputs
+
+        trainer._compiled = fails_in_backward
+        check(torch.isfinite(trainer.step()["l1"]) and trainer.compile_error == "RuntimeError: backward refused" and trainer._compiled is None
+              and all(p.grad is not None and torch.isfinite(p.grad).all() for p in net.parameters()), "hex: a compiler that fails in the backward pass falls back too, from clean gradients")
+        # pictures: a budget in bytes, and reading ahead gives the batches the source would have drawn
+        small = PictureCrops(list(paths.values()), 32, 0, budget_mb=0)
+        small(6)
+        check(len(small.cache) == 1, "a cache over its budget keeps only the newest picture")
+        plain, ahead = PictureCrops(list(paths.values()), 32, 7), CropsAhead(PictureCrops(list(paths.values()), 32, 7), 3)
+        try:
+            check(all(torch.equal(plain(3), ahead(3)) for _ in range(5)), "reading ahead gives the same batches in the same order as drawing them one by one")
+            raises(ValueError, lambda: ahead(2), "a feed made for one batch size refuses another", "batches of 3")
+        finally:
+            ahead.close()
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
         images = ImageSet(tuple(paths), paths, {i: (80, 80) for i in paths}, dataset="d")
         for grid_name in ("hex", "square"):

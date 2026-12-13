@@ -16,7 +16,7 @@ from nodes.dataset.handles import ImageSet
 from nodes.research.hex_trainer import numbers
 from engine.savable import write
 from research.hex.spec import GridSpec, VAESpec
-from research.hex.pictures import PictureCrops
+from research.hex.pictures import CropsAhead, PictureCrops
 from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
 
 
@@ -79,7 +79,8 @@ class HexVAETrainerNode(EngineNode):
         net = vae_spec.build(grid, inp.checkpointing)
         extra = {"grid": spec.to_dict(), "vae": vae_spec.to_dict()}
         autocast = self.context.settings.get("precision.autocast")
-        trainer = VAETrainer(net, train, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed), device,
+        feed = CropsAhead(train, inp.batch_size)
+        trainer = VAETrainer(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed), device,
                              None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile)
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
         header = f"{inp.grid} {inp.crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"
@@ -90,32 +91,35 @@ class HexVAETrainerNode(EngineNode):
             self._status(f"compiling the {inp.grid} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "
                          "later steps are about twice as fast", [])
         warmed, reported = 0.0, False
-        with self.context.task("Training", total=inp.steps) as task:
-            for n in range(inp.steps):
-                if self.context.should_cancel():
-                    break
-                try:
-                    loss = trainer.step()
-                except torch.OutOfMemoryError as error:
-                    raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, density {inp.density}, checkpointing "
-                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size, crop, widths or density, or turn checkpointing on; "
-                                       f"the card said: {error}") from error
-                if not warmed:
-                    warmed = time.time()  # the first step also paid for the compiler and the card's first kernels: speed counts the steps after it
-                task.update(n + 1)
-                if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
-                    write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
-                last = n + 1 == inp.steps
-                if (inp.eval_every and (n + 1) % inp.eval_every == 0) or last:
-                    scores = trainer.evaluate(fixed)
-                    shown = self._pictures(trainer, fixed, n + 1, directory, inp.grid)
-                if (n + 1) % 20 == 0 or last:
-                    held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
-                    fallback = ""
-                    if trainer.compile_error and not reported:
-                        fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True
-                    self._status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{held_out}  {n / max(time.time() - warmed, 1e-9):.2f} it/s  "
-                                 f"peak {(memory.peak_mb() or 0) / 1024:.1f} GB{fallback}  |  {header}", shown)
+        try:
+            with self.context.task("Training", total=inp.steps) as task:
+                for n in range(inp.steps):
+                    if self.context.should_cancel():
+                        break
+                    try:
+                        loss = trainer.step()
+                    except torch.OutOfMemoryError as error:
+                        raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, density {inp.density}, checkpointing "
+                                           f"{'on' if inp.checkpointing else 'off'}): lower batch_size, crop, widths or density, or turn checkpointing on; "
+                                           f"the card said: {error}") from error
+                    if not warmed:
+                        warmed = time.time()  # the first step also paid for the compiler and the card's first kernels: speed counts the steps after it
+                    task.update(n + 1)
+                    if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
+                        write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
+                    last = n + 1 == inp.steps
+                    if (inp.eval_every and (n + 1) % inp.eval_every == 0) or last:
+                        scores = trainer.evaluate(fixed)
+                        shown = self._pictures(trainer, fixed, n + 1, directory, inp.grid)
+                    if (n + 1) % 20 == 0 or last:
+                        held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
+                        fallback = ""
+                        if trainer.compile_error and not reported:
+                            fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True
+                        self._status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{held_out}  {n / max(time.time() - warmed, 1e-9):.2f} it/s  "
+                                     f"peak {(memory.peak_mb() or 0) / 1024:.1f} GB{fallback}  |  {header}", shown)
+        finally:
+            feed.close()
         extra["latent_scale"] = trainer.latent_scale(fixed)
         return {"model": trainer.export(extra)}
 

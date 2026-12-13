@@ -161,40 +161,41 @@ class VAETrainer:
         self._compiled = torch.compile(self.model) if compile else None
         self.compile_error: str | None = None
 
-    def _network(self, target: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """The three outputs of ``model``, from the compiled graph when it works and from the plain module when the backend cannot run it here."""
-        if self._compiled is None:
-            return self.model(target)
-        try:
-            return self._compiled(target)
-        except torch.OutOfMemoryError:
-            raise
-        except Exception as error:  # noqa: BLE001  (the compiler is a request to the card's backend, not part of the model: if it cannot run, the model still does)
-            self.compile_error = f"{type(error).__name__}: {error}"
-            self._compiled = None
-            return self.model(target)
-
     def _lr(self) -> float:
         return self.config.lr * min(1.0, (self.step_count + 1) / max(self.config.warmup, 1))
 
     def step(self) -> dict[str, Tensor]:
         """One optimizer step. The numbers come back as tensors on the device: reading a float waits for the card, so the caller does it only when it shows
-        them, not every step."""
+        them, not every step. A compiler that cannot run the graph, forward or backward (the backward graph is compiled at the first backward), leaves this
+        and every later step eager."""
         for group in self.optimizer.param_groups:
             group["lr"] = self._lr()
         target = self.grid.from_square(self.source(self.config.batch).to(self.device))
         self.model.train()
+        if self._compiled is not None:
+            try:
+                parts = self._forward_backward(self._compiled, target)
+            except torch.OutOfMemoryError:
+                raise
+            except Exception as error:  # noqa: BLE001  (the compiler is a request to the card's backend, not part of the model: if it cannot run, the model still does)
+                self.compile_error = f"{type(error).__name__}: {error}"
+                self._compiled = None
+        if self._compiled is None:
+            parts = self._forward_backward(self.model, target)
+        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+        self.optimizer.step()
+        self.step_count += 1
+        return parts
+
+    def _forward_backward(self, network: Callable, target: Tensor) -> dict[str, Tensor]:
         with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
-            recon, mean, logvar = self._network(target)
+            recon, mean, logvar = network(target)
         mask = self.grid.mask(0)
         l1 = masked_mean((recon.float() - target.float()).abs(), mask)
         kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), self.grid.mask(self.grid.levels))
         loss = l1 + self.config.kl * kl
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
-        self.optimizer.step()
-        self.step_count += 1
         return {"loss": loss.detach(), "l1": l1.detach(), "kl": kl.detach()}
 
     @torch.no_grad()

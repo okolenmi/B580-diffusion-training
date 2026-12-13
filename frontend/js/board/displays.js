@@ -20,6 +20,7 @@ import {
 } from "./series.js";
 import { plotModel, readGrid } from "./compare_grid.js";
 import { XYPlot } from "../lib/xy_plot.js";
+import { fitColumns } from "./fit_grid.js";
 import { PictureSwap } from "./picture_swap.js";
 import { COUNTS, ViewWindow, rowsForWindow } from "./view.js";
 
@@ -318,6 +319,21 @@ function imageDisplay({ module, state }) {
   const root = div("bd-images");
   let single = null; // {frame, img, chip, swap} while one picture is shown
   let key = null;    // what the grid shows, to leave it alone when nothing changed
+  let shape = null;  // {count, aspect}: what the grid has to fit into a box of its own
+
+  // In a block with a height of its own (a node stretched by the user) the grid is laid out so that every picture is as large as the box allows: the number of
+  // columns that gives the largest pictures for the box and the pictures' proportions. Elsewhere the grid keeps to its width and grows downward.
+  const fit = () => {
+    const boxed = !single && shape && root.closest(".stretched");
+    root.classList.toggle("is-fit", Boolean(boxed));
+    if (!boxed || !root.clientWidth || !root.clientHeight) return;
+    const gap = parseFloat(getComputedStyle(root).columnGap) || 0;
+    const { cols, rows } = fitColumns({ count: shape.count, aspect: shape.aspect, width: root.clientWidth, height: root.clientHeight, gap, caption: 18 });
+    root.style.setProperty("--cols", String(cols));
+    root.style.setProperty("--rows", String(rows));
+  };
+  const watch = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
+  watch?.observe(root);
 
   const asSingle = () => {
     if (single) return single;
@@ -332,6 +348,8 @@ function imageDisplay({ module, state }) {
     frame.append(img, chip, cap);
     root.append(frame);
     root.classList.add("is-single");
+    shape = null;
+    root.classList.remove("is-fit");
     single = { frame, img, chip, cap, swap: new PictureSwap(img), url: null };
     frame.addEventListener("click", () => { if (single?.url) window.open(single.url, "_blank", "noopener"); }); // a preview has no file of its own to open
     return single;
@@ -356,6 +374,7 @@ function imageDisplay({ module, state }) {
     single?.swap.destroy();
     single = null;
     key = next;
+    shape = { count: items.length, aspect: items[0].width && items[0].height ? items[0].width / items[0].height : 1 };
     root.replaceChildren();
     root.classList.remove("is-single");
     for (const item of items) {
@@ -371,6 +390,7 @@ function imageDisplay({ module, state }) {
       link.append(img, div("bd-image-cap", `${item.seed !== undefined ? `seed ${item.seed} · ` : ""}${item.width}\u00d7${item.height}`));
       root.append(link);
     }
+    fit();
   };
 
   return {
@@ -380,13 +400,13 @@ function imageDisplay({ module, state }) {
       const list = frame[module.value_key];
       const items = Array.isArray(list) ? list.filter((i) => i && typeof i.path === "string") : [];
       if (!items.length) {
-        if (single || key !== "") { single?.swap.destroy(); single = null; key = ""; root.classList.remove("is-single"); root.replaceChildren(div("bd-empty", "No pictures yet")); }
+        if (single || key !== "") { single?.swap.destroy(); single = null; shape = null; key = ""; root.classList.remove("is-single"); root.replaceChildren(div("bd-empty", "No pictures yet")); }
         return;
       }
       if (items.length === 1) showOne(items[0], frame);
       else showGrid(items);
     },
-    destroy() { single?.swap.destroy(); },
+    destroy() { watch?.disconnect(); single?.swap.destroy(); },
   };
 }
 

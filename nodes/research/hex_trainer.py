@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import time
 from collections import Counter
 from pathlib import Path
@@ -14,17 +13,14 @@ from data.latent_cache import LatentSet
 from data.prompts import PromptTable
 from engine.conditioner import Conditioner
 from engine.devices import Accelerator, resolve_dtype
-from engine.generate.decoding import LatentDecoder
-from engine.generate.recipe import Image, ImageStore, Recipe
+from engine.savable import write
 from families.api.parts import VAEPart
 from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
-from nodes.dataset.pictures import prompt_text
-from nodes.generate.shelf_access import shelf_of
-from research.hex.grid import HexGrid, SquareGrid
-from research.hex.lattice import HexLattice
+from nodes.research.show import show_latents
+from research.hex.grid import SquareGrid
+from research.hex.spec import GridSpec, NetSpec
 from research.hex.trainer import GridData, HexModel, HexTrainer, TrainConfig
-from research.hex.unet import GridUNet
 
 POOLED = 1280  # the pooled-text part of an SDXL conditioning's vector (the size embeddings after it are not used)
 
@@ -59,6 +55,8 @@ class HexTrainerNode(EngineNode):
         "widths": Port("widths", str, required=False, default="128 256 512", group="model", doc="Channels per level, finest first; three numbers halve the grid twice."),
         "blocks": Port("blocks", int, required=False, default=2, minimum=1, maximum=6, group="model", doc="Residual blocks per level."),
         "attention_levels": Port("attention_levels", str, required=False, default="1 2", group="model", doc="Levels (0 = finest) that attend over cells and to the text."),
+        "autosave_every": Port("autosave_every", int, required=False, default=0, minimum=0, group="loop",
+                               doc="Steps between writes of `autosave.safetensors` in the directory, so a crash or an out-of-memory stop does not lose the run; 0 = off."),
         "checkpointing": Port("checkpointing", bool, required=False, default=True, group="loop",
                               doc="Recompute each block's activations in the backward pass instead of keeping them: about a third more time for a fraction of the memory. Turn off only when memory is plentiful."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
@@ -84,14 +82,17 @@ class HexTrainerNode(EngineNode):
         shapes = Counter(inp.latents.shapes[s] for s in inp.latents.samples)
         (height, width), count = shapes.most_common(1)[0]
         samples = [s for s in inp.latents.samples if inp.latents.shapes[s] == (height, width)]
-        grid = self._grid(inp, height, width)
+        widths = numbers(inp.widths)
+        spec = GridSpec(inp.grid, height, width, inp.density, len(widths) - 1)
+        grid = spec.build()
         with self.context.task("Putting the latents on the grid", total=1):
             data = GridData(grid, samples, inp.latents.get, device)
         floor = self._floor(grid, inp.latents, samples, device)
-        net = GridUNet(grid, in_channels=int(inp.latents.spec["channels"]), widths=numbers(inp.widths), blocks=inp.blocks,
-                       attention=numbers(inp.attention_levels), checkpointing=inp.checkpointing, groups=32 if min(numbers(inp.widths)) % 32 == 0 else 8)
-        config = TrainConfig(inp.steps, inp.batch_size, inp.learning_rate, 0.01, inp.warmup, inp.ema, inp.caption_dropout, inp.shift, inp.seed, inp.guidance, inp.sample_steps)
         torch.manual_seed(inp.seed)
+        net_spec = NetSpec(int(inp.latents.spec["channels"]), widths, inp.blocks, numbers(inp.attention_levels), groups=32 if min(widths) % 32 == 0 else 8)
+        net = net_spec.build(grid, inp.checkpointing)
+        extra = {"grid": spec.to_dict(), "net": net_spec.to_dict(), "latent": [height, width]}
+        config = TrainConfig(inp.steps, inp.batch_size, inp.learning_rate, 0.01, inp.warmup, inp.ema, inp.caption_dropout, inp.shift, inp.seed, inp.guidance, inp.sample_steps)
         autocast = self.context.settings.get("precision.autocast")
         trainer = HexTrainer(net, grid, data, lambda sample, epoch: inp.prompts.prompt_at(sample, epoch), self._text(inp.conditioner), config, device,
                              None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16))
@@ -118,14 +119,9 @@ class HexTrainerNode(EngineNode):
                 if (inp.sample_every and (n + 1) % inp.sample_every == 0) or n + 1 == inp.steps:
                     shown = self._samples(inp, trainer, samples, n + 1, directory)
                     self._status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  |  {header}; {floor}", shown)
-        return {"model": trainer.export({"grid": inp.grid, "density": inp.density, "widths": inp.widths, "blocks": inp.blocks, "attention_levels": inp.attention_levels,
-                                         "latent": [height, width]})}
-
-    @staticmethod
-    def _grid(inp: Inputs, height: int, width: int):
-        if inp.grid == "square":
-            return SquareGrid(height, width, levels=len(numbers(inp.widths)) - 1)
-        return HexGrid(HexLattice(height, width, density=inp.density, levels=len(numbers(inp.widths)) - 1))
+                if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
+                    write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
+        return {"model": trainer.export(extra)}
 
     def _floor(self, grid, latents: LatentSet, samples: list[str], device) -> str:
         if isinstance(grid, SquareGrid):
@@ -152,25 +148,4 @@ class HexTrainerNode(EngineNode):
 
     def _samples(self, inp: Inputs, trainer: HexTrainer, samples: list[str], step: int, directory: Path) -> list[dict]:
         prompts = list(dict.fromkeys(inp.prompts.prompt_at(s, 0) for s in samples))[:inp.samples]
-        texts = [prompt_text(p) for p in prompts]
-        latent = trainer.generate(prompts, inp.seed)
-        family, device = self.family(inp.vae.family_id), self.device
-        vae = family.load_vae(inp.vae, device=device, dtype=self.machine.dtype(inp.vae.dtype, "precision.vae", torch.float32))
-        images = []
-        try:
-            decode = LatentDecoder(vae.decode, shelf_of(self.context, device).yield_room)
-            with torch.no_grad():
-                for text, z in zip(texts, latent):
-                    pixels = decode(z[None].to(device))[0].cpu()
-                    images.append(Image(Recipe(prompt=text, width=pixels.shape[-1], height=pixels.shape[-2]), pixels, {"step": step, "grid": inp.grid}))
-        finally:
-            del vae
-            gc.collect()
-            Accelerator(device).empty_cache()
-        store = ImageStore(directory / "samples")
-        for k, image in enumerate(images):
-            store.save(image, stem=f"step{step:06d}_{k}")
-        if not self.context.env.has("artifacts"):
-            return []
-        paths = self.context.env.service("artifacts").put(self.uid, images)
-        return [{"path": p, "seed": inp.seed, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for p, i in zip(paths, images)]
+        return show_latents(self, inp.vae, trainer.generate(prompts, inp.seed), prompts, directory / "samples", f"step{step:06d}", inp.seed, {"step": step, "grid": inp.grid})

@@ -118,7 +118,8 @@ class VAEConfig:
 
 @dataclass
 class HexVAEModel(Savable):
-    """The weights of a ``GridVAE`` and the settings that rebuild it (``extra``: grid, density, widths, blocks, latent, crop)."""
+    """The weights of a ``GridVAE`` and, in ``extra``, what rebuilds it (``grid``: GridSpec, ``vae``: VAESpec) and ``latent_scale`` (1 / the latents' standard deviation on
+    held-out pictures: multiply latents by it before a denoiser sees them)."""
 
     KIND = "hex_vae"
 
@@ -136,6 +137,14 @@ class HexVAEModel(Savable):
 
     def label(self) -> str:
         return f"step{self.step}"
+
+    def network(self, checkpointing: bool = False):
+        from .spec import GridSpec, VAESpec
+
+        grid = GridSpec.from_dict(self.extra["grid"]).build()
+        net = VAESpec.from_dict(self.extra["vae"]).build(grid, checkpointing)
+        net.load_state_dict(self.state)
+        return grid, net
 
 
 class VAETrainer:
@@ -180,6 +189,15 @@ class VAETrainer:
         floor = self.grid.to_square(grid_in)
         psnr = lambda a, b: float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))  # noqa: E731  (range 2: [-1, 1])
         return {"psnr": psnr(trip, square), "conversion_psnr": psnr(floor, square), "latent_samples": self._cells(self.grid.levels)}
+
+    @torch.no_grad()
+    def latent_scale(self, square: Tensor) -> float:
+        """1 / the standard deviation of the latent means over the cells of the picture, on pictures; a denoiser wants latents of about unit size."""
+        self.model.eval()
+        mean, _ = self.model.encode(self.grid.from_square(square.to(self.device)))
+        mask = self.grid.mask(self.grid.levels)
+        values = mean.float() if mask is None else mean.float()[mask.expand_as(mean).bool()]
+        return float(1.0 / values.std().clamp_min(1e-6))
 
     def _cells(self, level: int) -> float:
         mask = self.grid.mask(level)

@@ -14,10 +14,10 @@ from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
 from nodes.dataset.handles import ImageSet
 from nodes.research.hex_trainer import numbers
-from research.hex.grid import HexGrid, SquareGrid
-from research.hex.lattice import HexLattice
+from engine.savable import write
+from research.hex.spec import GridSpec, VAESpec
 from research.hex.pictures import PictureCrops
-from research.hex.vae import GridVAE, HexVAEModel, VAEConfig, VAETrainer
+from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
 
 
 class HexVAETrainerNode(EngineNode):
@@ -44,6 +44,7 @@ class HexVAETrainerNode(EngineNode):
         "latent": Port("latent", int, required=False, default=4, minimum=1, maximum=64, group="model", doc="Channels of the latent (SDXL's has 4)."),
         "checkpointing": Port("checkpointing", bool, required=False, default=True, group="loop", doc="Recompute blocks in the backward pass instead of keeping their activations."),
         "warmup": Port("warmup", int, required=False, default=100, minimum=0, group="loop"),
+        "autosave_every": Port("autosave_every", int, required=False, default=0, minimum=0, group="loop", doc="Steps between writes of `autosave.safetensors` in the directory; 0 = off."),
         "kl": Port("kl", float, required=False, default=1e-6, minimum=0.0, group="loop", doc="Weight of the KL term."),
         "eval_every": Port("eval_every", int, required=False, default=250, minimum=0, group="loop", doc="Steps between reconstructions of held-out crops and the reported numbers; 0 = at the end."),
         "seed": Port("seed", int, required=False, default=0, minimum=0, group="loop"),
@@ -64,9 +65,12 @@ class HexVAETrainerNode(EngineNode):
             raise self.error("the dataset needs at least two pictures: one is held out")
         train, test = PictureCrops(paths[:-held], inp.crop, inp.seed), PictureCrops(paths[-held:], inp.crop, inp.seed)
         levels = len(widths) - 1
-        grid = SquareGrid(inp.crop, inp.crop, levels) if inp.grid == "square" else HexGrid(HexLattice(inp.crop, inp.crop, density=inp.density, levels=levels))
+        spec = GridSpec(inp.grid, inp.crop, inp.crop, inp.density, levels)
+        grid = spec.build()
         torch.manual_seed(inp.seed)
-        net = GridVAE(grid, widths, inp.blocks, inp.latent, groups=8 if min(widths) % 8 == 0 else 1, checkpointing=inp.checkpointing)
+        vae_spec = VAESpec(widths, inp.blocks, inp.latent, 3, 8 if min(widths) % 8 == 0 else 1)
+        net = vae_spec.build(grid, inp.checkpointing)
+        extra = {"grid": spec.to_dict(), "vae": vae_spec.to_dict()}
         autocast = self.context.settings.get("precision.autocast")
         trainer = VAETrainer(net, train, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed), device,
                              None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16))
@@ -85,6 +89,8 @@ class HexVAETrainerNode(EngineNode):
                     raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, density {inp.density}, checkpointing "
                                        f"{'on' if inp.checkpointing else 'off'}): lower batch_size, crop, widths or density; the card said: {error}") from error
                 task.update(n + 1)
+                if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
+                    write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
                 last = n + 1 == inp.steps
                 if (inp.eval_every and (n + 1) % inp.eval_every == 0) or last:
                     scores = trainer.evaluate(fixed)
@@ -92,7 +98,8 @@ class HexVAETrainerNode(EngineNode):
                 if (n + 1) % 20 == 0 or last:
                     held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
                     self._status(f"step {n + 1}/{inp.steps}  l1 {loss['l1']:.4f}{held_out}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}", shown)
-        return {"model": trainer.export({"grid": inp.grid, "density": inp.density, "widths": inp.widths, "blocks": inp.blocks, "latent": inp.latent, "crop": inp.crop})}
+        extra["latent_scale"] = trainer.latent_scale(fixed)
+        return {"model": trainer.export(extra)}
 
     def _status(self, text: str, shown: list[dict] | None = None) -> None:
         frame: dict[str, Any] = {"step": 1, "status": text}

@@ -32,9 +32,21 @@ class TrainConfig:
     sample_steps: int = 28
 
 
+@torch.no_grad()
+def draw(net, grid, flow, text, prompts: Sequence[str], seed: int, steps: int, guidance: float, device, context) -> Tensor:
+    """Noise on the grid, Euler steps with text guidance, and the result back on the picture grid: latents ``(B, C, H, W)``."""
+    noise = torch.randn(grid.noise_shape(len(prompts), net.in_channels), generator=torch.Generator().manual_seed(seed)).to(device)
+    mask = grid.mask(0)
+    if mask is not None:
+        noise = noise * mask.to(device)
+    with context:
+        x0 = flow.sample(net, noise, text(prompts), text([""] * len(prompts)), steps, guidance)
+    return grid.to_square(x0.float())
+
+
 @dataclass
 class HexModel(Savable):
-    """A trained network's averaged weights, the step they are from, the training settings and the settings that rebuild the network (``extra``)."""
+    """A trained denoiser's averaged weights, the step they are from, the training settings and, in ``extra``, what rebuilds it: ``grid`` (GridSpec), ``net`` (NetSpec)."""
 
     KIND = "hex_model"
 
@@ -52,6 +64,15 @@ class HexModel(Savable):
 
     def label(self) -> str:
         return f"step{self.step}"
+
+    def network(self, checkpointing: bool = False):
+        """(grid, network with the weights loaded)."""
+        from .spec import GridSpec, NetSpec
+
+        grid = GridSpec.from_dict(self.extra["grid"]).build()
+        net = NetSpec.from_dict(self.extra["net"]).build(grid, checkpointing)
+        net.load_state_dict(self.state)
+        return grid, net
 
 
 class GridData:
@@ -142,14 +163,9 @@ class HexTrainer:
         """Pictures-grid latents (B, C, H, W) from the averaged weights."""
         was = self.average.training
         self.average.eval()
-        generator = torch.Generator().manual_seed(seed)
-        noise = torch.randn(self.grid.noise_shape(len(prompts), self.model.in_channels), generator=generator).to(self.device)
-        if self.mask is not None:
-            noise = noise * self.mask
-        with self._context():
-            x0 = self.flow.sample(self.average, noise, self.text(prompts), self.text([""] * len(prompts)), self.config.sample_steps, self.config.guidance)
+        out = draw(self.average, self.grid, self.flow, self.text, prompts, seed, self.config.sample_steps, self.config.guidance, self.device, self._context())
         self.average.train(was)
-        return self.grid.to_square(x0.float())
+        return out
 
     def export(self, extra: dict) -> HexModel:
         """The averaged weights (on the host) with what is needed to build the network again."""

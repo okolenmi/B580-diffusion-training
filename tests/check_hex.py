@@ -290,9 +290,9 @@ def node() -> None:
     from graph import Environment, ExecutionContext
     from graph.settings import SettingsRegistry
     from nodes.research.hex_trainer import HexTrainerNode
-    from engine.savable import read
+    from nodes.model.load import LoadNode
     from nodes.model.save import SaveNode
-    from research.hex.trainer import HexModel
+    from nodes.research.hex_sampler import HexSamplerNode
     from tests.check_data import FakeFamily, build
 
     class FakeText(Conditioner):
@@ -319,10 +319,19 @@ def node() -> None:
             node = HexTrainerNode(ctx.scoped("n", HexTrainerNode.READS_SETTINGS, "HexTrainerNode"))
             out = tmp / grid
             result = node.build(latents=latents, prompts=prompts, conditioner=text, vae=part, grid=grid, widths="16 32 32", blocks=1, attention_levels="2",
-                                steps=6, batch_size=2, warmup=2, sample_every=3, samples=2, sample_steps=3, directory=str(out))
+                                steps=6, batch_size=2, warmup=2, sample_every=3, samples=2, sample_steps=3, autosave_every=3, directory=str(out))
+            check((out / "autosave.safetensors").is_file(), f"{grid}: the run wrote its autosave")
             saver = SaveNode(ctx.scoped("s", SaveNode.READS_SETTINGS, "SaveNode"))
-            saved = read(saver.build(item=result["model"], directory=str(out))["path"], HexModel)
-            check(saved.step == 6 and saved.extra["grid"] == grid, f"{grid}: the node trained 6 steps; Save wrote the averaged weights")
+            path = saver.build(item=result["model"], directory=str(out))["path"]
+            loaded = LoadNode(ctx.scoped("l", LoadNode.READS_SETTINGS, "LoadNode")).build(path=path, kind="hex_model")["item"]
+            check(loaded.step == 6 and loaded.extra["grid"]["kind"] == grid, f"{grid}: the node trained 6 steps; Save wrote the averaged weights and Load read them")
+            grid_back, net_back = loaded.network()
+            grid_now, net_now = result["model"].network()
+            probe = (torch.randn(1, 4, *grid_back.noise_shape(1, 4)[2:]), torch.tensor([0.5]), torch.randn(1, 4, 2048), torch.randn(1, 1280))
+            check(torch.allclose(net_back.eval()(*probe), net_now.eval()(*probe), atol=1e-5), f"{grid}: the network rebuilt from the file answers like the trained one")
+            sampler = HexSamplerNode(ctx.scoped("m", HexSamplerNode.READS_SETTINGS, "HexSamplerNode"))
+            sampler.build(model=loaded, conditioner=text, vae=part, prompt="a cat", count=2, steps=3, directory=str(out / "drawn"))
+            check(len(list((out / "drawn").glob("*.png"))) == 2, f"{grid}: Hex Sampler draws pictures from the loaded model")
             check(len(list((out / "samples").glob("*.png"))) >= 2 and text.warmed > 0, f"{grid}: sample pictures were written and the prompts encoded ahead")
 
 

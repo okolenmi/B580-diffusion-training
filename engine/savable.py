@@ -69,7 +69,7 @@ def clean_name(text: str) -> str:
     return re.sub(r"\.{2,}", ".", _NAME.sub("_", text)).strip("._") or "file"
 
 
-def write(item: Savable, directory: str | Path, name: str, overwrite: bool = False) -> Path:
+def write(item: Savable, directory: str | Path, name: str, overwrite: bool = False, labelled: bool = True) -> Path:
     """Write ``item`` as ``<directory>/<name>[_<label>].safetensors`` and ``.sha256`` next to it; refuses an unclean setup rather than repairing it quietly."""
     if not hasattr(item, "KIND"):
         raise SaveError(f"{type(item).__name__} has no KIND: it cannot be saved")
@@ -86,7 +86,7 @@ def write(item: Savable, directory: str | Path, name: str, overwrite: bool = Fal
     if folder.exists() and not folder.is_dir():
         raise SaveError(f"{folder} is not a directory")
     folder.mkdir(parents=True, exist_ok=True)
-    label = clean_name(item.label()) if item.label() else ""
+    label = clean_name(item.label()) if labelled and item.label() else ""
     target = folder / f"{clean_name(name)}{'_' + label if label else ''}.safetensors"
     if target.is_symlink():
         raise SaveError(f"{target} is a link; it is not written through")

@@ -38,7 +38,7 @@ Python: `graph/catalog.py`.
   "actions": [ {name, label, event, doc, confirm, needs, needs_label} ],   // what a page may ask of the node while it runs (contracts/apps.md)
   "reads_settings": [ "device.default" ],
   "settings": [ SettingSpec ],            // contributed by this class
-  "dynamic": null | { "depends_on": ["scope", "file"], "debounce_ms": 300 },
+  "dynamic": null | { "depends_on": ["scope", "file"], "debounce_ms": 300, "wired": [], "check": false },
   "has_diagnostics": false,
   "research": false,                         // an experiment: offered and accepted only in a graph whose Research mode (setting graph.research) is on
   "accepts_unfinished": false

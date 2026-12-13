@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -35,10 +36,11 @@ class HexVAETrainerNode(EngineNode):
     INPUTS = {
         "dataset": Port("dataset", ImageSet, doc="Pictures to train on; one in ten (at least one) is held out for the reported numbers."),
         "resume": Port("resume", HexVAEModel, required=False,
-                       doc="A VAE to continue training (from Load or an earlier trainer). The network is the saved one: grid, crop, density, widths, blocks and latent below are then taken from "
-                           "it and ignored. Only the weights are kept, so the learning rate warms up again; steps counts the new steps and the saved model's step adds them to the old."),
+                       doc="A VAE to continue training (from Load or an earlier trainer). The network is the saved one: grid, density, widths, blocks and latent below are then taken from "
+                           "it and ignored; crop is not (the network is convolutional, so the same weights train on larger or smaller crops). Only the weights are kept, so the learning rate "
+                           "warms up again; steps counts the new steps and the saved model's step adds them to the old."),
         "grid": Port("grid", str, required=False, default="hex", choices=("hex", "square"), group="run"),
-        "crop": Port("crop", int, required=False, default=256, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels (a multiple of 8)."),
+        "crop": Port("crop", int, required=False, default=256, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels (a multiple of 8). Memory grows with its square: 512 needs about four times the memory of 256 at the same batch."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),
@@ -53,6 +55,9 @@ class HexVAETrainerNode(EngineNode):
         "compile": Port("compile", bool, required=False, default=False, group="loop",
                         doc="Compile the network with torch.compile: about twice the steps per second once compiled, but the first step waits for the compiler "
                             "(tens of seconds to a few minutes) and a different batch size compiles again."),
+        "lr_end": Port("lr_end", float, required=False, default=1.0, minimum=0.0, maximum=1.0, group="loop",
+                       doc="The learning rate at the last step as a share of learning_rate, reached by a cosine after the warmup; 1 keeps it constant. "
+                           "Lower it (0.1) for a run meant to settle."),
         "warmup": Port("warmup", int, required=False, default=100, minimum=0, group="loop"),
         "autosave_every": Port("autosave_every", int, required=False, default=0, minimum=0, group="loop", doc="Steps between writes of `autosave.safetensors` in the directory; 0 = off."),
         "kl": Port("kl", float, required=False, default=1e-6, minimum=0.0, group="loop", doc="Weight of the KL term."),
@@ -66,7 +71,7 @@ class HexVAETrainerNode(EngineNode):
 
     def _specs(self, inp: Inputs) -> tuple[GridSpec, VAESpec]:
         """The grid and network to build: the saved ones when resuming (the node's own architecture fields are then
-        ignored), else the ones the fields describe."""
+        ignored, but the crop is the node's), else the ones the fields describe."""
         resume = inp.resume
         if resume is not None and not isinstance(resume, HexVAEModel):
             raise self.error(f"resume needs a hex_vae (HexVAEModel), not {type(resume).__name__}: "
@@ -74,12 +79,17 @@ class HexVAETrainerNode(EngineNode):
         if resume is not None:
             if "grid" not in resume.extra or "vae" not in resume.extra:
                 raise self.error("this VAE file does not say how its network is built, so it cannot be continued")
-            return GridSpec.from_dict(resume.extra["grid"]), VAESpec.from_dict(resume.extra["vae"])
-        if inp.crop % 8:
-            raise self.error("the crop must be a multiple of 8")
+            saved = GridSpec.from_dict(resume.extra["grid"])
+            self._check_crop(inp.crop, saved.levels)
+            return replace(saved, height=inp.crop, width=inp.crop), VAESpec.from_dict(resume.extra["vae"])
+        self._check_crop(inp.crop, len(numbers(inp.widths)) - 1)
         widths = numbers(inp.widths)
         spec = GridSpec(inp.grid, inp.crop, inp.crop, inp.density, len(widths) - 1)
         return spec, VAESpec(widths, inp.blocks, inp.latent, 3, 8 if min(widths) % 8 == 0 else 1)
+
+    def _check_crop(self, crop: int, levels: int) -> None:
+        if crop % max(8, 2 ** levels):
+            raise self.error(f"the crop must be a multiple of {max(8, 2 ** levels)} for a network with {levels} halvings")
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         resume = inp.resume
@@ -99,7 +109,7 @@ class HexVAETrainerNode(EngineNode):
         extra = {"grid": spec.to_dict(), "vae": vae_spec.to_dict()}
         autocast = self.context.settings.get("precision.autocast")
         feed = CropsAhead(train, inp.batch_size)
-        trainer = VAETrainer(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed), device,
+        trainer = VAETrainer(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed, inp.lr_end), device,
                              None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile, resumed=resume.step if resume is not None else 0)
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
         header = (f"{spec.kind} {crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"

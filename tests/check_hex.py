@@ -272,6 +272,13 @@ def vae() -> None:
         # compile: a backend that cannot run its graph leaves the step eager and says so; the wrapper never reaches a saved file
         torch.manual_seed(0)
         net = GridVAE(HexGrid(HexLattice(32, 32, levels=2)), (8, 16, 16), blocks=1, latent=4, groups=4)
+        decay = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=11, batch=2, lr=1.0, warmup=1, lr_end=0.1), torch.device("cpu"))
+        rates = []
+        for k in range(11):
+            decay.step_count = k
+            rates.append(decay._lr())
+        check(abs(rates[1] - 1.0) < 1e-9 and abs(rates[-1] - 0.1) < 1e-9 and all(a >= b for a, b in zip(rates[1:], rates[2:])),
+              "hex: lr_end lowers the rate by a cosine from the end of the warmup to its share at the last step")
         trainer = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=1, batch=2, lr=1e-3, warmup=1), torch.device("cpu"), compile=True)
 
         def refused(_target):
@@ -317,8 +324,11 @@ def vae() -> None:
             more = node.build(dataset=images, resume=out["model"], grid="square" if grid_name == "hex" else "hex", crop=64, steps=3, batch_size=2, widths="8 8", warmup=1, eval_every=0,
                               directory=str(tmp / f"again_{grid_name}"))
             moved = any(not torch.equal(more["model"].state[k], out["model"].state[k]) for k in out["model"].state)
-            check(more["model"].step == 7 and more["model"].extra["grid"] == out["model"].extra["grid"] and more["model"].extra["vae"] == out["model"].extra["vae"] and moved,
-                  f"{grid_name}: a saved VAE continues with its own network (the node's grid, crop and widths are ignored), its step counts on, and the weights move")
+            was, now = out["model"].extra["grid"], more["model"].extra["grid"]
+            check(more["model"].step == 7 and {**now, "height": was["height"], "width": was["width"]} == was and (now["height"], now["width"]) == (64, 64)
+                  and more["model"].extra["vae"] == out["model"].extra["vae"] and moved,
+                  f"{grid_name}: a saved VAE continues with its own network on the node's new crop (its grid kind and widths are kept), its step counts on, and the weights move")
+            raises(Exception, lambda node=node: node.build(dataset=images, resume=out["model"], crop=36, steps=1), "a crop the saved network cannot halve evenly is refused", "multiple of")
             raises(Exception, lambda node=node: node.build(dataset=images, resume=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be continued")
             raises(Exception, lambda node=node: node.build(dataset=images, resume=object(), steps=1), "resume refuses a value that is not a hex_vae at all", "HexVAEModel")
 

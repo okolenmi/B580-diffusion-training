@@ -114,6 +114,7 @@ class VAEConfig:
     warmup: int = 100
     kl: float = 1e-6
     seed: int = 0
+    lr_end: float = 1.0  # share of ``lr`` reached at the last step, by a cosine from the end of the warmup; 1 keeps it constant
 
 
 @dataclass
@@ -164,7 +165,11 @@ class VAETrainer:
         self.compile_error: str | None = None
 
     def _lr(self) -> float:
-        return self.config.lr * min(1.0, (self.step_count + 1) / max(self.config.warmup, 1))
+        c = self.config
+        rise = min(1.0, (self.step_count + 1) / max(c.warmup, 1))
+        run = min(1.0, max(0.0, (self.step_count - c.warmup) / max(c.steps - 1 - c.warmup, 1)))
+        fall = c.lr_end + (1.0 - c.lr_end) * 0.5 * (1.0 + math.cos(math.pi * run))
+        return c.lr * rise * fall
 
     def step(self) -> dict[str, Tensor]:
         """One optimizer step. The numbers come back as tensors on the device: reading a float waits for the card, so the caller does it only when it shows

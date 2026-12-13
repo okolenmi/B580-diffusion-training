@@ -172,8 +172,24 @@ export class NodeView {
 
   /** A param changed: rebuild unless it came from this node's own control and nothing else depends on it. */
   paramChanged(name, origin) {
+    this._markStale();
     if (origin === "node" && !this._gates(name) && this.typing()) return;
     this.render();
+  }
+
+  /** A checked node whose params moved on since its last Check: its Check button says so, without rebuilding the card being typed in. */
+  _markStale() {
+    const button = this.el.querySelector("[data-action=check]");
+    if (button) button.classList.toggle("stale", this.shapes.isStale(this.node));
+  }
+
+  _checkButton() {
+    const button = make("button", "g2-check", "Check");
+    button.type = "button";
+    button.dataset.action = "check";
+    button.title = "Read the file and show what it gives. Nothing is checked while you type.";
+    button.classList.toggle("stale", this.shapes.isStale(this.node));
+    return button;
   }
 
   /** Whether another row's `visible_when` reads this param (`id.param` is an addon's). */
@@ -302,6 +318,7 @@ export class NodeView {
     });
     const more = Boolean(node.layout.advanced);
     out.push(...this._sections(shape.inputs.filter((p) => !offCard.has(p.name)), info?.groups, values, more, bindOf, resolved));
+    if (this.shapes.isChecked(node.class_name)) out.push(this._checkButton());
     const hasMore = shape.inputs.some((p) => p.advanced) || (info?.groups || []).some((g) => g.advanced || g.collapsed);
     if (hasMore) out.push(this._moreToggle(more));
     return out;

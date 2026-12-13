@@ -25,7 +25,7 @@ class LoadNode(Node):
 
     DISPLAY_NAME = "Load"
     CATEGORY = "Input"
-    DYNAMIC = DynamicShape(depends_on=("path", "kind"))
+    DYNAMIC = DynamicShape(depends_on=("path", "kind"), check=True)
     INPUTS = {
         "path": Port("path", str, doc="A .safetensors file written by Save."),
         "kind": Port("kind", str, required=False, default="", doc=_KIND_DOC),

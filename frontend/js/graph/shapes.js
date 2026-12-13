@@ -6,7 +6,8 @@
    `ShapeStore.shapeOf(node)` is what `GraphDoc` and the views read. A class
    with `dynamic: {depends_on, debounce_ms}` is re-resolved (debounced,
    sequence-tagged, superseded answers ignored) when one of those params
-   changes. States per node: ready | needs_choice | error | resolving; on
+   changes, or, for a class marked `check`, only when `resolveNow` is called
+   (its Check button; `isStale` says its params moved on since). States per node: ready | needs_choice | error | resolving; on
    `error` the last good shape stays. A uid reused by a reloaded document
    starts from its new class's static ports, never the old node's answer.
    `shape` events tell views what to patch.
@@ -81,10 +82,27 @@ export class ShapeStore {
     for (const h of [...this._handlers]) h({ uid, ...this.stateOf(uid) });
   }
 
-  /** Whether a change of `param` on a node of this class needs a new resolve. */
+  /** Whether a change of `param` on a node of this class needs a new resolve now: not for a class resolved by its Check button. */
   dependsOn(className, param) {
     const info = this.info(className);
-    return Boolean(info && info.dynamic && info.dynamic.depends_on.includes(param));
+    return Boolean(info && info.dynamic && !info.dynamic.check && info.dynamic.depends_on.includes(param));
+  }
+
+  /** Whether the class is resolved only when the person presses Check. */
+  isChecked(className) {
+    return Boolean(this.info(className)?.dynamic?.check);
+  }
+
+  /** Whether a checked node's params have changed since its last resolve (its shape may no longer be the one they give). */
+  isStale(node) {
+    const entry = this._state.get(node.uid);
+    const info = this.info(node.class_name);
+    if (!info?.dynamic) return false;
+    return !entry || entry.class_name !== node.class_name || entry.seen !== ShapeStore._key(info, node);
+  }
+
+  static _key(info, node) {
+    return JSON.stringify(info.dynamic.depends_on.map((name) => node.params[name] ?? null));
   }
 
   /** Whether the class's ports depend on what feeds input `port` (the wires, not the params). */
@@ -135,6 +153,7 @@ export class ShapeStore {
       entry.timer = null;
     }
     const seq = ++entry.seq;
+    const seen = ShapeStore._key(this.info(node.class_name), node);
     entry.state = "resolving";
     this._notify(node.uid);
     let answer;
@@ -146,12 +165,14 @@ export class ShapeStore {
     } catch (err) {
       if (timer !== null) this._timers.clear(timer);
       if (seq !== entry.seq) return;
+      entry.seen = seen;
       entry.state = "error";
       entry.message = err.message || String(err);
       this._notify(node.uid);
       return;
     }
     if (seq !== entry.seq) return; // a newer request is on its way
+    entry.seen = seen;
     entry.state = answer.state;
     entry.info = answer.info || "";
     entry.message = answer.message || null;

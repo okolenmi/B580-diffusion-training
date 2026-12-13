@@ -421,6 +421,7 @@ export class Canvas {
     const node = this.doc.nodes.get(uid);
     if (action.dataset.action === "fold") this.doc.setLayout(uid, { collapsed: !node.layout.collapsed });
     else if (action.dataset.action === "advanced") this.doc.setLayout(uid, { advanced: !node.layout.advanced });
+    else if (action.dataset.action === "check") this.shapes.resolveNow(node);
   }
 
   /* ----- wiring ----- */

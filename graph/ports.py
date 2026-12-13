@@ -90,11 +90,15 @@ class Group:
 
 @dataclass(frozen=True)
 class DynamicShape:
-    """Marks a node whose ports depend on its params, and on what feeds the input ports named in ``wired``; ``resolve`` computes them."""
+    """Marks a node whose ports depend on its params, and on what feeds the input ports named in ``wired``; ``resolve`` computes them.
+
+    ``check``: the editor resolves when the person presses the node's Check button (and when the document opens), not
+    while a param is being typed. For params that are typed text, where every half-typed value would be an error."""
 
     depends_on: tuple[str, ...] = ()
     debounce_ms: int = 300
     wired: tuple[str, ...] = ()
+    check: bool = False
 
     def __post_init__(self) -> None:
         if not (self.depends_on or self.wired) or not all(isinstance(n, str) for n in (*self.depends_on, *self.wired)):

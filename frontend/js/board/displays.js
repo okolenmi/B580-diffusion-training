@@ -24,6 +24,9 @@ import { fitColumns } from "./fit_grid.js";
 import { PictureSwap } from "./picture_swap.js";
 import { COUNTS, ViewWindow, rowsForWindow } from "./view.js";
 
+/** Pictures up to this wide are shown at their own size (a grid of previews or reconstructions); larger ones are thumbnails of the grid's cell. */
+const NATURAL_MAX = 640;
+
 /** Points a chart is asked to draw. More than the plot has pixels for is
     wasted work; decimate() keeps the extremes so it is never a lie. */
 const MAX_DRAWN_ROWS = 800;
@@ -375,6 +378,9 @@ function imageDisplay({ module, state }) {
     single = null;
     key = next;
     shape = { count: items.length, aspect: items[0].width && items[0].height ? items[0].width / items[0].height : 1 };
+    const natural = items[0].width > 0 && items[0].width <= NATURAL_MAX ? items[0].width : 0;
+    if (natural) root.style.setProperty("--natural", `${natural}px`);
+    else root.style.removeProperty("--natural");
     root.replaceChildren();
     root.classList.remove("is-single");
     for (const item of items) {

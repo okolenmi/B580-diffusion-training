@@ -76,6 +76,8 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .g2-note.needs_choice { color: #f59e0b; }
 .g2-group + .g2-group { margin-top: 0.25rem; }
 .g2-group-label { margin-top: 0.3rem; padding-top: 0.2rem; border-top: 1px solid var(--border); font-weight: 600; text-transform: uppercase; font-size: 0.64rem; letter-spacing: 0.04em; }
+.g2-check { margin-top: 0.3rem; padding: 0.15rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-alt); color: var(--text); cursor: pointer; font-size: 0.72rem; }
+.g2-check.stale { border-color: var(--accent); color: var(--accent); }
 .g2-advanced { margin-top: 0.3rem; background: none; border: 0; color: var(--accent); cursor: pointer; font-size: 0.68rem; padding: 0; }
 
 .g2-row { position: relative; display: flex; align-items: center; gap: 0.4rem; min-height: 1.7rem; }
@@ -246,6 +248,7 @@ body.mode-watch .ed-executions[open] .ed-list { max-height: none; }
 .g2-preview { padding: 6px 8px; border-top: 1px solid var(--border); }
 .g2-preview { --xy-column: 96px; --xy-column-max: 160px; --xy-label: 46px; --xy-max: 420px; }
 .g2-preview .bd-images { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.g2-preview .bd-image img { max-width: none; }
 /* the room is kept before the first picture, so the cards below do not end up under it when it arrives */
 .g2-preview .bd-empty { grid-column: 1 / -1; font-size: 11px; opacity: .6; aspect-ratio: 1; max-height: 420px; width: 100%; display: grid; place-items: center; border: 1px dashed var(--border); border-radius: 6px; box-sizing: border-box; }
 .g2-node.stretched .g2-preview .bd-empty { aspect-ratio: auto; max-height: none; flex: 1; }

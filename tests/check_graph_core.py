@@ -324,7 +324,7 @@ def dynamic_and_catalog():
     check(cat["catalog_format"] == 1 and not cat["load_errors"], f"catalog builds ({cat['load_errors']})")
     info = {n["class_name"]: n for n in cat["nodes"]}
     check(info["DynamicNode"]["has_diagnostics"] is True and info["AddNode"]["has_diagnostics"] is False, "diagnostics are flagged")
-    check(info["DynamicNode"]["dynamic"] == {"depends_on": ["file"], "debounce_ms": 300, "wired": []}, "dynamic marker is served")
+    check(info["DynamicNode"]["dynamic"] == {"depends_on": ["file"], "debounce_ms": 300, "wired": [], "check": False}, "dynamic marker is served")
     check([g["id"] for g in info["GroupedNode"]["groups"]] == ["main", "more"], "groups are served")
     check(info["AddNode"]["inputs"][0]["multi"] is True, "multi flag is served")
     check(info["EpochLoopNode"]["events_out"][0]["payload"] == "EpochEnding", "event ports are served")

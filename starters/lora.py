@@ -69,6 +69,10 @@ class SdxlLoraOptions:
     regions: int = 1
     regions_from: int = 0
     regions_span: int = 120
+    score_channel: str = ""  # empty: every image trains at strength 1; a score channel of the dataset makes each image train at the strength its score asks for
+    score_at_middle: float = 1.0
+    score_limit: float = 1.0
+    score_normalise: str = "linear"
     range_soft: float | None = None  # None: the noise ranges set on images are ignored; a number switches them on, with that soft edge (0 = hard)
     resume_every: int = 0
     batch_first: int = 0
@@ -256,6 +260,9 @@ class _SdxlLora:
             b.wires.append(("ema", "ema", "trainer", "ema"))
         if o.regions_from:
             b.addon("noiser", "ladder", "RegionLadderAddon", start=o.regions_from, span=o.regions_span)
+        if o.score_channel:
+            b.add("strengths", "ScoreStrengthNode", channel=o.score_channel, at_middle=o.score_at_middle, limit=o.score_limit, normalise=o.score_normalise)
+            b.wires += [("images", "dataset", "strengths", "dataset"), ("strengths", "strengths", "trainer", "strengths")]
         if o.range_soft is not None:
             b.addon("noiser", "windows", "NoiseWindowsAddon", soft=o.range_soft)
         if o.batch_first:

@@ -10,6 +10,7 @@ from typing import Any
 import torch
 
 from data.batcher import Batcher
+from data.scores import Strengths
 from engine.conditioner import Conditioner
 from engine.adapter_build import AdapterBuilder
 from engine.adapter_plan import AdapterInit, AdapterPlan
@@ -60,6 +61,10 @@ class DiffusionTrainerNode(EngineNode):
         "ema": Port("ema", EmaSpec, required=False, doc="Weight averages to keep while training; Save Adapter writes a file for each."),
         "schedule": Port("schedule", LRSchedule),
         "weighting": Port("weighting", LossWeighting),
+        "strengths": Port("strengths", Strengths, required=False,
+                          doc="From Score Strength: each image trains with the adapter at the strength its score asks for (the adapter's output is multiplied per image, so the "
+                              "weights are scaled for that image only). The saved adapter holds the weights at strength 1; generate an image at the strength its score maps to. "
+                              "Needs no graph."),
         "balance": Port("balance", TimeBalance, required=False, doc="Weights the loss by how each third of the timestep range is doing."),
         "steps": Port("steps", int, required=False, default=1000, minimum=0, group="loop",
                       doc="Optimizer steps. 0 means no step limit (set epochs). With both set, the run ends at whichever comes first."),
@@ -175,6 +180,8 @@ class DiffusionTrainerNode(EngineNode):
         self._plan = plan = inp.model
         self._session = session = self._open_session(plan, inp)
         model, optimizer = session.trainee, session.optimizer
+        if inp.strengths is not None:
+            model.info = {**model.info, "strength": inp.strengths.summary()}
         accelerator = Accelerator(model.device)
         self._warn_slow_int8(model, inp)
         self._enable_speed_options(model, inp)
@@ -194,7 +201,7 @@ class DiffusionTrainerNode(EngineNode):
         trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
                           optimizer=optimizer, schedule=schedule, weighting=inp.weighting,
                           steps=total, accumulation=inp.accumulation, device=model.device,
-                          gate=model.gate, gate_window=model.gate_window,
+                          gate=model.gate, gate_window=model.gate_window, strengths=inp.strengths,
                           emit=self._step_finished, should_stop=self.context.should_cancel,
                           synchronize=accelerator.synchronize,
                           timed=bool(inp.timing or self.context.settings.get("runtime.profile")),

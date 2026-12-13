@@ -48,11 +48,12 @@ class FetchBatch(StepPhase):
 
 
 class PrepareInputs(StepPhase):
-    """Batch tensors to the device and the adapter gate for this batch's timesteps."""
+    """Batch tensors to the device and the adapter gate for this batch: the timestep window's value times the strength each image asks for."""
 
-    def __init__(self, gate: Any = None, window: Any = None):
-        """``gate`` has ``set(tensor | None)``; ``window`` has ``gate(t) -> tensor`` (see the adapters' ``GateWindow``)."""
-        self._gate, self._window = gate, window
+    def __init__(self, gate: Any = None, window: Any = None, strengths: Any = None):
+        """``gate`` has ``set(tensor | None)``; ``window`` has ``gate(t) -> tensor`` (see the adapters' ``GateWindow``); ``strengths`` has
+        ``for_samples(sample ids) -> tensor`` (see ``data.scores.Strengths``)."""
+        self._gate, self._window, self._strengths = gate, window, strengths
 
     def run(self, state: StepState) -> None:
         batch, device = state.batch, state.device
@@ -62,7 +63,11 @@ class PrepareInputs(StepPhase):
             mask=batch["valid_mask"].to(device) if batch.get("valid_mask") is not None else None,
             weight=batch["weight"].to(device) if batch.get("weight") is not None else None)
         if self._gate is not None:
-            self._gate.set(self._window.gate(state.inputs.t) if self._window is not None else None)
+            value = self._window.gate(state.inputs.t) if self._window is not None else None
+            if self._strengths is not None:
+                strength = self._strengths.for_samples(batch["samples"]).to(device)
+                value = strength if value is None else value * strength
+            self._gate.set(value)
 
 
 class EncodeConditioning(StepPhase):

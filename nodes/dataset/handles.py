@@ -6,5 +6,6 @@ from data.latent_cache import LatentSet
 from data.library import ImageSet
 from data.noise import Noiser
 from data.prompts import PromptTable
+from data.scores import Strengths
 
-__all__ = ["Batcher", "BucketPolicy", "ImageSet", "LatentSet", "Noiser", "PromptTable"]
+__all__ = ["Batcher", "BucketPolicy", "ImageSet", "LatentSet", "Noiser", "PromptTable", "Strengths"]

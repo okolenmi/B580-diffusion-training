@@ -3,7 +3,8 @@
 One SQLite file per library. Images are identified by content hash (``ids.hash_file``), so moving a
 folder or re-ingesting keeps captions and latent caches attached. Captions live in *channels*
 (``text`` by default, plus ``tags`` and ``desc``), so a captioner can write one channel without
-overwriting another. An image may also carry a *noise range*: the part of the noise scale it should teach
+overwriting another. An image may also carry *scores*: numbers in named channels (``set_scores``) for what a number can say about it.
+An image may also carry a *noise range*: the part of the noise scale it should teach
 (``0`` pure noise ... ``1`` clean image; no row means all of it). ``ImageSet`` is an immutable snapshot that
 the rest of the pipeline reads.
 """
@@ -19,6 +20,7 @@ from pathlib import Path
 from collections.abc import Callable, Iterable, Mapping
 
 from .ids import hash_file
+from .scores import check_channel
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 CHANNELS = ("text", "tags", "desc")
@@ -36,6 +38,9 @@ create table if not exists captions(
     primary key(id, channel));
 create table if not exists ranges(
     id text primary key references images(id) on delete cascade, low real not null, high real not null);
+create table if not exists scores(
+    id text not null references images(id) on delete cascade, channel text not null, value real not null,
+    primary key(id, channel));
 create table if not exists sets(name text primary key);
 create table if not exists members(
     set_name text not null references sets(name) on delete cascade,
@@ -57,6 +62,7 @@ class ImageSet:
     captions: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     ranges: Mapping[str, tuple[float, float]] = field(default_factory=dict)  # image id -> (low, high) clean fraction; absent = the whole scale
     dataset: str = ""  # the library the images belong to, so a node that writes beside them need not ask for it again
+    scores: Mapping[str, Mapping[str, float]] = field(default_factory=dict)  # channel -> image id -> number (how bright, how well drawn, ...); absent = unscored
 
     def __len__(self) -> int:
         return len(self.ids)
@@ -131,6 +137,15 @@ class ImageLibrary:
                          (image_id, channel, text))
         if commit:
             self._db.commit()
+
+    def set_scores(self, channel: str, values: Mapping[str, float]) -> int:
+        """Write one number per image into a score channel (replacing what the images had there); returns how many were written."""
+        check_channel(channel)
+        known = {i for i, in self._db.execute("select id from images")}
+        rows = [(i, channel, float(v)) for i, v in values.items() if i in known]
+        self._db.executemany("insert into scores values(?,?,?) on conflict(id, channel) do update set value=excluded.value", rows)
+        self._db.commit()
+        return len(rows)
 
     def commit(self) -> None:
         self._db.commit()
@@ -289,8 +304,12 @@ class ImageLibrary:
         kept = set(ids)
         ranges = {i: (low, high) for i, low, high in self._db.execute("select r.id, r.low, r.high from ranges r join members m on m.id=r.id where m.set_name=?", (set_name,))
                   if i in kept}
+        scores: dict[str, dict[str, float]] = {}
+        for image_id, channel, value in self._db.execute("select s.id, s.channel, s.value from scores s join members m on m.id=s.id where m.set_name=?", (set_name,)):
+            if image_id in kept:
+                scores.setdefault(channel, {})[image_id] = value
         return ImageSet(ids, {r[0]: r[1] for r in rows}, {r[0]: (r[2], r[3]) for r in rows},
-                        {c: {i: t for i, t in m.items() if i in kept} for c, m in caps.items() if m}, ranges)
+                        {c: {i: t for i, t in m.items() if i in kept} for c, m in caps.items() if m}, ranges, scores=scores)
 
 
 def report(images: ImageSet, channel: str = "text", top_tags: int = 30) -> dict:

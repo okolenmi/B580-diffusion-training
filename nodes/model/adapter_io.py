@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import replace
 from typing import Any
@@ -80,7 +81,8 @@ class SaveAdapterNode(Node):
         model = self.model
         model.family.save_adapter(path, self.scheme.export(model.adapted), {
             "family": model.family.id, "kind": model.kind, "rank": model.rank, "alpha": model.alpha, "step": step,
-            "scheme": self.scheme.name, "base": os.path.basename(model.part.source.path), "stages": model.part.history()})
+            "scheme": self.scheme.name, "base": os.path.basename(model.part.source.path), "stages": model.part.history(),
+            **({"strength": json.dumps(model.info["strength"], sort_keys=True)} if (model.info or {}).get("strength") else {})})
         self.written.append(path)
 
     def on_checkpoint(self, event: CheckpointDue, ctx) -> None:

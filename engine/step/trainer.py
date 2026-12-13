@@ -54,7 +54,7 @@ class Trainer:
 
     def __init__(self, *, batches: Iterable[dict], denoiser, conditioner, optimizer: Optimizer, schedule: LRSchedule,
                  weighting: LossWeighting, steps: int, accumulation: int = 1, device="cpu", gate=None,
-                 gate_window=None, emit: Callable[[StepFinished], None] | None = None,
+                 gate_window=None, strengths=None, emit: Callable[[StepFinished], None] | None = None,
                  should_stop: Callable[[], bool] | None = None, synchronize: Callable[[], None] | None = None,
                  timed: bool = False, residency=None, density=None, placement=None, balance=None, probe=None, task: Callable[[str], AbstractContextManager] | None = None,
                  graph: Callable[[list[StepPhase]], StepPhase] | None = None,
@@ -67,6 +67,8 @@ class Trainer:
         self.device, self.emit, self.should_stop, self.residency = device, emit, should_stop, residency
         self._balance, self._plan_chunks = balance, plan_chunks
         self._perf = perf  # duck-typed: step(n) context manager, observe(metrics), close(); the engine does not know the profiler
+        if strengths is not None and (gate is None or graph is not None):
+            raise ValueError("per-image strengths change the adapter's scale with every batch: they need an adapter with a gate and no graph replay")
         if regional is not None and (isinstance(optimizer, FusedOptimizer) or graph is not None):
             raise ValueError("a gradient policy reads each region's gradient before the update: it needs the plain optimizer (not fused) and no graph replay")
         if calibrate_every and (regional is None or balance is None or not balance.wants_gradient_norm):
@@ -98,7 +100,7 @@ class Trainer:
         self._perceptual, self._anchor = perceptual, anchor
         compute: list[StepPhase] = [Forward(denoiser), Loss(weighting, balance), *([perceptual] if perceptual else []), Backward(accumulation), *([anchor] if anchor else [])]
         self.graphed = graph(compute) if graph is not None else None  # replaces the three phases above, which it falls back to
-        phases = [PrepareInputs(gate, gate_window), EncodeConditioning(conditioner), *([self.graphed] if self.graphed else compute)]
+        phases = [PrepareInputs(gate, gate_window, strengths), EncodeConditioning(conditioner), *([self.graphed] if self.graphed else compute)]
         fetch = self._fetch
         if timed:
             phases = [Timed(p, synchronize or (lambda: None)) for p in phases]

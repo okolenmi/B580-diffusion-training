@@ -1,0 +1,108 @@
+"""Image Scores and Score Strength: a number per image, and the adapter strength each image trains at."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+
+from data.score_sources import MEASURES, FromTable, Measured, ScoreSource, Sidecar
+from data.scores import NORMALISE, StrengthSpec, Strengths, check_channel
+from graph import Group, Inputs, Node, Port
+from .handles import ImageSet
+
+SOURCES = ("measure", "file", "sidecar")
+
+
+class ImageScoresNode(Node):
+    DISPLAY_NAME = "Image Scores"
+    CATEGORY = "Dataset"
+    GROUPS = (Group("source", "Source"),)
+    INPUTS = {
+        "dataset": Port("dataset", ImageSet, doc="The dataset's items; the scores are written to that dataset's library."),
+        "channel": Port("channel", str, required=False, default="score", doc="Name of the score channel (lowercase letters, digits and _). A dataset can hold several: one number per image in each."),
+        "source": Port("source", str, required=False, default="measure", choices=SOURCES, group="source",
+                       doc="measure: computed from the picture (exact, no opinion). file: a CSV of 'name,value' rows or a JSON object, with file names, names without extension or image ids. "
+                           "sidecar: one number in a text file beside each image."),
+        "measure": Port("measure", str, required=False, default="brightness", choices=tuple(MEASURES), group="source",
+                        doc="For measure. " + "; ".join(f"{name}: {what}" for name, (_, what) in MEASURES.items()) + "."),
+        "file": Port("file", str, required=False, default="", group="source", doc="For file: the path of the CSV or JSON."),
+        "suffix": Port("suffix", str, required=False, default=".score.txt", group="source", doc="For sidecar: what replaces the image's extension (a.png reads a.score.txt)."),
+    }
+    OUTPUTS = {"dataset": Port("dataset", ImageSet, doc="The same items with the channel's scores in place; wire it on to Score Strength."),
+               "summary": Port("summary", str, doc="How many images got a score, their range, and what could not be read.")}
+
+    def _source(self, inp: Inputs) -> ScoreSource:
+        if inp.source == "measure":
+            return Measured(inp.measure)
+        if inp.source == "file":
+            if not inp.file:
+                raise ValueError("source 'file' needs the path of the score file")
+            return FromTable(inp.file)
+        return Sidecar(inp.suffix)
+
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        images: ImageSet = inp.dataset
+        if not images.dataset:
+            raise self.error("the items do not say which dataset they came from; wire them from Dataset Library")
+        try:
+            check_channel(inp.channel)
+            source = self._source(inp)
+            with self.context.task("Scoring", total=len(images)) as task:
+                scores, problems = source.read(images, lambda done, total: task.update(done, total))
+        except ValueError as error:
+            raise self.error(str(error)) from error
+        if not scores:
+            raise self.error("no image got a score" + (f": {problems[0]}" if problems else ""))
+        library = self.context.env.service("datasets").library(images.dataset)
+        try:
+            library.set_scores(inp.channel, scores)
+        finally:
+            library.close()
+        values = sorted(scores.values())
+        summary = "; ".join([f"{len(scores)} of {len(images)} images scored in {inp.channel!r}, from {values[0]:.4g} to {values[-1]:.4g}", *problems[:3]])
+        if problems:
+            self.context.report("warning", {"node": self.uid, "message": f"{len(problems)} problem(s) while scoring; first: {problems[0]}"})
+        return {"dataset": replace(images, scores={**images.scores, inp.channel: {**images.scores.get(inp.channel, {}), **scores}}), "summary": summary}
+
+
+class ScoreStrengthNode(Node):
+    DISPLAY_NAME = "Score Strength"
+    CATEGORY = "Dataset"
+    GROUPS = (Group("map", "Strength"), Group("points", "Points on the score", collapsed=True))
+    INPUTS = {
+        "dataset": Port("dataset", ImageSet, doc="The dataset's items with the scores to use (from Dataset Library or Image Scores)."),
+        "channel": Port("channel", str, required=False, default="score", group="map", doc="The score channel to read."),
+        "at_middle": Port("at_middle", float, required=False, default=1.0, group="map",
+                          doc="The adapter's strength for an image at the middle score. 1 trains the average image at normal strength and the score moves the strength "
+                              "from there. 0 makes the average image train the plain model: then images at the middle teach the adapter nothing and negative strengths "
+                              "turn everything it learns round, the style included, not only what the score measures."),
+        "limit": Port("limit", float, required=False, default=1.0, group="map",
+                      doc="How far the strength goes from at_middle at the low and the high end (5 with at_middle 0 means -5 to 5). Beyond a few units the weights "
+                          "leave what the network can use, so small limits teach better. Negative turns the direction round."),
+        "normalise": Port("normalise", str, required=False, default="linear", choices=NORMALISE, group="map",
+                          doc="linear: the scores as they are; the strength follows the number. rank: each score is replaced by the image's place among the others "
+                              "(0..1), which suits opinions of unknown spacing and keeps a few extreme values from squeezing the rest; the points are then places."),
+        "middle": Port("middle", float, required=False, default=None, group="points", doc="The score of the middle. Empty: the median."),
+        "low": Port("low", float, required=False, default=None, group="points", doc="The score that gets the lowest strength; lower scores get the same. Empty: the smallest score."),
+        "high": Port("high", float, required=False, default=None, group="points", doc="The score that gets the highest strength; higher scores get the same. Empty: the largest score."),
+    }
+    OUTPUTS = {"strengths": Port("strengths", Strengths, doc="The strength of each image; wire it to the Trainer."),
+               "summary": Port("summary", str, doc="The points on the score's scale, the range of strengths and how many images have a score.")}
+
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        images: ImageSet = inp.dataset
+        scores = images.scores.get(inp.channel, {})
+        try:
+            spec = StrengthSpec(inp.middle, inp.low, inp.high, inp.at_middle, inp.limit, inp.normalise)
+            strengths = Strengths(scores, spec, inp.channel)
+        except ValueError as error:
+            raise self.error(str(error)) from error
+        scored, total = strengths.covered(images.ids)
+        info = strengths.summary()
+        text = (f"{scored} of {total} images have a score in {inp.channel!r}; low {info['low']:.4g}, middle {info['middle']:.4g}, high {info['high']:.4g} "
+                f"-> strength {info['strength_min']:g} to {info['strength_max']:g}")
+        if scored < total:
+            message = f"{total - scored} image(s) have no score and train at strength {spec.at_middle:g}"
+            self.context.report("warning", {"node": self.uid, "message": message})
+            text += f"; {message}"
+        return {"strengths": strengths, "summary": text}

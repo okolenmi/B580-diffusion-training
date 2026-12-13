@@ -34,6 +34,9 @@ class HexVAETrainerNode(EngineNode):
     GROUPS = (Group("run", "Run"), Group("model", "Network"), Group("loop", "Training", collapsed=True))
     INPUTS = {
         "dataset": Port("dataset", ImageSet, doc="Pictures to train on; one in ten (at least one) is held out for the reported numbers."),
+        "resume": Port("resume", HexVAEModel, required=False,
+                       doc="A VAE to continue training (from Load or an earlier trainer). The network is the saved one: grid, crop, density, widths, blocks and latent below are then taken from "
+                           "it and ignored. Only the weights are kept, so the learning rate warms up again; steps counts the new steps and the saved model's step adds them to the old."),
         "grid": Port("grid", str, required=False, default="hex", choices=("hex", "square"), group="run"),
         "crop": Port("crop", int, required=False, default=256, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels (a multiple of 8)."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
@@ -62,33 +65,42 @@ class HexVAETrainerNode(EngineNode):
                DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: original left, reconstruction right."))
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        if inp.crop % 8:
-            raise self.error("the crop must be a multiple of 8")
+        resume = inp.resume
+        if resume is not None:
+            if "grid" not in resume.extra or "vae" not in resume.extra:
+                raise self.error("this VAE file does not say how its network is built, so it cannot be continued")
+            spec, vae_spec = GridSpec.from_dict(resume.extra["grid"]), VAESpec.from_dict(resume.extra["vae"])
+        else:
+            if inp.crop % 8:
+                raise self.error("the crop must be a multiple of 8")
+            widths = numbers(inp.widths)
+            spec = GridSpec(inp.grid, inp.crop, inp.crop, inp.density, len(widths) - 1)
+            vae_spec = VAESpec(widths, inp.blocks, inp.latent, 3, 8 if min(widths) % 8 == 0 else 1)
+        crop = spec.height
         device = torch.device(self.device)
-        widths = numbers(inp.widths)
         paths = [inp.dataset.paths[i] for i in inp.dataset.ids]
         held = max(1, len(paths) // 10)
         if len(paths) <= held:
             raise self.error("the dataset needs at least two pictures: one is held out")
-        train, test = PictureCrops(paths[:-held], inp.crop, inp.seed), PictureCrops(paths[-held:], inp.crop, inp.seed)
-        levels = len(widths) - 1
-        spec = GridSpec(inp.grid, inp.crop, inp.crop, inp.density, levels)
+        train, test = PictureCrops(paths[:-held], crop, inp.seed), PictureCrops(paths[-held:], crop, inp.seed)
         grid = spec.build()
         torch.manual_seed(inp.seed)
-        vae_spec = VAESpec(widths, inp.blocks, inp.latent, 3, 8 if min(widths) % 8 == 0 else 1)
         net = vae_spec.build(grid, inp.checkpointing)
+        if resume is not None:
+            net.load_state_dict(resume.state)
         extra = {"grid": spec.to_dict(), "vae": vae_spec.to_dict()}
         autocast = self.context.settings.get("precision.autocast")
         feed = CropsAhead(train, inp.batch_size)
         trainer = VAETrainer(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed), device,
-                             None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile)
+                             None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile, resumed=resume.step if resume is not None else 0)
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
-        header = f"{inp.grid} {inp.crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"
+        header = (f"{spec.kind} {crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"
+                  + (f", continuing from step {resume.step}" if resume is not None else ""))
         memory, shown, scores, loss = Accelerator(str(device)), [], {}, {}
         memory.reset_peak()
         directory = Path(inp.directory)
         if inp.compile:
-            self._status(f"compiling the {inp.grid} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "
+            self._status(f"compiling the {spec.kind} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "
                          "later steps are about twice as fast", [])
         warmed, reported = 0.0, False
         try:
@@ -99,7 +111,7 @@ class HexVAETrainerNode(EngineNode):
                     try:
                         loss = trainer.step()
                     except torch.OutOfMemoryError as error:
-                        raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, density {inp.density}, checkpointing "
+                        raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, density {spec.density}, checkpointing "
                                            f"{'on' if inp.checkpointing else 'off'}): lower batch_size, crop, widths or density, or turn checkpointing on; "
                                            f"the card said: {error}") from error
                     if not warmed:
@@ -110,7 +122,7 @@ class HexVAETrainerNode(EngineNode):
                     last = n + 1 == inp.steps
                     if (inp.eval_every and (n + 1) % inp.eval_every == 0) or last:
                         scores = trainer.evaluate(fixed)
-                        shown = self._pictures(trainer, fixed, n + 1, directory, inp.grid)
+                        shown = self._pictures(trainer, fixed, n + 1, directory, spec.kind)
                     if (n + 1) % 20 == 0 or last:
                         held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
                         fallback = ""

@@ -46,7 +46,8 @@ class ArtifactFolder:
     @staticmethod
     def stem(image: Image) -> str:
         made = json.dumps([asdict(image.recipe), image.meta.get("model"), image.meta.get("adapters")], sort_keys=True, default=str)
-        return f"{image.recipe.stem}_{hashlib.md5(made.encode()).hexdigest()[:8]}"
+        seen = hashlib.md5(image.pixels.contiguous().numpy().tobytes()).hexdigest()[:8]  # pictures made from one recipe (held-out crops, equal prompts without a seed) keep their own files
+        return f"{image.recipe.stem}_{hashlib.md5(made.encode()).hexdigest()[:8]}_{seen}"
 
     def put_shown(self, owner: str, stem: str, pixels: Any, side: int = 512) -> Shown:
         """JPEGs of the picture (uint8 ``(3, H, W)``) kept under ``owner``: ``<stem>_<digest>.jpg`` fitted into ``side`` pixels and

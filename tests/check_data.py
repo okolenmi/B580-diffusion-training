@@ -591,6 +591,31 @@ def library_while_importing() -> None:
         upgraded.close()
 
 
+def default_set_holds_everything() -> None:
+    """The default set is every image: pictures imported into another set are in it as well, and a library made when they were not is repaired when it is opened."""
+    import sqlite3
+
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        (tmp / "pictures").mkdir()
+        for n in range(3):
+            Image.new("RGB", (16, 16), (n * 60, 9, 99)).save(tmp / "pictures" / f"p{n}.png")
+        library = ImageLibrary(tmp / "lib.sqlite")
+        library.ingest(tmp / "pictures", set_name="fresh")
+        check(library.count("all") == 3 and library.count("fresh") == 3 and len(library.snapshot().ids) == 3, "pictures imported into a new set are in 'all' too")
+        library.remove(library.ids("fresh")[:1], "fresh")
+        check(library.count("all") == 3 and library.count("fresh") == 2, "taking one out of its set leaves it in 'all'")
+        library.close()
+        raw_db = sqlite3.connect(tmp / "lib.sqlite")
+        raw_db.execute("delete from members where set_name='all'")
+        raw_db.execute("pragma user_version = 1")
+        raw_db.commit()
+        raw_db.close()
+        repaired = ImageLibrary(tmp / "lib.sqlite")
+        check(repaired.count("all") == 3, "a library whose pictures missed 'all' gets them back when it is opened")
+        repaired.close()
+
+
 def library_browsing() -> None:
     """What the Datasets page relies on: paging with search, caption edits, sets, removal, and the store's create/delete/caches."""
     from data.store import DatasetStore
@@ -698,4 +723,4 @@ def image_decoding() -> None:
 
 
 if __name__ == "__main__":
-    run(main, broken_encoder, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_while_importing, library_browsing)
+    run(main, broken_encoder, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_while_importing, default_set_holds_everything, library_browsing)

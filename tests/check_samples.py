@@ -26,7 +26,7 @@ from engine.generate.artifacts import ArtifactFolder, Shown
 from engine.generate.decoding import LatentDecoder
 from engine.generate.grid import ImageGrid, SheetPainter
 from engine.generate.progress import ProgressSampler, Subject
-from engine.generate.recipe import ImageStore, Recipe
+from engine.generate.recipe import Image, ImageStore, Recipe
 from .check_data import make_images
 from .check_pipeline import execute as pipeline_execute, graph
 from .pipeline_nodes import TinyFamily
@@ -208,6 +208,16 @@ def strength_rows() -> None:
     check(seen == [[-1.0], [0.0], [1.0], [-1.0], [0.0], [1.0]], f"each picture is drawn with the gate at its strength ({seen})")
 
 
+def distinct_pictures() -> None:
+    """Pictures made from one recipe (held-out crops, equal prompts) are written to files of their own, so a page shows each of them."""
+    with tempfile.TemporaryDirectory() as raw:
+        images = [Image(Recipe(prompt="same"), torch.full((3, 8, 8), 40 * k, dtype=torch.uint8), {}) for k in range(3)]
+        paths = ArtifactFolder(Path(raw)).put("node", images)
+        check(len(set(paths)) == 3 and all((Path(raw) / p).is_file() for p in paths), f"three pictures of one recipe give three files ({paths})")
+        again = ArtifactFolder(Path(raw)).put("node", images)
+        check(again == paths, "the same pictures keep their names")
+
+
 @contextmanager
 def workspace() -> Iterator[tuple[Path, DatasetStore, ArtifactFolder]]:
     with tempfile.TemporaryDirectory() as raw:
@@ -281,4 +291,4 @@ def stop_request() -> None:
 
 
 if __name__ == "__main__":
-    run(grid_columns, shown_pictures, sheet_layout, decoder, visit_order, strength_rows, files_and_frames, training_unchanged, failed_round, stop_request)
+    run(grid_columns, shown_pictures, sheet_layout, decoder, visit_order, strength_rows, distinct_pictures, files_and_frames, training_unchanged, failed_round, stop_request)

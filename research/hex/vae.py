@@ -153,7 +153,9 @@ class VAETrainer:
     are about twice as fast; a different batch size compiles again."""
 
     def __init__(self, model: GridVAE, source: Callable[[int], Tensor], config: VAEConfig, device: torch.device, autocast: torch.dtype | None = None,
-                 compile: bool = False):
+                 compile: bool = False, resumed: int = 0):
+        """``resumed``: steps the weights already have behind them; they count in the exported model's step, not in the learning-rate warmup (the optimizer's moments start again)."""
+        self.resumed = resumed
         self.model, self.source, self.config, self.device, self.autocast = model.to(device), source, config, device, autocast
         self.grid = model.grid
         self.optimizer = torch.optim.AdamW(model.parameters(), lr=config.lr, weight_decay=0.0, betas=(0.9, 0.99))
@@ -224,4 +226,4 @@ class VAETrainer:
         return float(mask.sum()) if mask is not None else float(math.prod(self.grid.noise_shape(1, 1, level)[2:]))
 
     def export(self, extra: dict) -> HexVAEModel:
-        return HexVAEModel({k: v.detach().cpu() for k, v in self.model.state_dict().items()}, self.step_count, asdict(self.config), extra)
+        return HexVAEModel({k: v.detach().cpu() for k, v in self.model.state_dict().items()}, self.resumed + self.step_count, asdict(self.config), extra)

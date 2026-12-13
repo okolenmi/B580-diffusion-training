@@ -78,7 +78,7 @@ class IngestResult:
     skipped: list[tuple[str, str]]  # (path, reason)
 
 
-SCHEMA_VERSION = 1  # raise it when _SCHEMA gains a table; a library older than this is brought up to date the next time it is opened
+SCHEMA_VERSION = 2  # raise it when _SCHEMA gains a table; a library older than this is brought up to date the next time it is opened
 BUSY_SECONDS = 30.0  # how long a writer waits for another writer (an import in progress) before giving up
 COMMIT_EVERY = 0.5  # seconds: an import releases the write lock this often, so the page can go on reading and writing while it runs
 
@@ -93,6 +93,7 @@ class ImageLibrary:
             self._db.execute("pragma journal_mode = wal")  # readers never wait for a writer, and the setting stays with the file
             self._db.executescript(_SCHEMA)
             self._db.execute("insert or ignore into sets(name) values(?)", (DEFAULT_SET,))
+            self._db.execute("insert or ignore into members select ?, id from images", (DEFAULT_SET,))  # the default set holds every image; pictures imported into another set once missed it
             self._db.execute(f"pragma user_version = {SCHEMA_VERSION}")
             self._db.commit()
 
@@ -132,6 +133,7 @@ class ImageLibrary:
                     if sidecar.is_file():
                         self.set_caption(image_id, sidecar.read_text(encoding="utf-8").strip(), channel, commit=False)
                 self._db.execute("insert or ignore into members values(?,?)", (set_name, image_id))
+                self._db.execute("insert or ignore into members values(?,?)", (DEFAULT_SET, image_id))
             except Exception as exc:  # one unreadable image must not stop the folder
                 skipped.append((str(file), f"{type(exc).__name__}: {exc}"))
             if time.monotonic() - released >= COMMIT_EVERY:  # hashing a folder takes long; the write lock must not be held for all of it

@@ -314,6 +314,12 @@ def vae() -> None:
             node = HexVAETrainerNode(ctx.scoped("v", HexVAETrainerNode.READS_SETTINGS, "HexVAETrainerNode"))
             out = node.build(dataset=images, grid=grid_name, crop=32, steps=4, batch_size=2, widths="8 16 16", latent=4, warmup=1, eval_every=2, directory=str(tmp / f"node_{grid_name}"))
             check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 4, f"{grid_name}: the node trains and writes reconstructions of held-out crops")
+            more = node.build(dataset=images, resume=out["model"], grid="square" if grid_name == "hex" else "hex", crop=64, steps=3, batch_size=2, widths="8 8", warmup=1, eval_every=0,
+                              directory=str(tmp / f"again_{grid_name}"))
+            moved = any(not torch.equal(more["model"].state[k], out["model"].state[k]) for k in out["model"].state)
+            check(more["model"].step == 7 and more["model"].extra["grid"] == out["model"].extra["grid"] and more["model"].extra["vae"] == out["model"].extra["vae"] and moved,
+                  f"{grid_name}: a saved VAE continues with its own network (the node's grid, crop and widths are ignored), its step counts on, and the weights move")
+            raises(Exception, lambda: node.build(dataset=images, resume=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be continued")
 
 
 def node() -> None:

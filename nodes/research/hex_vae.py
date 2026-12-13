@@ -42,7 +42,9 @@ class HexVAETrainerNode(EngineNode):
         "widths": Port("widths", str, required=False, default="32 64 128 128", group="model", doc="Channels per level, finest first; four numbers halve the grid three times (8 x 8 fewer cells)."),
         "blocks": Port("blocks", int, required=False, default=1, minimum=1, maximum=4, group="model"),
         "latent": Port("latent", int, required=False, default=4, minimum=1, maximum=64, group="model", doc="Channels of the latent (SDXL's has 4)."),
-        "checkpointing": Port("checkpointing", bool, required=False, default=True, group="loop", doc="Recompute blocks in the backward pass instead of keeping their activations."),
+        "checkpointing": Port("checkpointing", bool, required=False, default=False, group="loop",
+                               doc="Recompute blocks in the backward pass instead of keeping their activations: saves memory, costs about 15 % more step time "
+                                   "at 256px. Turn it on only when the card runs out."),
         "warmup": Port("warmup", int, required=False, default=100, minimum=0, group="loop"),
         "autosave_every": Port("autosave_every", int, required=False, default=0, minimum=0, group="loop", doc="Steps between writes of `autosave.safetensors` in the directory; 0 = off."),
         "kl": Port("kl", float, required=False, default=1e-6, minimum=0.0, group="loop", doc="Weight of the KL term."),
@@ -87,7 +89,8 @@ class HexVAETrainerNode(EngineNode):
                     loss = trainer.step()
                 except torch.OutOfMemoryError as error:
                     raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, density {inp.density}, checkpointing "
-                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size, crop, widths or density; the card said: {error}") from error
+                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size, crop, widths or density, or turn checkpointing on; "
+                                       f"the card said: {error}") from error
                 task.update(n + 1)
                 if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
                     write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
@@ -97,7 +100,7 @@ class HexVAETrainerNode(EngineNode):
                     shown = self._pictures(trainer, fixed, n + 1, directory, inp.grid)
                 if (n + 1) % 20 == 0 or last:
                     held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
-                    self._status(f"step {n + 1}/{inp.steps}  l1 {loss['l1']:.4f}{held_out}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}", shown)
+                    self._status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{held_out}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}", shown)
         extra["latent_scale"] = trainer.latent_scale(fixed)
         return {"model": trainer.export(extra)}
 

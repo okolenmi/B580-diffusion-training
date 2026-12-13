@@ -160,7 +160,9 @@ class VAETrainer:
     def _lr(self) -> float:
         return self.config.lr * min(1.0, (self.step_count + 1) / max(self.config.warmup, 1))
 
-    def step(self) -> dict[str, float]:
+    def step(self) -> dict[str, Tensor]:
+        """One optimizer step. The numbers come back as tensors on the device: reading a float waits for the card, so the caller does it only when it shows
+        them, not every step."""
         for group in self.optimizer.param_groups:
             group["lr"] = self._lr()
         target = self.grid.from_square(self.source(self.config.batch).to(self.device))
@@ -176,7 +178,7 @@ class VAETrainer:
         torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
         self.optimizer.step()
         self.step_count += 1
-        return {"loss": loss.item(), "l1": l1.item(), "kl": kl.item()}
+        return {"loss": loss.detach(), "l1": l1.detach(), "kl": kl.detach()}
 
     @torch.no_grad()
     def evaluate(self, square: Tensor) -> dict[str, float]:

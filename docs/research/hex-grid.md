@@ -1,8 +1,8 @@
 # Hexagonal grids for the network
 
 Status: trainer built, 2026-12-12. Idea by the owner. Built: `research/hex/` (lattice and conversion, grid layers, U-Net, rectified flow, trainer), the graph
-node **Hex Trainer** (`nodes/research/hex_trainer.py`, Research mode) and `tests/check_hex.py`. Run only on synthetic fields and tiny models on a CPU; nothing
-has been run on real latents, the real VAE or text encoders, or the card.
+node **Hex Trainer** (`nodes/research/hex_trainer.py`, Research mode) and `tests/check_hex.py`. Run only on synthetic fields and tiny models on a CPU, plus the VAE
+trainer timed on the card on synthetic crops; nothing has been run on real latents, the real VAE or text encoders.
 
 ## The idea
 
@@ -82,8 +82,25 @@ of the denoiser, masked norms, three halvings (8 x 8 fewer cells), a `latent` of
 expect softer pictures than SDXL's VAE; whether that matters for the comparison is open). The `square` twin is the same network on the ordinary grid. The node trains on crops at
 native pixel scale, holds out one picture in ten, and reports on them in picture terms: PSNR of the whole trip, and of the conversion alone, so the cost of the lattice and of the
 network are separate numbers; it writes original | reconstruction pictures and returns the weights for **Save**. Checked: tiny networks on a CPU with synthetic pictures (the loss falls on both
-grids, nothing is drawn outside the picture, the files round-trip). Not run on real pictures or the card; no speed or memory numbers; the hexagonal run on a CPU was about three times
-slower than the square one in a toy run, which is not a measurement of the card.
+grids, nothing is drawn outside the picture, the files round-trip). Not run on real pictures to a useful result yet; no perceptual or adversarial term.
+
+**What `density` means.** The spacing is `sqrt(2 / (sqrt3 * density))` pixels, so level 0 holds about `density * H * W` cells: it is hexagonal samples per picture pixel
+(area, not side). Below 1.73 a hexagonal lattice's band is a circle inside the pixels' square band, so the conversion cuts the picture's diagonal frequencies (0.126
+relative RMS on 1/f fields at 1.0); from 1.73 the band holds the whole square band, the kernel becomes separable and the floor falls to 0.017. The latent is that
+divided by 8x8 (three halvings: `density * H * W / 64` cells), so 1.75 leaves 1.75x more latent samples than 1.0, and costs roughly 1.75x in time and memory. The loss is
+taken on the hexagonal picture itself, so the conversion floor is a diagnostic of what the lattice costs, not part of the training loss.
+
+**Speed on the card** (Arc B580, 256px crops, batch 4, widths 32 64 128 128, bf16 autocast, synthetic crops rather than decoded pictures; block checkpointing off):
+
+| grid | step | peak memory | of which the conversion |
+|---|---|---|---|
+| square twin | 53 ms | 1.3 GiB | - |
+| hex, density 1.0 | 253 ms | 2.5 GiB | 46 ms |
+| hex, density 1.75 | 630 ms | 4.3 GiB | 287 ms |
+
+The model is small (1.5M parameters), so a step is mostly launch overhead rather than arithmetic: the 4.8x of the hex run over the twin is far more than the 7/9 of
+the multiplications or 1.75x of the cells would explain. `checkpointing` was the node's default and costs ~15 % more step time at these sizes, so it is now off
+by default (the denoiser node keeps its own default separately, since there attention dominates memory); it is the lever to turn on when the card runs short.
 
 *Not built:* encoding the dataset to hexagonal latents and a denoiser trainer that reads them (the Hex Trainer still reads SDXL's square latents); a distilled VAE that targets
 SDXL's latent; a perceptual loss. The first measurement to make with the node: held-out PSNR of the hexagonal VAE against its square twin at the same latent size (samples x

@@ -14,7 +14,7 @@ and ``E[1::2, 1::2]``), so down-sampling is exact.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 
 import torch
@@ -34,6 +34,7 @@ class HexLattice:
     width: int
     density: float = 1.0
     levels: int = 3
+    _tables: dict[int, tuple[Tensor, Tensor, Tensor]] = field(default_factory=dict, compare=False, repr=False, init=False)
 
     @property
     def spacing(self) -> float:
@@ -46,21 +47,27 @@ class HexLattice:
         columns = math.ceil((self.width - 0.5) / self.spacing) + 2
         return -(-rows // unit) * unit, -(-columns // unit) * unit
 
+    def _level(self, level: int) -> tuple[Tensor, Tensor, Tensor]:
+        """(x, y, mask) of a level, built once: they depend only on the shape and are read-only for all callers."""
+        if level not in self._tables:
+            rows, columns = (n >> level for n in self.shape)
+            scale = 1 << level
+            a, h = self.spacing * scale, self.spacing * SQRT3_2 * scale
+            i = torch.arange(rows, dtype=torch.float64)[:, None]
+            j = torch.arange(columns, dtype=torch.float64)[None, :]
+            x = torch.stack([a * j + 0 * i, a * (j - 0.5) + 0 * i]).float()
+            y = torch.stack([2 * i * h + 0 * j, (2 * i - 1) * h + 0 * j]).float()
+            mask = ((x >= -0.5) & (x <= self.width - 0.5) & (y >= -0.5) & (y <= self.height - 0.5)).float()
+            self._tables[level] = (x, y, mask)
+        return self._tables[level]
+
     def positions(self, level: int = 0) -> tuple[Tensor, Tensor]:
         """(x, y) in pixel units of every cell of the level's ``(2, I, J)`` arrays."""
-        rows, columns = (n >> level for n in self.shape)
-        scale = 1 << level
-        a, h = self.spacing * scale, self.spacing * SQRT3_2 * scale
-        i = torch.arange(rows, dtype=torch.float64)[:, None]
-        j = torch.arange(columns, dtype=torch.float64)[None, :]
-        x = torch.stack([a * j + 0 * i, a * (j - 0.5) + 0 * i])
-        y = torch.stack([2 * i * h + 0 * j, (2 * i - 1) * h + 0 * j])
-        return x.float(), y.float()
+        return self._level(level)[:2]
 
     def mask(self, level: int = 0) -> Tensor:
         """1 where a cell lies inside the picture's area, 0 for the margin of the arrays."""
-        x, y = self.positions(level)
-        return ((x >= -0.5) & (x <= self.width - 0.5) & (y >= -0.5) & (y <= self.height - 0.5)).float()
+        return self._level(level)[2]
 
     def count(self) -> int:
         return int(self.mask().sum())

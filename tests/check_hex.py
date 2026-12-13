@@ -258,9 +258,9 @@ def vae() -> None:
             torch.manual_seed(0)
             net = GridVAE(grid, (8, 16, 16), blocks=1, latent=4, groups=4, checkpointing=True)
             trainer = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=30, batch=2, lr=3e-3, warmup=3), torch.device("cpu"))
-            first = trainer.step()["l1"]
+            first = float(trainer.step()["l1"])
             for _ in range(29):
-                last = trainer.step()["l1"]
+                last = float(trainer.step()["l1"])
             check(last < first, f"{name}: the reconstruction loss falls ({first:.3f} -> {last:.3f})")
             scores = trainer.evaluate(crops.fixed(2))
             check(scores["conversion_psnr"] > 30 and scores["latent_samples"] > 0, f"{name}: the conversion alone is reported apart from the trip ({scores['conversion_psnr']:.0f} dB)")

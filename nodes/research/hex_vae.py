@@ -23,7 +23,9 @@ from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
 class HexVAETrainerNode(EngineNode):
     """Trains an autoencoder from scratch on crops of the dataset's pictures. A crop is converted to the grid once (the hexagonal picture format of research/hex), the encoder
     and decoder work on the lattice only, and the reconstruction loss is taken on the lattice. The status line reports, on pictures held out of training, the whole trip in
-    picture terms and the conversion alone, so what the lattice costs and what the network costs are separate. ``square`` runs the same network on the ordinary grid."""
+    picture terms and the conversion alone, so what the lattice costs and what the network costs are separate. ``square`` runs the same network on the ordinary grid;
+    ``compile`` hands it to torch.compile (about twice the steps per second once compiled; the first step waits for the compiler, and a backend that cannot run it
+    leaves the run in eager mode with a note in the status line)."""
 
     DISPLAY_NAME = "Hex VAE Trainer"
     CATEGORY = "Research"
@@ -45,6 +47,9 @@ class HexVAETrainerNode(EngineNode):
         "checkpointing": Port("checkpointing", bool, required=False, default=False, group="loop",
                                doc="Recompute blocks in the backward pass instead of keeping their activations: saves memory, costs about 15 % more step time "
                                    "at 256px. Turn it on only when the card runs out."),
+        "compile": Port("compile", bool, required=False, default=False, group="loop",
+                        doc="Compile the network with torch.compile: about twice the steps per second once compiled, but the first step waits for the compiler "
+                            "(tens of seconds to a few minutes) and a different batch size compiles again."),
         "warmup": Port("warmup", int, required=False, default=100, minimum=0, group="loop"),
         "autosave_every": Port("autosave_every", int, required=False, default=0, minimum=0, group="loop", doc="Steps between writes of `autosave.safetensors` in the directory; 0 = off."),
         "kl": Port("kl", float, required=False, default=1e-6, minimum=0.0, group="loop", doc="Weight of the KL term."),
@@ -75,12 +80,16 @@ class HexVAETrainerNode(EngineNode):
         extra = {"grid": spec.to_dict(), "vae": vae_spec.to_dict()}
         autocast = self.context.settings.get("precision.autocast")
         trainer = VAETrainer(net, train, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed), device,
-                             None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16))
+                             None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile)
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
         header = f"{inp.grid} {inp.crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"
-        memory, started, shown, scores, loss = Accelerator(str(device)), time.time(), [], {}, {}
+        memory, shown, scores, loss = Accelerator(str(device)), [], {}, {}
         memory.reset_peak()
         directory = Path(inp.directory)
+        if inp.compile:
+            self._status(f"compiling the {inp.grid} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "
+                         "later steps are about twice as fast", [])
+        warmed, reported = 0.0, False
         with self.context.task("Training", total=inp.steps) as task:
             for n in range(inp.steps):
                 if self.context.should_cancel():
@@ -91,6 +100,8 @@ class HexVAETrainerNode(EngineNode):
                     raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, density {inp.density}, checkpointing "
                                        f"{'on' if inp.checkpointing else 'off'}): lower batch_size, crop, widths or density, or turn checkpointing on; "
                                        f"the card said: {error}") from error
+                if not warmed:
+                    warmed = time.time()  # the first step also paid for the compiler and the card's first kernels: speed counts the steps after it
                 task.update(n + 1)
                 if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
                     write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
@@ -100,7 +111,11 @@ class HexVAETrainerNode(EngineNode):
                     shown = self._pictures(trainer, fixed, n + 1, directory, inp.grid)
                 if (n + 1) % 20 == 0 or last:
                     held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
-                    self._status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{held_out}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}", shown)
+                    fallback = ""
+                    if trainer.compile_error and not reported:
+                        fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True
+                    self._status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{held_out}  {n / max(time.time() - warmed, 1e-9):.2f} it/s  "
+                                 f"peak {(memory.peak_mb() or 0) / 1024:.1f} GB{fallback}  |  {header}", shown)
         extra["latent_scale"] = trainer.latent_scale(fixed)
         return {"model": trainer.export(extra)}
 
@@ -125,4 +140,4 @@ class HexVAETrainerNode(EngineNode):
         if not self.context.env.has("artifacts"):
             return []
         paths = self.context.env.service("artifacts").put(self.uid, images)
-        return [{"path": p, "seed": 0, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for p, i in zip(paths, images)]
+        return [{"path": p, "seed": 0, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for p, i in zip(paths, images, strict=True)]

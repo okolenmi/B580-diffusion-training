@@ -224,7 +224,7 @@ def memory() -> None:
 
 
 def vae() -> None:
-    """The grid VAE and its node: it learns on both grids, the margin stays empty, the held-out numbers separate the trip from the conversion."""
+    """The grid VAE and its node: it learns on both grids, the margin stays empty, the held-out numbers separate the trip from the conversion, and a refused compile falls back to eager."""
     print("hex vae")
     import tempfile
 
@@ -269,6 +269,18 @@ def vae() -> None:
             check(mask is None or float((net.decode(net.sample(mean, mean * 0)).abs() * (1 - grid.mask(0)).to(mean)).sum()) == 0.0, f"{name}: nothing is drawn outside the picture")
             saved = read(write(trainer.export({"grid": name}), tmp, f"vae_{name}"), HexVAEModel)
             check(saved.step == 30 and saved.extra == {"grid": name}, f"{name}: the weights go through Save")
+        # compile: a backend that cannot run its graph leaves the step eager and says so; the wrapper never reaches a saved file
+        torch.manual_seed(0)
+        net = GridVAE(HexGrid(HexLattice(32, 32, levels=2)), (8, 16, 16), blocks=1, latent=4, groups=4)
+        trainer = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=1, batch=2, lr=1e-3, warmup=1), torch.device("cpu"), compile=True)
+
+        def refused(_target):
+            raise RuntimeError("inductor refused")
+
+        trainer._compiled = refused
+        check(torch.isfinite(trainer.step()["l1"]) and trainer.compile_error == "RuntimeError: inductor refused" and trainer._compiled is None,
+              "hex: a compiler that refuses its graph falls back to eager and records why")
+        check(all(not key.startswith("_orig_mod.") for key in trainer.export({}).state), "hex: a compiled run saves plain weight names")
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
         images = ImageSet(tuple(paths), paths, {i: (80, 80) for i in paths}, dataset="d")
         for grid_name in ("hex", "square"):

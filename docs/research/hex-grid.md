@@ -98,9 +98,15 @@ taken on the hexagonal picture itself, so the conversion floor is a diagnostic o
 | hex, density 1.0 | 253 ms | 2.5 GiB | 46 ms |
 | hex, density 1.75 | 630 ms | 4.3 GiB | 287 ms |
 
+`compile` (a port) hands the network to `torch.compile`: the hex step at density 1 falls to **156 ms** (peak 1.36 GiB), but the first step waits for the compiler
+(about 2 minutes cold here) and a different batch size compiles again. With checkpointing turned on as well it is 188 ms and 0.95 GiB: the recomputation is cheap
+inside a fused graph, so compiling makes the memory lever nearly free (without compile, checkpointing costs 43 ms; with it, 32 ms). If the backend cannot run the
+graph the step falls back to eager and the status line says so. Saved weights are unaffected (the compiled wrapper is not the exported module).
+
 The model is small (1.5M parameters), so a step is mostly launch overhead rather than arithmetic: the 4.8x of the hex run over the twin is far more than the 7/9 of
-the multiplications or 1.75x of the cells would explain. `checkpointing` was the node's default and costs ~15 % more step time at these sizes, so it is now off
-by default (the denoiser node keeps its own default separately, since there attention dominates memory); it is the lever to turn on when the card runs short.
+the multiplications or 1.75x of the cells would explain, and that overhead is what `compile` recovers. `checkpointing` was the node's default and costs ~15 % more
+step time at these sizes, so it is now off by default (the denoiser node keeps its own default separately, since there attention dominates memory); it is the lever
+to turn on when the card runs short.
 
 *Not built:* encoding the dataset to hexagonal latents and a denoiser trainer that reads them (the Hex Trainer still reads SDXL's square latents); a distilled VAE that targets
 SDXL's latent; a perceptual loss. The first measurement to make with the node: held-out PSNR of the hexagonal VAE against its square twin at the same latent size (samples x

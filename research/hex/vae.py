@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from typing import Callable
 
 import torch
 import torch.nn.functional as F
@@ -149,13 +149,30 @@ class HexVAEModel(Savable):
 
 class VAETrainer:
     """``source(batch)`` returns pictures ``(B, 3, H, W)`` in [-1, 1] on ``device``. They are converted to the grid once per draw; the loss (L1 on the grid, plus a small
-    KL) never leaves it."""
+    KL) never leaves it. With ``compile`` the network is compiled with ``torch.compile`` after the first shape is known: the first step waits for the compiler, later steps
+    are about twice as fast; a different batch size compiles again."""
 
-    def __init__(self, model: GridVAE, source: Callable[[int], Tensor], config: VAEConfig, device: torch.device, autocast: torch.dtype | None = None):
+    def __init__(self, model: GridVAE, source: Callable[[int], Tensor], config: VAEConfig, device: torch.device, autocast: torch.dtype | None = None,
+                 compile: bool = False):
         self.model, self.source, self.config, self.device, self.autocast = model.to(device), source, config, device, autocast
         self.grid = model.grid
         self.optimizer = torch.optim.AdamW(model.parameters(), lr=config.lr, weight_decay=0.0, betas=(0.9, 0.99))
         self.step_count = 0
+        self._compiled = torch.compile(self.model) if compile else None
+        self.compile_error: str | None = None
+
+    def _network(self, target: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """The three outputs of ``model``, from the compiled graph when it works and from the plain module when the backend cannot run it here."""
+        if self._compiled is None:
+            return self.model(target)
+        try:
+            return self._compiled(target)
+        except torch.OutOfMemoryError:
+            raise
+        except Exception as error:  # noqa: BLE001  (the compiler is a request to the card's backend, not part of the model: if it cannot run, the model still does)
+            self.compile_error = f"{type(error).__name__}: {error}"
+            self._compiled = None
+            return self.model(target)
 
     def _lr(self) -> float:
         return self.config.lr * min(1.0, (self.step_count + 1) / max(self.config.warmup, 1))
@@ -168,7 +185,7 @@ class VAETrainer:
         target = self.grid.from_square(self.source(self.config.batch).to(self.device))
         self.model.train()
         with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
-            recon, mean, logvar = self.model(target)
+            recon, mean, logvar = self._network(target)
         mask = self.grid.mask(0)
         l1 = masked_mean((recon.float() - target.float()).abs(), mask)
         kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), self.grid.mask(self.grid.levels))

@@ -21,24 +21,29 @@ from .recipe import Image, Recipe
 
 @dataclass(frozen=True)
 class Subject:
-    """One picture of every round: a prompt with one seed."""
+    """One picture of every round: a prompt with one seed, drawn with the adapter at ``strength`` times its weights (None: as a saved file applies it)."""
 
     encoding: PromptEncoding
     recipe: Recipe
+    strength: float | None = None
+
+    @property
+    def _tail(self) -> str:
+        return f"seed {self.recipe.seed}" + ("" if self.strength is None else f" · strength {self.strength:g}")
 
     @property
     def label(self) -> str:
-        return f"{self.recipe.prompt[:90] or '(empty prompt)'} · seed {self.recipe.seed}"
+        return f"{self.recipe.prompt[:90] or '(empty prompt)'} · {self._tail}"
 
     @property
     def title(self) -> str:
-        return f"{self.recipe.prompt or '(empty prompt)'} · seed {self.recipe.seed}"
+        return f"{self.recipe.prompt or '(empty prompt)'} · {self._tail}"
 
     @staticmethod
-    def lineup(encodings: list[PromptEncoding], template: Recipe, seeds: int) -> list[Subject]:
-        """Every prompt with ``seeds`` seeds from the template's on, in the template's size and sampling."""
-        return [Subject(e, replace(template, prompt=e.prompt, negative=e.negative_prompt, seed=template.seed + i))
-                for e in encodings for i in range(seeds)]
+    def lineup(encodings: list[PromptEncoding], template: Recipe, seeds: int, strengths: tuple[float | None, ...] = (None,)) -> list[Subject]:
+        """Every prompt with ``seeds`` seeds from the template's on, in the template's size and sampling, each at every strength."""
+        return [Subject(e, replace(template, prompt=e.prompt, negative=e.negative_prompt, seed=template.seed + i), strength)
+                for e in encodings for i in range(seeds) for strength in strengths]
 
 
 class ProgressSampler:
@@ -59,8 +64,11 @@ class ProgressSampler:
         was_training = denoiser.module().training
         denoiser.eval()
         try:
-            with torch.no_grad(), model.gate.override(None), self._aside("drawing training samples", lend=False):  # the adapter at full strength, as a saved file applies it
-                latents = [self.denoising.latents(denoiser, s.encoding, (s.recipe,)) for s in self.subjects]
+            with torch.no_grad(), self._aside("drawing training samples", lend=False):
+                latents = []
+                for s in self.subjects:  # no gate value: the adapter at full strength, as a saved file applies it
+                    with model.gate.override(None if s.strength is None else torch.tensor([s.strength])):
+                        latents.append(self.denoising.latents(denoiser, s.encoding, (s.recipe,)))
                 with self._aside("decoding training samples", lend=True):
                     pixels = self._decode(latents)
         except InterruptedError:

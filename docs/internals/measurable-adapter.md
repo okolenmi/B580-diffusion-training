@@ -24,26 +24,36 @@ DoRA scales its update the same way, which is not the same as scaling its magnit
 ## The map
 
 `strength = at_middle + limit * side`, where `side` runs from -1 at `low` through 0 at `middle` to +1 at `high`, each side scaled on its own
-and clipped. Defaults: `middle` = median, `low`/`high` = the smallest/largest score, `at_middle` 1, `limit` 1 (strengths 0 to 2).
+and clipped. Defaults: `middle` = median, `low`/`high` = the smallest/largest score, `at_middle` 0, `limit` 1 (strengths -1 to 1).
 `normalise: rank` replaces the scores by their place among the images first. Images without a score train at `at_middle`.
 
-## Why `at_middle` defaults to 1 and not 0
+## The middle is what the model already does
 
-With the middle at strength 0 (the plain form of the idea) the images at the middle give the adapter no gradient, since the adapter is
-switched off for them, and the adapter learns only from the extremes. Negative strengths also turn *everything* the adapter learned round,
-the subject and the style as well as what the score measures. Keeping the middle at 1 trains the adapter on all images at about its own
-strength; the score moves it up and down from there. The pure form (`at_middle` 0, `limit` 5) is still a setting. Weights scaled far from 1
-leave what the network can use, so small limits are the safer start; the limit is not checked against anything.
+`at_middle` 0 makes the adapter the *change along the score*: an image at the middle is the plain model, the adapter's output is multiplied
+by 0 for it, and it teaches nothing. This is right when the middle really is where the model already is. The strengths on the two sides
+then cancel whatever the dataset has in common, so a dataset-wide style (its difference from the model) is **not** learned; only the
+direction of the score is. When the dataset's median image is not what the model would draw, the adapter still learns the direction, but
+the middle strength is then not the plain model's picture.
+
+To put the middle where the model is, wire `reference` of `Score Strength`: pictures the model draws itself (generated without the adapter
+from prompts like the dataset's, added as a dataset on the Datasets page, scored with the same channel and measure). Their median is the
+middle. If it falls outside the dataset's scores the node says so: the model already draws beyond the data on that side and that direction
+cannot be taught from this set.
+
+`at_middle` 1 is the other choice: the average image trains at the adapter's normal strength, the score moves it from there, and the
+adapter also learns what the dataset shares. Weights scaled far from 1 leave what the network can use, so small limits are the safer start;
+the limit is not checked against anything. Images close to strength 0 give almost no gradient (it grows with the strength); the node
+warns when more than 40% of them are within 0.1 of 0.
 
 ## Reading the result
 
 At generation, set the adapter's strength to the strength the score maps to (`Score Strength`'s summary and the file's `strength` header
 give the points). Whether the strength then *measures* the score is a property to check, not to assume: generate the same seeds at several
-strengths and measure the generated images with the same source (`Image Scores` with a measure). A strength that tracks a score the pictures
+strengths and measure the generated images with the same source (`Image Scores` with a measure). The `strengths` field of `Training Samples` draws every prompt at the strengths you list (for example `-1 0 1`), one row each, so the dial can be watched during the run. A strength that tracks a score the pictures
 could not give away by caption (a measure such as brightness) is the clean test. A subjective score is confounded with everything that
 correlates with it (subject, style, caption words); the adapter learns those too.
 
 ## Not built
 
-A loss weight that compensates for small strengths; a training sample grid over strengths; separate identity and slider adapters (a normal
+A loss weight that compensates for small strengths; separate identity and slider adapters (a normal
 adapter, then a slider trained on the merged model, avoids the shared-weights compromise); image-pair training as in Concept Sliders.

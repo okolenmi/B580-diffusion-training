@@ -37,6 +37,9 @@ class TrainingSamplesNode(EngineNode):
                          doc="Also draw before the first step: the column the later ones are compared with."),
         "seeds": Port("seeds", int, required=False, default=1, minimum=1, maximum=8,
                       doc="Pictures of each prompt: the first seed of the settings, then +1, and so on."),
+        "strengths": Port("strengths", str, required=False, default="",
+                          doc="Adapter strengths to draw every picture at, separated by spaces (for a measurable adapter: -1 0 1). Each strength is a row of its own, "
+                              "so a run trained with Score Strength shows the dial turning. Empty: one picture at the adapter as it is saved (strength 1)."),
         "directory": Port("directory", str, required=False, default="output/samples"),
         "name": Port("name", str, required=False, default="samples",
                      doc="The folder of this experiment under the directory: every round's PNGs (with their recipe) and `sheet.png`, the grid in one picture."),
@@ -52,7 +55,7 @@ class TrainingSamplesNode(EngineNode):
     def make(self, inp: Inputs) -> dict[str, Any]:
         model: TrainableDenoiser = inp.session.trainee
         denoising = Denoising(model.family, model.device, self.context.should_cancel)
-        subjects = Subject.lineup(self._encodings(inp, model), self._template(inp.sampling, model, denoising), inp.seeds)
+        subjects = Subject.lineup(self._encodings(inp, model), self._template(inp.sampling, model, denoising), inp.seeds, self._strengths(inp.strengths))
         vae_part: VAEPart = inp.vae
         vae_family = self.family(vae_part.family_id)
         dtype = self.machine.dtype(vae_part.dtype, "precision.vae", torch.float32)
@@ -65,6 +68,15 @@ class TrainingSamplesNode(EngineNode):
         self.files = RoundFiles(Path(inp.directory) / inp.name, artifacts, self.uid)
         self.failed = False
         return {"drawn": 0}
+
+    def _strengths(self, text: str) -> tuple[float | None, ...]:
+        try:
+            values = tuple(float(word) for word in text.replace(",", " ").split())
+        except ValueError as error:
+            raise self.error(f"strengths are numbers separated by spaces, got {text!r}") from error
+        if len(values) > 7:
+            raise self.error("at most 7 strengths: every one multiplies the pictures drawn in a round")
+        return values or (None,)
 
     def _encodings(self, inp: Inputs, model: TrainableDenoiser) -> list[PromptEncoding]:
         encodings = list(inp.encodings)

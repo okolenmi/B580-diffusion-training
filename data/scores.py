@@ -53,14 +53,14 @@ def median(values: Iterable[float]) -> float:
 
 @dataclass(frozen=True)
 class StrengthSpec:
-    """How scores become strengths. ``middle`` is the score that gets ``at_middle``; a score at ``low`` or ``high`` (or beyond) is ``limit`` away from
+    """How scores become strengths. ``middle`` is the score of what the model already does, which gets ``at_middle`` (0: the plain model); a score at ``low`` or ``high`` (or beyond) is ``limit`` away from
     it, below or above. ``None`` for a point takes it from the data: the median, the smallest, the largest. ``rank`` replaces every score by its
     place among the images (0..1) first, so a few extreme scores do not squeeze the rest and ``middle``, ``low`` and ``high`` are places."""
 
     middle: float | None = None
     low: float | None = None
     high: float | None = None
-    at_middle: float = 1.0
+    at_middle: float = 0.0
     limit: float = 1.0
     normalise: str = "linear"
 
@@ -80,7 +80,11 @@ class StrengthSpec:
 class Strengths:
     """The multiplier of each image of a dataset. Images without a score train at ``at_middle``."""
 
-    def __init__(self, scores: Mapping[str, float], spec: StrengthSpec, channel: str = "score"):
+    def __init__(self, scores: Mapping[str, float], spec: StrengthSpec, channel: str = "score", reference: Iterable[float] = ()):
+        """``reference``: scores of pictures the model itself draws; their median is the middle (``spec.middle`` must then be empty)."""
+        reference = list(reference)
+        if reference and spec.middle is not None:
+            raise ValueError("the middle is either given or taken from the reference pictures, not both")
         if not scores:
             raise ValueError(f"no image has a score in {channel!r}")
         bad = [k for k, v in scores.items() if not math.isfinite(v)]
@@ -92,12 +96,21 @@ class Strengths:
         if min(values) == max(values):
             raise ValueError(f"every image has the same score in {channel!r}: there is nothing to scale by")
         self.low = min(values) if spec.low is None else spec.low
-        self.middle = (0.5 if spec.normalise == "rank" else median(values)) if spec.middle is None else spec.middle
+        self.middle = self._middle(scores, reference) if spec.middle is None else spec.middle
         self.high = max(values) if spec.high is None else spec.high
         if not self.low < self.middle < self.high:
             raise ValueError(f"the points of {channel!r} must rise, got low {self.low:g}, middle {self.middle:g}, high {self.high:g}; "
                              f"choose a middle between the extremes of the scores")
         self._by_image = {k: self.multiplier(v) for k, v in used.items()}
+
+    def _middle(self, scores: Mapping[str, float], reference: list[float]) -> float:
+        values = list(scores.values())
+        if not reference:
+            return 0.5 if self.spec.normalise == "rank" else median(values)
+        where = median(reference)
+        if self.spec.normalise == "linear":
+            return where
+        return (sum(1 for v in values if v < where) + 0.5 * sum(1 for v in values if v == where)) / len(values)  # the reference's place among the images
 
     def multiplier(self, score: float) -> float:
         """The strength a score asks for, on the scale ``score`` was normalised to."""
@@ -117,6 +130,10 @@ class Strengths:
         """How many of ``ids`` have a score, and how many there are."""
         ids = list(ids)
         return sum(1 for i in ids if i in self._by_image), len(ids)
+
+    def idle_share(self, below: float = 0.1) -> float:
+        """The share of the scored images whose strength is closer to 0 than ``below``: the adapter is nearly switched off for them, so they teach it almost nothing."""
+        return sum(1 for m in self._by_image.values() if abs(m) < below) / len(self._by_image)
 
     def summary(self) -> dict:
         """What a saved adapter says about its strengths: the channel, the points on the score's own scale and the range of strengths."""

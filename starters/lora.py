@@ -70,7 +70,7 @@ class SdxlLoraOptions:
     regions_from: int = 0
     regions_span: int = 120
     score_channel: str = ""  # empty: every image trains at strength 1; a score channel of the dataset makes each image train at the strength its score asks for
-    score_at_middle: float = 1.0
+    score_at_middle: float = 0.0
     score_limit: float = 1.0
     score_normalise: str = "linear"
     range_soft: float | None = None  # None: the noise ranges set on images are ignored; a number switches them on, with that soft edge (0 = hard)

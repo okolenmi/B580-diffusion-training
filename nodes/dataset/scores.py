@@ -72,10 +72,14 @@ class ScoreStrengthNode(Node):
     INPUTS = {
         "dataset": Port("dataset", ImageSet, doc="The dataset's items with the scores to use (from Dataset Library or Image Scores)."),
         "channel": Port("channel", str, required=False, default="score", group="map", doc="The score channel to read."),
-        "at_middle": Port("at_middle", float, required=False, default=1.0, group="map",
-                          doc="The adapter's strength for an image at the middle score. 1 trains the average image at normal strength and the score moves the strength "
-                              "from there. 0 makes the average image train the plain model: then images at the middle teach the adapter nothing and negative strengths "
-                              "turn everything it learns round, the style included, not only what the score measures."),
+        "reference": Port("reference", ImageSet, required=False,
+                          doc="Pictures the model itself draws (generated without the adapter, added as a dataset and scored with the same channel and measure). Their median "
+                              "is the middle: the adapter is then 0 for what the model already does and moves from there. Without it the middle is the median of the dataset."),
+        "at_middle": Port("at_middle", float, required=False, default=0.0, group="map",
+                          doc="The adapter's strength at the middle score. 0: the plain model, the adapter is the change along the score, and an image at the middle teaches it "
+                              "nothing. What the whole dataset has in common (its style against the model's) is not learned then, since strengths on both sides cancel it, "
+                              "so the middle should be where the model already is (see reference). 1: the average image trains at normal strength and the score moves it "
+                              "from there; the adapter then also learns what the dataset shares."),
         "limit": Port("limit", float, required=False, default=1.0, group="map",
                       doc="How far the strength goes from at_middle at the low and the high end (5 with at_middle 0 means -5 to 5). Beyond a few units the weights "
                           "leave what the network can use, so small limits teach better. Negative turns the direction round."),
@@ -93,14 +97,24 @@ class ScoreStrengthNode(Node):
         images: ImageSet = inp.dataset
         scores = images.scores.get(inp.channel, {})
         try:
+            reference = inp.reference.scores.get(inp.channel, {}) if inp.reference is not None else {}
+            if inp.reference is not None and not reference:
+                raise ValueError(f"the reference pictures have no score in {inp.channel!r}; score them with Image Scores first")
             spec = StrengthSpec(inp.middle, inp.low, inp.high, inp.at_middle, inp.limit, inp.normalise)
-            strengths = Strengths(scores, spec, inp.channel)
+            strengths = Strengths(scores, spec, inp.channel, reference.values())
         except ValueError as error:
             raise self.error(str(error)) from error
         scored, total = strengths.covered(images.ids)
         info = strengths.summary()
         text = (f"{scored} of {total} images have a score in {inp.channel!r}; low {info['low']:.4g}, middle {info['middle']:.4g}, high {info['high']:.4g} "
                 f"-> strength {info['strength_min']:g} to {info['strength_max']:g}")
+        if reference:
+            text += f"; the middle is the median of {len(reference)} reference pictures"
+        idle = strengths.idle_share()
+        if idle > 0.4:
+            message = f"{idle:.0%} of the images are at a strength within 0.1 of 0 and teach the adapter almost nothing; a middle nearer the scores' edge or a larger limit spreads the strengths"
+            self.context.report("warning", {"node": self.uid, "message": message})
+            text += f"; {message}"
         if scored < total:
             message = f"{total - scored} image(s) have no score and train at strength {spec.at_middle:g}"
             self.context.report("warning", {"node": self.uid, "message": message})

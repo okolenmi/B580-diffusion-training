@@ -30,28 +30,35 @@ from .support import check, raises, run
 def strength_checks() -> None:
     scores = {f"i{k}": float(k) for k in range(9)}  # 0..8, median 4
     strengths = Strengths(scores, StrengthSpec(), "s")
-    check(strengths.middle == 4 and strengths.multiplier(4) == 1.0 and strengths.multiplier(8) == 2.0 and strengths.multiplier(0) == 0.0,
-          "the median gets at_middle, the ends get at_middle -/+ limit")
-    check(strengths.multiplier(100) == 2.0 and strengths.multiplier(-100) == 0.0, "scores beyond the ends stay at the limit")
-    check(abs(strengths.multiplier(6) - 1.5) < 1e-9 and abs(strengths.multiplier(1) - 0.25) < 1e-9, "between the middle and an end the strength is linear")
-    wide = Strengths(scores, StrengthSpec(middle=2.0, at_middle=0.0, limit=5.0), "s")
+    check(strengths.middle == 4 and strengths.multiplier(4) == 0.0 and strengths.multiplier(8) == 1.0 and strengths.multiplier(0) == -1.0,
+          "the median gets at_middle (0: the plain model), the ends get at_middle -/+ limit")
+    check(strengths.multiplier(100) == 1.0 and strengths.multiplier(-100) == -1.0, "scores beyond the ends stay at the limit")
+    check(abs(strengths.multiplier(6) - 0.5) < 1e-9 and abs(strengths.multiplier(1) + 0.75) < 1e-9, "between the middle and an end the strength is linear")
+    wide = Strengths(scores, StrengthSpec(middle=2.0, limit=5.0), "s")
     check(wide.multiplier(2) == 0.0 and wide.multiplier(8) == 5.0 and wide.multiplier(0) == -5.0 and abs(wide.multiplier(5) - 2.5) < 1e-9,
           "a middle of the owner's choice, at_middle 0 and limit 5: -5 to 5 with the two sides scaled on their own")
-    check(Strengths(scores, StrengthSpec(limit=-1.0), "s").multiplier(8) == 0.0, "a negative limit turns the direction round")
-    check(strengths.of(f"i8{SAMPLE_SEP}0") == 2.0 and strengths.of("unknown") == 1.0, "a sample takes its image's strength, an unscored image the middle's")
-    check(strengths.for_samples(["i0", f"i4{SAMPLE_SEP}1"]).tolist() == [0.0, 1.0], "a batch gets one strength per sample, in order")
+    check(Strengths(scores, StrengthSpec(limit=-1.0), "s").multiplier(8) == -1.0, "a negative limit turns the direction round")
+    check(strengths.of(f"i8{SAMPLE_SEP}0") == 1.0 and strengths.of("unknown") == 0.0, "a sample takes its image's strength, an unscored image the middle's")
+    check(strengths.for_samples(["i0", f"i4{SAMPLE_SEP}1"]).tolist() == [-1.0, 0.0], "a batch gets one strength per sample, in order")
     check(strengths.covered(["i1", "x"]) == (1, 2), "coverage counts scored images")
+    check(abs(strengths.idle_share(0.3) - 3 / 9) < 1e-9, "the idle share counts images whose strength is within the bound of 0 (scores 3, 4, 5 of 0..8)")
+    seen = Strengths(scores, StrengthSpec(), "s", reference=[1.0, 2.0, 3.0])
+    check(seen.middle == 2.0 and seen.multiplier(2) == 0.0 and seen.multiplier(8) == 1.0 and abs(seen.multiplier(1) + 0.5) < 1e-9, "pictures the model draws set the middle: their median gets 0")
+    by_place = Strengths(scores, StrengthSpec(normalise="rank"), "s", reference=[2.0])
+    check(abs(by_place.middle - (2 + 0.5) / 9) < 1e-9 and by_place.of("i2") < 0.01, "in rank mode the reference's place among the images is the middle")
+    raises(ValueError, lambda: Strengths(scores, StrengthSpec(middle=3.0), "s", reference=[2.0]), "a given middle and a reference together are refused", "not both")
+    raises(ValueError, lambda: Strengths(scores, StrengthSpec(), "s", reference=[50.0]), "a model that draws beyond the dataset's scores gets an error that says to choose again", "rise")
     skewed = {f"i{k}": v for k, v in enumerate([0.0, 0.01, 0.02, 0.03, 100.0])}
-    check(Strengths(skewed, StrengthSpec(), "s").multiplier(0.03) < 1.1, "linear: one extreme value squeezes the rest next to the middle")
+    check(Strengths(skewed, StrengthSpec(), "s").multiplier(0.03) < 0.01, "linear: one extreme value squeezes the rest next to the middle")
     by_rank = Strengths(skewed, StrengthSpec(normalise="rank"), "s")
-    check(by_rank.of("i3") == 1.5 and by_rank.of("i0") == 0.0 and by_rank.of("i4") == 2.0, "rank: places, not values, set the strengths")
+    check(by_rank.of("i3") == 0.5 and by_rank.of("i0") == -1.0 and by_rank.of("i4") == 1.0, "rank: places, not values, set the strengths")
     check(ranks({"a": 1.0, "b": 1.0, "c": 3.0}) == {"a": 0.25, "b": 0.25, "c": 1.0}, "tied scores share their place")
     raises(ValueError, lambda: Strengths({"a": 1.0, "b": 1.0}, StrengthSpec(), "s"), "a channel with one value for every image is refused", "same score")
     raises(ValueError, lambda: Strengths(scores, StrengthSpec(middle=9.0), "s"), "a middle outside the scores is refused", "rise")
     raises(ValueError, lambda: Strengths({}, StrengthSpec(), "s"), "no scores is refused")
     raises(ValueError, lambda: StrengthSpec(limit=0.0), "a limit of 0 is refused")
     raises(ValueError, lambda: Strengths({"a": float("nan"), "b": 1.0}, StrengthSpec(), "s"), "a score that is not a number is refused")
-    check(strengths.summary()["strength_max"] == 2.0 and json.dumps(strengths.summary()), "the summary a saved adapter carries is plain data")
+    check(strengths.summary()["strength_max"] == 1.0 and json.dumps(strengths.summary()), "the summary a saved adapter carries is plain data")
 
 
 def make_set(root: Path) -> tuple[ImageLibrary, ImageSet]:
@@ -134,6 +141,15 @@ def node_checks() -> None:
         partial = replace(out["dataset"], scores={"brightness": dict(list(out["dataset"].scores["brightness"].items())[:4])})
         check("no score" in strength.build(dataset=partial, channel="brightness")["summary"], "images without a score are named in the summary")
         raises(Exception, lambda: strength.build(dataset=out["dataset"], channel="missing"), "a channel that does not exist is refused")
+        ours = out["dataset"].scores["brightness"]
+        mid = sorted(ours.values())[2]
+        drawn = replace(images, scores={"brightness": {"g1": mid, "g2": mid, "g3": mid}})
+        from_model = strength.build(dataset=out["dataset"], channel="brightness", reference=drawn)
+        check(from_model["strengths"].middle == mid and "3 reference pictures" in from_model["summary"], f"reference pictures set the middle ({from_model['summary']})")
+        raises(Exception, lambda: strength.build(dataset=out["dataset"], channel="brightness", reference=images), "a reference without scores is refused")
+        spread = {k: (0.2297 if 0 < i < 5 else v) for i, (k, v) in enumerate(ours.items())}
+        check("teach the adapter almost nothing" in strength.build(dataset=replace(images, scores={"c": spread}), channel="c")["summary"],
+              "a crowd at the middle is called out")
 
 
 def layer_checks() -> None:

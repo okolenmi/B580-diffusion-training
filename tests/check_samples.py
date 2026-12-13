@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import torch
@@ -173,6 +174,40 @@ def visit_order() -> None:
     check(log[-3:] == ["back decoding training samples", "back drawing training samples", "settled"], f"and the card is given back all the same ({log})")
 
 
+def strength_rows() -> None:
+    """A round can draw every picture at several adapter strengths: one subject each, the gate set to that strength while it is drawn."""
+    seen: list[list[float] | None] = []
+    gate = SimpleNamespace(value=None)
+
+    @contextmanager
+    def override(value):
+        gate.value = value
+        try:
+            yield
+        finally:
+            gate.value = None
+
+    class Vae:
+        def decode(self, latents):
+            return torch.zeros(1, 3, 16, 16, dtype=torch.uint8)
+
+        def release(self) -> None:
+            pass
+
+    denoising = mock.Mock(device="cpu", should_stop=lambda: False,
+                          latents=mock.Mock(side_effect=lambda denoiser, encoding, recipes: seen.append(None if gate.value is None else gate.value.tolist()) or torch.zeros(1, 4, 2, 2)))
+    encoding = SimpleNamespace(prompt="a red fox", negative_prompt="")
+    subjects = Subject.lineup([encoding], Recipe(prompt="", seed=1), 2, (-1.0, 0.0, 1.0))
+    check([(s.recipe.seed, s.strength) for s in subjects] == [(1, -1.0), (1, 0.0), (1, 1.0), (2, -1.0), (2, 0.0), (2, 1.0)], "a prompt gives a row for every seed and strength")
+    check(subjects[0].label.endswith("seed 1 · strength -1"), f"the row says its strength ({subjects[0].label})")
+    check(Subject.lineup([encoding], Recipe(prompt="", seed=1), 1)[0].label.endswith("seed 1") and Subject.lineup([encoding], Recipe(prompt="", seed=1), 1)[0].strength is None,
+          "without strengths a row is the adapter as saved")
+    model = mock.MagicMock()
+    model.gate.override = override
+    ProgressSampler(denoising, subjects, lambda: Vae(), None).draw(model, 1)
+    check(seen == [[-1.0], [0.0], [1.0], [-1.0], [0.0], [1.0]], f"each picture is drawn with the gate at its strength ({seen})")
+
+
 @contextmanager
 def workspace() -> Iterator[tuple[Path, DatasetStore, ArtifactFolder]]:
     with tempfile.TemporaryDirectory() as raw:
@@ -246,4 +281,4 @@ def stop_request() -> None:
 
 
 if __name__ == "__main__":
-    run(grid_columns, shown_pictures, sheet_layout, decoder, visit_order, files_and_frames, training_unchanged, failed_round, stop_request)
+    run(grid_columns, shown_pictures, sheet_layout, decoder, visit_order, strength_rows, files_and_frames, training_unchanged, failed_round, stop_request)

@@ -64,18 +64,26 @@ class HexVAETrainerNode(EngineNode):
     MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, held-out PSNR (the trip and the conversion alone), speed, peak memory."),
                DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: original left, reconstruction right."))
 
-    def make(self, inp: Inputs) -> dict[str, Any]:
+    def _specs(self, inp: Inputs) -> tuple[GridSpec, VAESpec]:
+        """The grid and network to build: the saved ones when resuming (the node's own architecture fields are then
+        ignored), else the ones the fields describe."""
         resume = inp.resume
+        if resume is not None and not isinstance(resume, HexVAEModel):
+            raise self.error(f"resume needs a hex_vae (HexVAEModel), not {type(resume).__name__}: "
+                             "wire Load holding a Hex VAE Trainer's file, or that trainer's model output")
         if resume is not None:
             if "grid" not in resume.extra or "vae" not in resume.extra:
                 raise self.error("this VAE file does not say how its network is built, so it cannot be continued")
-            spec, vae_spec = GridSpec.from_dict(resume.extra["grid"]), VAESpec.from_dict(resume.extra["vae"])
-        else:
-            if inp.crop % 8:
-                raise self.error("the crop must be a multiple of 8")
-            widths = numbers(inp.widths)
-            spec = GridSpec(inp.grid, inp.crop, inp.crop, inp.density, len(widths) - 1)
-            vae_spec = VAESpec(widths, inp.blocks, inp.latent, 3, 8 if min(widths) % 8 == 0 else 1)
+            return GridSpec.from_dict(resume.extra["grid"]), VAESpec.from_dict(resume.extra["vae"])
+        if inp.crop % 8:
+            raise self.error("the crop must be a multiple of 8")
+        widths = numbers(inp.widths)
+        spec = GridSpec(inp.grid, inp.crop, inp.crop, inp.density, len(widths) - 1)
+        return spec, VAESpec(widths, inp.blocks, inp.latent, 3, 8 if min(widths) % 8 == 0 else 1)
+
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        resume = inp.resume
+        spec, vae_spec = self._specs(inp)
         crop = spec.height
         device = torch.device(self.device)
         paths = [inp.dataset.paths[i] for i in inp.dataset.ids]

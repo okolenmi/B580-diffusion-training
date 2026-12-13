@@ -1,4 +1,4 @@
-"""The universal saver (engine/savable.py): round trip, and the refusals that make it safe to point at any folder."""
+"""The universal saver (engine/savable.py): round trip, the refusals that make it safe to point at any folder, kind peeking, and Load's output typed by kind."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import torch
 
-from engine.savable import Savable, SaveError, clean_name, read, write
+from engine.savable import Savable, SaveError, clean_name, peek_kind, read, write
 from tests.support import check, raises, run
 
 
@@ -26,6 +26,20 @@ class Thing(Savable):
 
     def label(self):
         return self.tag
+
+
+class Other(Savable):
+    KIND = "test_other"
+
+    def parts(self):
+        return {}, {}
+
+    @classmethod
+    def from_parts(cls, _tensors, _settings):
+        return cls()
+
+    def label(self):
+        return "other"
 
 
 def saver() -> None:
@@ -50,6 +64,29 @@ def saver() -> None:
         link.symlink_to(path)
         raises(SaveError, lambda: write(Thing({}, {}, ""), tmp / "out", "link", overwrite=True), "a link is not written through", "link")
         check(clean_name("a/b\\c:d") == "a_b_c_d" and clean_name("...") == "file", "names lose separators and dots")
+        check(peek_kind(path) == "test_thing", "the kind is peeked from a saved file's header (hash damage included)")
+        check(peek_kind(tmp / "missing.safetensors") is None and peek_kind(tmp / "pickle.safetensors") is None,
+              "a missing or foreign file peeks as an unknown kind")
+        from nodes.model.load import LoadNode
+
+        shaped = LoadNode.resolve({"path": str(path), "kind": ""})
+        check(shaped.state == "ready" and shaped.outputs["item"].type is Thing, "Load types its item by the file's kind")
+        check("test_thing" in shaped.inputs["kind"].choices, "Load offers the known kinds as choices for its kind field")
+        check(LoadNode.resolve({"path": "", "kind": "test_thing"}).outputs["item"].type is Thing,
+              "Load types its item by the kind field before a file is chosen")
+        shaped = LoadNode.resolve({"path": "", "kind": "nope"})
+        check(shaped.state == "error" and "unknown kind" in shaped.message, "Load refuses a kind it does not know")
+        check(LoadNode.resolve({}).outputs == {} and LoadNode.resolve({}).state == "ready",
+              "Load has no output until a kind or a recognized file says otherwise")
+        shaped = LoadNode.resolve({"path": str(tmp / "missing.safetensors"), "kind": ""})
+        check(shaped.state == "error" and "can't be recognized" in shaped.message and shaped.focus == "path",
+              "an unrecognized path is an error on the node, not a silent Any")
+        other = write(Other(), tmp, "other")
+        shaped = LoadNode.resolve({"path": str(other), "kind": "test_thing"})
+        check(shaped.state == "error" and "not the kind chosen" in shaped.message,
+              "Load refuses a file whose kind disagrees with the kind field")
+        check(LoadNode.resolve({"path": str(other), "kind": ""}).outputs["item"].type is Other,
+              "Load types its item by the other file's kind too")
 
 
 if __name__ == "__main__":

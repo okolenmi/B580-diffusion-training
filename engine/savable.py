@@ -106,6 +106,23 @@ def write(item: Savable, directory: str | Path, name: str, overwrite: bool = Fal
     return target
 
 
+def peek_kind(path: str | Path) -> str | None:
+    """The kind a file holds, from its header alone (no hash check, no tensors): None when the file is not one of ours
+    or cannot be read. For telling the editor what a Load node will produce without loading it."""
+    path = Path(path)
+    try:
+        if path.suffix != ".safetensors" or not path.is_file():
+            return None
+        with safe_open(str(path), framework="pt", device="cpu") as handle:
+            raw = (handle.metadata() or {}).get("claude_saved")
+        if raw is None or len(raw) > MAX_METADATA_BYTES:
+            return None
+        kind = json.loads(raw).get("kind")
+        return kind if isinstance(kind, str) else None
+    except Exception:  # noqa: BLE001 -- an editing-time peek: any unreadable file is simply of an unknown kind
+        return None
+
+
 def read(path: str | Path, expect: type[Savable] | None = None) -> Savable:
     """Read a file ``write`` made: the kind must be a known one (and ``expect`` when given), the hash must match when a ``.sha256`` is beside it."""
     path = Path(path)
@@ -132,5 +149,5 @@ def read(path: str | Path, expect: type[Savable] | None = None) -> Savable:
             raise SaveError(f"{path} holds {kind!r}; " + (f"{expect.__name__} was expected" if expect else "that kind is unknown here"))
         if not isinstance(header.get("settings"), dict) or not _plain(header["settings"]):
             raise SaveError(f"{path} has settings that are not plain data")
-        tensors = {k: handle.get_tensor(k) for k in handle.keys()}
+        tensors = {k: handle.get_tensor(k) for k in handle.keys()}  # noqa: SIM118 (safe_open is not iterable; keys() is its listing)
     return cls.from_parts(tensors, header["settings"])

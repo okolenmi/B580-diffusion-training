@@ -319,7 +319,8 @@ def vae() -> None:
             moved = any(not torch.equal(more["model"].state[k], out["model"].state[k]) for k in out["model"].state)
             check(more["model"].step == 7 and more["model"].extra["grid"] == out["model"].extra["grid"] and more["model"].extra["vae"] == out["model"].extra["vae"] and moved,
                   f"{grid_name}: a saved VAE continues with its own network (the node's grid, crop and widths are ignored), its step counts on, and the weights move")
-            raises(Exception, lambda: node.build(dataset=images, resume=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be continued")
+            raises(Exception, lambda node=node: node.build(dataset=images, resume=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be continued")
+            raises(Exception, lambda node=node: node.build(dataset=images, resume=object(), steps=1), "resume refuses a value that is not a hex_vae at all", "HexVAEModel")
 
 
 def node() -> None:

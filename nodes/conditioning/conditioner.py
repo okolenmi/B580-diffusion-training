@@ -49,7 +49,7 @@ class ConditionerNode(EngineNode):
     EVENTS_IN = {"prompts_changed": EventIn(PromptsChanged, handler="on_prompts_changed")}
 
     @classmethod
-    def resolve(cls, params: dict, env=None, wired: dict | None = None) -> Resolution:
+    def resolve(cls, params: dict, env=None, wired: dict | None = None) -> Resolution:  # noqa: ARG003 -- the hook's signature
         """One prompts input per wired encoder: each text encoder may read its own prompts (tags for CLIP-L, a description for CLIP-G)."""
         inputs = dict(cls.INPUTS)
         for role in dict.fromkeys((wired or {}).get("encoders", [])):

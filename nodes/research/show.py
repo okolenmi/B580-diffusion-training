@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import gc
 from pathlib import Path
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 import torch
 
@@ -23,7 +24,7 @@ def show_latents(node, vae_part, latents: torch.Tensor, prompts: Sequence[str], 
     try:
         decode = LatentDecoder(vae.decode, shelf_of(node.context, device).yield_room)
         with torch.no_grad():
-            for prompt, z in zip(prompts, latents):
+            for prompt, z in zip(prompts, latents, strict=True):
                 pixels = decode(z[None].to(device))[0].cpu()
                 images.append(Image(Recipe(prompt=prompt_text(prompt), width=pixels.shape[-1], height=pixels.shape[-2]), pixels, dict(meta)))
     finally:
@@ -36,4 +37,4 @@ def show_latents(node, vae_part, latents: torch.Tensor, prompts: Sequence[str], 
     if not node.context.env.has("artifacts"):
         return []
     paths = node.context.env.service("artifacts").put(node.uid, images)
-    return [{"path": p, "seed": seed, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for p, i in zip(paths, images)]
+    return [{"path": p, "seed": seed, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for p, i in zip(paths, images, strict=True)]

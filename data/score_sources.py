@@ -58,7 +58,7 @@ class Measured(ScoreSource):
                     picture = picture.convert("RGB")
                     picture.thumbnail((MEASURE_SIDE, MEASURE_SIDE))
                     scores[image_id] = function(np.asarray(picture, dtype=np.float32) / 255.0)
-            except Exception as error:  # one unreadable picture must not stop the rest
+            except Exception as error:  # noqa: BLE001 -- one unreadable picture must not stop the rest
                 problems.append(f"{Path(images.paths[image_id]).name}: {error}")
             if progress:
                 progress(n, len(images))
@@ -90,7 +90,7 @@ class FromTable(ScoreSource):
                     continue  # the header row
         return rows
 
-    def read(self, images, progress=None):
+    def read(self, images, progress=None):  # noqa: ARG002 -- the source interface
         table = self._rows()
         scores: dict[str, float] = {}
         used: set[str] = set()
@@ -113,7 +113,7 @@ class Sidecar(ScoreSource):
             raise ValueError("the suffix of a score file starts with a dot, like .score.txt")
         self.suffix = suffix
 
-    def read(self, images, progress=None):
+    def read(self, images, progress=None):  # noqa: ARG002 -- the source interface
         scores, problems = {}, []
         for image_id in images.ids:
             file = Path(images.paths[image_id])

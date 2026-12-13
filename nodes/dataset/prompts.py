@@ -6,7 +6,7 @@ from abc import abstractmethod
 from typing import Any
 
 from data.library import CHANNELS
-from data.prompts import CaptionDropout, CaptionPool, PromptTable, SplitTable, TagShuffle, TagSwap
+from data.prompts import CaptionDropout, CaptionPool, PromptTable, TagShuffle, TagSwap
 from graph import Inputs, Node, Port
 from .handles import ImageSet
 

@@ -104,5 +104,5 @@ class TrainingPicturesNode(EngineNode):
             return
         shown = images[:SHOWN]
         paths = self.context.env.service("artifacts").put(self.uid, shown)
-        listed = [{"path": path, "seed": 0, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for path, i in zip(paths, shown)]
+        listed = [{"path": path, "seed": 0, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for path, i in zip(paths, shown, strict=True)]
         self.context.report(f"node:{self.uid}", {"step": 1, "images": listed})

@@ -265,7 +265,7 @@ class SplitTable(PromptTable):
         self.parts = dict(parts)
         self._distinct = ()
 
-    def with_stage(self, stage: Stage) -> PromptTable:
+    def with_stage(self, stage: Stage) -> PromptTable:  # noqa: ARG002 -- the table interface
         raise ValueError("append stages before the captions are split per encoder, to the table of the role they are for")
 
     def _compute(self, image_id: str, epoch: int) -> Prompt:

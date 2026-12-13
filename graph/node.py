@@ -249,7 +249,7 @@ class Node(ABC):
         return self.context.uid
 
     @classmethod
-    def resolve(cls, params: dict, env: Environment | None = None, wired: dict[str, list[str]] | None = None) -> Resolution:
+    def resolve(cls, params: dict, env: Environment | None = None, wired: dict[str, list[str]] | None = None) -> Resolution:  # noqa: ARG003 -- the hook's signature
         """Editing-time shape. Default: the static ports. Dynamic nodes override.
 
         ``wired`` maps each input named in ``DYNAMIC.wired`` to the output-port names of the wires that feed it, in wire order."""

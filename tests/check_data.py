@@ -537,6 +537,60 @@ def prompt_lifetimes_and_store() -> None:
     check(small.full and len(small) == 0, "a full store stops writing and says so; the run continues from memory")
 
 
+def library_while_importing() -> None:
+    """A page open, a poll or a thumbnail while an import runs must not wait for it: opening a library that is up to date does not write, and an import
+    gives the write lock back between its batches."""
+    import sqlite3
+    from unittest import mock
+
+    import data.library as library_module
+
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        (tmp / "pictures").mkdir()
+        for n in range(6):
+            Image.new("RGB", (32, 32), (n * 40, 10, 200)).save(tmp / "pictures" / f"p{n}.png")
+        ImageLibrary(tmp / "lib.sqlite").close()
+        with mock.patch.object(library_module, "BUSY_SECONDS", 0.2):
+            writer = ImageLibrary(tmp / "lib.sqlite")
+            writer._db.execute("insert or ignore into sets(name) values('held')")  # a write in progress, not yet committed
+            try:
+                reader = ImageLibrary(tmp / "lib.sqlite")
+                seen = reader.sets()
+                reader.close()
+            except sqlite3.OperationalError as error:
+                seen = f"locked: {error}"
+            check(seen == ["all"], f"a library opens and reads while another connection is writing ({seen})")
+            writer._db.rollback()
+            writer.close()
+
+            blocked: list[bool] = []
+
+            def probe(done: int, total: int) -> None:
+                other = sqlite3.connect(tmp / "lib.sqlite", timeout=0.05)
+                try:
+                    other.execute("insert or ignore into sets(name) values('probe')")
+                    other.commit()
+                    blocked.append(False)
+                except sqlite3.OperationalError:
+                    blocked.append(True)
+                finally:
+                    other.close()
+
+            with mock.patch.object(library_module, "COMMIT_EVERY", 0.0):
+                importer = ImageLibrary(tmp / "lib.sqlite")
+                result = importer.ingest(tmp / "pictures", progress=probe)
+                importer.close()
+            check(result.added == 6 and len(blocked) == 6 and not any(blocked), f"an import lets other writers in between its pictures ({blocked})")
+        old = sqlite3.connect(tmp / "old.sqlite")
+        old.executescript(library_module._SCHEMA.split("create table if not exists scores")[0])
+        old.commit()
+        old.close()
+        upgraded = ImageLibrary(tmp / "old.sqlite")
+        check(upgraded.set_scores("brightness", {}) == 0, "a library made before a table existed gets it when it is opened")
+        upgraded.close()
+
+
 def library_browsing() -> None:
     """What the Datasets page relies on: paging with search, caption edits, sets, removal, and the store's create/delete/caches."""
     from data.store import DatasetStore
@@ -644,4 +698,4 @@ def image_decoding() -> None:
 
 
 if __name__ == "__main__":
-    run(main, broken_encoder, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_browsing)
+    run(main, broken_encoder, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_while_importing, library_browsing)

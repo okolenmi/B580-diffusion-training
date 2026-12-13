@@ -78,15 +78,23 @@ class IngestResult:
     skipped: list[tuple[str, str]]  # (path, reason)
 
 
+SCHEMA_VERSION = 1  # raise it when _SCHEMA gains a table; a library older than this is brought up to date the next time it is opened
+BUSY_SECONDS = 30.0  # how long a writer waits for another writer (an import in progress) before giving up
+COMMIT_EVERY = 0.5  # seconds: an import releases the write lock this often, so the page can go on reading and writing while it runs
+
+
 class ImageLibrary:
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(self.path)
+        self._db = sqlite3.connect(self.path, timeout=BUSY_SECONDS)
         self._db.execute("pragma foreign_keys = on")
-        self._db.executescript(_SCHEMA)
-        self._db.execute("insert or ignore into sets(name) values(?)", (DEFAULT_SET,))
-        self._db.commit()
+        if self._db.execute("pragma user_version").fetchone()[0] < SCHEMA_VERSION:  # a library that is up to date is opened without writing, so it opens while another connection writes
+            self._db.execute("pragma journal_mode = wal")  # readers never wait for a writer, and the setting stays with the file
+            self._db.executescript(_SCHEMA)
+            self._db.execute("insert or ignore into sets(name) values(?)", (DEFAULT_SET,))
+            self._db.execute(f"pragma user_version = {SCHEMA_VERSION}")
+            self._db.commit()
 
     def close(self) -> None:
         self._db.close()
@@ -106,6 +114,7 @@ class ImageLibrary:
         self._db.execute("insert or ignore into sets(name) values(?)", (set_name,))
         added = known = 0
         skipped: list[tuple[str, str]] = []
+        released = time.monotonic()
         for n, file in enumerate(files, 1):
             try:
                 image_id = hash_file(file)
@@ -125,6 +134,9 @@ class ImageLibrary:
                 self._db.execute("insert or ignore into members values(?,?)", (set_name, image_id))
             except Exception as exc:  # one unreadable image must not stop the folder
                 skipped.append((str(file), f"{type(exc).__name__}: {exc}"))
+            if time.monotonic() - released >= COMMIT_EVERY:  # hashing a folder takes long; the write lock must not be held for all of it
+                self._db.commit()
+                released = time.monotonic()
             if progress:
                 progress(n, len(files))
         self._db.commit()

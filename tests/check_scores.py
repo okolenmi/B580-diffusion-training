@@ -13,6 +13,7 @@ import torch
 from safetensors import safe_open
 from torch import nn
 
+from data.concepts import Sides, matcher, terms_of
 from data.ids import SAMPLE_SEP
 from data.library import ImageLibrary, ImageSet
 from data.score_sources import FromTable, Measured, Sidecar
@@ -59,6 +60,34 @@ def strength_checks() -> None:
     raises(ValueError, lambda: StrengthSpec(limit=0.0), "a limit of 0 is refused")
     raises(ValueError, lambda: Strengths({"a": float("nan"), "b": 1.0}, StrengthSpec(), "s"), "a score that is not a number is refused")
     check(strengths.summary()["strength_max"] == 1.0 and json.dumps(strengths.summary()), "the summary a saved adapter carries is plain data")
+
+
+def concept_checks() -> None:
+    """A concept without a measure: two sides by caption words or sets, what stays neutral, and the loss weights that make a shared offset cancel."""
+    found = matcher(["red hair", "cat"])
+    check(found("1girl, Red Hair, smile") and found("a cat sits") and not found("category, concatenate") and not found("red-haired"), "words match whole, whatever the case")
+    check(terms_of("a, b c,\n d ") == ["a", "b c", "d"], "terms are separated by commas and lines")
+    images = ImageSet(tuple("abcdef"), {}, {}, captions={"tags": {"a": "cat, smile", "b": "dog", "c": "cat, dog", "d": "bird", "e": "cat", "f": ""}})
+    labelled = Sides(["cat"], ["dog"]).label(images, "tags")
+    check(labelled.scores == {"a": 1.0, "b": -1.0, "c": 0.0, "d": 0.0, "e": 1.0, "f": 0.0} and labelled.conflicts == 1, f"words give the sides; both stays neutral ({labelled.scores})")
+    check(Sides(["cat"], ["dog"], rest="negative").label(images, "tags").scores["d"] == -1.0, "the rest can be the opposite")
+    by_set = Sides([], [], positive_ids=["a", "d"], negative_ids=["b"]).label(images, "tags")
+    check(by_set.positive == 2 and by_set.negative == 1, "sets of the library put pictures on a side too")
+    raises(ValueError, lambda: Sides(rest="maybe"), "an unknown rest is refused")
+
+    sides = {f"p{k}": 1.0 for k in range(2)} | {f"n{k}": -1.0 for k in range(6)}
+    plain = Strengths(sides, StrengthSpec(middle=0.0, low=-1.0, high=1.0, limit=2.0), "c")
+    check(plain.loss_weights(["p0"]) is None, "without balancing there are no loss weights")
+    balanced = Strengths(sides, StrengthSpec(middle=0.0, low=-1.0, high=1.0, limit=2.0, balance=True), "c")
+    weights = balanced.loss_weights(["p0", "n0", f"n1{SAMPLE_SEP}3"])
+    pull = sum(float(balanced.loss_weights([k])) * balanced.of(k) for k in sides)
+    check(abs(pull) < 1e-5 and weights[0] > weights[1] == weights[2], f"the weighted strengths sum to zero, the rarer side weighs more ({weights.tolist()}, pull {pull:.2g})")
+    check(abs(float(sum(balanced.loss_weights([k]) for k in sides)) / len(sides) - 1) < 1e-5, "and the weights average 1, so the loss keeps its size")
+    raises(ValueError, lambda: Strengths({"a": 1.0, "b": 0.5}, StrengthSpec(middle=0.0, low=-1.0, high=1.0, balance=True), "c"), "balancing without a negative side is refused", "negative")
+    state = StepState(step=0, micro=0, device="cpu", batch={"x_t": torch.zeros(2, 1, 2, 2), "t": torch.zeros(2), "sigma": torch.ones(2), "target": torch.zeros(2, 1, 2, 2),
+                                                           "t_frac": torch.zeros(2), "valid_mask": None, "weight": torch.tensor([1.0, 0.5]), "samples": ["p0", "n0"]})
+    PrepareInputs(TimestepGate(), None, balanced).run(state)
+    check(state.inputs.weight.tolist() == [float(balanced.loss_weights(["p0"])), 0.5 * float(balanced.loss_weights(["n0"]))], "the weights multiply the ones the noiser attached")
 
 
 def make_set(root: Path) -> tuple[ImageLibrary, ImageSet]:
@@ -141,6 +170,16 @@ def node_checks() -> None:
         partial = replace(out["dataset"], scores={"brightness": dict(list(out["dataset"].scores["brightness"].items())[:4])})
         check("no score" in strength.build(dataset=partial, channel="brightness")["summary"], "images without a score are named in the summary")
         raises(Exception, lambda: strength.build(dataset=out["dataset"], channel="missing"), "a channel that does not exist is refused")
+        from nodes.dataset.scores import ConceptStrengthNode
+        concept = ConceptStrengthNode(ctx.scoped("c", (), "ConceptStrengthNode"))
+        tagged = replace(images, captions={"text": {k: ("sunny" if i < 2 else "dark" if i < 5 else "") for i, k in enumerate(images.ids)}})
+        made = concept.build(dataset=tagged, positive="sunny", negative="dark", limit=3.0)
+        check(made["summary"] == "2 positive, 3 negative, 1 neutral" and made["strengths"].of(images.ids[0]) == 3.0 and made["strengths"].of(images.ids[2]) == -3.0,
+              f"the concept node puts pictures on sides by their words ({made['summary']})")
+        check(concept.build(dataset=tagged, positive="sunny", rest="negative")["summary"].startswith("2 positive, 4 negative"), "the rest can be the opposite")
+        raises(Exception, lambda: concept.build(dataset=tagged, positive="sunny"), "one side only is refused")
+        raises(Exception, lambda: concept.build(dataset=tagged, positive="night", negative="dark"), "a side without a picture is refused")
+        raises(Exception, lambda: concept.build(dataset=tagged, positive="sunny", negative="dark", positive_set="nosuch"), "a set that does not exist is refused")
         ours = out["dataset"].scores["brightness"]
         mid = sorted(ours.values())[2]
         drawn = replace(images, scores={"brightness": {"g1": mid, "g2": mid, "g3": mid}})
@@ -175,7 +214,7 @@ def layer_checks() -> None:
     window = SimpleNamespace(gate=lambda t: torch.tensor([0.5, 1.0, 1.0, 0.0]))
     batch = {"x_t": torch.zeros(4, 1, 2, 2), "t": torch.zeros(4), "sigma": torch.ones(4), "target": torch.zeros(4, 1, 2, 2), "t_frac": torch.zeros(4), "valid_mask": None,
              "weight": None, "samples": ["a", "b", "c", "d"]}
-    table = SimpleNamespace(for_samples=lambda samples: torch.tensor([2.0, 2.0, 0.5, 3.0]))
+    table = SimpleNamespace(for_samples=lambda samples: torch.tensor([2.0, 2.0, 0.5, 3.0]), loss_weights=lambda samples: None)
     state = StepState(step=0, micro=0, device="cpu", batch=batch)
     PrepareInputs(gate, window, table).run(state)
     check(gate.value.tolist() == [1.0, 2.0, 0.5, 0.0], f"the gate is the timestep window times the strength ({gate.value.tolist()})")
@@ -214,4 +253,4 @@ def flow_checks() -> None:
 
 
 if __name__ == "__main__":
-    run(strength_checks, library_checks, source_checks, node_checks, layer_checks, flow_checks)
+    run(strength_checks, library_checks, source_checks, concept_checks, node_checks, layer_checks, flow_checks)

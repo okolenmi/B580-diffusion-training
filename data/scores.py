@@ -63,6 +63,7 @@ class StrengthSpec:
     at_middle: float = 0.0
     limit: float = 1.0
     normalise: str = "linear"
+    balance: bool = False  # weight the loss so the two sides of the middle pull equally (see ``Strengths.loss_weights``)
 
     def __post_init__(self) -> None:
         if self.normalise not in NORMALISE:
@@ -74,7 +75,7 @@ class StrengthSpec:
             raise ValueError("the points must rise: low below middle below high")
 
     def to_dict(self) -> dict:
-        return {"middle": self.middle, "low": self.low, "high": self.high, "at_middle": self.at_middle, "limit": self.limit, "normalise": self.normalise}
+        return {"middle": self.middle, "low": self.low, "high": self.high, "at_middle": self.at_middle, "limit": self.limit, "normalise": self.normalise, "balance": self.balance}
 
 
 class Strengths:
@@ -102,6 +103,27 @@ class Strengths:
             raise ValueError(f"the points of {channel!r} must rise, got low {self.low:g}, middle {self.middle:g}, high {self.high:g}; "
                              f"choose a middle between the extremes of the scores")
         self._by_image = {k: self.multiplier(v) for k, v in used.items()}
+        self._weights = self._balance() if spec.balance else {}
+
+    def _balance(self) -> dict[str, float]:
+        """Loss weights that make what the images share cancel. An offset every image has in common (the dataset's style against the model's) adds a gradient
+        proportional to the strength; the adapter can only follow the direction of the score when the weighted strengths sum to zero, which equal numbers
+        of images on both sides give only when the sides are equally strong. Both sides present is required."""
+        up = sum(m for m in self._by_image.values() if m > 0)
+        down = -sum(m for m in self._by_image.values() if m < 0)
+        if up <= 0 or down <= 0:
+            raise ValueError("balancing needs images with a positive and images with a negative strength")
+        weights = {k: (up + down) / (2 * up) if m > 0 else (up + down) / (2 * down) if m < 0 else 1.0 for k, m in self._by_image.items()}
+        mean = sum(weights.values()) / len(weights)
+        return {k: w / mean for k, w in weights.items()}
+
+    def loss_weights(self, samples: Iterable[str]) -> torch.Tensor | None:
+        """One loss weight per sample (None without balancing)."""
+        if not self._weights:
+            return None
+        import torch
+
+        return torch.tensor([self._weights.get(image_of(s), 1.0) for s in samples], dtype=torch.float32)
 
     def _middle(self, scores: Mapping[str, float], reference: list[float]) -> float:
         values = list(scores.values())

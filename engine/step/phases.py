@@ -67,6 +67,10 @@ class PrepareInputs(StepPhase):
             if self._strengths is not None:
                 strength = self._strengths.for_samples(batch["samples"]).to(device)
                 value = strength if value is None else value * strength
+                balance = self._strengths.loss_weights(batch["samples"])
+                if balance is not None:
+                    balance = balance.to(device)
+                    state.inputs.weight = balance if state.inputs.weight is None else state.inputs.weight * balance
             self._gate.set(value)
 
 

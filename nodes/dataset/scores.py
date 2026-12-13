@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from data.concepts import Sides, terms_of
+from data.library import CHANNELS
 from data.score_sources import MEASURES, FromTable, Measured, ScoreSource, Sidecar
 from data.scores import NORMALISE, StrengthSpec, Strengths, check_channel
 from graph import Group, Inputs, Node, Port
@@ -86,6 +88,10 @@ class ScoreStrengthNode(Node):
         "normalise": Port("normalise", str, required=False, default="linear", choices=NORMALISE, group="map",
                           doc="linear: the scores as they are; the strength follows the number. rank: each score is replaced by the image's place among the others "
                               "(0..1), which suits opinions of unknown spacing and keeps a few extreme values from squeezing the rest; the points are then places."),
+        "balance": Port("balance", bool, required=False, default=False, group="map",
+                        doc="Weight the loss so the two sides of the middle pull equally (by the sum of their strengths). What every image has in common, for example the dataset's "
+                            "style against the model's, adds a gradient proportional to the strength; only when the sides balance does it cancel and the adapter keep the direction "
+                            "of the score. Needs images on both sides."),
         "middle": Port("middle", float, required=False, default=None, group="points", doc="The score of the middle. Empty: the median."),
         "low": Port("low", float, required=False, default=None, group="points", doc="The score that gets the lowest strength; lower scores get the same. Empty: the smallest score."),
         "high": Port("high", float, required=False, default=None, group="points", doc="The score that gets the highest strength; higher scores get the same. Empty: the largest score."),
@@ -100,7 +106,7 @@ class ScoreStrengthNode(Node):
             reference = inp.reference.scores.get(inp.channel, {}) if inp.reference is not None else {}
             if inp.reference is not None and not reference:
                 raise ValueError(f"the reference pictures have no score in {inp.channel!r}; score them with Image Scores first")
-            spec = StrengthSpec(inp.middle, inp.low, inp.high, inp.at_middle, inp.limit, inp.normalise)
+            spec = StrengthSpec(inp.middle, inp.low, inp.high, inp.at_middle, inp.limit, inp.normalise, inp.balance)
             strengths = Strengths(scores, spec, inp.channel, reference.values())
         except ValueError as error:
             raise self.error(str(error)) from error
@@ -120,3 +126,61 @@ class ScoreStrengthNode(Node):
             self.context.report("warning", {"node": self.uid, "message": message})
             text += f"; {message}"
         return {"strengths": strengths, "summary": text}
+
+
+class ConceptStrengthNode(Node):
+    """Score Strength for a concept that cannot be measured: pictures with it train at +limit, pictures with the opposite at -limit."""
+
+    DISPLAY_NAME = "Concept Strength"
+    CATEGORY = "Dataset"
+    GROUPS = (Group("sides", "Sides"), Group("map", "Strength"))
+    INPUTS = {
+        "dataset": Port("dataset", ImageSet, doc="The dataset's items, with the captions the words are looked for in."),
+        "positive": Port("positive", str, required=False, default="", group="sides",
+                         doc="Words or phrases (separated by commas) that put a picture on the positive side when its caption holds one, whole and whatever the case."),
+        "negative": Port("negative", str, required=False, default="", group="sides", doc="Words or phrases that put a picture on the negative side: the opposite of the concept."),
+        "positive_set": Port("positive_set", str, required=False, default="", group="sides",
+                             doc="A set of the dataset's library whose pictures are positive (sort them into sets on the Datasets page)."),
+        "negative_set": Port("negative_set", str, required=False, default="", group="sides", doc="A set whose pictures are negative."),
+        "rest": Port("rest", str, required=False, default="neutral", choices=("neutral", "negative", "positive"), group="sides",
+                     doc="Where the other pictures go. neutral: strength 0, they teach nothing. negative: everything without the concept is its opposite."),
+        "channel": Port("channel", str, required=False, default="text", choices=CHANNELS, group="sides", doc="The caption channel the words are looked for in."),
+        "limit": Port("limit", float, required=False, default=1.0, group="map", doc="The strength of the sides: +limit and -limit."),
+        "balance": Port("balance", bool, required=False, default=True, group="map",
+                        doc="Weight the loss so both sides pull equally. Without it, more pictures on one side leave a pull that the adapter learns as part of the concept."),
+    }
+    OUTPUTS = {"strengths": Port("strengths", Strengths, doc="The strength of each picture; wire it to the Trainer."),
+               "summary": Port("summary", str, doc="How many pictures are on each side.")}
+
+    def make(self, inp: Inputs) -> dict[str, Any]:
+        images: ImageSet = inp.dataset
+        ids = {"positive": [], "negative": []}
+        sets = {"positive": inp.positive_set, "negative": inp.negative_set}
+        if any(sets.values()):
+            if not images.dataset:
+                raise self.error("the items do not say which dataset they came from; wire them from Dataset Library")
+            library = self.context.env.service("datasets").library(images.dataset)
+            try:
+                for side, name in sets.items():
+                    if name:
+                        if name not in library.sets():
+                            raise self.error(f"the dataset has no set {name!r}")
+                        ids[side] = library.ids(name)
+            finally:
+                library.close()
+        positive, negative = terms_of(inp.positive), terms_of(inp.negative)
+        if not (positive or ids["positive"]) or not (negative or ids["negative"] or inp.rest == "negative"):
+            raise self.error("name both sides: words or a set for the positive, and words, a set or rest = negative for the negative")
+        try:
+            labelled = Sides(positive, negative, ids["positive"], ids["negative"], inp.rest).label(images, inp.channel)
+            strengths = Strengths(labelled.scores, StrengthSpec(middle=0.0, low=-1.0, high=1.0, at_middle=0.0, limit=inp.limit, balance=inp.balance), "concept")
+        except ValueError as error:
+            raise self.error(str(error)) from error
+        for side, count in (("positive", labelled.positive), ("negative", labelled.negative)):
+            if not count:
+                raise self.error(f"no picture is on the {side} side; check the words and the caption channel {inp.channel!r}")
+        small = min(labelled.positive, labelled.negative)
+        if small < 0.2 * max(labelled.positive, labelled.negative) and not inp.balance:
+            self.context.report("warning", {"node": self.uid, "message": f"one side has only {small} pictures against {max(labelled.positive, labelled.negative)}; "
+                                                                         f"turn balance on or the adapter learns the difference in numbers"})
+        return {"strengths": strengths, "summary": labelled.summary()}

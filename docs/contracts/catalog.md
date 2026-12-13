@@ -78,7 +78,9 @@ Rules:
 1. `catalog_format` increments only on an incompatible change to this document.
 2. `type_mro` lets the browser decide wire compatibility exactly as the server does:
    an output satisfies an input when the input's type name is in the output's
-   `type_mro`.
+   `type_mro`, or when either side's type is `Any` (the server's `types_compatible`
+   accepts `Any` on either side; that is how Load's item, whose kind is known only
+   once a file is read, can feed a typed input).
 3. Order of `inputs` and `groups` is display order.
 4. The catalog never instantiates a node. It does import the node modules, and those import `engine` and torch: it needs the ML stack, so it is
    built on the first catalog request after the install, not when the server starts (the server itself starts without it,

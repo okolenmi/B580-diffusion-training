@@ -132,6 +132,8 @@ test("copy and paste give new uids, keep inner wires only, and offset the layout
 test("port helpers: wire problems, visible_when, grouping", () => {
   assert.equal(wireProblem(port("y", "int", { type_mro: ["int", "float"] }), port("x", "float")), null);
   assert.ok(wireProblem(port("y", "int"), port("x", "str")));
+  assert.equal(wireProblem(port("item", "Any"), port("resume", "HexVAEModel")), null, "Load's Any item satisfies a typed input, as on the server");
+  assert.equal(wireProblem(port("model", "HexVAEModel"), port("item", "Any")), null, "a typed output satisfies an Any input, as on the server");
   assert.equal(eventWireProblem({ payload: "A", payload_mro: ["A", "B"] }, { payload: "B" }), null);
   assert.ok(eventWireProblem({ payload: "A", payload_mro: ["A"] }, { payload: "B" }));
   const gated = { name: "g", visible_when: ["mode", ["a", "b"]] };

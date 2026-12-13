@@ -4,8 +4,10 @@
 
    The browser decides wire compatibility exactly as the server does: an
    output satisfies an input when the input's type name is in the output's
-   `type_mro`; an event output satisfies an event input when the input's
-   payload is in the output's `payload_mro`.
+   `type_mro`, or when either side is `Any` (the server's `types_compatible`
+   accepts `Any` on either side, which is how Load's not-yet-known item can
+   feed a typed input); an event output satisfies an event input when the
+   input's payload is in the output's `payload_mro`.
    --------------------------------------------------------------------------- */
 
 /** The port takes a wire (everything except `widget_only`). */
@@ -21,6 +23,7 @@ export function isField(port) {
 /** Why `output` cannot feed `input`, or null when it can. */
 export function wireProblem(output, input) {
   if (!hasSocket(input)) return `${input.label || input.name} takes no wire`;
+  if (output.type === "Any" || input.type === "Any") return null;
   const mro = output.type_mro || [output.type];
   if (!mro.includes(input.type)) return `${output.type} does not satisfy ${input.type}`;
   return null;

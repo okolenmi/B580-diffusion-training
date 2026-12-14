@@ -77,10 +77,6 @@ status, _, _ = asgi_request(app, "/api/v1/starters/sdxl-lora", method="POST", js
 check(status == 422, "a schedule the starter does not have is refused, not a server error")
 status, _, listed = asgi_request(app, "/api/v1/starters")
 by_name = {s["name"]: s for s in listed["starters"]}
-shown = {o["name"]: o.get("default") for o in by_name["sdxl-lora-best"]["options"]}
-check(shown.get("regions") == 3 and shown.get("warmup") == 50 and shown.get("aligned_init") == 4 and shown.get("lora_plus") == 4.0 and "regions" not in {o["name"] for o in by_name["sdxl-lora"]["options"]},
-      "the best-so-far form shows the values it builds with, the plain form has no such fields")
-check("linear" not in next(o for o in by_name["sdxl-lora"]["options"] if o["name"] == "schedule")["choices"], "the form lists only the schedules that exist")
 check("anima-image" in by_name and [o["name"] for o in by_name["anima-image"]["options"]][:3] == ["model", "text_encoder", "vae"], "the Anima image starter is offered with its three model pickers first")
 status, _, built = asgi_request(app, "/api/v1/starters/anima-image", method="POST", json_body={"options": {"model": "d", "text_encoder": "q", "vae": "v", "output": "o"}})
 check(status == 200 and built["nodes"], "and builds from the form")

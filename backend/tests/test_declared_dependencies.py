@@ -1,51 +1,13 @@
-r"""Does the requirements manifest actually match what the code imports?
+"""The requirements manifest matches what the code imports, and the trainer tree never imports `backend/`.
 
-`requirements_manifest.py` exists because the answer to "what does this
-project need" lived in three places that could not see each other. This
-file is the check that keeps two of them from drifting again, and it
-exists because they already had.
+An AST pass over the live tree (not a grep: comments discuss `tqdm` and `comfy` constantly) finds every third-party import; each must be in
+the manifest or in the allowlist below with a reason. `requirements.txt` must equal the manifest's required tier.
 
-Two training-tier packages were missing while being hard top-level imports
-of live modules:
+Excluded from the walk: `scripts/` (development tools), `archive/` (retired code, may depend on reference implementations the trainer must
+not acquire), test directories, the frontend, and the two files that run inside ComfyUI's interpreter.
 
-* `tqdm` -- `from tqdm import tqdm` at the top of the old dataset builder,
-  which drove dataset ingest. Without it that module did not import.
-* `regex` -- the CLIP tokenizer's word splitter. CLIP's pattern needs `\p{L}` and `\p{N}`,
-  which the standard library's `re` does not have.
-
-Neither appeared in `requirements.txt`, in the manifest, or in
-`archive/old-documentation/setup.md`. The manifest's own docstring names this failure -- "a
-package the trainer imports, which appears in no requirements file at
-all" -- and then nothing checked for it, so for a while it was a
-description rather than a guarantee.
-
-**The check is an AST pass over the live tree**, not a grep. A grep finds
-the words "tqdm" and "comfy" in docstrings and comments, and this project's
-comments discuss both constantly; an AST pass finds only what is actually
-imported. Every third-party module the running code imports has to be
-either in the manifest or in the allowlist below, with a reason.
-
-**What is deliberately excluded**, and why:
-
-* `scripts/` -- analysis and probe tools, not the running project.
-  `libcst`, `mutmut` (mutation testing) and `playwright` (UI probing) are
-  development dependencies and belong in `requirements-dev.txt`, which is
-  not this manifest's subject.
-* `archive/` -- retired code, kept for reference and imported by nothing.
-* test and smoke-test directories -- they run under the gate, not in
-  production, and they are allowed to reach further than the code they
-  check.
-
-**The one direction between our own packages** (MEM-05 #5): the trainer
-tree (`accept data engine families graph lab nodes perf` and the three root modules) is the layer the backend is built on top of, so a module in
-it importing `backend/` inverts that and is refused here. `backend/`
-importing it is the whole design and stays legal. The rule is a
-directional AST check over the trainer tree -- absolute `backend` imports and
-relative ones whose level resolves up to the top-level `backend` -- and
-it reports the offending file and line, not just a count. A live smoke
-test (`smoke_test_graph_memory.py`) reaches into `backend/` to test the
-worker's own wiring helpers; that is why the trainer's tests are excluded
-above rather than this rule carving out exceptions.
+The one forbidden direction between our own packages: the trainer tree is the layer the backend is built on, so a module in it importing
+`backend/` (absolute, or relative climbing to the repo root) is refused, with file and line. `backend/` importing it is the design.
 
 Run: `python backend/tests/test_declared_dependencies.py`
 """
@@ -62,8 +24,6 @@ from backend.application.ports.environment import IMPORT_NAMES  # noqa: E402
 from backend.application.ports.requirements_manifest import (  # noqa: E402
     FULL_INSTALL,
     REQUIREMENTS,
-    TRAINING,
-    by_tier,
 )
 from backend.tests.support import check, finish  # noqa: E402
 
@@ -211,19 +171,6 @@ report(not reasonless,
        "and every one of them says why",
        f"no reason given, which reads as a decision and records nothing: "
        f"{reasonless}")
-
-print("\n-- the tier invariants still hold --")
-
-training = [r.distribution for r in by_tier(TRAINING)]
-
-report("regex" in training,
-       "regex is a declared training requirement -- the tokenizer's \\p{L} "
-       "has no standard-library equivalent",
-       f"training tier: {training}")
-
-report("tqdm" in training,
-       "and so is tqdm, which manager/builder.py imports at top level",
-       f"training tier: {training}")
 
 print("\n-- requirements.txt and the required tier are the same list --")
 

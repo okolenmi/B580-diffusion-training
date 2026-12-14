@@ -18,7 +18,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | guard | backend | `test_api_graphs` | 349 | done | kept (endpoint matrix, run/stop/library/history wipe incl. scratch files). Removed: duration-is-number, two of three SQLite-range ids; history comments rewritten |
 | guard | backend | `test_event_contract` | 343 | done | kept (schema vs serializer vs frontend field reads; the best cross-boundary guard). Only history wording removed |
 | guard | backend | `test_settings` | 343 | done | moved guard -> scoped (settings subsystem only). Its one suite-wide check, the hermetic ComfyUI fixture, now lives in new guard file `test_hermetic` |
-| guard | backend | `test_declared_dependencies` | 321 | todo | |
+| guard | backend | `test_declared_dependencies` | 321 | done | kept (AST import pass vs manifest, trainer never imports backend). Removed two single-fact tier checks (regex, tqdm: any missing import is already caught by the general check); incident-story docstring condensed |
 | guard | backend | `test_pages` | 289 | done | kept and improved: the hand-written asset list was stale (missed /apps, /setup, pages.css, …); assets are now read from the HTML pages and relative JS imports are followed to files that exist |
 | guard | frontend | `board_model` | 254 | todo | |
 | guard | backend | `test_error_contract` | 218 | done | kept (code/status table parsed from docs/contracts/errors.md vs classes vs real handler). Removed two trivial class-default checks |
@@ -27,17 +27,17 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | guard | frontend | `graph_shapes` | 175 | todo | |
 | guard | frontend | `events` | 162 | todo | |
 | guard | frontend | `board_runs` | 111 | todo | |
-| guard | backend | `test_graph_runtime` | 99 | todo | |
-| guard | backend | `test_api_libraries` | 95 | todo | |
+| guard | backend | `test_graph_runtime` | 99 | done | kept (what the runtime adapter adds: port types, server settings win, stop, release) |
+| guard | backend | `test_api_libraries` | 95 | done | kept (Datasets API over real files; compact, 0.5 s) |
 | guard | frontend | `graph_runs` | 94 | todo | |
-| guard | backend | `test_node_catalog` | 90 | todo | |
+| guard | backend | `test_node_catalog` | 90 | done | kept; removed the starter-form constant checks (defaults 3/50/4/4.0, schedule list), which only the starters' own tests need |
 | guard | frontend | `graph_instance` | 86 | todo | |
 | guard | frontend | `graph_node_run` | 78 | todo | |
 | guard | frontend | `graph_app_session` | 77 | todo | |
 | guard | frontend | `pages` | 55 | todo | |
 | guard | frontend | `graph_issues` | 54 | todo | |
 | guard | frontend | `board_actions` | 51 | todo | |
-| guard | backend | `test_server_imports` | 45 | todo | |
+| guard | backend | `test_server_imports` | 45 | done | kept (server starts without torch/numpy/PIL/safetensors; only this probe can see it in a GPU sandbox) |
 | acceptance | trainer | `check_engine` | 784 | todo | |
 | acceptance | trainer | `check_generate` | 348 | todo | |
 | acceptance | trainer | `check_samples` | 294 | todo | |

@@ -30,8 +30,6 @@ def _build(tmp: str) -> tuple[Container, object]:
     return container, create_app(container.services)
 
 
-
-
 def test_health() -> None:
     print("\n== GET /api/v1/health ==")
     with tempfile.TemporaryDirectory() as tmp:
@@ -45,14 +43,6 @@ def test_health() -> None:
             f"health payload {body!r}",
         )
         check(body["interpreter"] == sys.executable and body["python"] and body["started_at"], "health names the interpreter the server really runs in")
-
-
-
-
-
-
-
-
 
 
 def test_sse_stream() -> None:
@@ -132,11 +122,6 @@ def test_sse_stream() -> None:
             b"graph_execution_finished" in body and b'"execution_id": 1' in body,
             "published event arrived as a data frame",
         )
-        check(True, "stream shut down cleanly (no deadlock, no timeout)")
-
-
-
-
 
 
 def test_request_guard() -> None:

@@ -11,6 +11,7 @@ Run directly: python backend/tests/test_pages.py
 
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -24,40 +25,32 @@ from backend.tests.support import asgi_request, check, finish
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
-# Every asset the shipped pages reference.
-ASSETS = (
-    "/ui/css/style.css",
-    "/ui/css/shell.css",
-    "/ui/css/monitor.css",
-    "/ui/css/editor.css",
-    "/ui/css/graph.css",
-    "/ui/css/datasets.css",
-    "/ui/css/help.css",
-    "/ui/css/settings.css",
-    "/ui/js/shell.js",
-    "/ui/js/api.js",
-    "/ui/js/monitor.js",
-    "/ui/js/lib/loss_chart.js",
-    "/ui/js/views/datasets.js",
-    "/ui/js/datasets/client.js",
-    "/ui/js/datasets/library_list.js",
-    "/ui/js/datasets/library_view.js",
-    "/ui/js/datasets/library_state.js",
-    "/ui/js/datasets/selection.js",
-    "/ui/js/datasets/mosaic.js",
-    "/ui/js/datasets/packing.js",
-    "/ui/js/datasets/toolbar.js",
-    "/ui/js/datasets/set_tabs.js",
-    "/ui/js/datasets/inspector.js",
-    "/ui/js/datasets/image_panel.js",
-    "/ui/js/datasets/batch_panel.js",
-    "/ui/js/datasets/overview_panel.js",
-    "/ui/js/datasets/import_dialog.js",
-    "/ui/js/datasets/dialogs.js",
-    "/ui/js/datasets/caption_edit.js",
-    "/ui/js/datasets/icons.js",
-    "/ui/js/graph/app.js",
-)
+_PAGE_REF = re.compile(r"""(?:src|href)="(/ui/[^"#?]+)\"""")
+_IMPORT = re.compile(r"""(?:from|import)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""")
+
+
+def page_assets() -> list[str]:
+    """Every /ui asset a shipped page names, found in the HTML itself so a new page or script is covered without editing this file."""
+    return sorted({ref for page in FRONTEND.glob("*.html") for ref in _PAGE_REF.findall(page.read_text(encoding="utf-8"))})
+
+
+def missing_imports(entries: list[str]) -> list[str]:
+    """Relative imports, followed from the page scripts, that name a file which is not there."""
+    seen: set[Path] = set()
+    missing: list[str] = []
+    todo = [FRONTEND / entry.removeprefix("/ui/") for entry in entries if entry.endswith(".js")]
+    while todo:
+        path = todo.pop()
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        for ref in _IMPORT.findall(path.read_text(encoding="utf-8")):
+            target = (path.parent / ref).resolve()
+            if target.is_file():
+                todo.append(target)
+            else:
+                missing.append(f"{path.relative_to(FRONTEND)} -> {ref}")
+    return missing
 
 
 #: FastAPI's own documentation routes. They are GET routes on the app
@@ -147,9 +140,12 @@ def test_pages_and_assets() -> None:
             f"/settings serves the settings page (got {status})",
         )
 
-        for asset in ASSETS:
-            status, _, _ = asgi_request(app, asset)
-            check(status == 200, f"{asset} serves (got {status})")
+        assets = page_assets()
+        check(len(assets) >= 20, f"the pages name their assets ({len(assets)} found)")
+        unserved = [a for a in assets if asgi_request(app, a)[0] != 200]
+        check(not unserved, f"every asset a page names is served (not served: {unserved})")
+        broken = missing_imports(assets)
+        check(not broken, f"every module those scripts import exists (missing: {broken})")
 
         # The mount must not swallow API misses: same envelope as ever.
         status, _, body = asgi_request(app, "/api/v1/nope")
@@ -160,19 +156,7 @@ def test_pages_and_assets() -> None:
 
 
 def test_every_page_route_has_a_file_behind_it() -> None:
-    """No route may point at an HTML file that is not there.
-
-    This is the check that would have caught the bug this file sat on for
-    as long as it existed. ``/run/{id}`` kept its route when the run detail
-    page was deleted with the supervised-subprocess route, so ``FileResponse``
-    raised at send time and any live server answered a stale bookmark with
-    **500** -- while this file, not calling its own tests, reported green.
-
-    Two halves, because either alone is half an answer: the pages that are
-    registered must all serve, and the registered set must be exactly the
-    HTML files that exist. The second half is the one that notices a *new*
-    page added to one side only.
-    """
+    """No route may point at an HTML file that is not there (FileResponse would raise at send time and answer 500), and every HTML file has a route."""
     print("\n== every page route has a file, and every file has a route ==")
     with tempfile.TemporaryDirectory() as tmp:
         app = create_app(_container(tmp).services, static_dir=FRONTEND)
@@ -271,14 +255,6 @@ def test_static_cache_headers() -> None:
 
 
 def main() -> None:
-    """Call every test in this file, then report.
-
-    The file used to end in a bare ``finish()``: the tests above were
-    defined and never called, so it ran zero checks and printed
-    ``ALL CHECKS PASSED``. Green, on nothing. That is why the 500 below sat
-    in the gate unnoticed -- and it is invisible to every gate that only
-    looks at exit codes, which is all of them.
-    """
     test_pages_and_assets()
     test_no_static_dir_means_api_only()
     test_static_cache_headers()

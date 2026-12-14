@@ -240,15 +240,8 @@ def main() -> None:
     check(status == 200 and body["stored"]["checkpoints_dir"] == "",
           "POST empty string clears the override")
 
-    # -- the one place to point the app somewhere else ---------------------
-    #
-    # This app reads and writes inside ComfyUI's directory layout. That is
-    # the accepted arrangement and it stays the default -- but it is not a
-    # universal one, so there has to be an obvious way to say "not here".
-    # There were two before, neither of them obvious: a WorkspaceDirs
-    # object for code, and a models_dir setting for an operator. Both are
-    # tested here, and both are tested for *not* changing what happens
-    # when nobody uses them.
+    # -- the one place to point the app somewhere else: a models_dir setting for an operator, a WorkspaceDirs object for code;
+    # neither may change what happens when nobody uses it.
     print("\n== redirecting the whole layout ==")
 
     from backend.infrastructure.stores.workspace import WorkspaceDirs
@@ -302,39 +295,6 @@ def main() -> None:
     check(partial.loras_dir == elsewhere / "l", "the named directory is used")
     check(partial.checkpoints_dir != elsewhere / "l",
           "and the unnamed ones still resolve normally")
-
-    # -- the suite is hermetic, and that is checked rather than hoped ----
-    # Round-4 R4-03. `use_temporary_comfy_dir` used to be opt-in, called by
-    # two of thirty-one files. Every other file passed only because this
-    # checkout has a .env naming a real ComfyUI -- which means three of them
-    # failed on a fresh clone. Reproduced on a `git archive` of HEAD before
-    # the fix: test_config and test_settings raised "Cannot find ComfyUI
-    # directory", and test_installer failed 5 of 64.
-    #
-    # The fixture now runs at import time in support.py, so there is nothing
-    # to forget. These checks are what stop that being quietly undone.
-    import os as _os
-
-    from backend.tests import support as _support
-
-    if _os.environ.get("BACKEND_TESTS_REAL_COMFY") == "1":
-        check(_support.TEMP_COMFY_DIR is None,
-              "BACKEND_TESTS_REAL_COMFY=1 opts out, and the opt-out is "
-              "visible as TEMP_COMFY_DIR being None")
-    else:
-        check(_support.TEMP_COMFY_DIR is not None
-              and _support.TEMP_COMFY_DIR.is_dir(),
-              f"support points this process at a throwaway ComfyUI "
-              f"({_support.TEMP_COMFY_DIR})")
-        check(_os.environ.get("COMFY_DIR") == str(_support.TEMP_COMFY_DIR),
-              "and sets COMFY_DIR, so a spawned child inherits it too -- the "
-              "suites that spawn real children are the ones that broke")
-        check("models" in {q.name for q in _support.TEMP_COMFY_DIR.iterdir()},
-              "and creates the models/ tree, so a test writing a fixture into "
-              "it has somewhere that is not the developer's")
-
-        check(WorkspacePaths(root, env=_os.environ, cwd=root).comfy_dir == _support.TEMP_COMFY_DIR,
-              "and the paths resolve to it rather than to a real install")
 
     finish()
 

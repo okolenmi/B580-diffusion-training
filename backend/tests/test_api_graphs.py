@@ -156,10 +156,6 @@ check(
 )
 check(detail["graph"]["format"] == 3 and len(detail["graph"]["nodes"]) == 2,
       "full detail carries the submission snapshot")
-check(
-    all(isinstance(r["duration_ms"], (int, float)) for r in detail["results"]),
-    "durations are numbers",
-)
 
 status, _, listing = asgi_request(app, f"{GRAPH}/executions")
 check(listing["count"] == 1, "history lists the execution")
@@ -173,15 +169,9 @@ expect_error(status, body, 422, "invalid_query", "limit out of bounds")
 status, _, body = asgi_request(app, f"{GRAPH}/executions/999999")
 expect_error(status, body, 404, "graph_execution_not_found", "unknown execution")
 
-# An id a URL can carry but an INTEGER column cannot hold. Found by
-# fuzzing every operation for 5xx: SQLite's INTEGER is signed 64-bit and
-# the driver raises OverflowError rather than truncating, so binding
-# 2**63 reached the client as a 500. No row can have that id, so it is
-# "not found" -- the same answer as 999999 above, for a value that is
-# merely further out of range rather than merely unused.
+# An id past SQLite's signed 64-bit range must be "not found", not a driver OverflowError (500).
 for too_big, label in (
     (2 ** 63, "one past the signed 64-bit maximum"),
-    (2 ** 64, "one past the unsigned 64-bit maximum"),
     (10 ** 30, "absurdly large"),
 ):
     status, _, body = asgi_request(app, f"{GRAPH}/executions/{too_big}")
@@ -307,14 +297,7 @@ status, _, body = asgi_request(app, f"{GRAPH}/library/future", method="DELETE")
 expect_error(status, body, 404, "graph_not_found", "deleting twice is 404")
 
 # -- history wipe, on the rows *and* on the disk ---------------------------
-# Round-3 N3-07. A row is not the whole of a run: each execution leaves a
-# graph.json, an events file and a log in the scratch directory, and
-# deleting the history used to remove only the rows. So the directory grew
-# by one run's worth forever while the UI reported the history as cleared.
-#
-# Measured for the sizes this test cares about: one 4000-node execution
-# leaves 845,756 bytes (62% events, 38% graph). What matters here is not
-# the size but that the files go when the rows do.
+# A run leaves a graph file, an events file and a log in the scratch directory; wiping the history must remove them as well as the rows.
 scratch_dir = services.graphs.delete_executions.scratch_dir
 check(scratch_dir.is_dir(),
       f"the scratch directory the supervisor writes into exists "

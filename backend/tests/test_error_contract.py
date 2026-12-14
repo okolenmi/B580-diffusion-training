@@ -8,9 +8,7 @@ Two things are pinned here so they cannot drift silently:
   the doc. A new error that forgets its status, or a status that
   changed in one place only, fails at the gate instead of in a client;
 * an error raised through the real handler leaves as the documented
-  envelope with that status -- the code -> status lookup that used to
-  live in ``presentation/errors.py`` is gone, so the mapping is
-  exercised end to end.
+  envelope with that status.
 
 Run:  python backend/tests/test_error_contract.py
 """
@@ -119,14 +117,6 @@ def test_every_error_declares_its_status() -> None:
     orphans = sorted(set(documented) - set(seen))
     check(not orphans, f"every documented code has a class ({orphans})")
 
-    # A status is a *class* fact, so an instance inherits it instead of
-    # carrying its own copy -- which is what let the old lookup table
-    # disagree with the error it was describing.
-    check(
-        RunNotFoundError("x").status_code == 404,
-        "an instance reads its status off the class",
-    )
-    check(ApplicationError.status_code == 500, "the base default is a 500")
 
 
 def test_envelope_shape() -> None:

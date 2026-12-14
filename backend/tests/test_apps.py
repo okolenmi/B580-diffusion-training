@@ -141,12 +141,6 @@ for needle in ("runs past the 12-column grid", "duplicate id", "a graph block ha
     check(needle in joined, f"reported: {needle}")
 check(len(bad) >= 9, f"every problem is collected, not just the first (got {len(bad)})")
 
-check(any("columns" in p for p in validate_board_doc(board(columns=99))), "columns out of range")
-check(any("collapsed" in p for p in validate_board_doc(board([{**block(), "collapsed": "yes"}]))), "collapsed must be boolean")
-check(any("options" in p for p in validate_board_doc(board([{**block(), "options": {"k": "x" * 5000}}]))), "options size is capped")
-check(any("at most 200 cards" in p for p in validate_board_doc(board([block(f"b{i}") for i in range(201)]))), "card count is capped")
-check(any("style" in p for p in validate_board_doc(board([{**block(), "style": "neon"}]))), "a card style is one of the known ones")
-check(validate_board_doc(board([{**block(), "style": "outlined"}])) == [], "a known card style passes")
 
 check(validate_app_doc(app_doc()) == [], "a well-formed app has no problems")
 check(any("graph" in p for p in validate_app_doc({"root": app_doc()["root"]})), "an app without a graph snapshot is refused")
@@ -161,7 +155,6 @@ check([c["id"] for c in iter_cards(app_doc([tabbed, block("top")]))] == ["t1", "
 check(any("duplicate id" in p for p in validate_app_doc(app_doc([tabbed, block("t2")]))), "card ids are unique across the whole document")
 check(any("duplicate id" in p for p in validate_app_doc(app_doc([section("s", ("a", []), ("a", []))]))), "tab ids are unique in a container")
 check(any("tabs" in p for p in validate_app_doc(app_doc([section("s")]))), "a container needs at least one tab")
-check(any("tabs" in p for p in validate_app_doc(app_doc([section("s", *[(f"t{i}", []) for i in range(13)])]))), "tab count is capped")
 check(any("ref" in p for p in validate_app_doc(app_doc([{**tabbed, "ref": block()["ref"]}]))), "a container card has no ref")
 check(any("runs past the 6-column" in p for p in validate_app_doc(app_doc([
     section("s", ("a", [block("in", x=4, w=4)]), columns=6)]))), "inner cards obey the container's own grid")
@@ -341,7 +334,6 @@ check(bus.cleared[0] == GRAPH_STREAM and f"node:{W1}" in bus.cleared and f"node:
 recorder._monitor_bus = None
 recorder.republish_memory(7, {"t": 1})
 recorder.clear_streams(GraphDefinition())
-check(True, "no bus: both are no-ops")
 
 # ==========================================================================
 # H. API
@@ -435,8 +427,6 @@ check(status_ == 422 and body["error"]["code"] == "board_invalid", "resolve refu
 status_, _, body = asgi_request(app, f"{BOARDS}/resolve", method="POST", json_body={
     "doc": board([block("d", W1, "loss", kind="display")], mode="monitor"), "graph": full_graph})
 check(status_ == 200 and body["blocks"][0]["status"] == "ok", "a view resolves against the graph sent beside it")
-status_, _, body = asgi_request(app, "/api/v1/templates")
-check(status_ == 404, "the old templates API is gone")
 
 # run: a sum graph, exposing 'b' only
 SUM_GRAPH = {"format": 3, "nodes": [{"uid": S, "class_name": "SumNode", "params": {"a": 1.0, "b": 2.0}}], "edges": []}

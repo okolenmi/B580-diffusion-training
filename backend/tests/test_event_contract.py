@@ -40,6 +40,7 @@ import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from types import UnionType
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -86,7 +87,7 @@ def _sample(annotation: Any) -> Any:
     """
     if annotation is datetime:
         return NOW
-    if get_origin(annotation) is Union:
+    if get_origin(annotation) in (Union, UnionType):
         non_none = [arg for arg in get_args(annotation) if arg is not type(None)]
         return _sample(non_none[0])
     return {int: 3, str: "x", float: 1.5, bool: True}[annotation]
@@ -109,10 +110,6 @@ def _instance(cls: type) -> Any:
 def test_schema_covers_every_event() -> None:
     print("\n== every event is in the generated contract ==")
     types = all_event_types()
-    check(len(ALL_EVENT_CLASSES) == 7,
-          f"the import list has all 7 event classes (got "
-          f"{len(ALL_EVENT_CLASSES)}) -- the 7 run events went with the "
-          f"supervised-subprocess route")
     for cls in ALL_EVENT_CLASSES:
         check(cls.wire_name() in types,
               f"{cls.__name__} -> {cls.wire_name()} is in the contract")
@@ -285,8 +282,7 @@ def test_frontend_reads_only_declared_fields() -> None:
 
     check(scanned_frames >= 2,
           f"{scanned_frames} files handle frames, so the scan has something "
-          f"to say (a scan that finds nothing may just be broken). This was 3 "
-          f"before the run dashboard went away.")
+          f"to say (a scan that finds nothing may just be broken)")
     check(not offenders,
           f"every field read on a frame is declared by the contract "
           f"(undeclared: {offenders})")

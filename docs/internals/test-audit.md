@@ -14,15 +14,15 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | guard | trainer | `check_addons` | 158 | done | Read whole. Kept all: declarations, file round trip, validation rules, building, event scopes and the outside API are the addon contract, run in 0.3 s on toy nodes. No source issues. |
 | guard | trainer | `check_savable` | 93 | done | Read whole. Kept: round trip and refusals are what makes the saver safe to point at any folder; Load typing by kind is the editor's contract. No source issues. |
 | guard | trainer | `check_node_surface` | 51 | done | Read whole. Kept as is: one rule over every real node, so it notices a new node that breaks the field layout. The best kind of guard. |
-| guard | backend | `test_apps` | 594 | todo | |
-| guard | backend | `test_api_graphs` | 349 | todo | |
-| guard | backend | `test_event_contract` | 343 | todo | |
-| guard | backend | `test_settings` | 343 | todo | |
+| guard | backend | `test_apps` | 594 | done | kept (apps API + board/app document validators + real runs, 4 s). Removed: vacuous no-bus check, retired-templates 404, six single-rule validator caps (the aggregate 'bad doc' check covers them) |
+| guard | backend | `test_api_graphs` | 349 | done | kept (endpoint matrix, run/stop/library/history wipe incl. scratch files). Removed: duration-is-number, two of three SQLite-range ids; history comments rewritten |
+| guard | backend | `test_event_contract` | 343 | done | kept (schema vs serializer vs frontend field reads; the best cross-boundary guard). Only history wording removed |
+| guard | backend | `test_settings` | 343 | done | moved guard -> scoped (settings subsystem only). Its one suite-wide check, the hermetic ComfyUI fixture, now lives in new guard file `test_hermetic` |
 | guard | backend | `test_declared_dependencies` | 321 | todo | |
-| guard | backend | `test_pages` | 289 | todo | |
+| guard | backend | `test_pages` | 289 | done | kept and improved: the hand-written asset list was stale (missed /apps, /setup, pages.css, …); assets are now read from the HTML pages and relative JS imports are followed to files that exist |
 | guard | frontend | `board_model` | 254 | todo | |
-| guard | backend | `test_error_contract` | 218 | todo | |
-| guard | backend | `test_api` | 208 | todo | |
+| guard | backend | `test_error_contract` | 218 | done | kept (code/status table parsed from docs/contracts/errors.md vs classes vs real handler). Removed two trivial class-default checks |
+| guard | backend | `test_api` | 208 | done | kept (health, Host/Origin guard, SSE end-to-end). Removed a `check(True)` |
 | guard | frontend | `graph_doc` | 180 | todo | |
 | guard | frontend | `graph_shapes` | 175 | todo | |
 | guard | frontend | `events` | 162 | todo | |

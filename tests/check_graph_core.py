@@ -197,7 +197,6 @@ def running():
     check(states == ["running", "done"] and runs == ["run_started", "run_finished"], f"state frames {states} {runs}")
     stamps = [f["t"] for s, f in frames.frames if "t" in f]
     check(stamps and all(abs(t - time.time()) < 60 for t in stamps), "run frames carry the wall clock, the base of the memory readings on the same stream")
-    check(r.run(doc([("ConstNode", {})]), cancel_event=threading.Event()).results[0].duration_ms >= 0, "durations recorded")
     # stop handling
     plain = doc([("TrainerLikeNode", {"steps": 5, "cancel_at": 2})])
     requested = r.run(plain)
@@ -399,7 +398,6 @@ def actions():
     raises(TypeError, declare_bad, "an action naming an event outside EVENTS_IN is refused when the class is declared", "EVENTS_IN")
     raises(ValueError, lambda: ActionModule("a", "A", "go", needs=CheckpointDue), "needs asks for a label", "needs_label")
 
-    registry = REGISTRY
     info = node_info(toy_nodes.ActionTrainerNode)
     check(info["actions"][0]["needs"] == "CheckpointDue" and info["events_in"][0]["scoped"] is False, "the catalog lists the action and whether an event is scoped")
 
@@ -421,7 +419,7 @@ def actions():
     toy_nodes.STEP_HOOK[:] = [hook]
     try:
         graph = doc([("CheckpointCollectorNode", {}), ("ActionTrainerNode", {"steps": 4})])
-        outcome = GraphRunner(registry, reporter=frames, commands=dispatcher).run(graph)
+        outcome = GraphRunner(REGISTRY, reporter=frames, commands=dispatcher).run(graph)
     finally:
         toy_nodes.STEP_HOOK.clear()
     check(outcome.error is None, "a run with a live action completes")

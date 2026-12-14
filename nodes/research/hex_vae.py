@@ -24,7 +24,8 @@ from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
 class HexVAETrainerNode(EngineNode):
     """Trains the autoencoder of ``model`` (from Hex VAE Builder, Hex VAE Expander, Load or an earlier run) on crops of the dataset's pictures. A crop is converted to the grid once (the hexagonal picture format of research/hex), the encoder
     and decoder work on the lattice only, and the reconstruction loss is taken on the lattice. The status line reports, on pictures held out of training, the whole trip in
-    picture terms and the conversion alone, so what the lattice costs and what the network costs are separate. ``compile`` hands it to torch.compile (about twice the steps per second once compiled; the first step waits for the compiler, and a backend that cannot run it
+    picture terms and the conversion alone, so what the lattice costs and what the network costs are separate. ``hex_compare`` puts the conversion alone on the left of the
+    reconstruction pictures instead of the original, so the difference between the halves is the network's alone. ``compile`` hands it to torch.compile (about twice the steps per second once compiled; the first step waits for the compiler, and a backend that cannot run it
     leaves the run in eager mode with a note in the status line)."""
 
     DISPLAY_NAME = "Hex VAE Trainer"
@@ -58,12 +59,15 @@ class HexVAETrainerNode(EngineNode):
         "autosave_every": Port("autosave_every", int, required=False, default=0, minimum=0, group="output", doc="Steps between writes of `autosave.safetensors` in the directory; 0 = off."),
         "kl": Port("kl", float, required=False, default=1e-6, minimum=0.0, group="loop", doc="Weight of the KL term."),
         "eval_every": Port("eval_every", int, required=False, default=250, minimum=0, group="output", doc="Steps between reconstructions of held-out crops and the reported numbers; 0 = at the end."),
+        "hex_compare": Port("hex_compare", bool, required=False, default=False, group="output",
+                            doc="Reconstructions show the conversion alone (square -> hex -> square) on the left instead of the original: the difference between the halves "
+                                "is then the network's doing alone, and the conversion's softness is visible in the left half itself."),
         "seed": Port("seed", int, required=False, default=0, minimum=0, group="loop"),
         "directory": Port("directory", str, required=False, default="output/hex_vae", group="output", doc="Reconstruction pictures go here (the weights are saved by Save)."),
     }
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The weights; wire it to Save.")}
     MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, held-out PSNR (the trip and the conversion alone), speed, peak memory."),
-               DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: original left, reconstruction right."))
+               DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: original (or, with hex_compare, the conversion alone) left, reconstruction right."))
 
     def _specs(self, inp: Inputs) -> tuple[GridSpec, VAESpec]:
         """The grid (on the node's crop) and the network the model was made with."""
@@ -143,7 +147,7 @@ class HexVAETrainerNode(EngineNode):
                 last = n + 1 == inp.steps
                 if (inp.eval_every and (n + 1) % inp.eval_every == 0) or last:
                     scores = trainer.evaluate(fixed)
-                    shown = self._pictures(trainer, fixed, n + 1, directory, grid)
+                    shown = self._pictures(trainer, fixed, n + 1, directory, grid, inp.hex_compare)
                 if (n + 1) % 20 == 0 or last:
                     held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
                     fallback = ""
@@ -161,10 +165,12 @@ class HexVAETrainerNode(EngineNode):
         self.context.report(f"node:{self.uid}", frame)
 
     @torch.no_grad()
-    def _pictures(self, trainer: VAETrainer, fixed: torch.Tensor, step: int, directory: Path, grid: str) -> list[dict]:
+    def _pictures(self, trainer: VAETrainer, fixed: torch.Tensor, step: int, directory: Path, grid: str, hex_compare: bool) -> list[dict]:
         recon = trainer.reconstruct(fixed)
-        pairs = torch.cat([fixed, recon], dim=3).clamp(-1, 1)
-        images = [Image(Recipe(prompt=f"original | reconstruction (step {step})", width=p.shape[-1], height=p.shape[-2]), ((p + 1) * 127.5).round().to(torch.uint8), {"step": step, "grid": grid})
+        left = trainer.converted(fixed) if hex_compare else fixed
+        label = "conversion" if hex_compare else "original"
+        pairs = torch.cat([left, recon], dim=3).clamp(-1, 1)
+        images = [Image(Recipe(prompt=f"{label} | reconstruction (step {step})", width=p.shape[-1], height=p.shape[-2]), ((p + 1) * 127.5).round().to(torch.uint8), {"step": step, "grid": grid, "left": label})
                   for p in pairs]
         store = ImageStore(directory / "reconstructions")
         for k, image in enumerate(images):

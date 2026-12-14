@@ -258,6 +258,12 @@ class VAETrainer:
             mean, _ = self.average.encode(self.grid.from_square(square.to(self.device)))
             return self.grid.to_square(self.average.decode(mean)).float().cpu()
 
+    @torch.no_grad()
+    def converted(self, square: Tensor) -> Tensor:
+        """``square`` pictures through the conversion alone (square -> grid -> square), on the host: what the lattice
+        keeps before the network sees anything."""
+        return self.grid.to_square(self.grid.from_square(square.to(self.device))).float().cpu()
+
     def export(self, extra: dict) -> HexVAEModel:
         """The averaged weights, on the host."""
         return HexVAEModel({k: v.detach().cpu() for k, v in self.average.state_dict().items()}, self.resumed + self.step_count, asdict(self.config), extra)

@@ -267,6 +267,10 @@ def vae() -> None:
             check(last < first, f"{name}: the reconstruction loss falls ({first:.3f} -> {last:.3f})")
             scores = trainer.evaluate(crops.fixed(2))
             check(scores["conversion_psnr"] > 30 and scores["latent_samples"] > 0, f"{name}: the conversion alone is reported apart from the trip ({scores['conversion_psnr']:.0f} dB)")
+            held = crops.fixed(2)
+            converted = trainer.converted(held)
+            check(torch.equal(converted, held) if name == "square" else not torch.allclose(converted, held),
+                  f"{name}: the conversion alone is the identity on the square grid and visibly not on the lattice")
             mean, _ = net.encode(grid.from_square(crops.fixed(2)))
             mask = grid.mask(2)
             check(mask is None or float((net.decode(net.sample(mean, mean * 0)).abs() * (1 - grid.mask(0)).to(mean)).sum()) == 0.0, f"{name}: nothing is drawn outside the picture")
@@ -344,7 +348,7 @@ def vae() -> None:
             built = HexVAEBuilderNode(ctx.scoped("b", (), "HexVAEBuilderNode")).build(grid=grid_name, widths="8 16 16", latent=4)["model"]
             check(built.step == 0 and built.extra["vae"]["widths"] == [8, 16, 16] and built.extra["grid"]["kind"] == grid_name, f"{grid_name}: the builder makes untrained weights that say how they are built")
             node = HexVAETrainerNode(ctx.scoped("v", HexVAETrainerNode.READS_SETTINGS, "HexVAETrainerNode"))
-            out = node.build(dataset=images, model=built, crop=32, steps=4, batch_size=2, warmup=1, eval_every=2, directory=str(tmp / f"node_{grid_name}"))
+            out = node.build(dataset=images, model=built, crop=32, steps=4, batch_size=2, warmup=1, eval_every=2, hex_compare=grid_name == "hex", directory=str(tmp / f"node_{grid_name}"))
             check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 4, f"{grid_name}: the node trains and writes reconstructions of held-out crops")
             more = node.build(dataset=images, model=out["model"], crop=64, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"again_{grid_name}"))
             moved = any(not torch.equal(more["model"].state[k], out["model"].state[k]) for k in out["model"].state)

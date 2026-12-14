@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from .lattice import HexLattice
+from .lattice import HexCells, HexLattice
 
 
 class Grid(ABC):
@@ -173,7 +173,7 @@ class MaskedGroupNorm(nn.Module):
 
 
 class HexGrid(Grid):
-    def __init__(self, lattice: HexLattice):
+    def __init__(self, lattice: HexLattice | HexCells):
         self.lattice, self.levels = lattice, lattice.levels
 
     def noise_shape(self, batch, channels, level=0):
@@ -205,7 +205,14 @@ class HexGrid(Grid):
         return tokens.transpose(1, 2).reshape(like.shape)
 
     def from_square(self, square):
+        if isinstance(self.lattice, HexCells):
+            raise TypeError("a tight hex picture is already on the lattice; convert pictures with research.hex.heximage")
         return self.lattice.sample(square)
 
     def to_square(self, field):
+        if isinstance(self.lattice, HexCells):
+            from .resampling import hex_to_square
+
+            width, height = self.lattice.pixel_size
+            return hex_to_square(field, self.lattice.positions(0), width, height, width, height, self.lattice.cutoff)
         return self.lattice.resample(field)

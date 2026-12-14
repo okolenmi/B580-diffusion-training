@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 
 from .grid import Grid, HexGrid, SquareGrid
-from .lattice import PEAK_EFFICIENCY_DENSITY, HexLattice
+from .lattice import PEAK_EFFICIENCY_DENSITY, HexCells, HexLattice
 from .unet import GridUNet
 from .vae import GridVAE
 
@@ -23,15 +23,20 @@ class Spec:
 @dataclass(frozen=True)
 class GridSpec(Spec):
     kind: str  # "hex" or "square"
-    height: int
-    width: int
+    height: int = 0
+    width: int = 0
     density: float = PEAK_EFFICIENCY_DENSITY
     levels: int = 3
+    tight: bool = False  # a hex picture patch (`rows` x `columns` cells), every cell valid
+    rows: int = 0
+    columns: int = 0
 
     def build(self) -> Grid:
         if self.kind == "square":
             return SquareGrid(self.height, self.width, self.levels)
         if self.kind == "hex":
+            if self.tight:
+                return HexGrid(HexCells(self.rows, self.columns, density=self.density, levels=self.levels))
             return HexGrid(HexLattice(self.height, self.width, density=self.density, levels=self.levels))
         raise ValueError(f"unknown grid kind {self.kind!r}")
 

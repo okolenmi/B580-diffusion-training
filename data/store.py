@@ -66,3 +66,7 @@ class DatasetStore:
 
     def caches(self, name: str) -> Path:
         return self._folder(name) / "caches"
+
+    def hexes(self, name: str) -> Path:
+        """Where this dataset's hex pictures live, one folder per conversion spec."""
+        return self._folder(name) / "hex"

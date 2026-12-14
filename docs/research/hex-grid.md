@@ -1,8 +1,9 @@
 # Hexagonal grids for the network
 
-Status: trainer built, 2026-12-12. Idea by the owner. Built: `research/hex/` (lattice and conversion, grid layers, U-Net, rectified flow, trainer), the graph
-node **Hex Trainer** (`nodes/research/hex_trainer.py`, Research mode) and `tests/check_hex.py`. Run only on synthetic fields and tiny models on a CPU, plus the VAE
-trainer timed on the card on synthetic crops; nothing has been run on real latents, the real VAE or text encoders.
+Status: trainer built 2026-12-12; stored hex pictures and their converter/preview nodes built 2026-12-14. Built: `research/hex/` (lattice and conversion, grid layers, U-Net, rectified flow, VAE,
+stored hex pictures), the graph nodes **Hex Trainer** (`nodes/research/hex_trainer.py`), **Hex VAE Trainer/Builder/Expander/Freeze**, **Hex Image Converter** and
+**Hex Image Preview** (`nodes/research/`, Research mode) and `tests/check_hex.py`. Run only on synthetic fields and tiny models on a CPU, plus the VAE trainer timed on the card on
+synthetic crops; nothing has been run on real latents, the real VAE or text encoders.
 
 ## The idea
 
@@ -50,6 +51,28 @@ Measured round trip square -> hex -> square (relative RMS, 64 x 64 synthetic fie
 So at density 1 the conversion floor is real for fine detail; at 1.75 it is small, at 1.75x the samples (about 1.36x the compute of the square twin after the 7/9 taps).
 The node reports the floor on your own latents before it trains, and warns above 5 %.
 
+**Stored hex pictures** (`research/hex/heximage.py`, `resampling.py`; nodes **Hex Image Converter** and **Hex Image Preview**). A picture is converted **once** into
+the brick layout and kept as data: `<dataset>/hex/<density>-<base>-<aspect>-<refine>/index.json`, one `.safetensors` per picture (`(C, 2, rows, columns)` uint8) and a
+preview PNG. The working size is a pixel budget, not a fixed side: the shorter side is capped at `base` (1024 px by default) and the longer at `max_aspect * base`
+(2 by default), so a square 1024px picture holds about 0.95 M cells at the default density √3/2≈0.87 (1.07 M at density 1) and a 2:1 picture twice that; smaller
+pictures are never enlarged. The exact cell count and the conversion loss against the source are recorded per picture, before and after uint8 storage (`psnr`, `psnr_stored`, `relative_rms`), and in the folder's
+index. The converter is separable (rows then columns, edge-repeat), unlike the old point-table resampler that built an N x M distance table per target, so a 1024px
+picture converts in about 1.5 s on a CPU with three back-projection passes (4.0 s for 2048x1024). Three passes is enough at every density; more only feeds
+interpolation noise back into the cells. Preview quality is rough by design: it decodes the stored cells with no network.
+
+Conversion quality on 64x64 synthetic fields, relative RMS against the source, three back-projection passes (a field in [-1, 1] like a real picture):
+
+| density | 1/f field | white noise in [-1, 1] | stored (uint8) PSNR, 1/f |
+|---|---|---|---|
+| 0.866 | 0.178 | 0.40 | 33.4 dB |
+| 1.0 | 0.142 | 0.39 | 35.3 dB |
+| 1.3 | 0.123 | 0.34 | 36.5 dB |
+| 1.75 | 0.016 | 0.048 | 53.7 dB |
+
+White noise is the worst case: cells sample the band-limited field *between* pixels and some values fall outside the source's range, so the uint8 clamp costs more
+there than on pictures. On the 80px synthetic gradients used by the checks the stored loss is 48 dB (44 dB worst picture) against the source. Nothing here was measured
+on a folder of real photos yet.
+
 ## Optimizations that fit this design
 
 Built: dense brick layout (no padding waste); 7/9 of the multiplications of a 3x3; strided convolution evaluated only at the cells that are kept; 2-tap gather
@@ -77,20 +100,24 @@ relative RMS at density 1, 0.017 at 1.75, and the loss never sees even that, sin
 the "offset coordinates" family of hexagonal image storage; other published formats (axial, cube, Generalized Balanced Ternary, HECS) were named from memory only and not
 compared. The brick layout was chosen because it wastes no cells, maps the row neighbours to a plain convolution and makes a coarser lattice a strided subset.
 
-Built (`research/hex/vae.py`, `research/hex/pictures.py`, node **Hex VAE Trainer**): encoder and decoder of residual blocks with the strided hexagonal down- and gather up-sampling
+Built (`research/hex/vae.py`, `research/hex/heximage.py`, node **Hex VAE Trainer**): encoder and decoder of residual blocks with the strided hexagonal down- and gather up-sampling
 of the denoiser, masked norms, three halvings (8 x 8 fewer cells), a `latent` of any number of channels, L1 on the lattice plus a small KL, no perceptual or adversarial term (so
-expect softer pictures than SDXL's VAE; whether that matters for the comparison is open). The `square` twin is the same network on the ordinary grid. The node trains on crops at
-native pixel scale, holds out about one picture in ten (chosen by a hash of the file name, so the same pictures stay out as the dataset grows), and reports on them in picture terms: PSNR of the whole trip, and of the conversion alone, so the cost of the lattice and of the
-network are separate numbers; it writes original | reconstruction pictures and returns the weights for **Save**. Checked: tiny networks on a CPU with synthetic pictures (the loss falls on both
-grids, nothing is drawn outside the picture, the files round-trip). Not run on real pictures to a useful result yet; no perceptual or adversarial term.
+expect softer pictures than SDXL's VAE; whether that matters for the comparison is open). The `square` twin is the same network on the ordinary grid, fed the same stored cell crop
+decoded to its square picture size. The node trains on crops of **stored hex pictures** (Hex Image Converter), never converting a file per step, holds out about one picture in ten
+(chosen by a hash of the file name, so the same pictures stay out as the dataset grows), and reports on them in picture terms: PSNR of the network's reconstruction against the stored
+picture, while the converter's recorded `psnr_stored` says what the stored picture costs against the original, so the lattice and the network are separate numbers. Reconstructions
+show the stored picture left | the network's right; it returns the weights for **Save**. Checked: tiny networks on a CPU with synthetic pictures (the loss falls on both grids,
+the held-out count is the latent's size, the files round-trip). Not run on real pictures to a useful result yet; no perceptual or adversarial term.
 
-**What `density` means.** The spacing is `sqrt(2 / (sqrt3 * density))` pixels, so level 0 holds about `density * H * W` cells: it is hexagonal samples per picture pixel
-(area, not side). The default is √3/2 ≈ 0.866, the peak-efficiency point: there the band's inscribed circle is exactly the pixels' 0.5 cycles/px, so at the same cell count
-it covers 1/0.866 ≈ 1.15x the area (the trainer's default crop is therefore 272px: 64,056 cells, as 256px gave at density 1.0). Measured on 256px fields the fidelity cost of
-that bigger example is small: 0.126 relative RMS on 1/f fields and 58.7 dB conversion-alone on photos, against 0.113 and 59.4 dB at density 1.0. Below 1.73 a hexagonal lattice's band is a circle inside the pixels' square band, so the conversion cuts the picture's diagonal frequencies (0.126
-relative RMS on 1/f fields at 1.0); from 1.73 the band holds the whole square band, the kernel becomes separable and the floor falls to 0.017. The latent is that
-divided by 8x8 (three halvings: `density * H * W / 64` cells), so 1.75 leaves 1.75x more latent samples than 1.0, and costs roughly 1.75x in time and memory. The loss is
-taken on the hexagonal picture itself, so the conversion floor is a diagnostic of what the lattice costs, not part of the training loss.
+**What `density` means.** It is a setting of the stored hex pictures (Hex Image Converter), not of the network: the Builder makes the architecture and the folder decides the
+sampling. The spacing is `sqrt(2 / (sqrt3 * density))` pixels, so level 0 holds about `density * H * W` cells: it is hexagonal samples per picture pixel (area, not side).
+The converter's default is √3/2 ≈ 0.866, the peak-efficiency point: there the band's inscribed circle is exactly the pixels' 0.5 cycles/px, so at the same cell count it covers
+1/0.866 ≈ 1.15x the area (the trainer's default crop is therefore 272px: 65,280 cells, the same rounded 136x240 patch 256px gives at density 1.0). Below 1.73 a hexagonal lattice's band is a circle inside
+the pixels' square band, so the conversion cuts the picture's diagonal frequencies; from 1.73 the band holds the whole square band, the kernel becomes separable and the floor
+falls to 0.017. On the old table resampler the 64x64 1/f floor was 0.126 at density 1.0; the separable converter used for stored pictures gives 0.142 there and 0.016 at 1.75
+(table above), trading about a tenth of the small-field fidelity for being usable on a whole photo. The latent is that divided by 8x8 (three halvings:
+`density * H * W / 64` cells), so 1.75 leaves 1.75x more latent samples than 1.0, and costs roughly 1.75x in time and memory. The VAE loss is taken on the stored hexagonal
+picture itself, so the converter's floor is a diagnostic of what the lattice costs, not part of the training loss.
 
 **Speed on the card** (Arc B580, 256px crops, batch 4, widths 32 64 128 128, bf16 autocast, synthetic crops rather than decoded pictures; block checkpointing off):
 
@@ -105,12 +132,13 @@ taken on the hexagonal picture itself, so the conversion floor is a diagnostic o
 inside a fused graph, so compiling makes the memory lever nearly free (without compile, checkpointing costs 43 ms; with it, 32 ms). If the backend cannot run the
 graph the step falls back to eager and the status line says so. Saved weights are unaffected (the compiled wrapper is not the exported module).
 
-**Real pictures against synthetic crops.** The first real run (181 pictures, batch 4, hex density 1.0, no compile) reported 1.13 it/s, about 885 ms a step, where the
-synthetic timing above is 253 ms. The difference is decoding on the training thread: the picture cache held 48 pictures of 181, so most draws decoded and resized a
-file (a JPEG of 1800x1200 cost 74 ms a batch against 22 ms cached on a 2-core CPU here; a large photo costs far more). The cache is sized in bytes (1.5 GB by
-default, so 181 pictures of at most 1536 px stay decoded) and the crops are drawn on a worker thread a few batches ahead (`CropsAhead`), with the same batches in
-the same order. Measured on 160 synthetic 3000x2000 JPEGs: the old synchronous draw cost a median 570 ms a batch of 8, the warm cache 4 ms; a full compiled
-batch-8 step is 299 ms (3.35 it/s) once the cache fills, about 503 ms (1.99 it/s) while it fills. A real 5000-step run at batch 8 with `compile` finished at
+**Real pictures against synthetic crops (the old square-crop path, kept for its numbers).** The first real run (181 pictures, batch 4, hex density 1.0, no compile)
+reported 1.13 it/s, about 885 ms a step, where the synthetic timing above is 253 ms. The difference was decoding on the training thread: the picture cache held 48 pictures of
+181, so most draws decoded and resized a file (a JPEG of 1800x1200 cost 74 ms a batch against 22 ms cached on a 2-core CPU here; a large photo costs far more). That path is
+gone in the stored-picture trainer: decoding and conversion happen once in **Hex Image Converter** (about 1.5 s per 1024px picture on a CPU), and a step reads stored cells, so a
+photo's decode no longer lands in the step. The cache was sized in bytes (1.5 GB by default) and the crops were drawn on a worker thread a few batches ahead (`CropsAhead`),
+which the stored-picture path keeps for its cell crops. Measured on 160 synthetic 3000x2000 JPEGs: the synchronous draw cost a median 570 ms a batch of 8, the warm cache 4 ms;
+a full compiled batch-8 step is 299 ms (3.35 it/s) once the cache fills, about 503 ms (1.99 it/s) while it fills. A real 5000-step run at batch 8 with `compile` finished at
 about 3.1 it/s.
 
 The model is small (1.5M parameters), so a step is mostly launch overhead rather than arithmetic: the 4.8x of the hex run over the twin is far more than the 7/9 of
@@ -118,9 +146,9 @@ the multiplications or 1.75x of the cells would explain, and that overhead is wh
 step time at these sizes, so it is now off by default (the denoiser node keeps its own default separately, since there attention dominates memory); it is the lever
 to turn on when the card runs short.
 
-*Not built:* encoding the dataset to hexagonal latents and a denoiser trainer that reads them (the Hex Trainer still reads SDXL's square latents); a distilled VAE that targets
-SDXL's latent; a perceptual loss. The first measurement to make with the node: held-out PSNR of the hexagonal VAE against its square twin at the same latent size (samples x
-channels; at density 1 and 3 halvings the hexagonal latent has about as many samples as the square one), same pictures, same steps.
+*Not built:* a hexagonal **latent cache** and a denoiser trainer that reads it (stored hex pictures exist, but the Hex Trainer still reads SDXL's square latents); a distilled
+VAE that targets SDXL's latent; a perceptual loss. The first measurement to make with the VAE node: held-out PSNR of the hexagonal VAE against its square twin at the same latent
+size (samples x channels; at density 1 and 3 halvings the hexagonal latent has about as many samples as the square one), same pictures, same steps.
 
 ## What the trainer is and is not
 

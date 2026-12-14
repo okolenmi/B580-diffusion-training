@@ -163,9 +163,10 @@ class HexVAEModel(Savable):
 
 
 class VAETrainer:
-    """``source(batch)`` returns pictures ``(B, 3, H, W)`` in [-1, 1] on ``device``. They are converted to the grid once per draw; the loss (L1 on the grid, plus a small
-    KL) never leaves it. With ``compile`` the network is compiled with ``torch.compile`` after the first shape is known: the first step waits for the compiler, later steps
-    are about twice as fast; a different batch size compiles again."""
+    """``source(batch)`` returns fields already on the grid (``(B, 3, H, W)`` or ``(B, 3, 2, R, C)``) in [-1, 1]. Conversion is the
+    data's business, not the step's: the loss (L1 on the grid, plus a small KL) never leaves it. With ``compile`` the network is
+    compiled with ``torch.compile`` after the first shape is known: the first step waits for the compiler, later steps are about twice
+    as fast; a different batch size compiles again."""
 
     def __init__(self, model: GridVAE, source: Callable[[int], Tensor], config: VAEConfig, device: torch.device, autocast: torch.dtype | None = None,
                  compile: bool = False, resumed: int = 0, scales: UpdateScales | None = None):
@@ -194,7 +195,7 @@ class VAETrainer:
         and every later step eager."""
         for group in self.optimizer.param_groups:
             group["lr"] = self._lr()
-        target = self.grid.from_square(self.source(self.config.batch).to(self.device))
+        target = self.source(self.config.batch).to(self.device)
         self.model.train()
         if self._compiled is not None:
             try:
@@ -230,20 +231,21 @@ class VAETrainer:
         return {"loss": loss.detach(), "l1": l1.detach(), "kl": kl.detach()}
 
     @torch.no_grad()
-    def evaluate(self, square: Tensor) -> dict[str, float]:
-        """With the averaged weights (the ones that are saved), on pictures never trained on, in the picture domain (what a person sees): the whole trip, and the conversion alone."""
-        square = square.to(self.device)
-        grid_in = self.grid.from_square(square)
-        mean, _ = self.average.encode(grid_in)
+    def evaluate(self, field: Tensor) -> dict[str, float]:
+        """With the averaged weights (the ones that are saved), on fields never trained on, in the picture domain (what a person sees):
+        the network's reconstruction against the stored field's own picture (the conversion alone). The same number for a square grid,
+        where the stored field is already the picture."""
+        field = field.to(self.device)
+        mean, _ = self.average.encode(field)
         trip = self.grid.to_square(self.average.decode(mean))
-        floor = self.grid.to_square(grid_in)
+        floor = self.grid.to_square(field)
         psnr = lambda a, b: float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))  # noqa: E731  (range 2: [-1, 1])
-        return {"psnr": psnr(trip, square), "conversion_psnr": psnr(floor, square), "latent_samples": self._cells(self.grid.levels)}
+        return {"psnr": psnr(trip, floor), "latent_samples": self._cells(self.grid.levels)}
 
     @torch.no_grad()
-    def latent_scale(self, square: Tensor) -> float:
-        """1 / the standard deviation of the latent means over the cells of the picture, on pictures; a denoiser wants latents of about unit size."""
-        mean, _ = self.average.encode(self.grid.from_square(square.to(self.device)))
+    def latent_scale(self, field: Tensor) -> float:
+        """1 / the standard deviation of the latent means over the cells of the field; a denoiser wants latents of about unit size."""
+        mean, _ = self.average.encode(field.to(self.device))
         mask = self.grid.mask(self.grid.levels)
         values = mean.float() if mask is None else mean.float()[mask.expand_as(mean).bool()]
         return float(1.0 / values.std().clamp_min(1e-6))
@@ -252,17 +254,17 @@ class VAETrainer:
         mask = self.grid.mask(level)
         return float(mask.sum()) if mask is not None else float(math.prod(self.grid.noise_shape(1, 1, level)[2:]))
 
-    def reconstruct(self, square: Tensor) -> Tensor:
-        """The averaged network's reconstructions of ``square`` pictures, on the host."""
+    def reconstruct(self, field: Tensor) -> Tensor:
+        """The averaged network's reconstructions of ``field``, in picture terms on the host."""
         with torch.no_grad():
-            mean, _ = self.average.encode(self.grid.from_square(square.to(self.device)))
+            mean, _ = self.average.encode(field.to(self.device))
             return self.grid.to_square(self.average.decode(mean)).float().cpu()
 
     @torch.no_grad()
-    def converted(self, square: Tensor) -> Tensor:
-        """``square`` pictures through the conversion alone (square -> grid -> square), on the host: what the lattice
+    def converted(self, field: Tensor) -> Tensor:
+        """The stored ``field``'s picture without the network (the conversion alone), on the host: what the lattice
         keeps before the network sees anything."""
-        return self.grid.to_square(self.grid.from_square(square.to(self.device))).float().cpu()
+        return self.grid.to_square(field.to(self.device)).float().cpu()
 
     def export(self, extra: dict) -> HexVAEModel:
         """The averaged weights, on the host."""

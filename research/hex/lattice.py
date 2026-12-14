@@ -145,3 +145,84 @@ class HexLattice:
 
     def round_trip(self, square: Tensor, refine: int = 3) -> Tensor:
         return self.resample(self.sample(square, refine))
+
+
+@dataclass(frozen=True)
+class HexCells:
+    """A rectangular patch of the lattice with every cell valid: the picture format of the hex images.
+
+    Unlike ``HexLattice`` there is no mask and no wasted margin. The patch covers about
+    ``density * rows * 2h * columns * a`` picture pixels; its pixel extent is exposed as
+    ``pixel_size``. A convolutional network can train on any such patch, and any crop of one is
+    another valid patch.
+    """
+
+    rows: int  # cells per parity, even-array rows
+    columns: int
+    density: float = 1.0
+    levels: int = 3
+    _tables: dict[int, tuple[Tensor, Tensor]] = field(default_factory=dict, compare=False, repr=False, init=False)
+
+    def __post_init__(self) -> None:
+        unit = 1 << self.levels
+        if self.rows < unit or self.columns < unit or self.rows % unit or self.columns % unit:
+            raise ValueError(f"a hex patch of {self.rows}x{self.columns} cells must be a multiple of {unit} on each side")
+
+    @property
+    def spacing(self) -> float:
+        return math.sqrt(2.0 / (math.sqrt(3.0) * self.density))
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return self.rows, self.columns
+
+    @property
+    def cutoff(self) -> float:
+        return min(0.5, 1.0 / (math.sqrt(3.0) * self.spacing))
+
+    @property
+    def square_band(self) -> bool:
+        return 1.0 / (math.sqrt(3.0) * self.spacing) >= math.sqrt(0.5) - 1e-6
+
+    @property
+    def pixel_size(self) -> tuple[int, int]:
+        """(width, height) of picture the patch covers, rounded to whole pixels."""
+        pitch = self.spacing * SQRT3_2
+        return max(1, round(self.columns * self.spacing)), max(1, round(2 * self.rows * pitch))
+
+    def _level(self, level: int) -> tuple[Tensor, Tensor]:
+        if level not in self._tables:
+            rows, columns = self.rows >> level, self.columns >> level
+            scale = 1 << level
+            a, h = self.spacing * scale, self.spacing * SQRT3_2 * scale
+            i = torch.arange(rows, dtype=torch.float64)[:, None]
+            j = torch.arange(columns, dtype=torch.float64)[None, :]
+            x = torch.stack([a * j + 0 * i, a * (j - 0.5) + 0 * i]).float()
+            y = torch.stack([2 * i * h + 0 * j, (2 * i - 1) * h + 0 * j]).float()
+            self._tables[level] = (x, y)
+        return self._tables[level]
+
+    def positions(self, level: int = 0) -> tuple[Tensor, Tensor]:
+        return self._level(level)
+
+    def mask(self, level: int = 0) -> Tensor:
+        x, _ = self._level(level)
+        return torch.ones_like(x)
+
+    def count(self) -> int:
+        return 2 * self.rows * self.columns
+
+    @cached_property
+    def up(self) -> list[Resampler]:
+        """For each level, the straight-line interpolation of the next coarser level onto it."""
+        out = []
+        for level in range(self.levels):
+            a = self.spacing * (1 << level)
+            built = Resampler.build(self._points(level), self._points(level + 1),
+                                    lambda delta: torch.ones(delta.shape[:-1]), a * 1.0001, 0.25 / (a * a * SQRT3_2) * 2)
+            out.append(built)
+        return out
+
+    def _points(self, level: int = 0) -> Tensor:
+        x, y = self.positions(level)
+        return torch.stack([x.flatten(), y.flatten()], dim=1)

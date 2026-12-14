@@ -226,7 +226,7 @@ def memory() -> None:
 
 
 def vae() -> None:
-    """The grid VAE and its node: it learns on both grids, the margin stays empty, the held-out numbers separate the trip from the conversion, and a refused compile falls back to eager."""
+    """Stored hex pictures and the VAE on them: the converter's measured loss, the crops both grids train on, the held-out numbers, and the node's saved model."""
     print("hex vae")
     import tempfile
 
@@ -239,14 +239,15 @@ def vae() -> None:
     from engine.savable import read, write
     from graph import Environment, ExecutionContext
     from graph.settings import SettingsRegistry
-    from nodes.model.save import SaveNode
     from nodes.research.hex_vae import HexVAETrainerNode
     from nodes.research.hex_vae_build import HexVAEBuilderNode
     from nodes.research.hex_vae_expand import HexVAEExpanderNode
     from nodes.research.hex_vae_freeze import HexVAEFreezeNode
-    from research.hex.lattice import HexLattice
-    from research.hex.pictures import CropsAhead, PictureCrops, split_held_out
-    from research.hex.vae import GridVAE, HexVAEModel, VAEConfig, VAETrainer
+    from research.hex.heximage import ConvertSpec, HexCrops, HexStore, crop_shape, square_size
+    from research.hex.lattice import HexCells
+    from research.hex.pictures import split_held_out
+    from research.hex.spec import GridSpec, VAESpec
+    from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
 
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
@@ -256,39 +257,78 @@ def vae() -> None:
             pixels = np.stack([np.sin(6 * x + k) * 0.5 + 0.5, np.cos(5 * y - k) * 0.5 + 0.5, (x * y + k / 8) % 1.0], axis=-1)
             Picture.fromarray((pixels * 255).astype("uint8")).save(tmp / f"p{k}.png")
             paths[f"p{k}"] = str(tmp / f"p{k}.png")
-        crops = PictureCrops(list(paths.values()), 32, 0)
+        broken = tmp / "broken.png"
+        broken.write_bytes(b"not a picture")
+        images = ImageSet(tuple(paths) + ("broken",), {**paths, "broken": str(broken)}, {**{i: (80, 80) for i in paths}, "broken": (80, 80)}, dataset="d")
+        spec = ConvertSpec(density=1.0, base=64, refine=2)
+        store = HexStore(tmp / "hex" / spec.key, spec)
+        stats = store.build(images)
+        check(stats.converted == 6 and len(stats.skipped) == 1 and stats.cells == sum(e.cells for e in store.images.values()),
+              "the converter stores every readable picture, skips a broken one and counts the cells it keeps")
+        hexes = store.view(images, skip_missing=True)
+        check(len(hexes) == 6 and hexes.cells > 0 and hexes.psnr["stored_mean"] > 35 and "broken" not in hexes.ids,
+              f"a view of the folder holds the readable pictures and reports their conversion loss ({hexes.psnr['stored_mean']:.0f} dB)")
+        info = hexes.info("p0")
+        field = hexes.load("p0")
+        check(field.shape == (3, 2, info.rows, info.columns) and field.dtype == torch.uint8 and info.file == "p0.safetensors",
+              "a stored field is (3, 2, rows, columns) uint8 cells with its metadata")
+        show = hexes.preview("p0")
+        check(show.shape[-2:] == (info.pixel_height, info.pixel_width) and hexes.preview_path("p0").is_file(),
+              "the preview decodes the stored cells to the picture's working size and writes a PNG")
+        crops = HexCrops(hexes, columns=32, seed=0)
         batch = crops(3)
-        check(batch.shape == (3, 3, 32, 32) and -1 <= batch.min() and batch.max() <= 1 and torch.equal(crops.fixed(2), crops.fixed(2)), "crops are drawn at the pixel scale; the fixed ones repeat")
-        for name, grid in (("square", SquareGrid(32, 32, 2)), ("hex", HexGrid(HexLattice(32, 32, levels=2)))):
+        check(batch.shape[:3] == (3, 3, 2) and batch.shape[-2:] == (crops.rows, crops.columns) and -1 <= float(batch.min()) and float(batch.max()) <= 1
+              and torch.equal(crops.fixed(2), crops.fixed(2)), "hex crops are drawn as stored fields in [-1, 1]; the fixed ones repeat")
+        square = HexCrops(hexes, columns=32, seed=0, mode="square")
+        width, height = square_size(square.rows, square.columns, hexes.density, square.levels)
+        check(square(2).shape == (2, 3, height, width), "the square twin gets the same cell crop decoded to its picture size")
+        small = HexCrops(hexes, columns=32, seed=0, budget_mb=0)
+        small(6)
+        check(len(small.cache) == 1, "a crop cache over its budget keeps only the newest field")
+        for name in ("square", "hex"):
+            levels = 2
+            rows, columns = crop_shape(32, hexes.density, levels)
+            if name == "hex":
+                grid_spec = GridSpec("hex", rows=rows, columns=columns, density=hexes.density, levels=levels, tight=True)
+            else:
+                width, height = square_size(rows, columns, hexes.density, levels)
+                grid_spec = GridSpec("square", height=height, width=width, density=hexes.density, levels=levels)
             torch.manual_seed(0)
-            net = GridVAE(grid, (8, 16, 16), blocks=1, latent=4, groups=4, checkpointing=True)
-            trainer = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=30, batch=2, lr=3e-3, warmup=3), torch.device("cpu"))
+            net = VAESpec((8, 16, 16), 1, 4, 3, 4).build(grid_spec.build())
+            train = HexCrops(hexes, columns=columns, ids=hexes.ids[:4], seed=0, mode=name, levels=levels)
+            held = HexCrops(hexes, columns=columns, ids=hexes.ids[4:], seed=0, mode=name, levels=levels)
+            trainer = VAETrainer(net, lambda n: train(n), VAEConfig(steps=30, batch=2, lr=3e-3, warmup=3), torch.device("cpu"))
             first = float(trainer.step()["l1"])
             for _ in range(29):
                 last = float(trainer.step()["l1"])
-            check(last < first, f"{name}: the reconstruction loss falls ({first:.3f} -> {last:.3f})")
-            scores = trainer.evaluate(crops.fixed(2))
-            check(scores["conversion_psnr"] > 30 and scores["latent_samples"] > 0, f"{name}: the conversion alone is reported apart from the trip ({scores['conversion_psnr']:.0f} dB)")
-            held = crops.fixed(2)
-            converted = trainer.converted(held)
-            check(torch.equal(converted, held) if name == "square" else not torch.allclose(converted, held),
-                  f"{name}: the conversion alone is the identity on the square grid and visibly not on the lattice")
-            mean, _ = net.encode(grid.from_square(crops.fixed(2)))
-            mask = grid.mask(2)
-            check(mask is None or float((net.decode(net.sample(mean, mean * 0)).abs() * (1 - grid.mask(0)).to(mean)).sum()) == 0.0, f"{name}: nothing is drawn outside the picture")
+            check(last < first, f"{name}: the reconstruction loss falls on stored cells ({first:.3f} -> {last:.3f})")
+            fixed = held.fixed(2)
+            scores = trainer.evaluate(fixed)
+            check(math.isfinite(scores["psnr"]) and scores["latent_samples"] > 0, f"{name}: the held-out pictures report a PSNR and the latent size")
+            converted = trainer.converted(fixed)
+            if name == "square":
+                check(torch.equal(converted, fixed), "square: the stored field's picture is the identity on the square grid")
+            else:
+                width, height = HexCells(rows, columns, density=hexes.density, levels=levels).pixel_size
+                check(converted.shape == (2, 3, height, width) and torch.isfinite(converted).all(),
+                      "hex: the stored field decodes to the patch's picture size")
+            mean, _ = net.encode(fixed)
+            mask = grid_spec.build().mask(levels)
+            expected = float(mask.sum()) if mask is not None else float(math.prod(mean.shape[-2:]))
+            check(scores["latent_samples"] == expected, f"{name}: the latent sample count is the latent's size ({scores['latent_samples']:g})")
             saved = read(write(trainer.export({"grid": name}), tmp, f"vae_{name}"), HexVAEModel)
-            check(saved.step == 30 and saved.extra == {"grid": name}, f"{name}: the weights go through Save")
+            check(saved.step == 30 and saved.extra == {"grid": name}, f"{name}: the averaged weights go through Save with the step and settings")
         # compile: a backend that cannot run its graph leaves the step eager and says so; the wrapper never reaches a saved file
         torch.manual_seed(0)
-        net = GridVAE(HexGrid(HexLattice(32, 32, levels=2)), (8, 16, 16), blocks=1, latent=4, groups=4)
-        decay = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=11, batch=2, lr=1.0, warmup=1, lr_end=0.1), torch.device("cpu"))
+        net = VAESpec((8, 16, 16), 1, 4, 3, 4).build(GridSpec("square", 32, 32, 1.0, 2).build())
+        decay = VAETrainer(net, lambda n: torch.rand(n, 3, 32, 32) * 2 - 1, VAEConfig(steps=11, batch=2, lr=1.0, warmup=1, lr_end=0.1), torch.device("cpu"))
         rates = []
         for k in range(11):
             decay.step_count = k
             rates.append(decay._lr())
         check(abs(rates[1] - 1.0) < 1e-9 and abs(rates[-1] - 0.1) < 1e-9 and all(a >= b for a, b in zip(rates[1:], rates[2:])),
               "hex: lr_end lowers the rate by a cosine from the end of the warmup to its share at the last step")
-        trainer = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=1, batch=2, lr=1e-3, warmup=1), torch.device("cpu"), compile=True)
+        trainer = VAETrainer(net, lambda n: torch.rand(n, 3, 32, 32) * 2 - 1, VAEConfig(steps=1, batch=2, lr=1e-3, warmup=1), torch.device("cpu"), compile=True)
 
         def refused(_target):
             raise RuntimeError("inductor refused")
@@ -309,8 +349,8 @@ def vae() -> None:
               "hex: the file holds the averaged weights, which lag behind the trained ones")
         # the backward graph is compiled at the first backward: a failure there falls back as well, with the step redone from clean gradients
         torch.manual_seed(0)
-        net = GridVAE(HexGrid(HexLattice(32, 32, levels=2)), (8, 16, 16), blocks=1, latent=4, groups=4)
-        trainer = VAETrainer(net, PictureCrops(list(paths.values()), 32, 0), VAEConfig(steps=1, batch=2, lr=1e-3, warmup=1), torch.device("cpu"), compile=True)
+        net = VAESpec((8, 16, 16), 1, 4, 3, 4).build(GridSpec("square", 32, 32, 1.0, 2).build())
+        trainer = VAETrainer(net, lambda n: torch.rand(n, 3, 32, 32) * 2 - 1, VAEConfig(steps=1, batch=2, lr=1e-3, warmup=1), torch.device("cpu"), compile=True)
 
         def fails_in_backward(target):
             outputs = net(target)
@@ -324,54 +364,96 @@ def vae() -> None:
         trainer._compiled = fails_in_backward
         check(torch.isfinite(trainer.step()["l1"]) and trainer.compile_error == "RuntimeError: backward refused" and trainer._compiled is None
               and all(p.grad is not None and torch.isfinite(p.grad).all() for p in net.parameters()), "hex: a compiler that fails in the backward pass falls back too, from clean gradients")
-        # pictures: a budget in bytes, and reading ahead gives the batches the source would have drawn
-        small = PictureCrops(list(paths.values()), 32, 0, budget_mb=0)
-        small(6)
-        check(len(small.cache) == 1, "a cache over its budget keeps only the newest picture")
-        plain, ahead = PictureCrops(list(paths.values()), 32, 7), CropsAhead(PictureCrops(list(paths.values()), 32, 7), 3)
-        try:
-            check(all(torch.equal(plain(3), ahead(3)) for _ in range(5)), "reading ahead gives the same batches in the same order as drawing them one by one")
-            raises(ValueError, lambda: ahead(2), "a feed made for one batch size refuses another", "batches of 3")
-        finally:
-            ahead.close()
-        # a picture that cannot be read is skipped when drawing (a failing disk must not end a long run), but a set with nothing readable fails naming the count
-        broken = tmp / "broken.png"
-        broken.write_bytes(b"not a picture")
-        mixed = PictureCrops(list(paths.values()) + [str(broken)], 32, 3)
-        for _ in range(200):
-            mixed(2)
-            if str(broken) in mixed.unreadable:
-                break
-        check(str(broken) in mixed.unreadable, "an unreadable picture is skipped when drawing and remembered")
-        raises(OSError, lambda: PictureCrops([str(broken)], 32, 0)(2), "a set with no readable picture cannot draw a batch", "unreadable")
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
-        images = ImageSet(tuple(paths), paths, {i: (80, 80) for i in paths}, dataset="d")
         for grid_name in ("hex", "square"):
             built = HexVAEBuilderNode(ctx.scoped("b", (), "HexVAEBuilderNode")).build(grid=grid_name, widths="8 16 16", latent=4)["model"]
-            check(built.step == 0 and built.extra["vae"]["widths"] == [8, 16, 16] and built.extra["grid"]["kind"] == grid_name, f"{grid_name}: the builder makes untrained weights that say how they are built")
-            check(HexVAETrainerNode.INPUTS["crop"].default == 272, "the trainer's default crop is 272px, so the peak-efficiency density holds ~64k cells as 256px did at density 1")
+            check(built.step == 0 and built.extra["vae"]["widths"] == [8, 16, 16] and built.extra["grid"]["kind"] == grid_name,
+                  f"{grid_name}: the builder makes untrained weights that say how they are built")
+            check("density" not in HexVAEBuilderNode.INPUTS, "the builder has no density: the stored pictures decide it")
+            check(HexVAETrainerNode.INPUTS["crop"].default == 272, "the trainer's default crop is 272px, so the peak-efficiency density holds ~65k cells as 256px did at density 1")
             node = HexVAETrainerNode(ctx.scoped("v", HexVAETrainerNode.READS_SETTINGS, "HexVAETrainerNode"))
-            out = node.build(dataset=images, model=built, crop=32, steps=4, batch_size=2, warmup=1, eval_every=2, hex_compare=grid_name == "hex", directory=str(tmp / f"node_{grid_name}"))
-            check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 4, f"{grid_name}: the node trains and writes reconstructions of held-out crops")
-            more = node.build(dataset=images, model=out["model"], crop=64, steps=3, batch_size=2, warmup=1, eval_every=0, density="whole band 1.75", directory=str(tmp / f"again_{grid_name}"))
+            out = node.build(hexes=hexes, model=built, crop=32, steps=4, batch_size=2, warmup=1, eval_every=2, directory=str(tmp / f"node_{grid_name}"))
+            check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 2,
+                  f"{grid_name}: the node trains on stored cells and writes reconstructions of held-out crops")
+            more = node.build(hexes=hexes, model=out["model"], crop=64, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"again_{grid_name}"))
             moved = any(not torch.equal(more["model"].state[k], out["model"].state[k]) for k in out["model"].state)
             was, now = out["model"].extra["grid"], more["model"].extra["grid"]
-            check(more["model"].step == 7 and {**now, "height": was["height"], "width": was["width"], "density": was["density"]} == was and (now["height"], now["width"]) == (64, 64)
-                  and more["model"].extra["vae"] == out["model"].extra["vae"] and moved,
-                  f"{grid_name}: a saved VAE continues with its own network on the node's new crop, its step counts on, and the weights move")
-            check(abs(was["density"] - math.sqrt(3) / 2) < 1e-12 and now["density"] == 1.75,
-                  f"{grid_name}: the builder's default density is peak efficiency; the trainer's density dropdown overrides it for the run")
-            raises(Exception, lambda node=node, model=out["model"]: node.build(dataset=images, model=model, crop=36, steps=1), "a crop the saved network cannot halve evenly is refused", "multiple of")
-            raises(Exception, lambda node=node: node.build(dataset=images, model=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be trained")
-            raises(Exception, lambda node=node: node.build(dataset=images, model=object(), steps=1), "model refuses a value that is not a hex_vae at all", "HexVAEModel")
+            shape_of = lambda g: (g["rows"], g["columns"]) if g["kind"] == "hex" else (g["height"], g["width"])  # noqa: E731
+            check(more["model"].step == 7 and more["model"].extra["vae"] == out["model"].extra["vae"] and was["kind"] == now["kind"]
+                  and was["levels"] == now["levels"] and shape_of(was) != shape_of(now) and moved,
+                  f"{grid_name}: a saved VAE continues on the node's new crop, its step counts on, and the weights move")
+            check(now["density"] == hexes.density, f"{grid_name}: the stored pictures' density is the one trained at")
+            raises(Exception, lambda node=node: node.build(hexes=hexes, model=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be trained")
+            raises(Exception, lambda node=node: node.build(hexes=hexes, model=object(), steps=1), "model refuses a value that is not a hex_vae at all", "HexVAEModel")
+            raises(Exception, lambda node=node: node.build(hexes=images, model=out["model"], steps=1), "hexes refuses an image set", "stored hex pictures")
             result = HexVAEExpanderNode(ctx.scoped("e", (), "HexVAEExpanderNode")).build(model=out["model"], widths="8 24 24", blocks=2)
             grown, origin = result["model"], result["origin"]
             scales = HexVAEFreezeNode(ctx.scoped("f", (), "HexVAEFreezeNode")).build(origin=origin, freeze="0.5")["scales"]
             raises(Exception, lambda: HexVAEFreezeNode(ctx.scoped("f", (), "HexVAEFreezeNode")).build(origin=origin, freeze="1.5"), "a freeze outside 0..1 is refused", "between 0 and 1")
-            after = node.build(dataset=images, model=grown, scales=scales, crop=32, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"grown_{grid_name}"))
+            after = node.build(hexes=hexes, model=grown, scales=scales, crop=32, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"grown_{grid_name}"))
             check(after["model"].step == 7 and after["model"].extra["vae"]["widths"] == [8, 24, 24] and after["model"].extra["vae"]["blocks"] == 2,
                   f"{grid_name}: an expanded network trains on from its saved step with the freeze rules")
-            raises(Exception, lambda node=node: node.build(dataset=images, model=out["model"], scales=scales, crop=32, steps=1), "freeze rules made for another network are refused", "another network")
+            raises(Exception, lambda node=node: node.build(hexes=hexes, model=out["model"], scales=scales, crop=32, steps=1), "freeze rules made for another network are refused", "another network")
+
+
+def heximages() -> None:
+    """The two stored-picture nodes: the converter reuses a folder made with the same settings, and the preview writes the stored cells as a PNG."""
+    print("hex images")
+    import tempfile
+
+    from pathlib import Path
+
+    import numpy as np
+    from PIL import Image as Picture
+
+    from data.library import ImageSet
+    from data.store import DatasetStore
+    from graph import Environment, ExecutionContext
+    from graph.settings import SettingsRegistry
+    from nodes.research.hex_images import HexImageConverterNode, HexImagePreviewNode
+    from research.hex.heximage import HexSet
+
+    class Datasets:
+        """Only the one thing the converter asks for: where a dataset keeps its hex pictures."""
+
+        def __init__(self, root: Path):
+            self.store = DatasetStore(root)
+
+        def hexes(self, name: str) -> Path:
+            return self.store.hexes(name)
+
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        x, y = np.meshgrid(np.linspace(0, 1, 80), np.linspace(0, 1, 80))
+        paths = {}
+        for k in range(3):
+            pixels = np.stack([np.sin(6 * x + k) * 0.5 + 0.5, np.cos(5 * y - k) * 0.5 + 0.5, (x * y + k / 8) % 1.0], axis=-1)
+            Picture.fromarray((pixels * 255).astype("uint8")).save(tmp / f"p{k}.png")
+            paths[f"p{k}"] = str(tmp / f"p{k}.png")
+        images = ImageSet(tuple(paths), paths, {i: (80, 80) for i in paths}, dataset="d")
+        ctx = ExecutionContext(env=Environment({"datasets": Datasets(tmp / "data")}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
+        converter = HexImageConverterNode(ctx.scoped("h", HexImageConverterNode.READS_SETTINGS, "HexImageConverterNode"))
+        first = converter.build(dataset=images, density=1.0, base=64, refine=2)["hexes"]
+        check(isinstance(first, HexSet) and len(first) == 3 and first.cells > 0 and (first.root / "index.json").is_file() and first.root.parent.name == "hex",
+              "the converter stores the dataset's pictures once in the dataset's hex folder")
+        again = converter.build(dataset=images, density=1.0, base=64, refine=2)["hexes"]
+        check(again.root == first.root and len(again) == 3 and all(a.psnr == b.psnr for a, b in zip(first.entries.values(), again.entries.values())),
+              "the same conversion settings read the stored folder instead of converting again")
+        other = converter.build(dataset=images, density=1.5, base=64, refine=2)["hexes"]
+        check(other.root != first.root and other.density == 1.5, "another density is another folder, so pictures never mix")
+        preview = HexImagePreviewNode(ctx.scoped("p", HexImagePreviewNode.READS_SETTINGS, "HexImagePreviewNode"))
+        result = preview.build(hexes=first, ids=first.ids[0], directory=str(tmp / "preview"))
+        shown = list(Path(result["folder"]).glob("*.png"))
+        check(len(shown) == 1 and shown[0].stat().st_size > 0, "the preview node decodes the chosen stored picture and writes its PNG")
+        raises(Exception, lambda: preview.build(hexes=first, ids="nope", directory=str(tmp / "bad")), "an id the folder does not hold is refused", "no stored picture")
+        if hasattr(torch, "xpu") and torch.xpu.is_available():
+            from research.hex.heximage import ConvertSpec, convert as convert_picture
+
+            square = torch.rand(1, 3, 64, 64) * 2 - 1
+            on_card, _ = convert_picture(square, ConvertSpec(density=1.0, base=64, refine=1), "xpu")
+            on_host, _ = convert_picture(square, ConvertSpec(density=1.0, base=64, refine=1), "cpu")
+            check(on_card.device.type == "xpu" and on_card.shape == on_host.shape and torch.isfinite(on_card.float()).all(),
+                  "the converter runs on the card too (the lattice positions are on the host)")
 
 
 def expansion() -> None:
@@ -433,7 +515,8 @@ def expansion() -> None:
         frozen_net.load_state_dict(model.state)
         name = "mid_in.0.conv1.center.weight" if kind == "hex" else "mid_in.0.conv1.weight"
         masks = {name: torch.zeros_like(dict(frozen_net.named_parameters())[name])}
-        trainer = VAETrainer(frozen_net, lambda n: torch.rand(n, 3, 32, 32) * 2 - 1, VAEConfig(steps=3, batch=2, lr=1e-2, warmup=1), torch.device("cpu"), scales=UpdateScales(masks))
+        source = (lambda n: torch.randn(*frozen_net.grid.noise_shape(n, 3))) if kind == "hex" else (lambda n: torch.rand(n, 3, 32, 32) * 2 - 1)
+        trainer = VAETrainer(frozen_net, source, VAEConfig(steps=3, batch=2, lr=1e-2, warmup=1), torch.device("cpu"), scales=UpdateScales(masks))
         for _ in range(3):
             trainer.step()
         params = dict(frozen_net.named_parameters())
@@ -502,4 +585,4 @@ def node() -> None:
 
 
 if __name__ == "__main__":
-    run(geometry, layers, conversion, tiny_model, trainer, memory, vae, expansion, node)
+    run(geometry, layers, conversion, tiny_model, trainer, memory, vae, heximages, expansion, node)

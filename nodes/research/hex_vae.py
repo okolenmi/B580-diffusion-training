@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import math
 import time
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,26 +13,22 @@ from engine.devices import Accelerator, resolve_dtype
 from engine.generate.recipe import Image, ImageStore, Recipe
 from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
-from nodes.dataset.handles import ImageSet
 from engine.savable import write
-from research.hex.lattice import PEAK_EFFICIENCY_DENSITY
+from research.hex.heximage import HexCrops, HexSet, crop_shape, square_size
+from research.hex.lattice import HexCells
+from research.hex.pictures import CropsAhead, split_held_out
 from research.hex.scales import UpdateScales
 from research.hex.spec import GridSpec, VAESpec
-from research.hex.pictures import CropsAhead, PictureCrops, split_held_out
 from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
 
 
-#: The trainer's density presets (hexagonal samples per picture pixel); the port's "from model" keeps the saved density.
-PRESET_DENSITIES = {"peak √3/2 ≈ 0.87": PEAK_EFFICIENCY_DENSITY, "parity 1.0": 1.0, "whole band 1.75": 1.75}
-
-
 class HexVAETrainerNode(EngineNode):
-    """Trains the autoencoder of ``model`` (from Hex VAE Builder, Hex VAE Expander, Load or an earlier run) on crops of the dataset's pictures. A crop is converted to the grid once (the hexagonal picture format of research/hex), the encoder
-    and decoder work on the lattice only, and the reconstruction loss is taken on the lattice. The status line reports, on pictures held out of training, the whole trip in
-    picture terms and the conversion alone, so what the lattice costs and what the network costs are separate. ``hex_compare`` puts the conversion alone on the left of the
-    reconstruction pictures instead of the original, so the difference between the halves is the network's alone. ``density`` overrides the model's density for the run
-    (presets; hex models only). ``compile`` hands it to torch.compile (about twice the steps per second once compiled; the first step waits for the compiler, and a backend that cannot run it
-    leaves the run in eager mode with a note in the status line)."""
+    """Trains the autoencoder of ``model`` (from Hex VAE Builder, Hex VAE Expander, Load or an earlier run) on crops of stored hex pictures. The conversion happened once,
+    when the folder was built; the encoder and decoder work on the lattice only, and the reconstruction loss is taken on the lattice. The status line reports, on pictures
+    held out of training, the network's reconstruction in picture terms and the stored pictures' conversion loss against their sources, so what the lattice costs and what
+    the network costs are separate. Reconstructions always show the stored field's own picture (the conversion alone) on the left and the reconstruction on the right, so the
+    difference between the halves is the network's alone. ``compile`` hands it to torch.compile (about twice the steps per second once compiled; the first step waits for the
+    compiler, and a backend that cannot run it leaves the run in eager mode with a note in the status line)."""
 
     DISPLAY_NAME = "Hex VAE Trainer"
     CATEGORY = "Research"
@@ -40,17 +36,13 @@ class HexVAETrainerNode(EngineNode):
     READS_SETTINGS = ("device.default", "precision.autocast")
     GROUPS = (Group("run", "Run"), Group("loop", "Training", collapsed=True), Group("output", "Output", collapsed=True))
     INPUTS = {
-        "dataset": Port("dataset", ImageSet, doc="Pictures to train on; about one in ten (at least one), picked by a hash of the file name, is held out for the reported numbers: the same pictures however the dataset grows."),
+        "hexes": Port("hexes", HexSet, doc="Stored hex pictures (Hex Image Converter). About one picture in ten (at least one), picked by a hash of its file name, is held out for the reported numbers: the same pictures however the dataset grows."),
         "model": Port("model", HexVAEModel,
                       doc="The VAE to train (Hex VAE Builder for a new one, Hex VAE Expander for a grown one, Load for a saved one). Its network is used as it is; only the weights go on from "
                           "there, so the learning rate warms up again, and steps counts the new steps: the saved model's step adds them to the old."),
         "scales": Port("scales", UpdateScales, required=False,
                        doc="How much of each update every weight takes (from Hex VAE Expander: old weights frozen or slowed next to the new ones). Without it every weight is trained fully."),
-        "crop": Port("crop", int, required=False, default=272, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels (a multiple of 8). The default 272 (not 256) because at the default density √3/2 it holds about as many hex cells as 256px did at density 1 (64k), covering more picture for the same cells. Memory grows with its square: 512 needs about four times the memory of 256 at the same batch."),
-        "density": Port("density", str, required=False, default="from model", choices=("from model", *PRESET_DENSITIES), group="run",
-                        doc="Hexagonal samples per picture pixel for this run, overriding the model's own density (hex models only; a square model ignores it). "
-                            "Presets: peak √3/2≈0.87 holds the 0.5 cycles/px band in every direction at 86.6% of the pixel count; parity 1.0 is as many samples as pixels; "
-                            "whole band 1.75 holds the pixels' whole square band. The exported model carries the density actually trained at."),
+        "crop": Port("crop", int, required=False, default=272, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels. Hex cells are chosen to cover about that square at the stored density; the default 272 at density √3/2 holds about as many cells as 256px did at density 1 (65k). Memory grows with its square: 512 needs about four times the memory of 256 at the same batch."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),
@@ -69,44 +61,49 @@ class HexVAETrainerNode(EngineNode):
         "autosave_every": Port("autosave_every", int, required=False, default=0, minimum=0, group="output", doc="Steps between writes of `autosave.safetensors` in the directory; 0 = off."),
         "kl": Port("kl", float, required=False, default=1e-6, minimum=0.0, group="loop", doc="Weight of the KL term."),
         "eval_every": Port("eval_every", int, required=False, default=250, minimum=0, group="output", doc="Steps between reconstructions of held-out crops and the reported numbers; 0 = at the end."),
-        "hex_compare": Port("hex_compare", bool, required=False, default=False, group="output",
-                            doc="Reconstructions show the conversion alone (square -> hex -> square) on the left instead of the original: the difference between the halves "
-                                "is then the network's doing alone, and the conversion's softness is visible in the left half itself."),
         "seed": Port("seed", int, required=False, default=0, minimum=0, group="loop"),
         "directory": Port("directory", str, required=False, default="output/hex_vae", group="output", doc="Reconstruction pictures go here (the weights are saved by Save)."),
     }
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The weights; wire it to Save.")}
-    MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, held-out PSNR (the trip and the conversion alone), speed, peak memory."),
-               DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: original (or, with hex_compare, the conversion alone) left, reconstruction right."))
+    MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, held-out PSNR, speed, peak memory; the header names the stored pictures' conversion loss."),
+               DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: the stored picture left, the reconstruction right."))
 
-    def _specs(self, inp: Inputs) -> tuple[GridSpec, VAESpec]:
-        """The grid (on the node's crop) and the network the model was made with."""
+    def _specs(self, inp: Inputs) -> tuple[GridSpec, VAESpec, int, int]:
+        """The tight grid the crops use, the network the model was made with, and its rows and columns of cells."""
         model = inp.model
         if not isinstance(model, HexVAEModel):
             raise self.error(f"model needs a hex_vae (HexVAEModel), not {type(model).__name__}: wire Hex VAE Builder, Hex VAE Expander, "
                              "or Load holding a Hex VAE Trainer's file")
         if "grid" not in model.extra or "vae" not in model.extra:
             raise self.error("this VAE file does not say how its network is built, so it cannot be trained")
-        saved = GridSpec.from_dict(model.extra["grid"])
-        self._check_crop(inp.crop, saved.levels)
-        density = saved.density if inp.density == "from model" else PRESET_DENSITIES[inp.density]
-        return replace(saved, height=inp.crop, width=inp.crop, density=density), VAESpec.from_dict(model.extra["vae"])
-
-    def _check_crop(self, crop: int, levels: int) -> None:
-        if crop % max(8, 2 ** levels):
-            raise self.error(f"the crop must be a multiple of {max(8, 2 ** levels)} for a network with {levels} halvings")
+        saved, vae_spec = GridSpec.from_dict(model.extra["grid"]), VAESpec.from_dict(model.extra["vae"])
+        levels = len(vae_spec.widths) - 1
+        density = inp.hexes.density
+        spacing = math.sqrt(2.0 / (math.sqrt(3.0) * density))
+        rows, columns = crop_shape(max(1 << levels, round(inp.crop / spacing)), density, levels)
+        if saved.kind == "hex":
+            return GridSpec("hex", rows=rows, columns=columns, density=density, levels=levels, tight=True), vae_spec, rows, columns
+        if saved.kind == "square":
+            width, height = square_size(rows, columns, density, levels)
+            return GridSpec("square", height=height, width=width, density=density, levels=levels), vae_spec, rows, columns
+        raise self.error(f"the saved model's grid kind {saved.kind!r} is unknown (it can train on hex or square)")
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        model = inp.model
-        spec, vae_spec = self._specs(inp)
-        crop = spec.height
+        model, hexes = inp.model, inp.hexes
+        if not isinstance(hexes, HexSet):
+            raise self.error(f"hexes needs stored hex pictures (Hex Image Converter), not {type(hexes).__name__}")
+        spec, vae_spec, rows, columns = self._specs(inp)
         device = torch.device(self.device)
-        paths = [inp.dataset.paths[i] for i in inp.dataset.ids]
+        paths = [hexes.images.paths[i] for i in hexes.ids]
         if len(paths) < 2:
-            raise self.error("the dataset needs at least two pictures: one is held out")
+            raise self.error("the hex folder needs at least two pictures: one is held out")
         train_paths, held_paths = split_held_out(paths)
-        held = len(held_paths)
-        train, test = PictureCrops(train_paths, crop, inp.seed), PictureCrops(held_paths, crop, inp.seed)
+        by_path = {hexes.images.paths[i]: i for i in hexes.ids}
+        train_ids, held_ids = [by_path[p] for p in train_paths], [by_path[p] for p in held_paths]
+        held = len(held_ids)
+        mode = "hex" if spec.kind == "hex" else "square"
+        train = HexCrops(hexes, columns=columns, seed=inp.seed, ids=train_ids, mode=mode, levels=spec.levels)
+        test = HexCrops(hexes, columns=columns, seed=inp.seed, ids=held_ids, mode=mode, levels=spec.levels)
         grid = spec.build()
         torch.manual_seed(inp.seed)
         net = vae_spec.build(grid, inp.checkpointing)
@@ -122,10 +119,15 @@ class HexVAETrainerNode(EngineNode):
         trainer = VAETrainer(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed, inp.ema, inp.lr_end), device,
                              None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile, resumed=model.step, scales=inp.scales)
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
-        header = (f"{spec.kind} {crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"
+        if spec.kind == "hex":
+            width, height = HexCells(rows, columns, density=spec.density, levels=spec.levels).pixel_size
+        else:
+            width, height = spec.width, spec.height
+        conversion = sum(hexes.info(i).psnr_stored for i in held_ids) / held
+        header = (f"{spec.kind} {rows}x{columns} cells ({width}x{height}px), density {spec.density:g}, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, "
+                  f"{len(train_ids)} pictures (+{held} held out, conversion alone {conversion:.1f} dB vs source)"
                   + (f", continuing from step {model.step}" if model.step else "")
-                  + (f", {inp.scales.frozen_share:.0%} of the scaled weights frozen" if inp.scales is not None else "")
-                  + (f", density {spec.density:g} (overridden)" if inp.density != "from model" else ""))
+                  + (f", {inp.scales.frozen_share:.0%} of the scaled weights frozen" if inp.scales is not None else ""))
         directory = Path(inp.directory)
         if inp.compile:
             self._status(f"compiling the {spec.kind} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "
@@ -136,7 +138,7 @@ class HexVAETrainerNode(EngineNode):
             feed.close()
         return {"model": trainer.export(extra)}
 
-    def _train(self, inp: Inputs, trainer: VAETrainer, train: PictureCrops, fixed: torch.Tensor, header: str, grid: str, extra: dict, directory: Path) -> None:
+    def _train(self, inp: Inputs, trainer: VAETrainer, train: HexCrops, fixed: torch.Tensor, header: str, grid: str, extra: dict, directory: Path) -> None:
         """The steps: report, evaluate, autosave and stop when asked; ``extra`` gets the latent scale at the end."""
         memory, shown, scores, loss = Accelerator(str(trainer.device)), [], {}, {}
         memory.reset_peak()
@@ -159,9 +161,9 @@ class HexVAETrainerNode(EngineNode):
                 last = n + 1 == inp.steps
                 if (inp.eval_every and (n + 1) % inp.eval_every == 0) or last:
                     scores = trainer.evaluate(fixed)
-                    shown = self._pictures(trainer, fixed, n + 1, directory, grid, inp.hex_compare)
+                    shown = self._pictures(trainer, fixed, n + 1, directory, grid)
                 if (n + 1) % 20 == 0 or last:
-                    held_out = f"  held-out PSNR {scores['psnr']:.2f} dB (conversion alone {scores['conversion_psnr']:.1f}), {int(scores['latent_samples'])} latent samples" if scores else ""
+                    held_out = f"  held-out PSNR {scores['psnr']:.2f} dB vs the stored pictures, {int(scores['latent_samples'])} latent samples" if scores else ""
                     fallback = ""
                     if trainer.compile_error and not reported:
                         fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True
@@ -177,10 +179,10 @@ class HexVAETrainerNode(EngineNode):
         self.context.report(f"node:{self.uid}", frame)
 
     @torch.no_grad()
-    def _pictures(self, trainer: VAETrainer, fixed: torch.Tensor, step: int, directory: Path, grid: str, hex_compare: bool) -> list[dict]:
+    def _pictures(self, trainer: VAETrainer, fixed: torch.Tensor, step: int, directory: Path, grid: str) -> list[dict]:
         recon = trainer.reconstruct(fixed)
-        left = trainer.converted(fixed) if hex_compare else fixed
-        label = "conversion" if hex_compare else "original"
+        left = trainer.converted(fixed)
+        label = "stored"
         pairs = torch.cat([left, recon], dim=3).clamp(-1, 1)
         images = [Image(Recipe(prompt=f"{label} | reconstruction (step {step})", width=p.shape[-1], height=p.shape[-2]), ((p + 1) * 127.5).round().to(torch.uint8), {"step": step, "grid": grid, "left": label})
                   for p in pairs]

@@ -37,6 +37,7 @@ from __future__ import annotations
 import inspect
 from dataclasses import fields, is_dataclass
 from datetime import datetime
+from types import UnionType
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
 from ..domain.events import DomainEvent
@@ -109,8 +110,8 @@ def _json_type(annotation: Any) -> dict:
             return {"anyOf": [{"type": kind}, {"type": "null"}]}
         return {"type": kind}
 
-    # X | None -- PEP 604 at runtime is typing.Union.
-    if get_origin(annotation) is Union:
+    # X | None is types.UnionType before 3.14 and typing.Union from 3.14.
+    if get_origin(annotation) in (Union, UnionType):
         options = get_args(annotation)
         non_none = [arg for arg in options if arg is not type(None)]
         nullable = len(non_none) != len(options)

@@ -349,6 +349,7 @@ def vae() -> None:
         for grid_name in ("hex", "square"):
             built = HexVAEBuilderNode(ctx.scoped("b", (), "HexVAEBuilderNode")).build(grid=grid_name, widths="8 16 16", latent=4)["model"]
             check(built.step == 0 and built.extra["vae"]["widths"] == [8, 16, 16] and built.extra["grid"]["kind"] == grid_name, f"{grid_name}: the builder makes untrained weights that say how they are built")
+            check(HexVAETrainerNode.INPUTS["crop"].default == 272, "the trainer's default crop is 272px, so the peak-efficiency density holds ~64k cells as 256px did at density 1")
             node = HexVAETrainerNode(ctx.scoped("v", HexVAETrainerNode.READS_SETTINGS, "HexVAETrainerNode"))
             out = node.build(dataset=images, model=built, crop=32, steps=4, batch_size=2, warmup=1, eval_every=2, hex_compare=grid_name == "hex", directory=str(tmp / f"node_{grid_name}"))
             check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 4, f"{grid_name}: the node trains and writes reconstructions of held-out crops")

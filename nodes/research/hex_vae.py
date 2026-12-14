@@ -40,7 +40,7 @@ class HexVAETrainerNode(EngineNode):
                           "there, so the learning rate warms up again, and steps counts the new steps: the saved model's step adds them to the old."),
         "scales": Port("scales", UpdateScales, required=False,
                        doc="How much of each update every weight takes (from Hex VAE Expander: old weights frozen or slowed next to the new ones). Without it every weight is trained fully."),
-        "crop": Port("crop", int, required=False, default=256, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels (a multiple of 8). Memory grows with its square: 512 needs about four times the memory of 256 at the same batch."),
+        "crop": Port("crop", int, required=False, default=272, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels (a multiple of 8). The default 272 (not 256) because at the default density √3/2 it holds about as many hex cells as 256px did at density 1 (64k), covering more picture for the same cells. Memory grows with its square: 512 needs about four times the memory of 256 at the same batch."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),

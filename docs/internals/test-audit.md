@@ -8,8 +8,8 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 
 | tier | suite | file | lines | status | result |
 |---|---|---|---|---|---|
-| guard | trainer | `check_memory` | 946 | todo | |
-| guard | trainer | `check_data` | 726 | todo | |
+| guard | trainer | `check_memory` | 946 | done | kept (scripted fake device, exact numbers; protects the memory levers, 10 s). Removed: MemorySampler timing test, vacuous kit pass-through check, default-margin constant check |
+| guard | trainer | `check_data` | 726 | done | kept (data pipeline contract, 4 s). Removed: constant-node check, 'transformers registered' check, a duplicated line. Single-node checks (seed derivation, Noiser advice) stay: they guard node wiring. Shared fixtures (`make_images`, `FakeFamily`, `build`) are imported by browser fixtures and check_hex |
 | guard | trainer | `check_graph_core` | 463 | done | Read whole. Contract checks of declarations, document, validation, runner, events, settings, resolve, actions: all kept. Removed one trivial check (a duration >= 0) and a pointless alias. No source issues. |
 | guard | trainer | `check_addons` | 158 | done | Read whole. Kept all: declarations, file round trip, validation rules, building, event scopes and the outside API are the addon contract, run in 0.3 s on toy nodes. No source issues. |
 | guard | trainer | `check_savable` | 93 | done | Read whole. Kept: round trip and refusals are what makes the saver safe to point at any folder; Load typing by kind is the editor's contract. No source issues. |

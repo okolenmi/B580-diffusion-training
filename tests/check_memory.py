@@ -238,9 +238,6 @@ def room_by_physical_limit():
 
 
 def one_margin():
-    from engine.runtime.memory import MemoryPolicy
-
-    check(MemoryPolicy().margin_mb == 512, "the default margin is 512 MB")
     device = FakeDevice(total=11930, foreign=1150, ours=5400)
     device.own_outside = 420.0
     m = ResidencyManager(device, MemoryPolicy(limit_mb=10240))
@@ -566,22 +563,6 @@ def on_demand_encoders():
     roomy = OnDemandKit(FakeEncoder(device), resident, device, Room())
     roomy.encode_text(["a"])
     check(Room.restored == [["optimizer"]], "residents moved for the encoders return when the encoders leave")
-    check(kit.cache_key("p") if hasattr(enc, "cache_key") else True, "other kit calls pass through")
-
-
-def sampling():
-    import time
-
-    from engine.runtime.sampler import COLUMNS, MemorySampler
-
-    with tempfile.TemporaryDirectory() as raw:
-        path = Path(raw) / "m.csv"
-        with MemorySampler(FakeDevice(ours=3000), path, interval=0.01) as sampler:
-            sampler.label = "step 3"
-            time.sleep(0.1)
-        rows = path.read_text().strip().splitlines()
-        check(rows[0] == ",".join(COLUMNS) and len(rows) > 3 and rows[-1].split(",")[1] == "step 3" and rows[-1].split(",")[5] == "3600.0",
-              f"the sampler logs labelled device memory several times a second ({len(rows) - 1} rows)")
 
 
 def xpu_environment():
@@ -943,4 +924,4 @@ def tuned_checkpointing():
 
 
 if __name__ == "__main__":
-    run(limits, pressure, making_room, borrowing_the_model, stepping_aside, room_by_physical_limit, one_margin, footprints, cached_blocks_are_not_pressure, claims_and_ledger, planning, persistent_first, allocator_budget, allocator_cap, graph_room, out_of_memory_retry, breakdown, attribution, checkpoint_density, on_demand_encoders, sampling, xpu_environment, training, tuned_checkpointing, planning_with_fixed_cost, cache_thrash, measured_placement, measured_checkpointing_in_trainer, deterministic_mode, denoiser_shelf)
+    run(limits, pressure, making_room, borrowing_the_model, stepping_aside, room_by_physical_limit, one_margin, footprints, cached_blocks_are_not_pressure, claims_and_ledger, planning, persistent_first, allocator_budget, allocator_cap, graph_room, out_of_memory_retry, breakdown, attribution, checkpoint_density, on_demand_encoders, xpu_environment, training, tuned_checkpointing, planning_with_fixed_cost, cache_thrash, measured_placement, measured_checkpointing_in_trainer, deterministic_mode, denoiser_shelf)

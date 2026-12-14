@@ -144,9 +144,6 @@ def main() -> None:
         node = lambda cls: cls(ctx.scoped("n", cls.READS_SETTINGS, cls.__name__))  # noqa: E731
         got = node(DatasetLibraryNode).build(dataset="demo")["dataset"]
         check(len(got) == 6, "Dataset Library node returns the set")
-        from nodes.primitive.values import FloatNode, SwitchNode, TextNode
-        check(node(FloatNode).build(value=2.5)["value"] == 2.5 and node(FloatNode).build()["value"] == 0.0 and node(TextNode).build(value="a")["value"] == "a"
-              and node(SwitchNode).build(value=True)["value"] is True, "constant nodes hand their value on, with a default")
         table = node(TagSwapNode).build(prompts=node(CaptionsNode).build(dataset=got, seed=1)["prompts"])["prompts"]
         check(len(table.stages) == 1, "stage node appends to the table")
         lib = store.library("demo")
@@ -423,7 +420,6 @@ def packing():
     check(fits, "every sample fits its batch shape and no sample is more than 30% padding")
     check(plan(0.05).packed == 0 and len(plan(0.05).batches) == 5, "a sample whose padding would pass the limit stays where it was")
     two = {**{f"p{i}": (96, 128) for i in range(2)}, **{f"q{i}": (128, 96) for i in range(2)}}
-    two = {**{f"p{i}": (96, 128) for i in range(2)}, **{f"q{i}": (128, 96) for i in range(2)}}
     check(plan(0.3, shapes=two).packed == 0, "leftovers that no existing shape holds together are not combined into a new shape")
     hosted = {**{f"h{i}": (128, 128) for i in range(4)}, "p": (96, 128), "q": (128, 96)}
     joined = plan(0.3, shapes=hosted)
@@ -442,7 +438,7 @@ def packing():
 
 def captioning() -> None:
     """A caption model fills only what is empty, writes into the chosen channel, resumes, honours a limit and a stop."""
-    from data.captioning import CAPTIONERS, Captioner, caption_images, clean_caption, make_captioner, register_captioner
+    from data.captioning import Captioner, caption_images, clean_caption, make_captioner, register_captioner
 
     check(clean_caption("  a  cat sitting.\n", "xyz", "photo", True) == "xyz, a cat sitting, photo" and clean_caption("  . ", "xyz") == "",
           "captions are tidied; nothing from the model stays empty")
@@ -477,7 +473,6 @@ def captioning() -> None:
     silent = type("Silent", (Captioner,), {"caption": lambda self, image: ""})
     nothing = caption_images(library, library.snapshot(), silent(), channel="tags")
     check(nothing.empty == 6 and nothing.captioned == 0 and not library.snapshot().caption(images.ids[0], "tags"), "a model that says nothing writes nothing")
-    check(CAPTIONERS["transformers"] is not None, "the transformers backend is registered")
     library.close()
 
 

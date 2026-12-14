@@ -150,12 +150,35 @@ class HexUp(nn.Module):
 
     def __init__(self, resampler, shape: tuple[int, int], mask: Tensor):
         super().__init__()
-        self.resampler, self.shape = resampler, shape
+        self.shape = shape
         self.register_buffer("mask", mask[None, None], persistent=False)
         self.masked = bool((mask != 1).any())
+        # The gather table holds six taps, but a coarse lattice (spacing 2a) has at most two points within
+        # one fine spacing of any fine point: itself, or the two ends of an edge. The rest are exact zeros
+        # the generic resampler still gathers and multiplies by, forward and backward. Keep the two.
+        self.resampler = None
+        index, weight = resampler.index, resampler.weight
+        if weight.shape[1] >= 2 and bool((weight[:, 2:] == 0).all()):
+            self.register_buffer("up_index0", index[:, 0].clone(), persistent=False)
+            self.register_buffer("up_index1", index[:, 1].clone(), persistent=False)
+            self.register_buffer("up_weight0", weight[:, 0].clone(), persistent=False)
+            self.register_buffer("up_weight1", weight[:, 1].clone(), persistent=False)
+        elif weight.shape[1] == 1:
+            self.register_buffer("up_index0", index[:, 0].clone(), persistent=False)
+            self.register_buffer("up_index1", index[:, 0].clone(), persistent=False)
+            self.register_buffer("up_weight0", weight[:, 0].clone(), persistent=False)
+            self.register_buffer("up_weight1", torch.zeros_like(weight[:, 0]), persistent=False)
+        else:
+            self.resampler = resampler
 
     def forward(self, x: Tensor) -> Tensor:
-        out = self.resampler(x.flatten(2)).reshape(*x.shape[:2], 2, *self.shape)
+        flat = x.flatten(2)
+        if self.resampler is not None:
+            out = self.resampler(flat)
+        else:
+            out = flat.index_select(-1, self.up_index0) * self.up_weight0.to(flat.dtype) \
+                + flat.index_select(-1, self.up_index1) * self.up_weight1.to(flat.dtype)
+        out = out.reshape(*x.shape[:2], 2, *self.shape)
         return out * self.mask.to(x.dtype) if self.masked else out
 
 

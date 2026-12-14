@@ -77,11 +77,14 @@ on a folder of real photos yet.
 
 Built: dense brick layout (no padding waste); 7/9 of the multiplications of a 3x3; strided convolution evaluated only at the cells that are kept; 2-tap gather
 up-sampling; exact masked norm and attention; conversion once on clean data (the data lives on the lattice in memory); bf16 autocast; EMA weights for sampling and
-the saved file. Measured on the card (batch 4, bf16, widths 32 64 128 128, 136x240 patch) a training step is 162 ms on the lattice against 63 ms on the square twin —
+the saved file. Measured on the card (batch 4, bf16, widths 32 64 128 128, 136x240 patch) a training step is 124 ms on the lattice against 63 ms on the square twin —
 the 7-tap saving is spent on launch overhead: `HexConv` is still a `Conv3d` centre (run as a `Conv2d` over the two parity arrays) plus two cross convolutions and pads,
-`HexDown` is four strided convolutions, up-sampling is a tap-loop gather, and the pointwise layers are 1x1x1 `Conv3d`s. Tight patches (mask all ones) skip every mask
-multiply and use the fused GroupNorm; that took the step from 201 ms to 162 ms with saved weights unchanged. Possible next: a fused custom kernel for `HexConv`
-(and its backward), a learned conversion codec with extra channels (a trained encoder to the lattice, not built), and caching a teacher's outputs on the lattice.
+`HexDown` is four strided convolutions, and the pointwise layers are 1x1x1 `Conv3d`s. Tight patches (mask all ones) skip every mask multiply and use the fused
+GroupNorm, and the up-sampling gather keeps only the two taps that are ever nonzero (of the table's six); together that took the step from 201 ms to 124 ms with
+saved weights unchanged (the pointwise `Conv3d` already beats a matmul here, and batching the paired cross convolutions into one call measured neutral, so neither
+is in). A fused Triton `HexConv` was built and verified in xpu-kernels and measured slower than eager at these shapes (2.5-5x), so it is not registered there —
+see `xpu-kernels/docs/experiments.md` 5e. Possible next: a SYCL kernel over blocked layouts, a learned conversion codec with extra channels (a trained encoder to
+the lattice, not built), and caching a teacher's outputs on the lattice.
 
 ## Memory
 

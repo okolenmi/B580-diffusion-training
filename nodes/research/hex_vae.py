@@ -55,6 +55,8 @@ class HexVAETrainerNode(EngineNode):
         "compile": Port("compile", bool, required=False, default=False, group="loop",
                         doc="Compile the network with torch.compile: about twice the steps per second once compiled, but the first step waits for the compiler "
                             "(tens of seconds to a few minutes) and a different batch size compiles again."),
+        "ema": Port("ema", float, required=False, default=0.999, minimum=0.0, maximum=0.99999, group="loop",
+                    doc="Decay of the averaged weights that the held-out scores, the reconstruction pictures and the saved file use (0 saves the raw weights). Averaging removes the step-to-step noise of a constant rate."),
         "lr_end": Port("lr_end", float, required=False, default=1.0, minimum=0.0, maximum=1.0, group="loop",
                        doc="The learning rate at the last step as a share of learning_rate, reached by a cosine after the warmup; 1 keeps it constant. "
                            "Lower it (0.1) for a run meant to settle."),
@@ -109,7 +111,7 @@ class HexVAETrainerNode(EngineNode):
         extra = {"grid": spec.to_dict(), "vae": vae_spec.to_dict()}
         autocast = self.context.settings.get("precision.autocast")
         feed = CropsAhead(train, inp.batch_size)
-        trainer = VAETrainer(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed, inp.lr_end), device,
+        trainer = VAETrainer(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed, inp.ema, inp.lr_end), device,
                              None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile, resumed=resume.step if resume is not None else 0)
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
         header = (f"{spec.kind} {crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"
@@ -161,10 +163,7 @@ class HexVAETrainerNode(EngineNode):
 
     @torch.no_grad()
     def _pictures(self, trainer: VAETrainer, fixed: torch.Tensor, step: int, directory: Path, grid: str) -> list[dict]:
-        trainer.model.eval()
-        grid_in = trainer.grid.from_square(fixed.to(trainer.device))
-        mean, _ = trainer.model.encode(grid_in)
-        recon = trainer.grid.to_square(trainer.model.decode(mean)).float().cpu()
+        recon = trainer.reconstruct(fixed)
         pairs = torch.cat([fixed, recon], dim=3).clamp(-1, 1)
         images = [Image(Recipe(prompt=f"original | reconstruction (step {step})", width=p.shape[-1], height=p.shape[-2]), ((p + 1) * 127.5).round().to(torch.uint8), {"step": step, "grid": grid})
                   for p in pairs]

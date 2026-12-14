@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -114,6 +115,7 @@ class VAEConfig:
     warmup: int = 100
     kl: float = 1e-6
     seed: int = 0
+    ema: float = 0.999
     lr_end: float = 1.0  # share of ``lr`` reached at the last step, by a cosine from the end of the warmup; 1 keeps it constant
 
 
@@ -161,6 +163,7 @@ class VAETrainer:
         self.grid = model.grid
         self.optimizer = torch.optim.AdamW(model.parameters(), lr=config.lr, weight_decay=0.0, betas=(0.9, 0.99))
         self.step_count = 0
+        self.average = copy.deepcopy(self.model).eval().requires_grad_(False)
         self._compiled = torch.compile(self.model) if compile else None
         self.compile_error: str | None = None
 
@@ -191,6 +194,9 @@ class VAETrainer:
             parts = self._forward_backward(self.model, target)
         torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
         self.optimizer.step()
+        decay = min(self.config.ema, (1 + self.step_count) / (10 + self.step_count))
+        with torch.no_grad():
+            torch._foreach_lerp_(list(self.average.parameters()), list(self.model.parameters()), 1.0 - decay)
         self.step_count += 1
         return parts
 
@@ -207,12 +213,11 @@ class VAETrainer:
 
     @torch.no_grad()
     def evaluate(self, square: Tensor) -> dict[str, float]:
-        """On pictures never trained on, in the picture domain (what a person sees): the whole trip, and the conversion alone."""
-        self.model.eval()
+        """With the averaged weights (the ones that are saved), on pictures never trained on, in the picture domain (what a person sees): the whole trip, and the conversion alone."""
         square = square.to(self.device)
         grid_in = self.grid.from_square(square)
-        mean, _ = self.model.encode(grid_in)
-        trip = self.grid.to_square(self.model.decode(mean))
+        mean, _ = self.average.encode(grid_in)
+        trip = self.grid.to_square(self.average.decode(mean))
         floor = self.grid.to_square(grid_in)
         psnr = lambda a, b: float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))  # noqa: E731  (range 2: [-1, 1])
         return {"psnr": psnr(trip, square), "conversion_psnr": psnr(floor, square), "latent_samples": self._cells(self.grid.levels)}
@@ -220,8 +225,7 @@ class VAETrainer:
     @torch.no_grad()
     def latent_scale(self, square: Tensor) -> float:
         """1 / the standard deviation of the latent means over the cells of the picture, on pictures; a denoiser wants latents of about unit size."""
-        self.model.eval()
-        mean, _ = self.model.encode(self.grid.from_square(square.to(self.device)))
+        mean, _ = self.average.encode(self.grid.from_square(square.to(self.device)))
         mask = self.grid.mask(self.grid.levels)
         values = mean.float() if mask is None else mean.float()[mask.expand_as(mean).bool()]
         return float(1.0 / values.std().clamp_min(1e-6))
@@ -230,5 +234,12 @@ class VAETrainer:
         mask = self.grid.mask(level)
         return float(mask.sum()) if mask is not None else float(math.prod(self.grid.noise_shape(1, 1, level)[2:]))
 
+    def reconstruct(self, square: Tensor) -> Tensor:
+        """The averaged network's reconstructions of ``square`` pictures, on the host."""
+        with torch.no_grad():
+            mean, _ = self.average.encode(self.grid.from_square(square.to(self.device)))
+            return self.grid.to_square(self.average.decode(mean)).float().cpu()
+
     def export(self, extra: dict) -> HexVAEModel:
-        return HexVAEModel({k: v.detach().cpu() for k, v in self.model.state_dict().items()}, self.resumed + self.step_count, asdict(self.config), extra)
+        """The averaged weights, on the host."""
+        return HexVAEModel({k: v.detach().cpu() for k, v in self.average.state_dict().items()}, self.resumed + self.step_count, asdict(self.config), extra)

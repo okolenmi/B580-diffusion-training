@@ -288,6 +288,10 @@ def vae() -> None:
         check(torch.isfinite(trainer.step()["l1"]) and trainer.compile_error == "RuntimeError: inductor refused" and trainer._compiled is None,
               "hex: a compiler that refuses its graph falls back to eager and records why")
         check(all(not key.startswith("_orig_mod.") for key in trainer.export({}).state), "hex: a compiled run saves plain weight names")
+        raw = {k: v.clone() for k, v in trainer.model.state_dict().items()}
+        saved = trainer.export({}).state
+        check(all(torch.equal(saved[k], v.cpu()) for k, v in trainer.average.state_dict().items()) and any(not torch.equal(saved[k], raw[k]) for k in raw),
+              "hex: the file holds the averaged weights, which lag behind the trained ones")
         # the backward graph is compiled at the first backward: a failure there falls back as well, with the step redone from clean gradients
         torch.manual_seed(0)
         net = GridVAE(HexGrid(HexLattice(32, 32, levels=2)), (8, 16, 16), blocks=1, latent=4, groups=4)

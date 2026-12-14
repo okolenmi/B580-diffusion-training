@@ -358,7 +358,6 @@ def crop_shape(columns: int, density: float, levels: int) -> tuple[int, int]:
     The columns are rounded to the patch unit first, and the rows follow from the rounded columns, so
     asking again with the answer gives the same patch.
     """
-    spacing = math.sqrt(2.0 / (math.sqrt(3.0) * density))
     unit = 1 << levels
     columns = max(unit, round(columns / unit) * unit)
     rows = max(unit, round(round(columns / (2.0 * SQRT3_2)) / unit) * unit)
@@ -378,19 +377,37 @@ def square_size(rows: int, columns: int, density: float, levels: int) -> tuple[i
     return -(-width // unit) * unit, -(-height // unit) * unit
 
 
+def mirror(region: Tensor, rows: int, columns: int, flip_rows: bool = False, flip_columns: bool = False) -> Tensor:
+    """The ``rows`` x ``columns`` patch of ``region`` (``(C, 2, rows + 1, columns + 1)``), mirrored exactly on the lattice.
+
+    Mirroring maps each parity array onto itself except for a one-cell shift of the odd one, so the odd array
+    is read one cell further and its mirror is the flip of the whole extra-wide strip.
+    """
+    even, odd = region[:, 0], region[:, 1]
+    for dim, size, flip in ((1, rows, flip_rows), (2, columns, flip_columns)):
+        even = even.narrow(dim, 0, size)
+        odd = odd.narrow(dim, 0, size + 1)
+        if flip:
+            even, odd = even.flip(dim), odd.flip(dim)
+        odd = odd.narrow(dim, 0, size)
+    return torch.stack((even, odd), dim=1)
+
+
 class HexCrops:
     """``__call__(batch)`` draws crops of stored hex pictures; ``fixed(n)`` always returns the same ones.
 
-    Fields are decoded once into an LRU cache; a picture that cannot be read is skipped and remembered.
-    In ``square`` mode the same cell crop is put through the lattice -> 2D converter, so a square VAE
+    Stored uint8 fields are read once into an LRU cache; a picture that cannot be read is skipped and remembered.
+    Crop positions are uniform over the positions that fit, and ``flip`` mirrors a crop at random in each direction
+    (exact on the lattice, see :func:`mirror`). In ``square`` mode the same cell crop is put through the lattice -> 2D converter, so a square VAE
     twin sees exactly the information the hexagonal one sees.
     """
 
     def __init__(self, images: HexSet, columns: int = 256, seed: int = 0, *, ids: Sequence[str] | None = None,
-                 mode: str = "hex", budget_mb: int = 1536, levels: int = PAD_LEVELS, rows: int | None = None):
+                 mode: str = "hex", budget_mb: int = 1536, levels: int = PAD_LEVELS, rows: int | None = None,
+                 flip: bool = False):
         if mode not in ("hex", "square"):
             raise ValueError(f"mode must be 'hex' or 'square', got {mode!r}")
-        self.images, self.mode, self.seed, self.levels = images, mode, seed, levels
+        self.images, self.mode, self.seed, self.levels, self.flip = images, mode, seed, levels, flip
         self.ids = tuple(ids) if ids is not None else images.ids
         if not self.ids:
             raise ValueError("no hex pictures to draw crops from")
@@ -408,7 +425,7 @@ class HexCrops:
                 self.cache.move_to_end(image_id)
                 return self.cache[image_id]
         try:
-            field = self.images.load(image_id).float() / 127.5 - 1.0
+            field = self.images.load(image_id)
         except Exception as error:  # noqa: BLE001 - a corrupt file is skipped like an unreadable picture
             raise OSError(f"cannot read hex picture {image_id}: {error}") from error
         with self._lock:
@@ -420,17 +437,16 @@ class HexCrops:
                 self._held -= evicted.numel() * evicted.element_size()
         return field
 
-    def _crop(self, image_id: str, top: int, left: int) -> Tensor:
+    def _crop(self, image_id: str, top: int, left: int, flips: tuple[bool, bool] = (False, False)) -> Tensor:
+        """The ``rows`` x ``columns`` patch at ``(top, left)`` as floats; one more row and column are read for a mirror.
+
+        A picture smaller than the patch repeats its last row and column.
+        """
         field = self._field(image_id)
-        _, _, rows, columns = field.shape
-        pad_top = max(0, self.rows - rows)
-        pad_left = max(0, self.columns - columns)
-        if pad_top or pad_left:
-            field = F.pad(field, (0, pad_left, 0, pad_top), mode="replicate")
-            rows, columns = field.shape[-2:]
-        top = min(max(top, 0), rows - self.rows)
-        left = min(max(left, 0), columns - self.columns)
-        return field[:, :, top:top + self.rows, left:left + self.columns]
+        rows_at = (top + torch.arange(self.rows + 1)).clamp_(max=field.shape[2] - 1)
+        columns_at = (left + torch.arange(self.columns + 1)).clamp_(max=field.shape[3] - 1)
+        region = field[:, :, rows_at][:, :, :, columns_at].float() / 127.5 - 1.0
+        return mirror(region, self.rows, self.columns, *flips)
 
     def _square(self, field: Tensor) -> Tensor:
         from .resampling import hex_to_square
@@ -448,14 +464,16 @@ class HexCrops:
                 break
             image_id = self.ids[int(self.generator.integers(0, len(self.ids)))]
             info = self.images.info(image_id)
+            top = int(self.generator.integers(0, max(1, info.rows - self.rows)))
+            left = int(self.generator.integers(0, max(1, info.columns - self.columns)))
+            flips = tuple(bool(self.generator.integers(0, 2)) and self.flip for _ in range(2))
             try:
-                field = self._crop(image_id, int(self.generator.integers(0, max(info.rows, self.rows))),
-                                  int(self.generator.integers(0, max(info.columns, self.columns))))
+                field = self._crop(image_id, top, left, flips)
             except OSError:
                 if image_id not in self.unreadable:
                     self.unreadable.append(image_id)
                 continue
-            parts.append(self._square(field) if self.mode == "square" else field.float())
+            parts.append(self._square(field) if self.mode == "square" else field)
         if len(parts) < batch:
             raise OSError(f"cannot draw {batch} hex crops: {len(self.unreadable)} of {len(self.ids)} pictures are unreadable")
         return torch.stack(parts)
@@ -468,5 +486,5 @@ class HexCrops:
             top = max(0, (info.rows - self.rows) // 2)
             left = max(0, (info.columns - self.columns) // 2)
             field = self._crop(image_id, top, left)
-            parts.append(self._square(field) if self.mode == "square" else field.float())
+            parts.append(self._square(field) if self.mode == "square" else field)
         return torch.stack(parts)

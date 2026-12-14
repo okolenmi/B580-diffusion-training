@@ -101,7 +101,7 @@ class HexVAETrainerNode(EngineNode):
         train_ids, held_ids = [by_path[p] for p in train_paths], [by_path[p] for p in held_paths]
         held = len(held_ids)
         mode = "hex" if spec.kind == "hex" else "square"
-        train = HexCrops(hexes, columns=columns, rows=rows, seed=inp.seed, ids=train_ids, mode=mode, levels=spec.levels)
+        train = HexCrops(hexes, columns=columns, rows=rows, seed=inp.seed, ids=train_ids, mode=mode, levels=spec.levels, flip=True)
         test = HexCrops(hexes, columns=columns, rows=rows, seed=inp.seed, ids=held_ids, mode=mode, levels=spec.levels)
         grid = spec.build()
         torch.manual_seed(inp.seed)

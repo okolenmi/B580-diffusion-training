@@ -243,7 +243,7 @@ def vae() -> None:
     from nodes.research.hex_vae_build import HexVAEBuilderNode
     from nodes.research.hex_vae_expand import HexVAEExpanderNode
     from nodes.research.hex_vae_freeze import HexVAEFreezeNode
-    from research.hex.heximage import ConvertSpec, HexCrops, HexStore, crop_shape, square_size
+    from research.hex.heximage import ConvertSpec, HexCrops, HexStore, crop_shape, mirror, square_size
     from research.hex.lattice import HexCells
     from research.hex.pictures import split_held_out
     from research.hex.spec import GridSpec, VAESpec
@@ -282,6 +282,27 @@ def vae() -> None:
         square = HexCrops(hexes, columns=32, seed=0, mode="square")
         width, height = square_size(square.rows, square.columns, hexes.density, square.levels)
         check(square(2).shape == (2, 3, height, width), "the square twin gets the same cell crop decoded to its picture size")
+        # a mirrored crop is the field of the mirrored picture: a smooth function sampled on the lattice, flipped on both sides
+        rows, columns = 6, 10
+        px, py = HexCells(rows + 1, columns + 1, density=1.0, levels=0).positions(0)
+        a = float(px[0, 0, 1] - px[0, 0, 0])
+        h = float(py[0, 1, 0] - py[0, 0, 0]) / 2
+
+        def func(u, v):
+            return torch.sin(0.37 * u) + torch.cos(0.23 * v) + 0.01 * u * v
+
+        region = func(px, py)[None]
+        exact = True
+        for fr, fc in ((False, False), (False, True), (True, False), (True, True)):
+            qx = a * (columns - 1) - px if fc else px
+            qy = 2 * h * (rows - 1) - py if fr else py
+            want = func(qx, qy)[:, :rows, :columns]
+            got = mirror(region, rows, columns, fr, fc)[0]
+            exact = exact and bool(torch.allclose(got, want, atol=1e-5))
+        check(exact, "a mirror of a crop equals the same smooth picture mirrored, in both directions and both together")
+        flipping = HexCrops(hexes, columns=32, seed=0, flip=True)
+        plain = HexCrops(hexes, columns=32, seed=0, flip=False)
+        check(not torch.equal(flipping(8), plain(8)) and torch.equal(flipping.fixed(2), plain.fixed(2)), "flip changes the training draws and never the fixed crops")
         small = HexCrops(hexes, columns=32, seed=0, budget_mb=0)
         small(6)
         check(len(small.cache) == 1, "a crop cache over its budget keeps only the newest field")

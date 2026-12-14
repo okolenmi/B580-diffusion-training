@@ -115,12 +115,12 @@ class HexVAETrainerNode(EngineNode):
             self._status(f"compiling the {spec.kind} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "
                          "later steps are about twice as fast", [])
         try:
-            self._train(inp, trainer, fixed, header, spec.kind, extra, directory)
+            self._train(inp, trainer, train, fixed, header, spec.kind, extra, directory)
         finally:
             feed.close()
         return {"model": trainer.export(extra)}
 
-    def _train(self, inp: Inputs, trainer: VAETrainer, fixed: torch.Tensor, header: str, grid: str, extra: dict, directory: Path) -> None:
+    def _train(self, inp: Inputs, trainer: VAETrainer, train: PictureCrops, fixed: torch.Tensor, header: str, grid: str, extra: dict, directory: Path) -> None:
         """The steps: report, evaluate, autosave and stop when asked; ``extra`` gets the latent scale at the end."""
         memory, shown, scores, loss = Accelerator(str(trainer.device)), [], {}, {}
         memory.reset_peak()
@@ -149,8 +149,9 @@ class HexVAETrainerNode(EngineNode):
                     fallback = ""
                     if trainer.compile_error and not reported:
                         fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True
+                    skipped = f"  |  skipped {len(train.unreadable)} unreadable" if train.unreadable else ""
                     self._status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{held_out}  {n / max(time.time() - warmed, 1e-9):.2f} it/s  "
-                                 f"peak {(memory.peak_mb() or 0) / 1024:.1f} GB{fallback}  |  {header}", shown)
+                                 f"peak {(memory.peak_mb() or 0) / 1024:.1f} GB{fallback}{skipped}  |  {header}", shown)
         extra["latent_scale"] = trainer.latent_scale(fixed)
 
     def _status(self, text: str, shown: list[dict] | None = None) -> None:

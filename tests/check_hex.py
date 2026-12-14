@@ -328,6 +328,16 @@ def vae() -> None:
             raises(ValueError, lambda: ahead(2), "a feed made for one batch size refuses another", "batches of 3")
         finally:
             ahead.close()
+        # a picture that cannot be read is skipped when drawing (a failing disk must not end a long run), but a set with nothing readable fails naming the count
+        broken = tmp / "broken.png"
+        broken.write_bytes(b"not a picture")
+        mixed = PictureCrops(list(paths.values()) + [str(broken)], 32, 3)
+        for _ in range(200):
+            mixed(2)
+            if str(broken) in mixed.unreadable:
+                break
+        check(str(broken) in mixed.unreadable, "an unreadable picture is skipped when drawing and remembered")
+        raises(OSError, lambda: PictureCrops([str(broken)], 32, 0)(2), "a set with no readable picture cannot draw a batch", "unreadable")
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
         images = ImageSet(tuple(paths), paths, {i: (80, 80) for i in paths}, dataset="d")
         for grid_name in ("hex", "square"):

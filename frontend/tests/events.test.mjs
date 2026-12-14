@@ -99,7 +99,7 @@ test("the socket opening no longer implies a refetch", () => {
 test("a valid frame reaches onEvent", () => {
   const seen = [];
   subscribeEvents({ onEvent: (e) => seen.push(e) });
-  source().onmessage(frame({ type: "run_progressed", run_id: 1, step: 7 }));
+  source().onmessage(frame({ type: "graph_execution_progressed", run_id: 1, step: 7 }));
   assert.equal(seen.length, 1);
   assert.equal(seen[0].step, 7);
 });
@@ -118,9 +118,9 @@ test("a bad frame does not stop the stream: the next good one still arrives", ()
   const seen = [];
   subscribeEvents({ onEvent: (e) => seen.push(e), onNotice: () => {} });
   source().onmessage(badFrame());
-  source().onmessage(frame({ type: "run_completed", run_id: 3 }));
+  source().onmessage(frame({ type: "graph_execution_finished", run_id: 3 }));
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].type, "run_completed");
+  assert.equal(seen[0].type, "graph_execution_finished");
 });
 
 test("notices are rate-limited, and the count stays exact", async () => {

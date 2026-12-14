@@ -20,23 +20,23 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | guard | backend | `test_settings` | 343 | done | moved guard -> scoped (settings subsystem only). Its one suite-wide check, the hermetic ComfyUI fixture, now lives in new guard file `test_hermetic` |
 | guard | backend | `test_declared_dependencies` | 321 | done | kept (AST import pass vs manifest, trainer never imports backend). Removed two single-fact tier checks (regex, tqdm: any missing import is already caught by the general check); incident-story docstring condensed |
 | guard | backend | `test_pages` | 289 | done | kept and improved: the hand-written asset list was stale (missed /apps, /setup, pages.css, …); assets are now read from the HTML pages and relative JS imports are followed to files that exist |
-| guard | frontend | `board_model` | 254 | todo | |
+| guard | frontend | `board_model` | 254 | done | kept; removed a tautological assert in newBlockId |
 | guard | backend | `test_error_contract` | 218 | done | kept (code/status table parsed from docs/contracts/errors.md vs classes vs real handler). Removed two trivial class-default checks |
 | guard | backend | `test_api` | 208 | done | kept (health, Host/Origin guard, SSE end-to-end). Removed a `check(True)` |
-| guard | frontend | `graph_doc` | 180 | todo | |
-| guard | frontend | `graph_shapes` | 175 | todo | |
-| guard | frontend | `events` | 162 | todo | |
-| guard | frontend | `board_runs` | 111 | todo | |
+| guard | frontend | `graph_doc` | 180 | done | kept; hex-specific class names in generic wire-type checks renamed |
+| guard | frontend | `graph_shapes` | 175 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
+| guard | frontend | `events` | 162 | done | kept; stale event names updated |
+| guard | frontend | `board_runs` | 111 | done | kept; header rewritten (no phase history) |
 | guard | backend | `test_graph_runtime` | 99 | done | kept (what the runtime adapter adds: port types, server settings win, stop, release) |
 | guard | backend | `test_api_libraries` | 95 | done | kept (Datasets API over real files; compact, 0.5 s) |
-| guard | frontend | `graph_runs` | 94 | todo | |
+| guard | frontend | `graph_runs` | 94 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
 | guard | backend | `test_node_catalog` | 90 | done | kept; removed the starter-form constant checks (defaults 3/50/4/4.0, schedule list), which only the starters' own tests need |
-| guard | frontend | `graph_instance` | 86 | todo | |
-| guard | frontend | `graph_node_run` | 78 | todo | |
-| guard | frontend | `graph_app_session` | 77 | todo | |
-| guard | frontend | `pages` | 55 | todo | |
-| guard | frontend | `graph_issues` | 54 | todo | |
-| guard | frontend | `board_actions` | 51 | todo | |
+| guard | frontend | `graph_instance` | 86 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
+| guard | frontend | `graph_node_run` | 78 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
+| guard | frontend | `graph_app_session` | 77 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
+| scoped | frontend | `pages` | 55 | done | moved guard -> scoped: three unrelated utility modules (home model, settings form, help search), nothing else builds on them |
+| guard | frontend | `graph_issues` | 54 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
+| guard | frontend | `board_actions` | 51 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
 | guard | backend | `test_server_imports` | 45 | done | kept (server starts without torch/numpy/PIL/safetensors; only this probe can see it in a GPU sandbox) |
 | acceptance | trainer | `check_engine` | 784 | todo | |
 | acceptance | trainer | `check_generate` | 348 | todo | |

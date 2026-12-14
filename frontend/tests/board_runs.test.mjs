@@ -1,5 +1,4 @@
-/* Unit tests for what Phase 5 added to the board: the sentence and result displays' readers, the runs cards' pure helpers, and putting a
-   past run's values back on the page ("Run again"). Pure; the cards themselves (DOM) are checked in the browser run. */
+/* Board run helpers: the sentence and result displays' readers, the runs cards' pure helpers, and putting a past run's values back on the page ("Run again"). Pure; the cards (DOM) are checked in the browser run. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 

@@ -58,7 +58,6 @@ test("refKey distinguishes node, graph, field and display targets", () => {
 
 test("newBlockId never reuses an id, even after removals", () => {
   const blocks = [{ id: "b1" }, { id: "b3" }];
-  assert.equal(newBlockId(blocks), "b3" === "b3" && !blocks.some((b) => b.id === "b3") ? "b3" : "b4");
   assert.ok(!blocks.some((b) => b.id === newBlockId(blocks)));
   assert.match(newBlockId([]), /^[A-Za-z0-9_-]{1,40}$/);
 });

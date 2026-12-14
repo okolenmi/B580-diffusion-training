@@ -1,11 +1,11 @@
-"""Growing a trained VAE into a wider or deeper one that keeps what it learned, as new weights plus the rules for training old and new apart."""
+"""Growing a trained VAE into a wider or deeper one that keeps what it learned, as new weights plus a record of which weights are old."""
 
 from __future__ import annotations
 
 import torch
 from torch import Tensor
 
-from .scales import UpdateScales
+from .origin import WeightOrigin
 from .spec import GridSpec, VAESpec
 from .vae import HexVAEModel
 
@@ -24,16 +24,15 @@ def old_name(name: str, old: VAESpec, new: VAESpec) -> str | None:
 
 
 class VAEExpander:
-    """Builds the bigger network's weights from a trained one. Every old weight goes to the matching corner of the new tensor; the weights through which old channels would
-    read new ones start at zero, and an added block starts as the identity. Added blocks therefore leave the picture unchanged; wider levels change it a little, because a
-    normalization group then covers other channels (how much is for the first look at the reconstructions to say).
+    """Builds the bigger network's weights from a trained one without changing what it does. Every old weight goes to the matching corner of the new tensor; the weights through
+    which old channels would read new ones start at zero, an added block starts as the identity, and the new channels of a level form normalization groups of their own (the old
+    channels keep the groups they had), so the grown network answers exactly like the old one and the new weights learn what the old ones lack. Where in a tensor the old
+    channels sit does not matter for a convolution (channels can be permuted without changing the function); the groups are the only place where it does.
 
-    ``freeze`` is how firmly the old weights are held while training goes on: 1 = frozen, 0.5 = they take half of each update, 0 = no difference from the new weights."""
+    Besides the model it returns a ``WeightOrigin``: which growth added each weight, for freezing the old ones as firmly as a run wants."""
 
-    def __init__(self, widths: tuple[int, ...] | None = None, blocks: int | None = None, freeze: float = 1.0, seed: int = 0):
-        if not 0.0 <= freeze <= 1.0:
-            raise ValueError("freeze lies between 0 and 1")
-        self.widths, self.blocks, self.freeze, self.seed = widths, blocks, freeze, seed
+    def __init__(self, widths: tuple[int, ...] | None = None, blocks: int | None = None, seed: int = 0):
+        self.widths, self.blocks, self.seed = widths, blocks, seed
 
     def spec(self, old: VAESpec) -> VAESpec:
         widths = tuple(self.widths) if self.widths else tuple(old.widths)
@@ -42,34 +41,57 @@ class VAEExpander:
             raise ValueError(f"{len(widths)} widths for a network with {len(old.widths)} levels: the number of levels cannot change")
         if any(n < o for n, o in zip(widths, old.widths, strict=True)) or blocks < old.blocks:
             raise ValueError(f"an expansion cannot shrink: widths {tuple(old.widths)} and {old.blocks} blocks to {widths} and {blocks}")
-        if any(w % old.groups for w in widths):
-            raise ValueError(f"every width must divide into the network's {old.groups} normalization groups")
+        sizes = old.sizes()
+        if any(w % size for w, size in zip(widths, sizes, strict=True)):
+            raise ValueError(f"the widths must be multiples of the channels per normalization group of their level, {sizes}")
         if widths == tuple(old.widths) and blocks == old.blocks:
             raise ValueError("nothing to expand: the widths and blocks are those of the saved network")
-        return VAESpec(widths, blocks, old.latent, old.channels, old.groups)
+        return VAESpec(widths, blocks, old.latent, old.channels, old.groups, sizes)
 
-    def expand(self, model: HexVAEModel) -> tuple[HexVAEModel, UpdateScales]:
+    def expand(self, model: HexVAEModel, origin: WeightOrigin | None = None) -> tuple[HexVAEModel, WeightOrigin]:
         old = VAESpec.from_dict(model.extra["vae"])
         new = self.spec(old)
         torch.manual_seed(self.seed)
         net = new.build(GridSpec.from_dict(model.extra["grid"]).build())
-        trained = {name for name, _ in net.named_parameters()}
+        trained = dict(net.named_parameters())
         state = {k: v.clone() for k, v in net.state_dict().items()}
-        masks: dict[str, Tensor] = {}
+        grown = 1 if origin is None else origin.count
+        generations = {name: torch.full(p.shape, grown, dtype=torch.uint8) for name, p in trained.items()}
+        used: set[str] = set()
         for name, tensor in state.items():
             source = old_name(name, old, new)
+            if source is not None and source not in model.state:
+                self._carry_over(name, source, tensor, model)
+                continue
             if source is None:
                 if name.split(".")[2:3] == [ADDED]:
                     tensor.zero_()
                 continue
+            used.add(source)
             kept = model.state[source]
             corner = tuple(slice(0, n) for n in kept.shape)
             tensor[corner] = kept
             if tensor.dim() >= 2:
                 tensor[: kept.shape[0], kept.shape[1] :] = 0
-            if name in trained and self.freeze > 0:
-                mask = torch.ones_like(tensor)
-                mask[corner] = 1.0 - self.freeze
-                masks[name] = mask
+            if name in generations:
+                before = torch.zeros(kept.shape, dtype=torch.uint8) if origin is None else origin.generations.get(source)
+                if before is None or before.shape != kept.shape:
+                    raise ValueError(f"the weight origin does not describe this network: {source}")
+                generations[name][corner] = before
+        if set(model.state) - used:
+            raise ValueError(f"these widths would drop trained weights ({sorted(set(model.state) - used)[0]}): keep levels that differ in width differing")
         extra = {**model.extra, "vae": new.to_dict()}
-        return HexVAEModel(state, model.step, model.config, extra), UpdateScales(masks)
+        return HexVAEModel(state, model.step, model.config, extra), WeightOrigin(generations)
+
+    @staticmethod
+    def _carry_over(name: str, source: str, tensor: Tensor, model: HexVAEModel) -> None:
+        """A block whose input and output had the same width passed its input on unchanged; with different widths now it has a ``skip`` projection, which starts as that
+        pass-through (the old channels straight on, nothing else)."""
+        block, _, leaf = source.rpartition(".")
+        block = block.removesuffix(".skip")
+        if not source.endswith(("skip.weight", "skip.bias")):
+            raise ValueError(f"the saved network has no weight {source} to continue {name}")
+        tensor.zero_()
+        if leaf == "weight":
+            for i in range(model.state[f"{block}.norm1.weight"].shape[0]):
+                tensor[i, i] = 1.0

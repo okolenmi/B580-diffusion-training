@@ -19,10 +19,11 @@ from .scales import UpdateScales
 
 
 class Block(nn.Module):
-    def __init__(self, grid: Grid, cin: int, cout: int, level: int, groups: int):
+    def __init__(self, grid: Grid, cin: int, cout: int, level: int, groups: Callable[[int], int]):
+        """``groups(channels)``: the number of normalization groups for that many channels."""
         super().__init__()
-        self.norm1, self.conv1 = grid.norm(cin, level, groups), grid.conv(cin, cout, level)
-        self.norm2, self.conv2 = grid.norm(cout, level, groups), grid.conv(cout, cout, level)
+        self.norm1, self.conv1 = grid.norm(cin, level, groups(cin)), grid.conv(cin, cout, level)
+        self.norm2, self.conv2 = grid.norm(cout, level, groups(cout)), grid.conv(cout, cout, level)
         self.skip = grid.pointwise(cin, cout) if cin != cout else nn.Identity()
 
     def forward(self, x: Tensor) -> Tensor:
@@ -34,8 +35,15 @@ class GridVAE(nn.Module):
     """Encoder and decoder halve the grid ``grid.levels`` times (one entry of ``widths`` per level, finest first). The latent has ``latent`` channels at the coarsest level."""
 
     def __init__(self, grid: Grid, widths: tuple[int, ...] = (32, 64, 128, 128), blocks: int = 1, latent: int = 4, channels: int = 3, groups: int = 8,
-                 checkpointing: bool = False):
+                 checkpointing: bool = False, group_sizes: tuple[int, ...] = ()):
+        """``groups`` normalization groups for every width, or, with ``group_sizes`` (channels per group, one per level), as many groups as the width holds of that size: a
+        wider level then adds groups instead of changing the old ones."""
         super().__init__()
+        self._size: dict[int, int] = {}
+        for width, size in zip(widths, group_sizes, strict=False):
+            if self._size.setdefault(width, size) != size or width % size:
+                raise ValueError(f"width {width} with group size {size}: the group size must divide the width and be the same wherever the width occurs")
+        self._groups = groups
         if len(widths) != grid.levels + 1:
             raise ValueError(f"{len(widths)} widths for a grid halved {grid.levels} times (need {grid.levels + 1})")
         self.grid, self.latent, self.checkpointing = grid, latent, checkpointing
@@ -45,23 +53,26 @@ class GridVAE(nn.Module):
         cin = widths[0]
         for level, width in enumerate(widths):
             for _ in range(blocks):
-                self.enc.append(Block(grid, cin, width, level, groups))
+                self.enc.append(Block(grid, cin, width, level, self._g))
                 cin = width
             if level < last:
                 self.downs.append(grid.down(cin, cin, level))
-        self.mid_in = nn.Sequential(Block(grid, cin, cin, last, groups), Block(grid, cin, cin, last, groups))
-        self.moments = nn.Sequential(grid.norm(cin, last, groups), nn.SiLU(), grid.pointwise(cin, 2 * latent))
+        self.mid_in = nn.Sequential(Block(grid, cin, cin, last, self._g), Block(grid, cin, cin, last, self._g))
+        self.moments = nn.Sequential(grid.norm(cin, last, self._g(cin)), nn.SiLU(), grid.pointwise(cin, 2 * latent))
         self.expand = grid.pointwise(latent, cin)
-        self.mid_out = nn.Sequential(Block(grid, cin, cin, last, groups), Block(grid, cin, cin, last, groups))
+        self.mid_out = nn.Sequential(Block(grid, cin, cin, last, self._g), Block(grid, cin, cin, last, self._g))
         self.dec, self.ups = nn.ModuleList(), nn.ModuleList()
         for level in reversed(range(len(widths))):
             for _ in range(blocks + 1):
-                self.dec.append(Block(grid, cin, widths[level], level, groups))
+                self.dec.append(Block(grid, cin, widths[level], level, self._g))
                 cin = widths[level]
             if level > 0:
                 self.ups.append(nn.ModuleList([grid.up(level - 1), grid.conv(cin, cin, level - 1)]))
-        self.out_norm, self.out = grid.norm(cin, 0, groups), grid.conv(cin, channels, 0)
+        self.out_norm, self.out = grid.norm(cin, 0, self._g(cin)), grid.conv(cin, channels, 0)
         self.blocks = blocks
+
+    def _g(self, channels: int) -> int:
+        return channels // self._size[channels] if self._size else self._groups
 
     def _run(self, module: nn.Module, h: Tensor) -> Tensor:
         if self.checkpointing and self.training and torch.is_grad_enabled():

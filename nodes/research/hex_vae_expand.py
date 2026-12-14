@@ -8,15 +8,15 @@ from graph import DisplayModule, Group, Inputs, Port
 from graph.node import Node
 from nodes.research.hex_trainer import numbers
 from research.hex.expand import VAEExpander
-from research.hex.scales import UpdateScales
+from research.hex.origin import WeightOrigin
 from research.hex.spec import VAESpec
 from research.hex.vae import HexVAEModel
 
 
 class HexVAEExpanderNode(Node):
-    """Turns a trained VAE into a bigger one that starts from what it learned: old weights are copied into the new tensors, the new ones start neutral (added blocks as the
-    identity, new channels read by nothing the old ones feed on), and ``scales`` tells Hex VAE Trainer how firmly the old weights are held. Added blocks leave the picture as
-    it was; wider levels change it a little (a normalization group then covers other channels), so look at the first reconstructions."""
+    """Turns a trained VAE into a bigger one that does exactly what the old one did and has room to learn more: old weights are copied into the new tensors, new channels
+    start unread by the old ones (zero weights) and in normalization groups of their own, added blocks start as the identity. ``origin`` records which weights are old;
+    Hex VAE Freeze turns it into the rules for a run, so how firmly the old weights are held can be changed at any later run (save the origin beside the model)."""
 
     DISPLAY_NAME = "Hex VAE Expander"
     CATEGORY = "Research"
@@ -24,15 +24,15 @@ class HexVAEExpanderNode(Node):
     GROUPS = (Group("grow", "Growth"),)
     INPUTS = {
         "model": Port("model", HexVAEModel, doc="The trained VAE to grow (Load, or a trainer's output)."),
-        "widths": Port("widths", str, required=False, default="", group="grow", doc="New channels per level, one number per level of the saved network and none smaller than its own; empty keeps them."),
+        "origin": Port("origin", WeightOrigin, required=False, doc="The origin saved when this model was grown before: the new growth is added to it. Without it every weight counts as original."),
+        "widths": Port("widths", str, required=False, default="", group="grow",
+                       doc="New channels per level, one number per level of the saved network and none smaller than its own; empty keeps them. Each must be a multiple of the channels per group of its level (8 groups: width / 8)."),
         "blocks": Port("blocks", int, required=False, default=0, minimum=0, maximum=8, group="grow", doc="New number of blocks per level, not fewer than the saved network has; 0 keeps it."),
-        "freeze": Port("freeze", float, required=False, default=1.0, minimum=0.0, maximum=1.0, group="grow",
-                       doc="How firmly the old weights are held while training goes on: 1 = frozen, 0.5 = they take half of each update, 0 = trained like the new ones."),
         "seed": Port("seed", int, required=False, default=0, minimum=0, group="grow", doc="Seed of the new weights."),
     }
     MODULES = (DisplayModule("status", "line", "Result", value_key="status", size=(12, 1), group="overview", doc="Widths, blocks and weight counts before and after."),)
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The grown network with the old weights in place; wire it to Hex VAE Trainer."),
-               "scales": Port("scales", UpdateScales, doc="The freeze rules; wire them to the same trainer.")}
+               "origin": Port("origin", WeightOrigin, doc="Which growth added each weight; wire it to Hex VAE Freeze, and to Save to keep it.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         model = inp.model
@@ -40,11 +40,11 @@ class HexVAEExpanderNode(Node):
             raise self.error("model needs a hex_vae file that says how its network is built (a Hex VAE Builder or Trainer output, or Load of one)")
         widths = numbers(inp.widths) if inp.widths.strip() else None
         try:
-            grown, scales = VAEExpander(widths, inp.blocks or None, inp.freeze, inp.seed).expand(model)
+            grown, origin = VAEExpander(widths, inp.blocks or None, inp.seed).expand(model, inp.origin)
         except ValueError as error:
             raise self.error(str(error)) from error
         old, new = VAESpec.from_dict(model.extra["vae"]), VAESpec.from_dict(grown.extra["vae"])
         count = lambda m: sum(v.numel() for v in m.state.values())  # noqa: E731
         self.context.report(f"node:{self.uid}", {"step": 1, "status": f"widths {old.widths} -> {new.widths}, blocks {old.blocks} -> {new.blocks}: "
-                                                                     f"{count(model) / 1e6:.1f}M -> {count(grown) / 1e6:.1f}M weights, old ones at {1 - inp.freeze:.0%} of an update"})
-        return {"model": grown, "scales": scales}
+                                                                     f"{count(model) / 1e6:.1f}M -> {count(grown) / 1e6:.1f}M weights, {origin.count} generations"})
+        return {"model": grown, "origin": origin}

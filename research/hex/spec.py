@@ -58,6 +58,11 @@ class VAESpec(Spec):
     latent: int = 4
     channels: int = 3
     groups: int = 8
+    group_sizes: tuple = ()  # channels per normalization group at each level; empty = ``groups`` groups everywhere
 
     def build(self, grid: Grid, checkpointing: bool = False) -> GridVAE:
-        return GridVAE(grid, tuple(self.widths), self.blocks, self.latent, self.channels, self.groups, checkpointing)
+        return GridVAE(grid, tuple(self.widths), self.blocks, self.latent, self.channels, self.groups, checkpointing, tuple(self.group_sizes))
+
+    def sizes(self) -> tuple[int, ...]:
+        """Channels per normalization group at each level."""
+        return tuple(self.group_sizes) if self.group_sizes else tuple(w // self.groups for w in self.widths)

@@ -10,10 +10,10 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 |---|---|---|---|---|---|
 | guard | trainer | `check_memory` | 946 | todo | |
 | guard | trainer | `check_data` | 726 | todo | |
-| guard | trainer | `check_graph_core` | 463 | todo | |
+| guard | trainer | `check_graph_core` | 463 | done | Read whole. Contract checks of declarations, document, validation, runner, events, settings, resolve, actions: all kept. Removed one trivial check (a duration >= 0) and a pointless alias. No source issues. |
 | guard | trainer | `check_addons` | 158 | todo | |
-| guard | trainer | `check_savable` | 93 | todo | |
-| guard | trainer | `check_node_surface` | 51 | todo | |
+| guard | trainer | `check_savable` | 93 | done | Read whole. Kept: round trip and refusals are what makes the saver safe to point at any folder; Load typing by kind is the editor's contract. No source issues. |
+| guard | trainer | `check_node_surface` | 51 | done | Read whole. Kept as is: one rule over every real node, so it notices a new node that breaks the field layout. The best kind of guard. |
 | guard | backend | `test_apps` | 594 | todo | |
 | guard | backend | `test_api_graphs` | 349 | todo | |
 | guard | backend | `test_event_contract` | 343 | todo | |

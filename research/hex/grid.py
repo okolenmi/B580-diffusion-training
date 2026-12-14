@@ -113,11 +113,16 @@ class HexConv(nn.Module):
         self.center = nn.Conv3d(cin, cout, (1, 1, 3), padding=(0, 0, 1))
         self.cross = nn.Conv2d(cin, cout, 2, bias=False)
         self.register_buffer("mask", mask[None, None], persistent=False)
+        self.masked = bool((mask != 1).any())  # a tight patch has no margin cells: multiplying by its all-ones mask would only cost time
 
     def forward(self, x: Tensor) -> Tensor:
         even, odd = x[:, :, 0], x[:, :, 1]
         around = torch.stack((self.cross(F.pad(odd, (0, 1, 0, 1))), self.cross(F.pad(even, (1, 0, 1, 0)))), dim=2)
-        return (self.center(x) + around) * self.mask.to(x.dtype)
+        b, c, p, r, j = x.shape
+        core = F.conv2d(x.permute(0, 2, 1, 3, 4).reshape(b * p, c, r, j), self.center.weight.squeeze(2), self.center.bias, padding=(0, 1))
+        core = core.reshape(b, p, -1, r, j).permute(0, 2, 1, 3, 4)
+        out = core + around
+        return out * self.mask.to(x.dtype) if self.masked else out
 
 
 class HexDown(nn.Module):
@@ -129,13 +134,15 @@ class HexDown(nn.Module):
         self.center = nn.Conv2d(cin, cout, (1, 3), stride=2)
         self.cross = nn.Conv2d(cin, cout, 2, stride=2, bias=False)
         self.register_buffer("mask", mask[None, None], persistent=False)
+        self.masked = bool((mask != 1).any())
 
     def forward(self, x: Tensor) -> Tensor:
         even, odd = x[:, :, 0], x[:, :, 1]
         half = even.shape[-2] // 2
         new_even = self.center(F.pad(even, (1, 1, 0, 0))) + self.cross(odd)
         new_odd = self.center(F.pad(even, (2, 0, 1, 0)))[:, :, :half] + self.cross(F.pad(odd, (1, 0, 1, 0)))
-        return torch.stack((new_even, new_odd), dim=2) * self.mask.to(x.dtype)
+        out = torch.stack((new_even, new_odd), dim=2)
+        return out * self.mask.to(x.dtype) if self.masked else out
 
 
 class HexUp(nn.Module):
@@ -145,10 +152,11 @@ class HexUp(nn.Module):
         super().__init__()
         self.resampler, self.shape = resampler, shape
         self.register_buffer("mask", mask[None, None], persistent=False)
+        self.masked = bool((mask != 1).any())
 
     def forward(self, x: Tensor) -> Tensor:
         out = self.resampler(x.flatten(2)).reshape(*x.shape[:2], 2, *self.shape)
-        return out * self.mask.to(x.dtype)
+        return out * self.mask.to(x.dtype) if self.masked else out
 
 
 class MaskedGroupNorm(nn.Module):
@@ -159,8 +167,12 @@ class MaskedGroupNorm(nn.Module):
         self.groups, self.eps = groups, eps
         self.weight, self.bias = nn.Parameter(torch.ones(channels)), nn.Parameter(torch.zeros(channels))
         self.register_buffer("mask", mask.reshape(1, 1, 1, -1), persistent=False)
+        self.masked = bool((mask != 1).any())
 
     def forward(self, x: Tensor) -> Tensor:
+        if not self.masked:  # every cell is inside the picture: the fused GroupNorm over the flattened cells is the same statistics
+            b, c = x.shape[:2]
+            return F.group_norm(x.reshape(b, c, -1), self.groups, self.weight, self.bias, self.eps).reshape(x.shape)
         b, c = x.shape[:2]
         v = x.float().reshape(b, self.groups, c // self.groups, -1)
         n = self.mask.sum() * (c // self.groups)

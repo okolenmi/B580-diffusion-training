@@ -3,6 +3,7 @@
     python -m tests.run_all                  # everything, several at a time
     python -m tests.run_all pipeline         # only scripts whose name contains "pipeline"
     python -m tests.run_all -j 1             # one at a time
+    python -m tests.run_all --only check_data check_hex   # exactly these (run_tests.py picks them by tier, see tests/tiers.py)
     python -m tests.run_all --timeout 300    # a script still running after 300 s is killed and reported (default 900)
 
 Exit status is non-zero when any script fails. ``check_perf`` and the reference equivalences are skipped when their inputs are absent
@@ -113,16 +114,21 @@ def run_check(name: str, threads: int | None, limit: float, running: dict[str, f
     return Outcome(name, ok, time.perf_counter() - started, verdict, tail)
 
 
-def parse(argv: list[str]) -> tuple[int, float, list[str]]:
-    jobs, limit, wanted, args = min(MAX_JOBS, os.cpu_count() or 1), TIMEOUT, [], iter(argv)
+def parse(argv: list[str]) -> tuple[int, float, list[str], list[str]]:
+    jobs, limit, wanted, only, args = min(MAX_JOBS, os.cpu_count() or 1), TIMEOUT, [], [], iter(argv)
+    taking_only = False
     for arg in args:
         if arg in ("-j", "--jobs"):
-            jobs = max(1, int(next(args, "1")))
+            jobs, taking_only = max(1, int(next(args, "1"))), False
         elif arg == "--timeout":
-            limit = float(next(args, TIMEOUT))
+            limit, taking_only = float(next(args, TIMEOUT)), False
+        elif arg == "--only":
+            taking_only = True
+        elif taking_only:
+            only.append(arg)
         else:
             wanted.append(arg)
-    return jobs, limit, wanted
+    return jobs, limit, wanted, only
 
 
 def run_batch(names: list[str], jobs: int, threads: int | None, limit: float, outcomes: list[Outcome]) -> None:
@@ -144,8 +150,8 @@ def run_batch(names: list[str], jobs: int, threads: int | None, limit: float, ou
 
 
 def main(argv: list[str]) -> int:
-    jobs, limit, wanted = parse(argv[1:])
-    names = sorted(p.stem for p in HERE.glob("check_*.py") if not wanted or any(w in p.stem for w in wanted))
+    jobs, limit, wanted, only = parse(argv[1:])
+    names = sorted(p.stem for p in HERE.glob("check_*.py") if (not wanted or any(w in p.stem for w in wanted)) and (not only or p.stem in only))
     if not names:
         print("no check script matches", wanted)
         return 2

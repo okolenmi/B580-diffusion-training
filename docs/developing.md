@@ -113,8 +113,8 @@ explanation is needed to understand the code, simplify the code. `scripts/check_
 ## Tests
 
 - Plain scripts with the `check()` helper of `tests/support.py` (no pytest in the trainer): `python -m tests.<name>`, grouped by what they protect
-  (`tests/README.md`); backend suites in `backend/tests/`, frontend in `frontend/tests/` (`node --test`). `python run_tests.py` runs them all,
-  `python run_tests.py trainer -- <name-part>` one. Run the group that matches what changed, not everything after a docs edit.
+  (`tests/README.md`); backend suites in `backend/tests/`, frontend in `frontend/tests/` (`node --test`). `python run_tests.py` runs the guard tier (what notices trouble in parts you did not touch),
+  `--acceptance` adds the slow whole-system tests, `--all` the scoped tests of single features, `python run_tests.py --all trainer -- <name-part>` one. After a change run the guard tier; run the scoped tests of the feature you are changing; nothing after a docs edit. `tests/tiers.py` lists the tiers: a new test file must be put in one.
   The console is quiet: failures as they happen and a progress line every 20 s; `-v` shows everything. Every suite's output is kept in `.test-logs/<suite>.log` and what failed is repeated at the end; a trainer or browser check that runs
   longer than its limit (900 s / 600 s) is killed and reported with its last output, and the trainer pool says every minute what is still running. A failed script is reported with the checks that failed and the end of its exception.
 - Only `tests/check_card.py` uses the card (tiny models; its parts and switches are in its docstring: `engine` and `profile` by default, `graph` and `numerics` when named, `TESTS_CARD=off` skips it, `TESTS_CARD=cpu` tries it on the host). Everything else runs on the host stand-ins, in a pool, because several scripts at once would fight over the card's memory. A check that should also run on the card gets a `device` for `rig` in `check_engine.py` and a part in `check_card.py`, not a second copy of the script.

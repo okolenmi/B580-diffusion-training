@@ -73,7 +73,7 @@ REPO = Path(__file__).resolve().parents[2]
 #: any way an installer should be told about.
 LOCAL = frozenset({
     "accept", "console", "data", "engine", "families", "graph", "lab", "nodes", "perf", "research", "run", "starters",
-    "backend", "paths", "run_tests", "monitor_bus",
+    "backend", "paths", "run_tests", "monitor_bus", "tests",
     # `scripts` is this project's own measurement harness (hw_validate.py and
     # the sweep drivers), and the analysis scripts under "shapes diversity
     # problem 2" import it to reuse the harness rather than reimplement it.

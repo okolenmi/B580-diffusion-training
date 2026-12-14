@@ -73,15 +73,15 @@ environment; `transformers` is optional (auto-captioning). The manifest the setu
 |---|---|
 | Server and UI (editor at `/graph`, Apps, Datasets, Settings) | `./run_server_linux.sh`, on Windows `run_server_windows.bat` (port 8766 by default) |
 | One run from the command line | `python -m run sdxl-lora --help`, then see `MANUAL.md` |
-| Everything the sandbox can check | `python run_tests.py` |
+| What the sandbox can check, by tier | `python run_tests.py` (guard), `--acceptance`, `--all` |
 
 The command-line trainer and the editor run the same graphs: `python -m run ... --dump graph.json` writes the graph a
 command would run, and the editor opens it with *Import file*.
 
 ## Tests
 
-`python run_tests.py` runs the Python checks (`tests`), the backend tests and the frontend tests with an interpreter
-that has torch. It filters by name part (`python run_tests.py memory`). Checks that need the card are listed in
+`python run_tests.py` runs the guard tier (fast tests that notice trouble anywhere, about a minute and a half) of the Python checks (`tests`), the backend tests and the frontend tests with an interpreter
+that has torch; `--acceptance` adds the slow whole-system tests and the browser, `--all` the tests of single features (`tests/tiers.py`). It narrows by name part after `--` (`python run_tests.py --all trainer -- memory`). Checks that need the card are listed in
 `TESTING.md`, not run here.
 
 ## Backend environment variables

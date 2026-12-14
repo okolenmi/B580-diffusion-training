@@ -1,12 +1,14 @@
 """Everything that can be checked without the card, in one command.
 
-    python run_tests.py                      # all suites
+    python run_tests.py                      # the guard tier of every suite: fast tests that notice trouble anywhere (about a minute and a half)
+    python run_tests.py --acceptance         # guard plus the slow whole-system tests (training steps, starter graphs, child processes, browser)
+    python run_tests.py --all                # everything, including the scoped tests of single features
     python run_tests.py trainer backend      # only these suites
-    python run_tests.py trainer -- memory    # name parts after -- go to the trainer checks
+    python run_tests.py --all trainer -- hex # name parts after -- narrow the tests of the trainer suite (any tier you asked for)
     python run_tests.py trainer -- -j 1      # ... and so does -j N, the number of checks run at once
     python run_tests.py -v                   # show every line the suites print (by default only failures and a progress line)
 
-Suites: ``imports`` (layer rules and the ComfyUI guard), ``trainer`` (``tests/check_*.py``), ``backend``
+Tiers are listed in ``tests/tiers.py``; a test file that is not listed there stops the run. Suites: ``imports`` (layer rules and the ComfyUI guard), ``trainer`` (``tests/check_*.py``), ``backend``
 (``backend/tests``; both run their files in a pool), ``frontend`` (``node --test``) and ``browser`` (a real server and Chromium on tiny CPU stand-ins, ``tests/browser``;
 skipped without playwright). The Python suites need torch, so they run with the first
 interpreter that has it: this one, then ``$VENV_PYTHON``, then ``VENV_PYTHON`` from ``.env``, then ``../venv``.
@@ -28,6 +30,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+from tests import tiers
 
 ROOT = Path(__file__).resolve().parent
 LOGS = ROOT / ".test-logs"
@@ -73,13 +77,28 @@ def has_playwright(python: str) -> bool:
         return False
 
 
-def suites(python: str, trainer_filters: list[str]) -> dict[str, list[str] | None]:
-    frontend = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "frontend" / "tests").glob("*.test.mjs"))
+def listing_problems() -> list[str]:
+    """Test files the tier list does not match (a new file must be given a tier)."""
+    found = {
+        "trainer": {p.stem for p in (ROOT / "tests").glob("check_*.py")},
+        "backend": {p.stem for p in (ROOT / "backend" / "tests").glob("test_*.py")},
+        "frontend": {p.name.removesuffix(".test.mjs") for p in (ROOT / "frontend" / "tests").glob("*.test.mjs")},
+    }
+    tables = {"trainer": tiers.TRAINER, "backend": tiers.BACKEND, "frontend": tiers.FRONTEND}
+    return [f"{suite}: {line}" for suite, table in tables.items() for line in tiers.problems(table, found[suite])]
+
+
+def suites(python: str, level: str, filters: list[str]) -> dict[str, list[str] | None]:
+    """The command of each suite for the chosen ``level`` of tiers; ``filters`` keep only the trainer, backend and frontend tests whose name contains one of them."""
+    def chosen(table: dict[str, tuple[str, ...]]) -> list[str]:
+        return [n for n in tiers.names(table, level) if not filters or any(f in n for f in filters)]
+
+    trainer, backend, frontend = chosen(tiers.TRAINER), chosen(tiers.BACKEND), chosen(tiers.FRONTEND)
     return {
         "imports": [python, "scripts/check_imports.py"],
-        "trainer": [python, "-m", "tests.run_all", *trainer_filters],
-        "backend": [python, "backend/tests/run_all.py"],
-        "frontend": ["node", "--test", *frontend] if shutil.which("node") else None,
+        "trainer": [python, "-m", "tests.run_all", "--only", *trainer] if trainer else [python, "-c", "print('no trainer test matches')"],
+        "backend": [python, "backend/tests/run_all.py", "--only", *(f"{n}.py" for n in backend)] if backend else [python, "-c", "print('no backend test matches')"],
+        "frontend": ["node", "--test", *(f"frontend/tests/{n}.test.mjs" for n in frontend)] if frontend and shutil.which("node") else None,
         "browser": [python, "-m", "tests.browser"] if has_playwright(python) else None,
     }
 
@@ -143,21 +162,26 @@ def failures(lines: list[str]) -> list[str]:
 
 def main(argv: list[str]) -> int:
     filters: list[str] = []
+    level = "all" if "--all" in argv else "acceptance" if "--acceptance" in argv else "guard"
+    argv = [a for a in argv if a not in ("--all", "--acceptance")]
+    if problems := listing_problems():
+        print("tests/tiers.py does not match the test files:\n  " + "\n  ".join(problems))
+        return 2
     verbose = any(a in ("-v", "--verbose") for a in argv[: argv.index("--") if "--" in argv else len(argv)])
     if "--" in argv:
         cut = argv.index("--")
         argv, filters = argv[:cut], argv[cut + 1:]
     python = resolve_interpreter()
-    table = suites(python, filters)
+    table = suites(python, level, filters)
     argv = [a for a in argv if a not in ("-v", "--verbose")]
     unknown = [a for a in argv if a not in table]
     if unknown:
         print(f"unknown suite {unknown}; choose from {', '.join(table)}")
         return 2
-    print(f"interpreter: {python}")
+    print(f"interpreter: {python}; tests: {level}")
     results: list[tuple[str, str, float]] = []
     failed: dict[str, list[str]] = {}
-    for name in argv or list(table):
+    for name in argv or [s for s in table if s != "browser" or level != "guard"]:
         command = table[name]
         if command is None:
             results.append((name, "skipped (needs " + ("playwright with Chromium" if name == "browser" else "node") + ")", 0.0))

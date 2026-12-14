@@ -2,7 +2,19 @@
 
 ## Where tests live
 
-Four systems, split by what they can see; `python run_tests.py` runs all of them.
+Four systems, split by what they can see; `python run_tests.py` runs their guard tier.
+
+## Tiers
+
+Every test file is in one tier of `tests/tiers.py` (the runner stops if one is missing):
+
+| tier | what | run |
+|---|---|---|
+| guard | fast and wide: notices trouble in a part you did not touch (graph contract, node surface, saving, data and memory contracts, the server API and wire contracts, the page code talking to the graph) | `python run_tests.py` after any change |
+| acceptance | slow and wide: whole systems end to end (training steps, starter graphs, generation, restart, child processes, the browser, the card) | `python run_tests.py --acceptance` before a commit that touches the engine, graph runner or run handling |
+| scoped | one feature's own arithmetic and edge cases; kept like an archive | `python run_tests.py --all trainer -- hex` when changing that feature |
+
+A test that checks one fix once, or a detail only its own feature could break, is deleted rather than kept: a failure that cannot be about anything else teaches nothing the feature's author did not already know. The groups below say what each file protects.
 
 | place | style | covers |
 |---|---|---|

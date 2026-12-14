@@ -51,7 +51,9 @@ def geometry() -> None:
     ok = all(((x[0, 3, 5] + dx * spacing).item() > -1e9) for dx, _ in TAPS.values())
     lengths = {round(math.hypot(dx * spacing, dy * spacing * math.sqrt(3) / 2), 6) for dx, dy in TAPS.values()}
     check(ok and lengths == {round(spacing, 6)}, f"the six neighbours of a cell are one spacing away ({lengths})")
-    check(abs(lattice.count() / (32 * 40) - 1.0) < 0.03, f"about as many samples as pixels at density 1 ({lattice.count()} for {32 * 40})")
+    check(abs(lattice.density - math.sqrt(3) / 2) < 1e-12 and abs(lattice.count() / (32 * 40) - math.sqrt(3) / 2) < 0.03,
+          f"the default density is the peak-efficiency sqrt(3)/2 ({lattice.count()} for {32 * 40})")
+    check(abs(lattice.cutoff - 0.5) < 1e-9, "at the default density the band reaches 0.5 cycles/px in every direction")
     check(HexLattice(32, 40, density=1.75).count() > 1.7 * 32 * 40 * 0.97, "density scales the number of samples")
     fine, coarse = positions_of(lattice, 0)[2], positions_of(lattice, 1)
     cx, cy = lattice.positions(1)

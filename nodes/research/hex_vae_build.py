@@ -9,6 +9,7 @@ import torch
 from graph import Group, Inputs, Port
 from graph.node import Node
 from nodes.research.hex_trainer import numbers
+from research.hex.lattice import PEAK_EFFICIENCY_DENSITY
 from research.hex.spec import GridSpec, VAESpec
 from research.hex.vae import HexVAEModel
 
@@ -23,8 +24,9 @@ class HexVAEBuilderNode(Node):
     GROUPS = (Group("model", "Network"),)
     INPUTS = {
         "grid": Port("grid", str, required=False, default="hex", choices=("hex", "square"), group="model", doc="`square` is the same network on the ordinary grid: the twin to compare against."),
-        "density": Port("density", float, required=False, default=1.0, minimum=0.5, maximum=3.0, group="model",
-                        doc="Hexagonal samples per picture pixel. 1.75 and more hold the pixels' whole band; the lattice (and the cost) grows with it."),
+        "density": Port("density", float, required=False, default=PEAK_EFFICIENCY_DENSITY, minimum=0.5, maximum=3.0, group="model",
+                        doc="Hexagonal samples per picture pixel. The default √3/2≈0.87 holds the pixels' 0.5 cycles/px in every direction with the fewest samples "
+                            "(86.6% of the pixel count); 1.75 and more hold the pixels' whole band; the lattice (and the cost) grows with it."),
         "widths": Port("widths", str, required=False, default="32 64 128 128", group="model", doc="Channels per level, finest first; four numbers halve the grid three times (8 x 8 fewer cells)."),
         "blocks": Port("blocks", int, required=False, default=1, minimum=1, maximum=4, group="model"),
         "latent": Port("latent", int, required=False, default=4, minimum=1, maximum=64, group="model", doc="Channels of the latent (SDXL's has 4)."),

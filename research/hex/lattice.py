@@ -24,15 +24,21 @@ from .resample import Resampler, lanczos_jinc, lanczos_square
 
 SQRT3_2 = math.sqrt(3.0) / 2.0
 
+#: Samples per pixel at which the lattice's inscribed band reaches the pixels' 0.5 cycles/px in every direction: the
+#: fewest samples holding that band (sqrt(3)/2 of the pixel count) — hexagonal sampling's efficiency optimum.
+PEAK_EFFICIENCY_DENSITY = SQRT3_2
+
 
 @dataclass(frozen=True)
 class HexLattice:
-    """A lattice over a ``height`` x ``width`` square grid. ``density`` is samples per pixel (1 = as many as the pixels hold; more keeps detail the lattice's
-    own cutoff would lose); ``levels`` is how many times the array may be halved, which sets its size to a multiple of ``2**levels``."""
+    """A lattice over a ``height`` x ``width`` square grid. ``density`` is samples per pixel (the default √3/2 ≈ 0.87
+    holds the pixels' 0.5 cycles/px in every direction with the fewest samples; 1 is as many as the pixels hold; from
+    1.73 the whole square band is held); ``levels`` is how many times the array may be halved, which sets its size to a
+    multiple of ``2**levels``."""
 
     height: int
     width: int
-    density: float = 1.0
+    density: float = PEAK_EFFICIENCY_DENSITY
     levels: int = 3
     _tables: dict[int, tuple[Tensor, Tensor, Tensor]] = field(default_factory=dict, compare=False, repr=False, init=False)
 

@@ -19,6 +19,7 @@ from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
 from nodes.research.show import show_latents
 from research.hex.grid import SquareGrid
+from research.hex.lattice import PEAK_EFFICIENCY_DENSITY
 from research.hex.spec import GridSpec, NetSpec
 from research.hex.trainer import GridData, HexModel, HexTrainer, TrainConfig
 
@@ -49,9 +50,9 @@ class HexTrainerNode(EngineNode):
         "conditioner": Port("conditioner", Conditioner, doc="SDXL text encoders."),
         "vae": Port("vae", VAEPart, doc="Decodes the sample pictures; the one the cache was built with."),
         "grid": Port("grid", str, required=False, default="hex", choices=("hex", "square"), group="run", doc="The lattice the network and the noise live on."),
-        "density": Port("density", float, required=False, default=1.0, minimum=0.5, maximum=3.0, group="model",
-                        doc="Hexagonal samples per latent pixel. 1 = as many as the pixels; from 1.75 the lattice holds the pixels' whole band and the conversion loses almost nothing, "
-                            "at 1.75 times the samples."),
+        "density": Port("density", float, required=False, default=PEAK_EFFICIENCY_DENSITY, minimum=0.5, maximum=3.0, group="model",
+                        doc="Hexagonal samples per latent pixel. The default √3/2≈0.87 holds the pixels' 0.5 cycles/px in every direction with the fewest samples "
+                            "(86.6% of the pixel count); from 1.73 the lattice holds the pixels' whole band and the conversion loses almost nothing, at 1.73 times the samples."),
         "widths": Port("widths", str, required=False, default="128 256 512", group="model", doc="Channels per level, finest first; three numbers halve the grid twice."),
         "blocks": Port("blocks", int, required=False, default=2, minimum=1, maximum=6, group="model", doc="Residual blocks per level."),
         "attention_levels": Port("attention_levels", str, required=False, default="1 2", group="model", doc="Levels (0 = finest) that attend over cells and to the text."),

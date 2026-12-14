@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 
 from .grid import Grid, HexGrid, SquareGrid
-from .lattice import HexLattice
+from .lattice import PEAK_EFFICIENCY_DENSITY, HexLattice
 from .unet import GridUNet
 from .vae import GridVAE
 
@@ -25,7 +25,7 @@ class GridSpec(Spec):
     kind: str  # "hex" or "square"
     height: int
     width: int
-    density: float = 1.0
+    density: float = PEAK_EFFICIENCY_DENSITY
     levels: int = 3
 
     def build(self) -> Grid:

@@ -38,12 +38,12 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | guard | frontend | `graph_issues` | 54 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
 | guard | frontend | `board_actions` | 51 | done | kept (pure unit tests of a module other guard tests build on; 6 s for the whole frontend tier) |
 | guard | backend | `test_server_imports` | 45 | done | kept (server starts without torch/numpy/PIL/safetensors; only this probe can see it in a GPU sandbox) |
-| acceptance | trainer | `check_engine` | 784 | todo | |
+| acceptance | trainer | `check_engine` | 784 | done | split: the trainer-run contract (steps, accumulation, stop, fused/OOM retry, warmup restart in a run, checkpointing, balance, probe, graphs) stays acceptance; model-free units (schedules, optimizer state, Muon, EMA, alignment, state files; 57 checks) moved to new scoped `check_optim`. Both pass (57 + 57 = the original 114) |
 | acceptance | trainer | `check_generate` | 348 | todo | |
 | acceptance | trainer | `check_samples` | 294 | todo | |
-| acceptance | trainer | `check_pipeline` | 282 | todo | |
+| acceptance | trainer | `check_pipeline` | 282 | done | kept (whole graph run: files, stop, Save now, epochs, EMA, staged resume, Muon, stage handoff, sessions). Removed the plain-resume and aligned-init runs, which `check_resume` covers; 117 s -> 40 s |
 | acceptance | trainer | `check_card` | 212 | todo | |
-| acceptance | trainer | `check_resume` | 94 | todo | |
+| acceptance | trainer | `check_resume` | 94 | done | kept (cut and continued run equals the uninterrupted one, five recipes). Recipes now run in parallel on separate dataset copies: 194 s -> 138 s on 2 cores |
 | acceptance | trainer | `check_anima_pipeline` | 53 | todo | |
 | acceptance | backend | `test_memory_wiring` | 1903 | todo | |
 | acceptance | backend | `test_graph_execution` | 1433 | todo | |
@@ -57,6 +57,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | scoped | trainer | `check_regions` | 531 | todo | |
 | scoped | trainer | `check_perf` | 525 | todo | |
 | scoped | trainer | `check_hex` | 486 | todo | |
+| scoped | trainer | `check_optim` | 328 | done | new: the model-free parts of the old `check_engine` (see its row); 57 checks, 2 s |
 | scoped | trainer | `check_lab` | 481 | todo | |
 | scoped | trainer | `check_taggers` | 325 | todo | |
 | scoped | trainer | `check_sdxl` | 314 | todo | |

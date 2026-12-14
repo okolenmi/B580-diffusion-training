@@ -15,7 +15,7 @@ from __future__ import annotations
 TRAINER = {
     "guard": ("check_graph_core", "check_addons", "check_node_surface", "check_savable", "check_data", "check_memory"),
     "acceptance": ("check_engine", "check_pipeline", "check_anima_pipeline", "check_generate", "check_samples", "check_resume", "check_card"),
-    "scoped": ("check_accept", "check_adapters", "check_anima", "check_detection", "check_families_torch", "check_hex", "check_lab", "check_perf", "check_ranges",
+    "scoped": ("check_accept", "check_adapters", "check_anima", "check_detection", "check_families_torch", "check_hex", "check_lab", "check_optim", "check_perf", "check_ranges",
                "check_regions", "check_scores", "check_sdxl", "check_sixbit", "check_taggers", "check_vlm"),
 }
 

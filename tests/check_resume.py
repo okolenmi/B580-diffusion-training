@@ -12,10 +12,12 @@ optimizer's moments, the anchor's picks) shows up as a difference.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from data.store import DatasetStore
@@ -61,30 +63,38 @@ def final(out: Path, step: int):
     return TinyFamily().read_adapter(str(out / f"toy_step{step:06d}.safetensors"))[0]
 
 
+def one_recipe(base: Path, recipe: str) -> tuple[str, dict, dict, dict, float, float]:
+    """Train ``recipe`` whole, and cut then continued; each recipe works on its own copy of the toy dataset so they can run side by side."""
+    tmp = base / f"r{list(RECIPES).index(recipe)}"
+    shutil.copytree(base / "toy", tmp, ignore=shutil.ignore_patterns("r*"))
+    whole, first, second = tmp / "whole", tmp / "first", tmp / "second"
+    a = launch(tmp, recipe, STEPS, whole)
+    b = launch(tmp, recipe, CUT, first)
+    shutil.copytree(first / "resume", second / "resume")  # the cut left only its states
+    c = launch(tmp, recipe, STEPS, second)
+    if not (a["ok"] and c["ok"]):
+        return recipe, a, b, c, float("nan"), float("nan")
+    wa, wc = final(whole, STEPS), final(second, STEPS)
+    worst = max(float((wa[k] - wc[k]).abs().max()) for k in wa) if wa.keys() == wc.keys() else float("inf")
+    lost = max(abs(x["loss"] - y["loss"]) for x, y in zip(a["steps"][CUT:], c["steps"]))
+    return recipe, a, b, c, worst, lost
+
+
 def compare() -> None:
     with tempfile.TemporaryDirectory() as raw:
-        tmp = Path(raw)
-        (tmp / "images").mkdir()
-        make_images(tmp / "images")
-        library = DatasetStore(tmp / "datasets").library("toy", create=True)
-        library.ingest(tmp / "images")
+        base = Path(raw)
+        (base / "toy" / "images").mkdir(parents=True)
+        make_images(base / "toy" / "images")
+        library = DatasetStore(base / "toy" / "datasets").library("toy", create=True)
+        library.ingest(base / "toy" / "images")
         library.close()
-        for recipe in RECIPES:
-            whole, first, second = tmp / "whole", tmp / "first", tmp / "second"
-            for folder in (whole, first, second):
-                shutil.rmtree(folder, ignore_errors=True)
-            a = launch(tmp, recipe, STEPS, whole)
-            b = launch(tmp, recipe, CUT, first)
-            shutil.copytree(first / "resume", second / "resume")  # the cut left only its states
-            c = launch(tmp, recipe, STEPS, second)
+        with ThreadPoolExecutor(max_workers=min(len(RECIPES), os.cpu_count() or 1)) as pool:
+            results = list(pool.map(lambda recipe: one_recipe(base, recipe), RECIPES))
+        for recipe, a, b, c, worst, lost in results:
             check(a["ok"] and b["ok"] and c["ok"] and len(c["steps"]) == STEPS - CUT, f"{recipe}: three processes ran ({a['error']}{b['error']}{c['error']}, {len(c['steps'])} steps after the cut)")
-            if not (a["ok"] and c["ok"]):
-                continue
-            wa, wc = final(whole, STEPS), final(second, STEPS)
-            worst = max(float((wa[k] - wc[k]).abs().max()) for k in wa) if wa.keys() == wc.keys() else float("inf")
-            check(worst < 1e-5, f"{recipe}: the continued adapter equals the uninterrupted one (largest weight difference {worst:.2e})")
-            lost = max(abs(x["loss"] - y["loss"]) for x, y in zip(a["steps"][CUT:], c["steps"]))
-            check(lost < 1e-5, f"{recipe}: the losses of the steps after the cut equal the uninterrupted ones (largest difference {lost:.2e})")
+            if a["ok"] and c["ok"]:
+                check(worst < 1e-5, f"{recipe}: the continued adapter equals the uninterrupted one (largest weight difference {worst:.2e})")
+                check(lost < 1e-5, f"{recipe}: the losses of the steps after the cut equal the uninterrupted ones (largest difference {lost:.2e})")
 
 
 if __name__ == "__main__":

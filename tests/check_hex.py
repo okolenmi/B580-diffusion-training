@@ -240,7 +240,7 @@ def vae() -> None:
     from nodes.model.save import SaveNode
     from nodes.research.hex_vae import HexVAETrainerNode
     from research.hex.lattice import HexLattice
-    from research.hex.pictures import CropsAhead, PictureCrops
+    from research.hex.pictures import CropsAhead, PictureCrops, split_held_out
     from research.hex.vae import GridVAE, HexVAEModel, VAEConfig, VAETrainer
 
     with tempfile.TemporaryDirectory() as raw:
@@ -287,6 +287,12 @@ def vae() -> None:
         trainer._compiled = refused
         check(torch.isfinite(trainer.step()["l1"]) and trainer.compile_error == "RuntimeError: inductor refused" and trainer._compiled is None,
               "hex: a compiler that refuses its graph falls back to eager and records why")
+        names = [f"/data/img_{k:04d}.png" for k in range(200)]
+        train_a, held_a = split_held_out(names)
+        train_b, held_b = split_held_out(names + [f"/data/new_{k}.png" for k in range(50)])
+        check(set(held_a) <= set(held_b) and 8 <= len(held_a) <= 35 and not set(train_a) & set(held_b),
+              "hex: the held-out pictures stay held out when the dataset grows, and about one in ten is held out")
+        check(len(split_held_out(["/a.png", "/b.png"])[1]) == 1 and len(split_held_out(["/a.png"] * 1 + ["/b.png"])[0]) == 1, "hex: a tiny set keeps one picture on each side")
         check(all(not key.startswith("_orig_mod.") for key in trainer.export({}).state), "hex: a compiled run saves plain weight names")
         raw = {k: v.clone() for k, v in trainer.model.state_dict().items()}
         saved = trainer.export({}).state

@@ -80,7 +80,7 @@ compared. The brick layout was chosen because it wastes no cells, maps the row n
 Built (`research/hex/vae.py`, `research/hex/pictures.py`, node **Hex VAE Trainer**): encoder and decoder of residual blocks with the strided hexagonal down- and gather up-sampling
 of the denoiser, masked norms, three halvings (8 x 8 fewer cells), a `latent` of any number of channels, L1 on the lattice plus a small KL, no perceptual or adversarial term (so
 expect softer pictures than SDXL's VAE; whether that matters for the comparison is open). The `square` twin is the same network on the ordinary grid. The node trains on crops at
-native pixel scale, holds out one picture in ten, and reports on them in picture terms: PSNR of the whole trip, and of the conversion alone, so the cost of the lattice and of the
+native pixel scale, holds out about one picture in ten (chosen by a hash of the file name, so the same pictures stay out as the dataset grows), and reports on them in picture terms: PSNR of the whole trip, and of the conversion alone, so the cost of the lattice and of the
 network are separate numbers; it writes original | reconstruction pictures and returns the weights for **Save**. Checked: tiny networks on a CPU with synthetic pictures (the loss falls on both
 grids, nothing is drawn outside the picture, the files round-trip). Not run on real pictures to a useful result yet; no perceptual or adversarial term.
 

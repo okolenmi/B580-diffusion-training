@@ -17,7 +17,7 @@ from nodes.dataset.handles import ImageSet
 from nodes.research.hex_trainer import numbers
 from engine.savable import write
 from research.hex.spec import GridSpec, VAESpec
-from research.hex.pictures import CropsAhead, PictureCrops
+from research.hex.pictures import CropsAhead, PictureCrops, split_held_out
 from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
 
 
@@ -34,7 +34,7 @@ class HexVAETrainerNode(EngineNode):
     READS_SETTINGS = ("device.default", "precision.autocast")
     GROUPS = (Group("run", "Run"), Group("model", "Network"), Group("loop", "Training", collapsed=True))
     INPUTS = {
-        "dataset": Port("dataset", ImageSet, doc="Pictures to train on; one in ten (at least one) is held out for the reported numbers."),
+        "dataset": Port("dataset", ImageSet, doc="Pictures to train on; about one in ten (at least one), picked by a hash of the file name, is held out for the reported numbers: the same pictures however the dataset grows."),
         "resume": Port("resume", HexVAEModel, required=False,
                        doc="A VAE to continue training (from Load or an earlier trainer). The network is the saved one: grid, density, widths, blocks and latent below are then taken from "
                            "it and ignored; crop is not (the network is convolutional, so the same weights train on larger or smaller crops). Only the weights are kept, so the learning rate "
@@ -99,10 +99,11 @@ class HexVAETrainerNode(EngineNode):
         crop = spec.height
         device = torch.device(self.device)
         paths = [inp.dataset.paths[i] for i in inp.dataset.ids]
-        held = max(1, len(paths) // 10)
-        if len(paths) <= held:
+        if len(paths) < 2:
             raise self.error("the dataset needs at least two pictures: one is held out")
-        train, test = PictureCrops(paths[:-held], crop, inp.seed), PictureCrops(paths[-held:], crop, inp.seed)
+        train_paths, held_paths = split_held_out(paths)
+        held = len(held_paths)
+        train, test = PictureCrops(train_paths, crop, inp.seed), PictureCrops(held_paths, crop, inp.seed)
         grid = spec.build()
         torch.manual_seed(inp.seed)
         net = vae_spec.build(grid, inp.checkpointing)

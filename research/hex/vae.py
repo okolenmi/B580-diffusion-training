@@ -15,6 +15,7 @@ from torch.utils.checkpoint import checkpoint
 from engine.savable import Savable
 
 from .grid import Grid
+from .scales import UpdateScales
 
 
 class Block(nn.Module):
@@ -156,9 +157,11 @@ class VAETrainer:
     are about twice as fast; a different batch size compiles again."""
 
     def __init__(self, model: GridVAE, source: Callable[[int], Tensor], config: VAEConfig, device: torch.device, autocast: torch.dtype | None = None,
-                 compile: bool = False, resumed: int = 0):
-        """``resumed``: steps the weights already have behind them; they count in the exported model's step, not in the learning-rate warmup (the optimizer's moments start again)."""
+                 compile: bool = False, resumed: int = 0, scales: UpdateScales | None = None):
+        """``resumed``: steps the weights already have behind them; they count in the exported model's step, not in the learning-rate warmup (the optimizer's moments start again).
+        ``scales``: the share of each update that each weight takes (old weights of an expanded network); the average follows what the weights become."""
         self.resumed = resumed
+        self._scaled = scales.bind(model, device) if scales is not None else []
         self.model, self.source, self.config, self.device, self.autocast = model.to(device), source, config, device, autocast
         self.grid = model.grid
         self.optimizer = torch.optim.AdamW(model.parameters(), lr=config.lr, weight_decay=0.0, betas=(0.9, 0.99))
@@ -193,7 +196,11 @@ class VAETrainer:
         if self._compiled is None:
             parts = self._forward_backward(self.model, target)
         torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+        before = [p.detach().clone() for p, _ in self._scaled]
         self.optimizer.step()
+        with torch.no_grad():
+            for (p, mask), was in zip(self._scaled, before, strict=True):
+                p.copy_(was + (p - was) * mask)
         decay = min(self.config.ema, (1 + self.step_count) / (10 + self.step_count))
         with torch.no_grad():
             torch._foreach_lerp_(list(self.average.parameters()), list(self.model.parameters()), 1.0 - decay)

@@ -239,6 +239,8 @@ def vae() -> None:
     from graph.settings import SettingsRegistry
     from nodes.model.save import SaveNode
     from nodes.research.hex_vae import HexVAETrainerNode
+    from nodes.research.hex_vae_build import HexVAEBuilderNode
+    from nodes.research.hex_vae_expand import HexVAEExpanderNode
     from research.hex.lattice import HexLattice
     from research.hex.pictures import CropsAhead, PictureCrops, split_held_out
     from research.hex.vae import GridVAE, HexVAEModel, VAEConfig, VAETrainer
@@ -328,19 +330,75 @@ def vae() -> None:
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
         images = ImageSet(tuple(paths), paths, {i: (80, 80) for i in paths}, dataset="d")
         for grid_name in ("hex", "square"):
+            built = HexVAEBuilderNode(ctx.scoped("b", (), "HexVAEBuilderNode")).build(grid=grid_name, widths="8 16 16", latent=4)["model"]
+            check(built.step == 0 and built.extra["vae"]["widths"] == [8, 16, 16] and built.extra["grid"]["kind"] == grid_name, f"{grid_name}: the builder makes untrained weights that say how they are built")
             node = HexVAETrainerNode(ctx.scoped("v", HexVAETrainerNode.READS_SETTINGS, "HexVAETrainerNode"))
-            out = node.build(dataset=images, grid=grid_name, crop=32, steps=4, batch_size=2, widths="8 16 16", latent=4, warmup=1, eval_every=2, directory=str(tmp / f"node_{grid_name}"))
+            out = node.build(dataset=images, model=built, crop=32, steps=4, batch_size=2, warmup=1, eval_every=2, directory=str(tmp / f"node_{grid_name}"))
             check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 4, f"{grid_name}: the node trains and writes reconstructions of held-out crops")
-            more = node.build(dataset=images, resume=out["model"], grid="square" if grid_name == "hex" else "hex", crop=64, steps=3, batch_size=2, widths="8 8", warmup=1, eval_every=0,
-                              directory=str(tmp / f"again_{grid_name}"))
+            more = node.build(dataset=images, model=out["model"], crop=64, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"again_{grid_name}"))
             moved = any(not torch.equal(more["model"].state[k], out["model"].state[k]) for k in out["model"].state)
             was, now = out["model"].extra["grid"], more["model"].extra["grid"]
             check(more["model"].step == 7 and {**now, "height": was["height"], "width": was["width"]} == was and (now["height"], now["width"]) == (64, 64)
                   and more["model"].extra["vae"] == out["model"].extra["vae"] and moved,
-                  f"{grid_name}: a saved VAE continues with its own network on the node's new crop (its grid kind and widths are kept), its step counts on, and the weights move")
-            raises(Exception, lambda node=node: node.build(dataset=images, resume=out["model"], crop=36, steps=1), "a crop the saved network cannot halve evenly is refused", "multiple of")
-            raises(Exception, lambda node=node: node.build(dataset=images, resume=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be continued")
-            raises(Exception, lambda node=node: node.build(dataset=images, resume=object(), steps=1), "resume refuses a value that is not a hex_vae at all", "HexVAEModel")
+                  f"{grid_name}: a saved VAE continues with its own network on the node's new crop, its step counts on, and the weights move")
+            raises(Exception, lambda node=node: node.build(dataset=images, model=out["model"], crop=36, steps=1), "a crop the saved network cannot halve evenly is refused", "multiple of")
+            raises(Exception, lambda node=node: node.build(dataset=images, model=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be trained")
+            raises(Exception, lambda node=node: node.build(dataset=images, model=object(), steps=1), "model refuses a value that is not a hex_vae at all", "HexVAEModel")
+            grown, scales = (lambda r: (r["model"], r["scales"]))(HexVAEExpanderNode(ctx.scoped("e", (), "HexVAEExpanderNode")).build(model=out["model"], widths="8 24 24", blocks=2, freeze=0.5))
+            after = node.build(dataset=images, model=grown, scales=scales, crop=32, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"grown_{grid_name}"))
+            check(after["model"].step == 7 and after["model"].extra["vae"]["widths"] == [8, 24, 24] and after["model"].extra["vae"]["blocks"] == 2,
+                  f"{grid_name}: an expanded network trains on from its saved step with the freeze rules")
+            raises(Exception, lambda node=node: node.build(dataset=images, model=out["model"], scales=scales, crop=32, steps=1), "freeze rules made for another network are refused", "another network")
+
+
+def expansion() -> None:
+    """Growing a trained VAE: added blocks change nothing, widths keep the old weights in place, the rules freeze exactly the old ones, and a frozen weight does not move."""
+    print("hex vae expansion")
+    from research.hex.expand import VAEExpander
+    from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
+    from research.hex.scales import UpdateScales
+    from research.hex.spec import GridSpec, VAESpec
+
+    for kind in ("square", "hex"):
+        grid_spec, vae = GridSpec(kind, 32, 32, 1.0, 2), VAESpec((8, 16, 16), 1, 4, 3, 4)
+        torch.manual_seed(0)
+        net = vae.build(grid_spec.build())
+        for p in net.parameters():
+            p.data.normal_(0, 0.2)
+        model = HexVAEModel({k: v.detach().clone() for k, v in net.state_dict().items()}, 5, {}, {"grid": grid_spec.to_dict(), "vae": vae.to_dict()})
+        x = torch.randn(2, 3, 32, 32).clamp(-1, 1)
+        deeper, rules = VAEExpander(None, 2, 1.0).expand(model)
+        grid, big = deeper.network()
+        small_grid, small = model.network()
+        with torch.no_grad():
+            was = small.decode(small.encode(small_grid.from_square(x))[0])
+            now = big.decode(big.encode(grid.from_square(x))[0])
+        check(deeper.step == 5 and float((was - now).abs().max()) < 1e-5, f"{kind}: added blocks start as the identity: the reconstruction is unchanged")
+        check(len(rules.masks) == len(list(small.parameters())) and all(float(m.max()) == 0.0 for m in rules.masks.values()),
+              f"{kind}: freeze 1 holds every old weight (and only those: the added blocks have no rule)")
+        wide, rules = VAEExpander((8, 24, 24), None, 0.25).expand(model)
+        key = next(k for k, v in model.state.items() if k.startswith("dec.") and v.dim() >= 3)
+        old, new, mask = model.state[key], wide.state[key], rules.masks[key]
+        corner = tuple(slice(0, n) for n in old.shape)
+        check(torch.equal(new[corner], old) and new.shape != old.shape, f"{kind}: old weights sit in the corner of the wider tensors")
+        check(torch.allclose(mask[corner], torch.full_like(old, 0.75)) and float(mask.min()) == 0.75 and float(mask.max()) == 1.0 and mask.shape == new.shape,
+              f"{kind}: the old weights take 75 % of an update at freeze 0.25, the new ones all of it")
+        raises(ValueError, lambda: VAEExpander((8, 8, 8), None).expand(model), "an expansion cannot shrink", "cannot shrink")
+        raises(ValueError, lambda: VAEExpander(None, None).expand(model), "an expansion that changes nothing is refused", "nothing to expand")
+        raises(ValueError, lambda: VAEExpander((8, 18, 18), None).expand(model), "widths must divide into the groups", "normalization groups")
+        # a frozen weight does not move in training; a free one does
+        frozen_net = vae.build(grid_spec.build())
+        frozen_net.load_state_dict(model.state)
+        name = "mid_in.0.conv1.center.weight" if kind == "hex" else "mid_in.0.conv1.weight"
+        masks = {name: torch.zeros_like(dict(frozen_net.named_parameters())[name])}
+        trainer = VAETrainer(frozen_net, lambda n: torch.rand(n, 3, 32, 32) * 2 - 1, VAEConfig(steps=3, batch=2, lr=1e-2, warmup=1), torch.device("cpu"), scales=UpdateScales(masks))
+        for _ in range(3):
+            trainer.step()
+        params = dict(frozen_net.named_parameters())
+        other = next(k for k in params if k != name and k.startswith("mid_in.0.conv2"))
+        check(torch.equal(params[name].detach(), model.state[name]) and not torch.equal(params[other].detach(), model.state[other]),
+              f"{kind}: a weight with update scale 0 stays where it was while the others train")
+        raises(ValueError, lambda: UpdateScales({"nope": torch.zeros(1)}).bind(frozen_net, torch.device("cpu")), "rules naming a weight the network lacks are refused", "does not have")
 
 
 def node() -> None:
@@ -402,4 +460,4 @@ def node() -> None:
 
 
 if __name__ == "__main__":
-    run(geometry, layers, conversion, tiny_model, trainer, memory, vae, node)
+    run(geometry, layers, conversion, tiny_model, trainer, memory, vae, expansion, node)

@@ -15,17 +15,23 @@ from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
 from nodes.dataset.handles import ImageSet
 from engine.savable import write
+from research.hex.lattice import PEAK_EFFICIENCY_DENSITY
 from research.hex.scales import UpdateScales
 from research.hex.spec import GridSpec, VAESpec
 from research.hex.pictures import CropsAhead, PictureCrops, split_held_out
 from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
 
 
+#: The trainer's density presets (hexagonal samples per picture pixel); the port's "from model" keeps the saved density.
+PRESET_DENSITIES = {"peak √3/2 ≈ 0.87": PEAK_EFFICIENCY_DENSITY, "parity 1.0": 1.0, "whole band 1.75": 1.75}
+
+
 class HexVAETrainerNode(EngineNode):
     """Trains the autoencoder of ``model`` (from Hex VAE Builder, Hex VAE Expander, Load or an earlier run) on crops of the dataset's pictures. A crop is converted to the grid once (the hexagonal picture format of research/hex), the encoder
     and decoder work on the lattice only, and the reconstruction loss is taken on the lattice. The status line reports, on pictures held out of training, the whole trip in
     picture terms and the conversion alone, so what the lattice costs and what the network costs are separate. ``hex_compare`` puts the conversion alone on the left of the
-    reconstruction pictures instead of the original, so the difference between the halves is the network's alone. ``compile`` hands it to torch.compile (about twice the steps per second once compiled; the first step waits for the compiler, and a backend that cannot run it
+    reconstruction pictures instead of the original, so the difference between the halves is the network's alone. ``density`` overrides the model's density for the run
+    (presets; hex models only). ``compile`` hands it to torch.compile (about twice the steps per second once compiled; the first step waits for the compiler, and a backend that cannot run it
     leaves the run in eager mode with a note in the status line)."""
 
     DISPLAY_NAME = "Hex VAE Trainer"
@@ -41,6 +47,10 @@ class HexVAETrainerNode(EngineNode):
         "scales": Port("scales", UpdateScales, required=False,
                        doc="How much of each update every weight takes (from Hex VAE Expander: old weights frozen or slowed next to the new ones). Without it every weight is trained fully."),
         "crop": Port("crop", int, required=False, default=272, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels (a multiple of 8). The default 272 (not 256) because at the default density √3/2 it holds about as many hex cells as 256px did at density 1 (64k), covering more picture for the same cells. Memory grows with its square: 512 needs about four times the memory of 256 at the same batch."),
+        "density": Port("density", str, required=False, default="from model", choices=("from model", *PRESET_DENSITIES), group="run",
+                        doc="Hexagonal samples per picture pixel for this run, overriding the model's own density (hex models only; a square model ignores it). "
+                            "Presets: peak √3/2≈0.87 holds the 0.5 cycles/px band in every direction at 86.6% of the pixel count; parity 1.0 is as many samples as pixels; "
+                            "whole band 1.75 holds the pixels' whole square band. The exported model carries the density actually trained at."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),
@@ -79,7 +89,8 @@ class HexVAETrainerNode(EngineNode):
             raise self.error("this VAE file does not say how its network is built, so it cannot be trained")
         saved = GridSpec.from_dict(model.extra["grid"])
         self._check_crop(inp.crop, saved.levels)
-        return replace(saved, height=inp.crop, width=inp.crop), VAESpec.from_dict(model.extra["vae"])
+        density = saved.density if inp.density == "from model" else PRESET_DENSITIES[inp.density]
+        return replace(saved, height=inp.crop, width=inp.crop, density=density), VAESpec.from_dict(model.extra["vae"])
 
     def _check_crop(self, crop: int, levels: int) -> None:
         if crop % max(8, 2 ** levels):
@@ -113,7 +124,8 @@ class HexVAETrainerNode(EngineNode):
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
         header = (f"{spec.kind} {crop}px, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, {len(paths) - held} pictures (+{held} held out)"
                   + (f", continuing from step {model.step}" if model.step else "")
-                  + (f", {inp.scales.frozen_share:.0%} of the scaled weights frozen" if inp.scales is not None else ""))
+                  + (f", {inp.scales.frozen_share:.0%} of the scaled weights frozen" if inp.scales is not None else "")
+                  + (f", density {spec.density:g} (overridden)" if inp.density != "from model" else ""))
         directory = Path(inp.directory)
         if inp.compile:
             self._status(f"compiling the {spec.kind} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "

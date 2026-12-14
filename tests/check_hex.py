@@ -353,13 +353,15 @@ def vae() -> None:
             node = HexVAETrainerNode(ctx.scoped("v", HexVAETrainerNode.READS_SETTINGS, "HexVAETrainerNode"))
             out = node.build(dataset=images, model=built, crop=32, steps=4, batch_size=2, warmup=1, eval_every=2, hex_compare=grid_name == "hex", directory=str(tmp / f"node_{grid_name}"))
             check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 4, f"{grid_name}: the node trains and writes reconstructions of held-out crops")
-            more = node.build(dataset=images, model=out["model"], crop=64, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"again_{grid_name}"))
+            more = node.build(dataset=images, model=out["model"], crop=64, steps=3, batch_size=2, warmup=1, eval_every=0, density="whole band 1.75", directory=str(tmp / f"again_{grid_name}"))
             moved = any(not torch.equal(more["model"].state[k], out["model"].state[k]) for k in out["model"].state)
             was, now = out["model"].extra["grid"], more["model"].extra["grid"]
-            check(more["model"].step == 7 and {**now, "height": was["height"], "width": was["width"]} == was and (now["height"], now["width"]) == (64, 64)
+            check(more["model"].step == 7 and {**now, "height": was["height"], "width": was["width"], "density": was["density"]} == was and (now["height"], now["width"]) == (64, 64)
                   and more["model"].extra["vae"] == out["model"].extra["vae"] and moved,
                   f"{grid_name}: a saved VAE continues with its own network on the node's new crop, its step counts on, and the weights move")
-            raises(Exception, lambda node=node: node.build(dataset=images, model=out["model"], crop=36, steps=1), "a crop the saved network cannot halve evenly is refused", "multiple of")
+            check(abs(was["density"] - math.sqrt(3) / 2) < 1e-12 and now["density"] == 1.75,
+                  f"{grid_name}: the builder's default density is peak efficiency; the trainer's density dropdown overrides it for the run")
+            raises(Exception, lambda node=node, model=out["model"]: node.build(dataset=images, model=model, crop=36, steps=1), "a crop the saved network cannot halve evenly is refused", "multiple of")
             raises(Exception, lambda node=node: node.build(dataset=images, model=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be trained")
             raises(Exception, lambda node=node: node.build(dataset=images, model=object(), steps=1), "model refuses a value that is not a hex_vae at all", "HexVAEModel")
             result = HexVAEExpanderNode(ctx.scoped("e", (), "HexVAEExpanderNode")).build(model=out["model"], widths="8 24 24", blocks=2)

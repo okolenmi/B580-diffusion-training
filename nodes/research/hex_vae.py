@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from pathlib import Path
 from typing import Any
@@ -14,7 +13,7 @@ from engine.generate.recipe import Image, ImageStore, Recipe
 from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
 from engine.savable import write
-from research.hex.heximage import HexCrops, HexSet, crop_shape, square_size
+from research.hex.heximage import HexCrops, HexSet, cell_patch, square_size
 from research.hex.lattice import HexCells
 from research.hex.pictures import CropsAhead, split_held_out
 from research.hex.scales import UpdateScales
@@ -42,7 +41,8 @@ class HexVAETrainerNode(EngineNode):
                           "there, so the learning rate warms up again, and steps counts the new steps: the saved model's step adds them to the old."),
         "scales": Port("scales", UpdateScales, required=False,
                        doc="How much of each update every weight takes (from Hex VAE Expander: old weights frozen or slowed next to the new ones). Without it every weight is trained fully."),
-        "crop": Port("crop", int, required=False, default=272, minimum=32, maximum=1024, group="run", doc="Side of the training crops in pixels. Hex cells are chosen to cover about that square at the stored density; the default 272 at density √3/2 holds about as many cells as 256px did at density 1 (65k). Memory grows with its square: 512 needs about four times the memory of 256 at the same batch."),
+        "crop_columns": Port("crop_columns", int, required=False, default=240, minimum=8, maximum=4096, group="run", doc="Width of the training crops in hex cells (columns of each parity array), rounded to a multiple of 2^levels of the model. The default patch 240x136 cells (65,280 cells) is the old 272px crop at density √3/2; at another density the same cells cover proportionally less or more of the picture. Memory grows with the patch's cell count."),
+        "crop_rows": Port("crop_rows", int, required=False, default=136, minimum=8, maximum=4096, group="run", doc="Height of the training crops in hex cells (rows of each parity array). 136 with 240 columns makes a patch covering a roughly square piece of picture (row pitch is √3/2 of the column spacing, two parities)."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),
@@ -79,8 +79,7 @@ class HexVAETrainerNode(EngineNode):
         saved, vae_spec = GridSpec.from_dict(model.extra["grid"]), VAESpec.from_dict(model.extra["vae"])
         levels = len(vae_spec.widths) - 1
         density = inp.hexes.density
-        spacing = math.sqrt(2.0 / (math.sqrt(3.0) * density))
-        rows, columns = crop_shape(max(1 << levels, round(inp.crop / spacing)), density, levels)
+        rows, columns = cell_patch(inp.crop_rows, inp.crop_columns, levels)
         if saved.kind == "hex":
             return GridSpec("hex", rows=rows, columns=columns, density=density, levels=levels, tight=True), vae_spec, rows, columns
         if saved.kind == "square":
@@ -102,8 +101,8 @@ class HexVAETrainerNode(EngineNode):
         train_ids, held_ids = [by_path[p] for p in train_paths], [by_path[p] for p in held_paths]
         held = len(held_ids)
         mode = "hex" if spec.kind == "hex" else "square"
-        train = HexCrops(hexes, columns=columns, seed=inp.seed, ids=train_ids, mode=mode, levels=spec.levels)
-        test = HexCrops(hexes, columns=columns, seed=inp.seed, ids=held_ids, mode=mode, levels=spec.levels)
+        train = HexCrops(hexes, columns=columns, rows=rows, seed=inp.seed, ids=train_ids, mode=mode, levels=spec.levels)
+        test = HexCrops(hexes, columns=columns, rows=rows, seed=inp.seed, ids=held_ids, mode=mode, levels=spec.levels)
         grid = spec.build()
         torch.manual_seed(inp.seed)
         net = vae_spec.build(grid, inp.checkpointing)
@@ -151,7 +150,7 @@ class HexVAETrainerNode(EngineNode):
                     loss = trainer.step()
                 except torch.OutOfMemoryError as error:
                     raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, checkpointing "
-                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size or crop, or turn checkpointing on; "
+                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size or the crop patch, or turn checkpointing on; "
                                        f"the card said: {error}") from error
                 if not warmed:
                     warmed = time.time()  # the first step also paid for the compiler and the card's first kernels: speed counts the steps after it

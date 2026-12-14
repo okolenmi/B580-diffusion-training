@@ -365,6 +365,12 @@ def crop_shape(columns: int, density: float, levels: int) -> tuple[int, int]:
     return rows, columns
 
 
+def cell_patch(rows: int, columns: int, levels: int) -> tuple[int, int]:
+    """``(rows, columns)`` in cells, rounded to the patch unit a network with ``levels`` halvings needs."""
+    unit = 1 << levels
+    return max(unit, round(rows / unit) * unit), max(unit, round(columns / unit) * unit)
+
+
 def square_size(rows: int, columns: int, density: float, levels: int) -> tuple[int, int]:
     """(width, height) of the square picture a hex patch stands for, rounded up so a square network can halve it."""
     unit = 1 << levels
@@ -381,15 +387,14 @@ class HexCrops:
     """
 
     def __init__(self, images: HexSet, columns: int = 256, seed: int = 0, *, ids: Sequence[str] | None = None,
-                 mode: str = "hex", budget_mb: int = 1536, levels: int = PAD_LEVELS):
+                 mode: str = "hex", budget_mb: int = 1536, levels: int = PAD_LEVELS, rows: int | None = None):
         if mode not in ("hex", "square"):
             raise ValueError(f"mode must be 'hex' or 'square', got {mode!r}")
         self.images, self.mode, self.seed, self.levels = images, mode, seed, levels
         self.ids = tuple(ids) if ids is not None else images.ids
         if not self.ids:
             raise ValueError("no hex pictures to draw crops from")
-        rows, cols = crop_shape(columns, images.density, levels)
-        self.rows, self.columns = rows, cols
+        self.rows, self.columns = crop_shape(columns, images.density, levels) if rows is None else cell_patch(rows, columns, levels)
         self.budget = budget_mb << 20
         self.generator = np.random.default_rng(seed)
         self.cache: OrderedDict[str, Tensor] = OrderedDict()

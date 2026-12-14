@@ -370,12 +370,13 @@ def vae() -> None:
             check(built.step == 0 and built.extra["vae"]["widths"] == [8, 16, 16] and built.extra["grid"]["kind"] == grid_name,
                   f"{grid_name}: the builder makes untrained weights that say how they are built")
             check("density" not in HexVAEBuilderNode.INPUTS, "the builder has no density: the stored pictures decide it")
-            check(HexVAETrainerNode.INPUTS["crop"].default == 272, "the trainer's default crop is 272px, so the peak-efficiency density holds ~65k cells as 256px did at density 1")
+            check(HexVAETrainerNode.INPUTS["crop_columns"].default == 240 and HexVAETrainerNode.INPUTS["crop_rows"].default == 136 and "crop" not in HexVAETrainerNode.INPUTS,
+                  "the trainer's crop is the patch in cells: 240x136 by default (~65k cells, the old 272px crop at peak-efficiency density)")
             node = HexVAETrainerNode(ctx.scoped("v", HexVAETrainerNode.READS_SETTINGS, "HexVAETrainerNode"))
-            out = node.build(hexes=hexes, model=built, crop=32, steps=4, batch_size=2, warmup=1, eval_every=2, directory=str(tmp / f"node_{grid_name}"))
+            out = node.build(hexes=hexes, model=built, crop_columns=32, crop_rows=16, steps=4, batch_size=2, warmup=1, eval_every=2, directory=str(tmp / f"node_{grid_name}"))
             check(out["model"].step == 4 and len(list((tmp / f"node_{grid_name}" / "reconstructions").glob("*.png"))) >= 2,
                   f"{grid_name}: the node trains on stored cells and writes reconstructions of held-out crops")
-            more = node.build(hexes=hexes, model=out["model"], crop=64, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"again_{grid_name}"))
+            more = node.build(hexes=hexes, model=out["model"], crop_columns=64, crop_rows=32, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"again_{grid_name}"))
             moved = any(not torch.equal(more["model"].state[k], out["model"].state[k]) for k in out["model"].state)
             was, now = out["model"].extra["grid"], more["model"].extra["grid"]
             shape_of = lambda g: (g["rows"], g["columns"]) if g["kind"] == "hex" else (g["height"], g["width"])  # noqa: E731
@@ -390,10 +391,10 @@ def vae() -> None:
             grown, origin = result["model"], result["origin"]
             scales = HexVAEFreezeNode(ctx.scoped("f", (), "HexVAEFreezeNode")).build(origin=origin, freeze="0.5")["scales"]
             raises(Exception, lambda: HexVAEFreezeNode(ctx.scoped("f", (), "HexVAEFreezeNode")).build(origin=origin, freeze="1.5"), "a freeze outside 0..1 is refused", "between 0 and 1")
-            after = node.build(hexes=hexes, model=grown, scales=scales, crop=32, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"grown_{grid_name}"))
+            after = node.build(hexes=hexes, model=grown, scales=scales, crop_columns=32, crop_rows=16, steps=3, batch_size=2, warmup=1, eval_every=0, directory=str(tmp / f"grown_{grid_name}"))
             check(after["model"].step == 7 and after["model"].extra["vae"]["widths"] == [8, 24, 24] and after["model"].extra["vae"]["blocks"] == 2,
                   f"{grid_name}: an expanded network trains on from its saved step with the freeze rules")
-            raises(Exception, lambda node=node: node.build(hexes=hexes, model=out["model"], scales=scales, crop=32, steps=1), "freeze rules made for another network are refused", "another network")
+            raises(Exception, lambda node=node: node.build(hexes=hexes, model=out["model"], scales=scales, crop_columns=32, crop_rows=16, steps=1), "freeze rules made for another network are refused", "another network")
 
 
 def heximages() -> None:

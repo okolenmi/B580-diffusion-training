@@ -112,7 +112,7 @@ the held-out count is the latent's size, the files round-trip). Not run on real 
 **What `density` means.** It is a setting of the stored hex pictures (Hex Image Converter), not of the network: the Builder makes the architecture and the folder decides the
 sampling. The spacing is `sqrt(2 / (sqrt3 * density))` pixels, so level 0 holds about `density * H * W` cells: it is hexagonal samples per picture pixel (area, not side).
 The converter's default is √3/2 ≈ 0.866, the peak-efficiency point: there the band's inscribed circle is exactly the pixels' 0.5 cycles/px, so at the same cell count it covers
-1/0.866 ≈ 1.15x the area (the trainer's default crop is therefore 272px: 65,280 cells, the same rounded 136x240 patch 256px gives at density 1.0). Below 1.73 a hexagonal lattice's band is a circle inside
+1/0.866 ≈ 1.15x the area (the trainer's crop is given in cells; its default patch is 136x240 cells = 65,280, the patch 272px of picture gives at this density and 256px gives at density 1.0). Below 1.73 a hexagonal lattice's band is a circle inside
 the pixels' square band, so the conversion cuts the picture's diagonal frequencies; from 1.73 the band holds the whole square band, the kernel becomes separable and the floor
 falls to 0.017. On the old table resampler the 64x64 1/f floor was 0.126 at density 1.0; the separable converter used for stored pictures gives 0.142 there and 0.016 at 1.75
 (table above), trading about a tenth of the small-field fidelity for being usable on a whole photo. The latent is that divided by 8x8 (three halvings:

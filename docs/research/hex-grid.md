@@ -189,6 +189,16 @@ square band includes corners (up to radius 0.71 cycles/px) that a lattice of den
    (recalled, not checked; the search surfaced only the title "Optimal regular volume sampling"). The 12-neighbour close-packed lattice named earlier is the face-centred one, which has equal neighbours but is the
    *dual* of that sampling lattice, so for sampling it is the body-centred one that matters. The strongest argument for non-square lattices in this project may be the 3-D one, not the picture.
 
+**Measured on this dataset (2026-12-15).** `scripts/image_spectrum.py` on all 201 pictures at the 1024px working size: corner
+share **0.16 %** of power beyond radius 0.5 (white noise 21.4 %, isotropic 1/f 2.4 %) and axis/diagonal **1.41** — the pictures
+are close to isotropic at the training size, so density 0.866's circle loses almost nothing here (the stored conversion alone
+measures 42.8 dB on held-out pictures), and there is only a mild oblique effect for the square axes to exploit. Orientation, with
+the two fresh 20 000-step models on 8 held-out pictures rotated 0-90 degrees (`scripts/rotation_psnr.py`): both curves are flat
+within about 0.4 dB and the gap is constant (hex 25.8-26.2 dB, square 26.6-27.0, gap -0.7 to -0.85 dB) — no flatter hex curve, at
+these capacities and with bicubic rotation smoothing the high frequencies itself. So of the candidates above, the parameter and
+latent-size accounting (items 1-2) remains the live one: our twin runs gave the square net 3.7M parameters and 1190 latent samples
+against the hex net's 2.9M and 1020, so an equal-budget width sweep is the test that could still separate the lattices.
+
 ## What the trainer is and is not
 
 Plain rectified-flow training on cached latents (logit-normal time, optional shift, caption dropout for guidance, AdamW with warmup, EMA), text from the SDXL

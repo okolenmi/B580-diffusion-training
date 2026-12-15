@@ -83,7 +83,7 @@ the 7-tap saving is spent on launch overhead: `HexConv` is still a `Conv3d` cent
 GroupNorm, and the up-sampling gather keeps only the two taps that are ever nonzero (of the table's six); together that took the step from 201 ms to 124 ms with
 saved weights unchanged (the pointwise `Conv3d` already beats a matmul here, and batching the paired cross convolutions into one call measured neutral, so neither
 is in). A fused Triton `HexConv` was built and verified in xpu-kernels and measured slower than eager at these shapes (2.5-5x), so it is not registered there —
-see `xpu-kernels/docs/experiments.md` 5e. Possible next: a SYCL kernel over blocked layouts, a learned conversion codec with extra channels (a trained encoder to
+see `xpu-kernels/docs/experiments.md` 5e. Untimed candidate: `scripts/bench_hexconv_forms.py` runs the 7-tap convolution as two plain `Conv2d`s over the parities folded into channels (12 taps of arithmetic instead of 7, but no pads, permute, stack or add; equal to `HexConv` to 1e-6 in fp32 on a CPU) and times it against the current form on the card. Possible next: a SYCL kernel over blocked layouts, a learned conversion codec with extra channels (a trained encoder to
 the lattice, not built), and caching a teacher's outputs on the lattice.
 
 ## Memory

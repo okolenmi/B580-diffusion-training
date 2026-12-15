@@ -8,7 +8,7 @@ and then declines while the average climbs (branches learn to cancel each other'
 only the average sees), and a plain batch-24 net given the same test-time ensemble beats its
 ensemble too. Rotation augmentation alone (aug24) also trails plain at equal trunk samples.
 The first version of this bench compared frame's six-latent average (23.25) with plain24's single
-pass (22.84) and read a "+0.41 dB rotation-sharing gain" into that mismatch; that was invalid.
+pass (22.84): equal training compute, but different deliverables (six latents against one).
 See docs/research/hex-grid.md, "Where a hexagonal advantage could be", orientation item.
 
 
@@ -17,6 +17,9 @@ So every arm reports two numbers: ``single`` (one pass, one latent: what a denoi
 ensemble the frame arm gets). Arms: ``plain`` batch 4, ``plain24`` batch 24, ``aug24`` (the frame arm's 24 rotated patches, but each scored against its own rotated
 target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
 means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
+
+Usage: ``python scripts/bench_frame_averaging.py [--steps N] [plain plain24 aug24 frame]`` (needs the card and ``datasets/my_set``).
+A long run (``--steps 20000``) prints the held-out curve every 1,000 steps for both readings.
 
 Same data order, init, schedule (AdamW 1e-4, warmup 100, cosine to 0.2), EMA and held-out eval for both
 arms. Frame arm: each crop is pulled from a 2x bigger source crop in all six 60-degree rotations, the
@@ -45,7 +48,7 @@ from research.hex.vae import masked_mean
 DEV = "xpu"
 ROWS, COLS = 136, 240
 BROWS, BCOLS = 272, 480
-STEPS = 2000
+STEPS = 2000  # default; ``--steps N`` stretches the run (the cosine schedule follows it)
 BATCH = 4
 
 
@@ -182,7 +185,7 @@ class FrameBench:
             return recon, frames, mean, logvar
         return self.averaged(recon.reshape(6, big.shape[0], 3, 2, ROWS, COLS)), centre_patch(big), mean, logvar
 
-    def run(self, arm: str):
+    def run(self, arm: str, steps: int = STEPS):
         size = 24 if arm == "plain24" else BATCH
         torch.manual_seed(0)
         net = VAESpec((32, 64, 128, 128), 1, 4, 3, 8).build(self.grid, checkpointing=True).to(DEV)
@@ -190,8 +193,8 @@ class FrameBench:
         opt = torch.optim.AdamW(net.parameters(), lr=1e-4, weight_decay=0.0, betas=(0.9, 0.99))
         rng = np.random.default_rng(0)
         started = time.time()
-        for step in range(STEPS):
-            run_frac = min(1.0, max(0.0, (step - 100) / max(STEPS - 1 - 100, 1)))
+        for step in range(steps):
+            run_frac = min(1.0, max(0.0, (step - 100) / max(steps - 1 - 100, 1)))
             for group in opt.param_groups:
                 group["lr"] = 1e-4 * min(1.0, (step + 1) / 100) * (0.2 + 0.8 * 0.5 * (1.0 + math.cos(math.pi * run_frac)))
             net.train()
@@ -205,7 +208,7 @@ class FrameBench:
             decay = min(0.999, (1 + step) / (10 + step))
             with torch.no_grad():
                 torch._foreach_lerp_(list(ema.parameters()), list(net.parameters()), 1.0 - decay)
-            if (step + 1) % 250 == 0 or step + 1 == STEPS:
+            if (step + 1) % (250 if steps <= 4000 else 1000) == 0 or step + 1 == steps:
                 single, six = self.evaluate(ema)
                 print(f"{arm} step {step + 1}: held-out PSNR single {single:.2f} / six {six:.2f} dB "
                       f"(l1 {float(l1):.4f}, {time.time() - started:.0f}s)", flush=True)
@@ -213,8 +216,14 @@ class FrameBench:
 
 
 def main():
+    args = sys.argv[1:]
+    steps = STEPS
+    if "--steps" in args:
+        at = args.index("--steps")
+        steps = int(args[at + 1])
+        del args[at : at + 2]
     bench = FrameBench()
-    finals = {arm: bench.run(arm) for arm in sys.argv[1:] or ["plain", "plain24", "aug24", "frame"]}
+    finals = {arm: bench.run(arm, steps) for arm in args or ["plain", "plain24", "aug24", "frame"]}
     for arm, (single, six) in finals.items():
         print(f"FINAL {arm:8s} single {single:.2f} dB | six-rotation average {six:.2f} dB")
 

@@ -30,95 +30,80 @@ def _build(tmp: str) -> tuple[Container, object]:
     return container, create_app(container.services)
 
 
+def _sse(app, path: str, query: bytes, react) -> tuple[dict, bytes]:
+    """GET an event stream through the ASGI app until ``react(body_so_far)`` returns True, then disconnect.
+
+    ``receive`` waits on an event instead of sleeping, so the disconnect arrives as soon as the last frame is in; a deadlock (loop capture, replay,
+    disconnect detection) surfaces as TimeoutError instead of a hang."""
+
+    async def run() -> tuple[dict, bytes]:
+        start: dict = {}
+        chunks: list[bytes] = []
+        done = asyncio.Event()
+
+        async def receive():
+            await done.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                start.update(message)
+            elif message["type"] == "http.response.body":
+                chunks.append(message.get("body", b""))
+                if react(b"".join(chunks)):
+                    done.set()
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": query,
+            "root_path": "",
+            "headers": [(b"host", b"localhost"), (b"accept", b"text/event-stream")],
+            "client": ("1.2.3.4", 1234),
+            "server": ("localhost", 8766),
+        }
+        await asyncio.wait_for(app(scope, receive, send), timeout=5.0)
+        return start, b"".join(chunks)
+
+    return asyncio.run(run())
+
+
 def test_monitor_stream() -> None:
     print("\n== GET /api/v1/monitor/{id}/stream (SSE end-to-end) ==")
     with tempfile.TemporaryDirectory() as tmp:
         container, app = _build(tmp)
         bus = container.monitor_bus
-
-        # History exists before anyone connects: a dashboard opened
-        # mid-run must get the run so far, not just future frames.
+        # History exists before anyone connects: a dashboard opened mid-run must get the run so far, not just future frames.
         bus.report("mon-e2e", {"step": 1, "loss": 0.5})
+        stage = {"n": 0}  # 0 wait for the opener -> 1 live report sent -> 2 clear sent
 
-        async def stream() -> tuple[dict, list[bytes]]:
-            start: dict = {}
-            chunks: list[bytes] = []
-            stage = {"n": 0}  # 0 wait connected -> 1 live -> 2 clear
-            done = asyncio.Event()
+        def react(body: bytes) -> bool:
+            if stage["n"] == 0 and b'"connected"' in body:
+                stage["n"] = 1
+                bus.report("mon-e2e", {"step": 2, "loss": 0.4})  # the opener is out, so the subscription exists
+            elif stage["n"] == 1 and b'"loss": 0.4' in body:
+                stage["n"] = 2
+                bus.clear("mon-e2e")
+            return stage["n"] == 2 and b'"clear"' in body
 
-            async def receive():
-                # Waits on the event rather than sleeping, so the
-                # disconnect actually arrives once the last frame lands.
-                # `await asyncio.sleep(3600)` looked equivalent and was
-                # not: nothing ever woke it, so the stream never ended and
-                # the test died on wait_for's TimeoutError with all four
-                # frames already delivered. Only visible because this test
-                # was not being called at all.
-                if done.is_set():
-                    return {"type": "http.disconnect"}
-                await done.wait()
-                return {"type": "http.disconnect"}
-
-            async def send(message):
-                if message["type"] == "http.response.start":
-                    start.update(message)
-                elif message["type"] == "http.response.body":
-                    chunks.append(message.get("body", b""))
-                    body = b"".join(chunks)
-                    if stage["n"] == 0 and b'"connected"' in body:
-                        stage["n"] = 1
-                        # Opener is out => the subscription exists.
-                        bus.report("mon-e2e", {"step": 2, "loss": 0.4})
-                    elif stage["n"] == 1 and b'"loss": 0.4' in body:
-                        stage["n"] = 2
-                        bus.clear("mon-e2e")
-                    elif stage["n"] == 2 and b'"clear"' in body:
-                        done.set()
-
-            scope = {
-                "type": "http",
-                "asgi": {"version": "3.0", "spec_version": "2.3"},
-                "http_version": "1.1",
-                "method": "GET",
-                "scheme": "http",
-                "path": "/api/v1/monitor/mon-e2e/stream",
-                "raw_path": b"/api/v1/monitor/mon-e2e/stream",
-                "query_string": b"",
-                "root_path": "",
-                "headers": [(b"host", b"localhost"), (b"accept", b"text/event-stream")],
-                "client": ("1.2.3.4", 1234),
-                "server": ("localhost", 8766),
-            }
-            # A deadlock (loop capture, replay, disconnect detection)
-            # surfaces here as TimeoutError instead of a silent hang.
-            await asyncio.wait_for(app(scope, receive, send), timeout=5.0)
-            return start, chunks
-
-        start, chunks = asyncio.run(stream())
-        body = b"".join(chunks)
-        headers = {
-            k.decode().lower(): v.decode() for k, v in start.get("headers", [])
-        }
+        start, body = _sse(app, "/api/v1/monitor/mon-e2e/stream", b"", react)
+        headers = {k.decode().lower(): v.decode() for k, v in start.get("headers", [])}
 
         check(start.get("status") == 200, f"status 200 (got {start.get('status')})")
-        check(
-            headers.get("content-type", "").startswith("text/event-stream"),
-            f"content-type {headers.get('content-type')!r}",
-        )
+        check(headers.get("content-type", "").startswith("text/event-stream"), f"content-type {headers.get('content-type')!r}")
         check(headers.get("cache-control") == "no-cache", "no-cache headers")
-        check(
-            headers.get("x-accel-buffering") == "no",
-            "intermediary buffering disabled",
-        )
+        check(headers.get("x-accel-buffering") == "no", "intermediary buffering disabled")
         check(body.startswith(b'data: {"type": "connected"}'), "opener frame first")
         check(b'"step": 1' in body, "pre-connect history replayed")
-        check(
-            body.index(b'"step": 1') > body.index(b'"connected"'),
-            "replay follows the opener",
-        )
+        check(body.index(b'"step": 1') > body.index(b'"connected"'), "replay follows the opener")
         check(b'"step": 2' in body, "live report arrived")
         check(b'"type": "clear"' in body, "clear frame broadcast")
-        check(True, "stream shut down cleanly on disconnect (no deadlock)")
+        # Returning from _sse at all is the last check: the stream shut down on disconnect without a deadlock.
 
 
 def test_api_miss_keeps_error_envelope() -> None:
@@ -185,47 +170,15 @@ def test_monitor_stream_many() -> None:
         bus = container.monitor_bus
         bus.report("mon-a", {"step": 1, "loss": 0.5})
         bus.report("mon-b", {"step": 3, "loss": 0.9})
+        sent = {"live": False}
 
-        async def stream() -> list[bytes]:
-            chunks: list[bytes] = []
-            stage = {"n": 0}
-            done = asyncio.Event()
+        def react(body: bytes) -> bool:
+            if not sent["live"] and b'"bus": "mon-a"' in body and b'"bus": "mon-b"' in body:
+                sent["live"] = True
+                bus.report("mon-b", {"step": 4, "loss": 0.8})  # both histories are in: a live report arrives enveloped under its own id
+            return b'"step": 4' in body
 
-            async def receive():
-                if done.is_set():
-                    return {"type": "http.disconnect"}
-                await done.wait()
-                return {"type": "http.disconnect"}
-
-            async def send(message):
-                if message["type"] == "http.response.body":
-                    chunks.append(message.get("body", b""))
-                    body = b"".join(chunks)
-                    if stage["n"] == 0 and b'"bus": "mon-a"' in body and b'"bus": "mon-b"' in body:
-                        stage["n"] = 1
-                        # Both histories replayed: a live report on one bus arrives enveloped under its own id.
-                        bus.report("mon-b", {"step": 4, "loss": 0.8})
-                    elif stage["n"] == 1 and b'"step": 4' in body:
-                        done.set()
-
-            scope = {
-                "type": "http",
-                "asgi": {"version": "3.0", "spec_version": "2.3"},
-                "http_version": "1.1",
-                "method": "GET",
-                "scheme": "http",
-                "path": "/api/v1/monitor/stream",
-                "raw_path": b"/api/v1/monitor/stream",
-                "query_string": b"ids=mon-a&ids=mon-b",
-                "root_path": "",
-                "headers": [(b"host", b"localhost"), (b"accept", b"text/event-stream")],
-                "client": ("1.2.3.4", 1234),
-                "server": ("localhost", 8766),
-            }
-            await asyncio.wait_for(app(scope, receive, send), timeout=5.0)
-            return chunks
-
-        body = b"".join(asyncio.run(stream()))
+        _, body = _sse(app, "/api/v1/monitor/stream", b"ids=mon-a&ids=mon-b", react)
         check(b'"bus": "mon-a"' in body and b'"step": 1' in body, "mon-a history enveloped under its bus id")
         check(b'"bus": "mon-b"' in body and b'"step": 3' in body, "mon-b history enveloped under its bus id")
         check(b'"bus": "mon-b"' in body and body.index(b'"step": 4') > body.index(b'"step": 3'), "live mon-b report follows its history")
@@ -233,13 +186,6 @@ def test_monitor_stream_many() -> None:
 
 
 def main() -> None:
-    """Call every test in this file, then report.
-
-    Two of the three were defined and never called: the SSE end-to-end
-    test and the error-envelope test. The file therefore ran one of its
-    three tests and reported green, which is how a `receive()` that could
-    never wake up survived in the gate.
-    """
     test_monitor_stream()
     test_monitor_stream_many()
     test_api_miss_keeps_error_envelope()
@@ -247,4 +193,5 @@ def main() -> None:
     finish()
 
 
-main()
+if __name__ == "__main__":
+    main()

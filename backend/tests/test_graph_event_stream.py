@@ -195,6 +195,7 @@ def test_missing_and_shrinking_files() -> None:
         check([e.payload["node_id"] for e in tail.poll()] == ["b"],
               "and the tail picks up from the start again")
 
+
 def test_unopenable_writer_is_not_fatal() -> None:
     print("\n== an event file that cannot be opened costs reporting, not the run ==")
     blocker = Path(tempfile.mkdtemp(prefix="graph-event-")) / "events.jsonl"
@@ -206,7 +207,7 @@ def test_unopenable_writer_is_not_fatal() -> None:
     writer.outcome(error=None, results_count=1)
     writer.close()
     writer.close()  # idempotent
-    check(True, "writing to it raises nothing: the child still runs the graph")
+    # reaching this line is the check: writing to an unavailable writer raises nothing, so the child still runs the graph
 
 
 def test_reset_replays_from_the_start() -> None:
@@ -229,17 +230,10 @@ def test_reset_replays_from_the_start() -> None:
 
 def test_two_writers_can_share_one_directory() -> None:
     print("\n== the directory already exists when the writer opens ==")
-    # Found by scripts/mutation_report.py graph_event_stream.py:
-    # mkdir(exist_ok=True) -> mkdir(exist_ok=False) survived, because
-    # every test here opened a path whose parent did not exist yet. It is
-    # not unreachable: the supervisor creates the execution's scratch
-    # directory before spawning, so the writer's own mkdir always finds it
-    # there -- and with exist_ok=False that raises, the constructor's
-    # OSError handler marks the writer unavailable, and every record the
-    # run produces is silently dropped. The server would then watch an
-    # empty file and report the run as crashed on completion.
-    path = _path(tmp_parent := tempfile.mkdtemp(prefix="graph-event-shared-"))
-    path.parent.mkdir(parents=True, exist_ok=True)  # the supervisor's mkdir
+    # The supervisor creates the execution's scratch directory before spawning, so the writer's own mkdir always finds it there. If that raised,
+    # the writer would mark itself unavailable and drop every record, and the server would report the run as crashed on completion.
+    path = _path(tempfile.mkdtemp(prefix="graph-event-shared-"))
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     first = ExecutionEventWriter(path)
     first.node({"node_id": "a", "ok": True, "outputs": {}, "error": None,
@@ -262,7 +256,6 @@ def test_two_writers_can_share_one_directory() -> None:
         [e.payload["node_id"] for e in ExecutionEventTail(path).poll()] == ["a", "b"],
         "and it appends, so the earlier record is still there",
     )
-    del tmp_parent
 
 
 def main() -> None:

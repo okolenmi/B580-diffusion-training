@@ -6,6 +6,11 @@ How a file is audited (one file per step, guard tier first, then acceptance, the
 
 Status: `todo`, `done` (reviewed, with what changed). A step costs about one file of reading; do one to three per session.
 
+Scoped tier, 2026-12-15: the trainer and backend scoped files were run once each, with timings (backend 0.3-8 s a file; trainer 100 s in all, `check_hex` apart). Everything passed except
+`test_environment_port` (4 checks; needs an XPU, so not a finding). The two real source bugs of this audit (cubic `Schedule.steps`, the `execve` cmdline race) came from running acceptance tests
+and chasing a slow or flaky result, not from reading files, so the remaining `todo` scoped rows are not read line by line now: the tier is an archive (see `tests/tiers.py`) and a file is read when its feature is next touched.
+What is still worth doing here is running the acceptance tier for slowness and flakiness (repeat runs), and `check_card` on a machine with the card.
+
 | tier | suite | file | lines | status | result |
 |---|---|---|---|---|---|
 | guard | trainer | `check_memory` | 946 | done | kept (scripted fake device, exact numbers; protects the memory levers, 10 s). Removed: MemorySampler timing test, vacuous kit pass-through check, default-margin constant check |

@@ -150,7 +150,8 @@ class HexConv(nn.Module):
 class HexDown(nn.Module):
     """``HexConv`` evaluated only at the cells of the next coarser lattice (its even array is the fine even array at even rows and columns, its odd array the
     fine even array at odd ones), so it costs a quarter of a convolution followed by a subsample and reads the same seven neighbours. Not one dense strided
-    convolution like ``HexConv``: the odd centre taps sit one column left of the even ones, which no single kernel alignment expresses."""
+    convolution like ``HexConv``: the odd centre taps sit one column left of the even ones, which no single kernel alignment expresses (a 3x4 kernel with
+    asymmetric padding can, but measured slower -- the activation pad copy eats the saved launches)."""
 
     def __init__(self, cin: int, cout: int, mask: Tensor):
         super().__init__()

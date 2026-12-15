@@ -199,6 +199,14 @@ these capacities and with bicubic rotation smoothing the high frequencies itself
 latent-size accounting (items 1-2) remains the live one: our twin runs gave the square net 3.7M parameters and 1190 latent samples
 against the hex net's 2.9M and 1020, so an equal-budget width sweep is the test that could still separate the lattices.
 
+What the rotation numbers do and do not say. `scripts/rotation_psnr.py` scores both nets against the same target (the stored hex picture converted to squares with the same `hex_to_square` call
+for both), so the constant -0.7 to -0.85 dB is network quality in a shared domain, not the conversion floor of the hex pipeline; the level (26 dB) is lower than the training
+PSNR (about 36 dB) because the pictures are shrunk to 512 px first, which puts more detail per pixel than the trainer sees. A gap of that size is within what the budget difference alone could
+cost (14 % fewer latent samples, 22 % fewer parameters); that is a guess from how reconstruction quality usually falls with latent size, not a measurement. The cleaner experiment for the latent side is a
+sweep over the **latent channel count**, which is one setting: square at 3, 4, 6 channels and hex at 3, 4, 6, then PSNR against latent *values* (cells x channels) for both grids. Equal quality
+at fewer values, i.e. the hex curve shifted left by about 14 %, is the lattice's advantage in the form it can actually be spent; a curve on top of the square one means the 0.866 lattice is not a free
+saving. The parameter side needs the width sweep as before. Hex at density 1.0 has about the square net's latent sample count (1178 against 1190), which makes it the equal-latent twin.
+
 ## What the trainer is and is not
 
 Plain rectified-flow training on cached latents (logit-normal time, optional shift, caption dropout for guidance, AdamW with warmup, EMA), text from the SDXL

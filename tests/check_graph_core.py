@@ -112,6 +112,16 @@ def schedule():
     check([s.uid for s in plan] == ["b", "a"], "a node that listens without a wire is built ahead of the others that are ready")
     raises(ValueError, lambda: Schedule(["long", "x"], [Edge("long", "done", "x", "i"), Edge("x", "o", "long", "i")], lambda u: u == "long",
                                         lambda e: e.from_node == "long").steps(), "a node that the long node needs cannot wait for its result", "cycle")
+    size = 4000
+    started = time.time()
+    plan = Schedule([f"n{i:05d}" for i in range(size)], [], lambda u: False, lambda e: False).steps()
+    flat = time.time() - started
+    chain = [Edge(f"n{i:05d}", "o", f"n{i + 1:05d}", "i") for i in range(size - 1)]
+    started = time.time()
+    plan2 = Schedule([f"n{i:05d}" for i in reversed(range(size))], chain, lambda u: False, lambda e: False).steps()
+    linked = time.time() - started
+    check(len(plan) == size and [s.uid for s in plan2] == [f"n{i:05d}" for i in range(size)] and max(flat, linked) < 5,
+          f"ordering {size} nodes, independent and chained, stays fast ({flat:.2f} s, {linked:.2f} s)")
 
 
 def validation():

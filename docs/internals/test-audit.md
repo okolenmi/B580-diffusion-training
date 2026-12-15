@@ -48,7 +48,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | acceptance | backend | `test_memory_wiring` | 1903 | todo | |
 | acceptance | backend | `test_graph_execution` | 1433 | todo | |
 | acceptance | backend | `test_graph_adoption` | 908 | todo | |
-| acceptance | backend | `test_graph_task_gateway` | 767 | todo | |
+| acceptance | backend | `test_graph_task_gateway` | 767 | in progress | its stop/kill tests ran a 4000-node graph; ordering it took minutes because `Schedule.steps` was cubic. Fixed in source (linear, equal to the old plan on 3000 random graphs, scale check in `check_graph_core`); the test itself still to be reviewed |
 | acceptance | backend | `test_graph_event_stream` | 283 | todo | |
 | acceptance | backend | `test_api_monitor` | 250 | todo | |
 | acceptance | backend | `test_parallel_runs` | 100 | todo | |

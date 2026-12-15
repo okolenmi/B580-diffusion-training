@@ -178,9 +178,11 @@ square band includes corners (up to radius 0.71 cycles/px) that a lattice of den
    `scripts/image_spectrum.py <folder>` measures that share (and the axis/diagonal ratio) on your own pictures at the training size, on a CPU, in seconds. White noise gives 21 %, an isotropic 1/f field 2.4 %.
 2. *Parameters.* Seven taps are 22 % fewer convolution weights than nine. The dense GPU form spends 12 taps of arithmetic, so compute is not saved, parameters are. Compare at equal parameter count, and sweep the
    width (three or four sizes for each grid): at one width both grids can sit on the same plateau of an L1 loss, and a lattice effect, if there is one, shows at the small-capacity end.
-3. *Orientation.* Six-fold against four-fold symmetry: a square grid represents 45 degree structure worse than axis-aligned structure. Judge the reconstruction of held-out pictures **rotated** by 0-90 degrees
-   (the same high-quality resampling for both): a hexagonal advantage would be a flatter curve of PSNR against angle, not necessarily a higher mean, and upright photographs favour the square grid's axes (the
-   oblique effect: natural spectra carry more along horizontal and vertical; the script's axis/diagonal number measures it). Not built.
+3. *Orientation.* Six-fold against four-fold symmetry: a square grid represents 45 degree structure worse than axis-aligned structure. Judged on the reconstruction of held-out pictures **rotated** by 0-90 degrees
+   (the same high-quality resampling for both), a hexagonal advantage would be a flatter curve of PSNR against angle, not necessarily a higher mean — measured below, no flatter curve. Rotation *sharing* is a
+   different lever: frame averaging (one shared trunk applied to all six 60-degree rotations of each crop, reconstructions counter-rotated and averaged) measured **+0.41 dB** over the plain trunk at equal
+   parameters, steps and trunk samples (2,000 steps; `scripts/bench_frame_averaging.py`), widening over the run. A true p6 group convolution mixes orientations at every layer, which frame averaging does not;
+   whether that adds more is untested, and the build is correspondingly bigger.
 4. *Group convolutions (p6, p6m).* The literature's real gain, with six (twelve) rotated copies of each filter. Upright photographs have no rotation symmetry to share weights over, so expect it to help aerial,
    microscopy or texture sets, not portraits. Not built.
 5. *A three-to-one hierarchy.* A lattice of spacing sqrt(3) a, rotated 30 degrees, is a coarser hexagonal lattice with area ratio 3 instead of 4: latent sizes 3^k rather than 4^k and an alternating

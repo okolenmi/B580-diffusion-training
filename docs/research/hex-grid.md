@@ -161,6 +161,34 @@ to turn on when the card runs short.
 VAE that targets SDXL's latent; a perceptual loss. The first measurement to make with the VAE node: held-out PSNR of the hexagonal VAE against its square twin at the same latent
 size (samples x channels; at density 1 and 3 halvings the hexagonal latent has about as many samples as the square one), same pictures, same steps.
 
+## Where a hexagonal advantage could be, and how to tell (2026-12-15)
+
+The twin runs (20 000 steps each) came out close. What is known, and what is only reasoning:
+
+**Read.** HexaConv's own table (error %, CIFAR-10, about 337 k parameters, std over 10 runs): Z² 11.50, Z² axial 11.25 ±0.24, p4 10.08, p6 axial 9.98, p4m 8.96 ±0.46, p6m axial
+8.64 ±0.34. The lattice alone moves the result by 0.1-0.3 points, inside the error bars; nearly all of the gain is the rotation group, and square p4m already takes most of it. The paper says it does not
+isolate the lattice. Sampling theory: a circularly band-limited 2-D signal needs 13.4 % fewer samples on a hexagonal lattice than on a square one (Wikipedia, Hexagonal sampling); the same
+page cites Petersen and Middleton for the optimal lattice not being hexagonal in general. So for upright photographs and a plain convolutional network a near-tie is what the literature predicts, not a failure
+of the implementation. Where the gap could open is below. The ceiling of the sampling argument in 2-D is 13.4 %, and it only holds for isotropic content: the source pictures are square-sampled, so the
+square band includes corners (up to radius 0.71 cycles/px) that a lattice of density 0.866 cannot hold; the conversion floor above (0.178 relative RMS at 0.866 against 0.142 at 1.0) is that loss.
+
+**Not used yet, each with the test that would show it** (none of this is measured):
+
+1. *Fewer cells.* Hexagonal at density 0.866 against square at 1.0, same widths: 13.4 % fewer cells and latent samples. It costs little only if the pictures carry little energy beyond radius 0.5;
+   `scripts/image_spectrum.py <folder>` measures that share (and the axis/diagonal ratio) on your own pictures at the training size, on a CPU, in seconds. White noise gives 21 %, an isotropic 1/f field 2.4 %.
+2. *Parameters.* Seven taps are 22 % fewer convolution weights than nine. The dense GPU form spends 12 taps of arithmetic, so compute is not saved, parameters are. Compare at equal parameter count, and sweep the
+   width (three or four sizes for each grid): at one width both grids can sit on the same plateau of an L1 loss, and a lattice effect, if there is one, shows at the small-capacity end.
+3. *Orientation.* Six-fold against four-fold symmetry: a square grid represents 45 degree structure worse than axis-aligned structure. Judge the reconstruction of held-out pictures **rotated** by 0-90 degrees
+   (the same high-quality resampling for both): a hexagonal advantage would be a flatter curve of PSNR against angle, not necessarily a higher mean, and upright photographs favour the square grid's axes (the
+   oblique effect: natural spectra carry more along horizontal and vertical; the script's axis/diagonal number measures it). Not built.
+4. *Group convolutions (p6, p6m).* The literature's real gain, with six (twelve) rotated copies of each filter. Upright photographs have no rotation symmetry to share weights over, so expect it to help aerial,
+   microscopy or texture sets, not portraits. Not built.
+5. *A three-to-one hierarchy.* A lattice of spacing sqrt(3) a, rotated 30 degrees, is a coarser hexagonal lattice with area ratio 3 instead of 4: latent sizes 3^k rather than 4^k and an alternating
+   orientation per level. The brick layout cannot express it as a strided subset. Speculation; no literature read.
+6. *Dimension.* The gain grows with the number of dimensions. In 3-D (the depth idea above, or video) the body-centred cubic lattice is the optimal sampling lattice, about 29 % fewer samples than a cubic one
+   (recalled, not checked; the search surfaced only the title "Optimal regular volume sampling"). The 12-neighbour close-packed lattice named earlier is the face-centred one, which has equal neighbours but is the
+   *dual* of that sampling lattice, so for sampling it is the body-centred one that matters. The strongest argument for non-square lattices in this project may be the 3-D one, not the picture.
+
 ## What the trainer is and is not
 
 Plain rectified-flow training on cached latents (logit-normal time, optional shift, caption dropout for guidance, AdamW with warmup, EMA), text from the SDXL

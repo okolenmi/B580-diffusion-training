@@ -47,7 +47,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | acceptance | trainer | `check_anima_pipeline` | 53 | done | kept (Anima starter end to end with the real objective, conditioning kit and file scheme) |
 | acceptance | backend | `test_memory_wiring` | 1500 | in progress | shared fixtures moved to `backend/tests/memory_support.py`; the `vram_min` floor cluster (6 tests, 31 checks) split out to scoped `test_memory_floor`; ticket ids removed; the rest (admission/release, peaks, argv, physical check, allocator backstop, telemetry, auto budget) still to be read |
 | acceptance | backend | `test_graph_execution` | 1428 | verified | read the entity, repository, supervisor, library, history, retry and sweep sections: all check behaviour; ticket ids and history removed from comments, one weak `find_active` check made exact (newest row). Long single script; a split by layer is possible, not needed |
-| acceptance | backend | `test_graph_adoption` | 908 | in progress | ticket ids removed from three docstrings; passes (54); bodies not yet read |
+| acceptance | backend | `test_graph_adoption` | 800 | verified | read: replay, argv discovery, not-adoptable cases, late-finishing child, reused ids, failed poll, unstoppable watcher, lost batch. Two Settings tests moved to scoped `test_config_defaults`, a trivial `ReconcileResult` default check dropped (54 checks became 43 + 8; the dropped ones were three trivial defaults), incident stories condensed |
 | acceptance | backend | `test_graph_task_gateway` | 692 | verified | 405 s → 11 s: its stop/kill tests ran a 4000-node graph and `Schedule.steps` was cubic (fixed in source, scale check in `check_graph_core`). Two stop-test checks failed in about one run in six: during `execve` a live process reads an empty cmdline, which `cmdline_mentions` took for a zombie, so `is_alive` said False (reproduced: 37 of 300 spawns; fixed in `process_identity`, 0 failures in 14 runs after). History comments in the stop tests removed |
 | acceptance | backend | `test_graph_event_stream` | 270 | verified | read in full: round trips, torn tail, bad records, NaN, shrinking file, reset, shared directory; mutation-story comment condensed, one vacuous `check(True)` dropped (40 checks) |
 | acceptance | backend | `test_api_monitor` | 175 | verified | the two SSE tests each carried a copy of the ASGI scaffolding: one `_sse` helper now; history comments and a vacuous check removed; `main()` guarded (19 checks) |
@@ -72,6 +72,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | scoped | trainer | `check_sixbit` | 153 | todo | |
 | scoped | backend | `test_memory_settings` | 609 | todo | |
 | scoped | backend | `test_event_replay` | 539 | todo | |
+| scoped | backend | `test_config_defaults` | 60 | verified | moved out of `test_graph_adoption`: default execution mode is the child, memory constants from the environment |
 | scoped | backend | `test_memory_floor` | 259 | verified | split out of `test_memory_wiring`; checks refusal, breakdown, admit, stated demand, remembered demand, unknown-total precedence |
 | scoped | backend | `test_memory_ledger` | 528 | todo | |
 | scoped | backend | `test_memory_peak_store` | 495 | todo | |

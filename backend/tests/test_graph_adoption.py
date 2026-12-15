@@ -1,14 +1,9 @@
 """Adoption: a graph run that outlived the server that started it.
 
-WP-22 moved execution into a child process, and a child in its own
-session does not die with its parent. That is the entire reason
-isolation is worth having -- a device fault or an OOM kill takes the run
-down instead of the server -- but it has a second consequence that has
-to be handled rather than discovered: a server restart is no longer the
-end of a run that is still going.
+A graph runs in a child process in its own session, so it does not die with the server: a device fault or an OOM kill takes the run down
+instead of the server, and a server restart is no longer the end of a run that is still going.
 
-These tests are the restart. They are built around the real pieces rather
-than a mock of them, because the thing being tested is the *handover*:
+These tests are the restart. They are built around the real pieces rather than a mock of them, because the thing being tested is the *handover*:
 
 * the gateway's pid discovery reads live ``/proc``, so the child found
   is the one actually running, not a recorded number;
@@ -275,11 +270,8 @@ class CollectingBus:
 def test_replay_skips_node_results_but_keeps_monitor_history() -> None:
     print("\n== adoption: node results are not recorded twice, history is kept ==")
     bus = CollectingBus()
-    # The writer and repository are handed in rather than swapped in
-    # afterwards: the assertion is about which records the watcher chose
-    # to apply *across the whole run*, so a double installed after
-    # adoption would only ever see the live half -- and the double-count
-    # bug this test exists to catch is entirely in the replayed half.
+    # Handed in rather than swapped in afterwards: the assertion covers the records applied across the whole run, and a double installed
+    # after adoption would only see the live half, where a double count cannot happen.
     writer = RecordingWriter()
     executions = StubExecutions()
     supervisor = _supervisor(RecordingGateway(TMP / "unused.jsonl"),
@@ -287,10 +279,8 @@ def test_replay_skips_node_results_but_keeps_monitor_history() -> None:
     supervisor._gateway.found = 4242
     gateway = supervisor._gateway
 
-    # The gateway writes where the supervisor *looks*, not where the test
-    # picked: adoption resolves the event file from the execution id, so a
-    # test that invented its own path would exercise a lookup that finds
-    # nothing -- silently, and with the same result as adoption working.
+    # Adoption resolves the event file from the execution id, so the gateway writes where the supervisor looks; a path of the test's own
+    # choosing would find nothing, with the same result as a working adoption.
     path = supervisor._paths_for(ExecutionId(1))["events"]
     gateway.event_path = path
 
@@ -462,87 +452,6 @@ def test_an_in_process_run_is_never_adoptable() -> None:
           "honest answer rather than a limitation")
 
 
-def test_adoption_counts_are_reported_separately() -> None:
-    print("\n== reconcile: adopted and failed are counted apart ==")
-    from backend.application.dto import ReconcileResult
-
-    # One type for both reconcilers, and the dataset one adopts nothing --
-    # so the field has to default or that call site changes for no reason.
-    check(ReconcileResult(cleaned=3).adopted == 0,
-          "the dataset reconciler's single-argument construction still "
-          "works, and reports nothing adopted")
-    check(ReconcileResult(cleaned=2, adopted=1) == ReconcileResult(cleaned=2, adopted=1),
-          "and a graph reconcile can report both counts at once")
-    check(ReconcileResult(cleaned=0, adopted=5).cleaned == 0,
-          "counting them together would hide how much was thrown away, so "
-          "they are separate fields rather than one")
-
-
-def test_the_default_is_the_child() -> None:
-    print("\n== the default is isolation, and stays that way ==")
-    from backend.config import (
-        DEFAULT_GRAPH_EXECUTION_MODE,
-        GRAPH_EXECUTION_CHILD,
-        Settings,
-    )
-
-    # Pinned because the default was deliberately left on the old path
-    # while the new one was being built, and flipping it was the last
-    # step rather than the first. A later edit that moved it back would
-    # otherwise pass every test in the suite: the tests build their own
-    # gateway explicitly, so the default is the one thing they never
-    # exercise.
-    check(DEFAULT_GRAPH_EXECUTION_MODE == GRAPH_EXECUTION_CHILD,
-          f"the named default is the child gateway (got {DEFAULT_GRAPH_EXECUTION_MODE!r})")
-    check(Settings.load({}).graph_execution_mode == GRAPH_EXECUTION_CHILD,
-          "and an unset environment gets it")
-    check(Settings(project_root=Path(".")).graph_execution_mode == GRAPH_EXECUTION_CHILD,
-          "and so does a constructed Settings, whose field default and the "
-          "env default are separate paths that could disagree")
-
-    # The rollback has to keep working, or "flip it back" is not a plan.
-    check(
-        Settings.load({"BACKEND_GRAPH_EXECUTION": "inprocess"}).graph_execution_mode
-        == "inprocess",
-        "and the rollback still overrides it",
-    )
-
-
-def test_memory_mb_settings_from_env() -> None:
-    print("\n== memory MB settings (ADR 0005 constants) ==")
-    from backend.application.memory_ledger import (
-        DEFAULT_FOREIGN_RESERVE_MB,
-        DEFAULT_PROCESS_OVERHEAD_MB,
-    )
-    from backend.config import Settings
-
-    plain = Settings.load({})
-    check(
-        plain.memory_foreign_reserve_mb == DEFAULT_FOREIGN_RESERVE_MB
-        and plain.memory_process_overhead_mb == DEFAULT_PROCESS_OVERHEAD_MB,
-        "unset environment gets the measured ADR defaults",
-    )
-    pinned = Settings.load({
-        "BACKEND_MEMORY_FOREIGN_RESERVE_MB": "2048",
-        "BACKEND_MEMORY_PROCESS_OVERHEAD_MB": "768.5",
-    })
-    check(
-        pinned.memory_foreign_reserve_mb == 2048.0
-        and pinned.memory_process_overhead_mb == 768.5,
-        "and both constants pin from the environment",
-    )
-    garbage = Settings.load({"BACKEND_MEMORY_FOREIGN_RESERVE_MB": "lots"})
-    check(
-        garbage.memory_foreign_reserve_mb == DEFAULT_FOREIGN_RESERVE_MB,
-        "garbage falls back to the default, not to a crash",
-    )
-    negative = Settings.load({"BACKEND_MEMORY_FOREIGN_RESERVE_MB": "-1"})
-    check(
-        negative.memory_foreign_reserve_mb == DEFAULT_FOREIGN_RESERVE_MB,
-        "a negative reserve falls back -- it would admit past the card",
-    )
-
-
 def test_a_run_that_finishes_while_the_watcher_is_busy_is_not_a_crash() -> None:
     print("\n== the outcome arrives after the last poll, not before it ==")
     # Found live, not thought of: a 3000-node graph whose child finished
@@ -560,10 +469,7 @@ def test_a_run_that_finishes_while_the_watcher_is_busy_is_not_a_crash() -> None:
     executions = StubExecutions(9, graph=_graph_of(800))
     supervisor = _supervisor(gateway, executions=executions)
     gateway.found = 7777
-    # Where the supervisor looks, not where the test picked: adoption
-    # resolves the event file from the execution id, so a fake writing to
-    # a path of its own choosing would find nothing and fail for a reason
-    # that has nothing to do with the bug.
+    # Where the supervisor looks, as above.
     gateway.event_path = supervisor._paths_for(ExecutionId(9))["events"]
 
     # The part the watcher reads first: half the graph, no outcome.
@@ -588,9 +494,7 @@ def test_a_run_that_finishes_while_the_watcher_is_busy_is_not_a_crash() -> None:
     final = executions.get(ExecutionId(9))
     check(
         final.status is GraphStatus.FINISHED,
-        "as **finished**, read from the outcome record the child wrote -- "
-        "before this was fixed the row said the process crashed, which is "
-        f"how a successful run gets reported as a hardware fault "
+        "as **finished**, read from the outcome record the child wrote, not reported as a crash "
         f"(got {final.status}: {final.error})",
     )
     check(
@@ -635,12 +539,8 @@ class _LateFinishingGateway(RecordingGateway):
 
 def test_a_new_run_does_not_inherit_the_last_one_s_records() -> None:
     print("\n== execution 1 today is not execution 1 yesterday's file ==")
-    # Observed live: deleting backend.db restarts row ids at 1, so a new
-    # execution 1 lands on the previous execution 1's event file. Records
-    # are appended, so the new run inherited 3000 stale node records; the
-    # watcher read 6000 results for a 3000-node graph, which the domain
-    # refuses to load, and the row was stuck running forever with every
-    # read and write of it raising.
+    # Deleting backend.db restarts row ids at 1, so a new execution 1 lands on the previous execution 1's event file. Records are appended,
+    # so without cleanup the watcher would read the old run's results as this graph's, more than it has nodes, which the domain refuses to load.
     scratch = TMP / "reused-id"
     scratch.mkdir(parents=True, exist_ok=True)
     events = scratch / "execution_1.events.jsonl"
@@ -709,12 +609,8 @@ def test_one_failed_poll_does_not_cost_a_run_its_supervisor() -> None:
     a terminal row releases the single-active check, so the next start put
     a second trainer on the same card.
     """
-    # A private scratch dir, because the supervisor derives the event-file
-    # path from `scratch_dir` and not from the gateway: point it at the
-    # shared TMP and the watcher reads whatever another concurrently-running
-    # test left in `execution_1.events.jsonl`. Which is exactly what
-    # happened while writing this, and it produced a green run that was
-    # asserting nothing.
+    # A private scratch dir: the supervisor derives the event-file path from `scratch_dir`, and the shared TMP may hold another concurrently
+    # running test's `execution_1.events.jsonl`.
     scratch = Path(tempfile.mkdtemp(prefix="adopt-transient-"))
     events = scratch / "execution_1.events.jsonl"
     events.write_text("")
@@ -890,9 +786,6 @@ def main() -> None:
         test_a_real_child_that_cannot_be_adopted_is_still_reported_running,
         test_a_run_with_no_event_file_is_not_adopted,
         test_an_in_process_run_is_never_adoptable,
-        test_adoption_counts_are_reported_separately,
-        test_the_default_is_the_child,
-        test_memory_mb_settings_from_env,
         test_a_run_that_finishes_while_the_watcher_is_busy_is_not_a_crash,
         test_a_new_run_does_not_inherit_the_last_one_s_records,
         test_one_failed_poll_does_not_cost_a_run_its_supervisor,

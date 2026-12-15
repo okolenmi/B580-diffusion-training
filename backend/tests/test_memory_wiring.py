@@ -1,4 +1,4 @@
-"""MEM-03 wiring: admission in the start paths, release on every path.
+"""Memory wiring: admission in the start paths, release on every path.
 
 The ledger's own concurrency and breakdown are pinned in
 ``test_memory_ledger.py``; what is pinned *here* is the wiring around it,
@@ -32,28 +32,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
-from backend.application.errors import MemoryUnavailableError
 from backend.application.event_publisher import EventPublisher
 from backend.application.graph_peak_source import (
-    GraphPeakSource,
     ObservedPeak,
-    unknown_peaks,
 )
 from backend.application.graph_supervisor import GraphExecutionSupervisor
-from backend.application.lifecycle_writer import ExecutionLifecycleWriter
 from backend.application.memory_admission import (
-    LedgerProvider,
     graph_owner,
     release,
 )
 from backend.application.memory_ledger import (
-    DEFAULT_FOREIGN_RESERVE_MB,
-    DEFAULT_PROCESS_OVERHEAD_MB,
     Grant,
     MemoryLedger,
 )
 from backend.application.ports.environment import DeviceReport
-from backend.application.ports.execution_launcher import ExecutionLauncher
 from backend.application.ports.graph_task_gateway import (
     GraphTaskGateway,
     GraphTaskLaunch,
@@ -61,15 +53,10 @@ from backend.application.ports.graph_task_gateway import (
 from backend.application.ports.peak_store import PeakStore
 from backend.application.use_cases import (
     ReconcileGraphExecutions,
-    StartGraphExecution,
 )
 from backend.domain.entities.graph_execution import GraphExecution
-from backend.domain.graph import GraphDefinition
 from backend.domain.memory_settings import MemorySettings, effective_memory
 from backend.domain.value_objects import ExecutionId
-from backend.infrastructure.graph import tree
-from backend.infrastructure.graph.memory_fields import memory_fields_resolver
-from backend.infrastructure.graph.runtime import ContractGraphRuntime
 from backend.infrastructure.graph_run.graph_event_stream import (
     ExecutionEventTail,
     ExecutionEventWriter,
@@ -81,13 +68,21 @@ from backend.infrastructure.persistence.graph_execution_repository import (
 from backend.infrastructure.persistence.sqlite import SqliteDatabase
 from backend.infrastructure.stores.workspace import WorkspacePaths
 from backend.presentation.app import create_app
+from backend.tests.memory_support import (
+    BoomLauncher,
+    OBSERVED_KEY,
+    expect_refusal,
+    graph_repo,
+    graph_start,
+    ledger_provider,
+    observed_graph,
+    observed_setup,
+    slow_graph,
+    valid_graph,
+    writer_for,
+)
 from backend.tests.support import (
-    fixture_tree_registry,
-    gdef,
     gdoc,
-    gedge,
-    gnode,
-
     FakeClock,
     FakeDeviceProbe,
     RecordingEventBus,
@@ -97,7 +92,6 @@ from backend.tests.support import (
     finish,
     wait_until,
 )
-from graph import Node, Port
 
 NOW = datetime(2026, 3, 1, 9, 0, 0, tzinfo=UTC)
 
@@ -105,109 +99,6 @@ NOW = datetime(2026, 3, 1, 9, 0, 0, tzinfo=UTC)
 # --------------------------------------------------------------------------
 # Fixtures
 # --------------------------------------------------------------------------
-
-
-def valid_graph() -> GraphDefinition:
-    """The palette graph every other suite runs (Scale -> Sum)."""
-    return gdef(
-        [gnode("v", "ScaleNode", value=3.0, factor=5.0), gnode("s", "SumNode", b=1.0)],
-        [gedge("v", "scaled", "s", "a")],
-    )
-
-
-def slow_graph(seconds: float) -> GraphDefinition:
-    """A run that stays alive long enough for a second start to race it."""
-    return gdef([gnode("w", "SlowNode", seconds=seconds)])
-
-
-class _NoChildren(ExecutionLauncher):
-    """Adoptable nothing: for tests about rows that must not spawn."""
-
-    def launch(self, execution_id, graph) -> None:
-        raise AssertionError("this test never launches a run")
-
-    def cancel(self, execution_id) -> None:
-        raise AssertionError("this test never cancels a run")
-
-    def adopt(self, execution_id):
-        return None
-
-    def has_running_child(self, execution_id) -> bool:
-        return False
-
-    def recorded_outcome(self, execution_id):
-        return None
-
-
-class _BoomLauncher(_NoChildren):
-    """The spawn itself dies: the claim must not survive it."""
-
-    def launch(self, execution_id, graph) -> None:
-        raise RuntimeError("spawn died")
-
-
-class _AdmittedOnly(_NoChildren):
-    """Accepts the start and never runs it: admission-only tests.
-
-    What such a test asserts is what admission *read* (the remembered
-    peak, the fingerprint key) and what it *granted* -- the row keeps
-    both without a child ever existing.
-    """
-
-    def launch(self, execution_id, graph) -> None:
-        return None
-
-
-def _provider(probe, graph_executions) -> LedgerProvider:
-    return LedgerProvider(
-        probe=probe,
-        graph_executions=graph_executions,
-        foreign_reserve_mb=DEFAULT_FOREIGN_RESERVE_MB,
-        process_overhead_mb=DEFAULT_PROCESS_OVERHEAD_MB,
-    )
-
-
-def _writer(repo, clock) -> ExecutionLifecycleWriter:
-    return ExecutionLifecycleWriter(
-        clock=clock,
-        repository=repo,
-        events=EventPublisher(events=RecordingEventBus()),
-    )
-
-
-def _graph_start(repo, ledger_source, *, launcher=None, clock=None,
-                 runtime=None, peak_source=None):
-    clock = clock if clock is not None else FakeClock()
-    return StartGraphExecution(
-        executions=repo,
-        writer=_writer(repo, clock),
-        runtime=(runtime if runtime is not None
-                 else ContractGraphRuntime(fixture_tree_registry(), releaser=lambda: None)),
-        launcher=launcher if launcher is not None else _NoChildren(),
-        clock=clock,
-        memory_ledger=ledger_source,
-        # ``unknown_peaks`` keeps the default exactly what this suite
-        # claimed before the read half existed: no fingerprint inputs,
-        # every demand unknown, never a zero peak (MEM-04 #2).
-        peak_source=peak_source if peak_source is not None else unknown_peaks,
-    )
-
-
-def _graph_repo(root: Path) -> SqliteGraphExecutionRepository:
-    db = SqliteDatabase(root / "graphs.db")
-    db.initialize()
-    return SqliteGraphExecutionRepository(db)
-
-
-def _refusal(fn, label: str) -> MemoryUnavailableError | None:
-    """Run ``fn``, expecting a memory refusal; record and return it."""
-    try:
-        fn()
-    except MemoryUnavailableError as exc:
-        check(True, label)
-        return exc
-    check(False, f"{label} (got no refusal)")
-    return None
 
 
 # --------------------------------------------------------------------------
@@ -229,7 +120,7 @@ def test_refused_run_holds_nothing_and_names_the_holder() -> None:
     held0 = ledger.held_mb()
 
     # "parallel" is the mode that never waits: a run that fits only once the holder is done is refused, not queued.
-    exc = _refusal(
+    exc = expect_refusal(
         lambda: services.graphs.start_execution.execute(valid_graph(), mode="parallel"),
         "a run that cannot fit is refused 409",
     )
@@ -270,14 +161,14 @@ def test_refused_run_holds_nothing_and_names_the_holder() -> None:
 def test_crash_between_reserve_and_spawn_releases_then_converges() -> None:
     print("-- crash between reserve and spawn: held 0, restart + reconcile --")
     root = Path(tempfile.mkdtemp(prefix="backend-mem-crash-"))
-    repo = _graph_repo(root)
+    repo = graph_repo(root)
     clock = FakeClock()
-    provider = _provider(FakeDeviceProbe(), repo)
+    provider = ledger_provider(FakeDeviceProbe(), repo)
     ledger = provider()
     check(ledger is not None, "fixture: the provider builds a ledger")
     assert ledger is not None
 
-    start = _graph_start(repo, provider, launcher=_BoomLauncher(), clock=clock)
+    start = graph_start(repo, provider, launcher=BoomLauncher(), clock=clock)
     try:
         start.execute(valid_graph())
         check(False, "a launcher that dies must surface to the caller")
@@ -297,7 +188,7 @@ def test_crash_between_reserve_and_spawn_releases_then_converges() -> None:
     # A restart: a fresh provider rebuilds the same held total from the
     # rows, and reconcile -- which finds no child -- releases it. Either
     # build/reconcile order converges on held 0.
-    restarted = _provider(FakeDeviceProbe(), repo)
+    restarted = ledger_provider(FakeDeviceProbe(), repo)
     ledger2 = restarted()
     check(ledger2 is not None, "fixture: the restarted provider builds")
     assert ledger2 is not None
@@ -308,8 +199,8 @@ def test_crash_between_reserve_and_spawn_releases_then_converges() -> None:
     )
     sweep = ReconcileGraphExecutions(
         executions=repo,
-        writer=_writer(repo, clock),
-        launcher=_BoomLauncher(),
+        writer=writer_for(repo, clock),
+        launcher=BoomLauncher(),
         clock=clock,
         memory_ledger=restarted,
     )
@@ -346,9 +237,9 @@ def test_without_a_ledger_every_start_refuses_explicitly() -> None:
     root = Path(tempfile.mkdtemp(prefix="backend-mem-noleger-"))
 
     # Graph path.
-    repo = _graph_repo(root)
-    start = _graph_start(repo, lambda: None)
-    exc = _refusal(
+    repo = graph_repo(root)
+    start = graph_start(repo, lambda: None)
+    exc = expect_refusal(
         lambda: start.execute(valid_graph()),
         "a graph start with no ledger is refused",
     )
@@ -423,7 +314,7 @@ def test_health_reports_the_live_ledger_snapshot() -> None:
     )
 
     # No card: an explicit unknown -- null total, never zero -- with
-    # empty holders, because this root has no rows to name (MEM-03H-03).
+    # empty holders, because this root has no rows to name.
     no_card = build_services(
         project_root=Path(tempfile.mkdtemp(prefix="backend-mem-nocard-")),
         device_probe=FakeDeviceProbe(
@@ -484,79 +375,9 @@ def test_the_probe_is_admitted_and_refused_with_the_breakdown() -> None:
 # -- the cross-process property, with real processes ------------------------
 
 # ==========================================================================
-# MEM-04 #2: admission reads the remembered peak, the watcher files what a
+# Admission reads the remembered peak, the watcher files what a
 # child reports -- under the same fingerprint key on the row
 # ==========================================================================
-
-#: What one graph's fingerprint looks like end to end: model, batch,
-#: latent h/w (the largest good bucket of the ``shapes`` fixture, 64x64),
-#: rank, checkpointing, optimizer.
-_OBSERVED_KEY = "shapes|PeakProbeNode(model=sdxl,batch_size=2,rank=64,checkpointing=True,optimizer=adamw)"
-
-
-class _PeakProbeNode(Node):
-    """A node that declares every fingerprint field and names a dataset.
-
-    The fixture palette declares no ``MEMORY_FIELDS`` and no
-    ``dataset`` input, so a graph that can actually be *fingerprinted*
-    (MEM-01) needs its own node class: the observed path is only real if
-    the start use case computed the key itself, from the registry's
-    declarations and the dataset's latent buckets.
-    """
-
-    MEMORY_FIELDS = ("model", "batch_size", "rank", "checkpointing", "optimizer")
-
-    INPUTS = {
-        "model": Port("model", str, required=False, default="sdxl"),
-        "batch_size": Port("batch_size", int, required=False, default=1),
-        "rank": Port("rank", int, required=False, default=8),
-        "checkpointing": Port("checkpointing", bool, required=False, default=False),
-        "optimizer": Port("optimizer", str, required=False, default="adamw"),
-        "dataset": Port("dataset", str, required=False, default=None),
-    }
-    OUTPUTS = {"ok": Port("ok", bool)}
-
-    def make(self, inputs):
-        return {"ok": True}
-
-
-def _observed_graph(memory: MemorySettings | None = None) -> GraphDefinition:
-    return gdef(
-        [gnode("p", "PeakProbeNode", model="sdxl", batch_size=2, rank=64, checkpointing=True,
-               optimizer="adamw", dataset="shapes")],
-        settings=(memory if memory is not None else MemorySettings()).as_settings(),
-    )
-
-
-def _observed_setup(prefix: str, *, seed_peak: float | None):
-    """Everything `_observed_case` does except the start itself.
-
-    Returns ``(start, repo, provider)`` so a test can decide what to
-    execute -- the floor tests (MEM-03H-02) need to run the same
-    observed-demand setup with different memory settings, including one
-    that must be refused before a row exists.
-    """
-    root = Path(tempfile.mkdtemp(prefix=prefix))
-    registry = tree.NodeRegistry(classes={"PeakProbeNode": _PeakProbeNode}, _loaded=True)
-    store = SqlitePeakStore(root / "memory_peaks.db")
-    if seed_peak is not None:
-        store.record(_OBSERVED_KEY, seed_peak)
-    repo = _graph_repo(root)
-    provider = _provider(FakeDeviceProbe(), repo)
-    peak_source = GraphPeakSource(
-        peaks=store,
-        resolve_memory_fields=memory_fields_resolver(registry),
-    ).observed
-    start = _graph_start(
-        repo,
-        provider,
-        launcher=_AdmittedOnly(),
-        clock=FakeClock(),
-        runtime=ContractGraphRuntime(registry, releaser=lambda: None),
-        peak_source=peak_source,
-    )
-    return start, repo, provider
-
 
 def _observed_case(prefix: str, *, seed_peak: float | None):
     """Admit the fingerprintable graph once; return (row, ledger).
@@ -566,8 +387,8 @@ def _observed_case(prefix: str, *, seed_peak: float | None):
     measured and never-measured (the second must stay *unknown*, never
     become a zero).
     """
-    start, repo, provider = _observed_setup(prefix, seed_peak=seed_peak)
-    summary = start.execute(_observed_graph())
+    start, repo, provider = observed_setup(prefix, seed_peak=seed_peak)
+    summary = start.execute(observed_graph())
     return repo.get(summary.execution_id), provider()
 
 
@@ -576,7 +397,7 @@ def test_admission_reads_the_remembered_peak_and_keys_the_row() -> None:
     row, ledger = _observed_case("backend-mem-unmeasured-", seed_peak=None)
     memory = row.memory
     check(
-        memory is not None and memory.fingerprint_key == _OBSERVED_KEY,
+        memory is not None and memory.fingerprint_key == OBSERVED_KEY,
         f"the row carries the fingerprint admission computed "
         f"(got {memory.fingerprint_key if memory else None!r})",
     )
@@ -619,219 +440,7 @@ def test_admission_reads_the_remembered_peak_and_keys_the_row() -> None:
     )
 
 
-# MEM-03H-02: vram_min_mb was validated, stored and shown, but never
-# answered for. These five tests are the floor it now has to cover.
-
-
-def _floor_case(prefix: str, memory: MemorySettings):
-    """A start wired like the other admission tests, with this memory.
-
-    Unknown peaks (the default) plus a non-stated maximum leave the
-    demand unknown -- the exploratory path where the declared floor is
-    the only thing between the graph and a claim it cannot run inside.
-    """
-    root = Path(tempfile.mkdtemp(prefix=prefix))
-    repo = _graph_repo(root)
-    provider = _provider(FakeDeviceProbe(), repo)
-    start = _graph_start(repo, provider, launcher=_AdmittedOnly())
-    graph = valid_graph().with_settings(memory.as_settings())
-    return start, repo, provider(), graph
-
-
-def test_vram_min_floor_refuses_an_exploratory_start_it_cannot_cover() -> None:
-    print("-- vram_min_mb: an exploratory start below the floor is refused --")
-    start, repo, ledger, graph = _floor_case(
-        "backend-mem-floor-high-", MemorySettings(vram_min_mb=11000)
-    )
-    check(ledger is not None, "fixture: the provider builds a ledger")
-    assert ledger is not None
-    check(
-        ledger.capacity_mb == 11192.0,
-        f"fixture: capacity 12216 - 1024 (got {ledger.capacity_mb})",
-    )
-
-    # 11000 + 600 process overhead = 11600 > 11192 free: even the
-    # empty card cannot cover the floor, and the demand is unknown,
-    # so this is an exploratory start.
-    exc = _refusal(
-        lambda: start.execute(graph),
-        "a floor the empty card cannot cover is refused 409",
-    )
-    if exc is not None:
-        check(
-            exc.code == "memory_unavailable" and exc.status_code == 409,
-            f"409 memory_unavailable (got {exc.status_code} {exc.code})",
-        )
-        check(
-            "11000" in str(exc),
-            f"the message names the floor (got {str(exc)!r})",
-        )
-        check(
-            "11192" in str(exc),
-            f"the message names what is free (got {str(exc)!r})",
-        )
-        details = exc.details or {}
-        check(
-            {
-                "owner", "requested_mb", "capacity_mb", "foreign_reserve_mb",
-                "free_mb", "holders", "reason", "what_would_fit",
-            } <= set(details),
-            f"the refusal carries the whole breakdown (got {sorted(details)})",
-        )
-        check(
-            details.get("requested_mb") == 11600.0,
-            f"requested = vram_min_mb + process overhead "
-            f"(got {details.get('requested_mb')})",
-        )
-        reason = str(details.get("reason", ""))
-        check(
-            "vram_min_mb" in reason and "11192" in reason,
-            f"the reason names the setting and the free space "
-            f"(got {reason!r})",
-        )
-    check(
-        ledger.held_mb() == 0.0,
-        f"a refused floor holds nothing (got {ledger.held_mb()})",
-    )
-    check(len(repo.list_unfinished()) == 0, "and writes no row")
-
-
-def test_vram_min_floor_admits_an_exploratory_start_it_can_cover() -> None:
-    print("-- vram_min_mb: an exploratory start above the floor admits --")
-    start, repo, ledger, graph = _floor_case(
-        "backend-mem-floor-low-", MemorySettings(vram_min_mb=500)
-    )
-    assert ledger is not None
-
-    summary = start.execute(graph)
-    row = repo.get(summary.execution_id)
-    check(
-        ledger.held_mb() == ledger.capacity_mb,
-        f"admitted as the exploratory claim of all free space "
-        f"({ledger.held_mb()} vs {ledger.capacity_mb})",
-    )
-    check(
-        row.reserved_mb == ledger.capacity_mb,
-        f"the row records the same claim (got {row.reserved_mb})",
-    )
-    check(len(repo.list_unfinished()) == 1, "and the run has its row")
-
-
-def test_vram_min_is_no_extra_condition_for_a_stated_demand_that_fits() -> None:
-    print("-- vram_min_mb: a stated demand that fits is admitted as asked --")
-    start, repo, ledger, graph = _floor_case(
-        "backend-mem-floor-stated-",
-        MemorySettings(vram_min_mb=1000, vram_max_mb=4096),
-    )
-    assert ledger is not None
-
-    summary = start.execute(graph)
-    row = repo.get(summary.execution_id)
-    check(
-        row.reserved_mb == 4696.0,
-        f"the claim is the stated demand + overhead, neither inflated "
-        f"nor refused by the floor (got {row.reserved_mb})",
-    )
-    check(
-        ledger.held_mb() == 4696.0,
-        f"the ledger holds exactly that (got {ledger.held_mb()})",
-    )
-
-
-def test_vram_min_above_the_remembered_demand_is_refused() -> None:
-    print("-- vram_min_mb: a floor above the observed demand is refused --")
-    start, repo, provider = _observed_setup(
-        "backend-mem-floor-peak-", seed_peak=5000.0
-    )
-    ledger = provider()
-    check(ledger is not None, "fixture: the provider builds a ledger")
-    assert ledger is not None
-
-    # The remembered peak says 5150 (5000 + 150 pillow), so the claim
-    # would be 5750 device MB -- under a floor of 8000 + 600: a run
-    # started below the minimum it declares.
-    exc = _refusal(
-        lambda: start.execute(_observed_graph(memory=MemorySettings(vram_min_mb=8000))),
-        "a floor above the remembered demand is refused 409",
-    )
-    if exc is not None:
-        check(
-            exc.code == "memory_unavailable" and exc.status_code == 409,
-            f"409 memory_unavailable (got {exc.status_code} {exc.code})",
-        )
-        check(
-            "8000" in str(exc),
-            f"the message names the floor (got {str(exc)!r})",
-        )
-        check(
-            "5750" in str(exc),
-            f"the message names the demand (got {str(exc)!r})",
-        )
-        details = exc.details or {}
-        check(
-            details.get("requested_mb") == 8600.0,
-            f"requested = vram_min_mb + process overhead "
-            f"(got {details.get('requested_mb')})",
-        )
-        check(
-            "vram_min_mb" in str(details.get("reason", "")),
-            f"the reason names the setting (got {details.get('reason')!r})",
-        )
-    check(
-        ledger.held_mb() == 0.0,
-        f"a refused floor holds nothing (got {ledger.held_mb()})",
-    )
-    check(len(repo.list_unfinished()) == 0, "and writes no row")
-
-
-def test_vram_min_under_the_remembered_demand_admits() -> None:
-    print("-- vram_min_mb: a floor under the observed demand admits --")
-    start, repo, provider = _observed_setup(
-        "backend-mem-floor-fit-", seed_peak=5000.0
-    )
-    ledger = provider()
-    assert ledger is not None
-
-    summary = start.execute(
-        _observed_graph(memory=MemorySettings(vram_min_mb=4000))
-    )
-    row = repo.get(summary.execution_id)
-    check(
-        row.reserved_mb == 5750.0,
-        f"the claim is the observed demand + overhead, untouched by "
-        f"the floor (got {row.reserved_mb})",
-    )
-    check(
-        ledger.held_mb() == 5750.0,
-        f"the ledger holds exactly that (got {ledger.held_mb()})",
-    )
-
-
-def test_a_floor_never_answers_before_the_unknown_device_total() -> None:
-    print("-- vram_min_mb: an unknown device total still answers first --")
-    root = Path(tempfile.mkdtemp(prefix="backend-mem-floor-nocard-"))
-    repo = _graph_repo(root)
-    start = _graph_start(repo, lambda: None)
-    graph = valid_graph().with_settings(MemorySettings(vram_min_mb=11000).as_settings())
-    exc = _refusal(
-        lambda: start.execute(graph),
-        "no ledger is refused before any floor question is asked",
-    )
-    if exc is not None:
-        details = exc.details or {}
-        check(
-            details.get("reason") == "device_total_unknown",
-            f"rule 2: the explicit unknown, not the floor ({details})",
-        )
-        check(
-            "vram_min_mb" not in str(exc),
-            f"it does not pretend to have measured a floor "
-            f"(got {str(exc)!r})",
-        )
-    check(len(repo.list_unfinished()) == 0, "and writes no row")
-
-
-# MEM-03H-03: "unknown total" hides the restart-while-busy case, where
+# "Unknown total" hides the restart-while-busy case, where
 # the rows still say who holds the device. Both surfaces name them.
 
 
@@ -884,7 +493,7 @@ class _RecordingPeakStore(PeakStore):
 
     The SQLite store's ``MAX`` semantics would hide *which* frames
     reached it: filed-then-overtaken is indistinguishable from never
-    filed. What MEM-04 #2 promises is one statement **only when the peak
+    filed. What is promised is one statement **only when the peak
     rose**, and only a recording double can see that.
     """
 
@@ -915,8 +524,7 @@ class _MemoryReportChild(GraphTaskGateway):
 
     The writer, the event file, the tail and the watcher under test are
     all the production ones; only the content is pinned. The child's own
-    fixed-interval producer (the worker's ``MemoryTelemetry``,
-    MEM-05 #4) writes frames on a schedule -- this one writes three by
+    fixed-interval producer (the worker's ``MemoryTelemetry``) writes frames on a schedule -- this one writes three by
     hand because the watcher's peak-filing is what is under test, and
     it needs a rise and a dip no schedule would produce. Cross-process
     property, real process: three memory frames -- 6000, a rise to
@@ -967,14 +575,14 @@ class _MemoryReportChild(GraphTaskGateway):
 def test_child_reported_peaks_land_in_the_store() -> None:
     print("-- a real child process reports peaks; the watcher files the rises --")
     root = Path(tempfile.mkdtemp(prefix="backend-mem-childpeak-"))
-    repo = _graph_repo(root)
+    repo = graph_repo(root)
     clock = FakeClock()
-    provider = _provider(FakeDeviceProbe(), repo)
+    provider = ledger_provider(FakeDeviceProbe(), repo)
     store = _RecordingPeakStore()
     gateway = _MemoryReportChild()
     supervisor = GraphExecutionSupervisor(
         executions=repo,
-        writer=_writer(repo, clock),
+        writer=writer_for(repo, clock),
         gateway=gateway,
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
@@ -983,7 +591,7 @@ def test_child_reported_peaks_land_in_the_store() -> None:
         make_tail=ExecutionEventTail,
         poll_interval=0.02,
     )
-    start = _graph_start(
+    start = graph_start(
         repo,
         provider,
         launcher=supervisor,
@@ -1026,12 +634,12 @@ def test_child_reported_peaks_land_in_the_store() -> None:
 def test_reconcile_drain_files_peaks() -> None:
     print("-- the post-restart drain files a peak no live watcher saw --")
     root = Path(tempfile.mkdtemp(prefix="backend-mem-drain-"))
-    repo = _graph_repo(root)
+    repo = graph_repo(root)
     clock = FakeClock()
     store = SqlitePeakStore(root / "memory_peaks.db")
     supervisor = GraphExecutionSupervisor(
         executions=repo,
-        writer=_writer(repo, clock),
+        writer=writer_for(repo, clock),
         gateway=None,
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
@@ -1068,12 +676,12 @@ def test_reconcile_drain_files_peaks() -> None:
 def test_peak_filing_guards() -> None:
     print("-- what never reaches the store: no key, no usable number, a run that failed, was stopped or was squeezed --")
     root = Path(tempfile.mkdtemp(prefix="backend-mem-peaksafe-"))
-    repo = _graph_repo(root)
+    repo = graph_repo(root)
     clock = FakeClock()
     store = _RecordingPeakStore()
     supervisor = GraphExecutionSupervisor(
         executions=repo,
-        writer=_writer(repo, clock),
+        writer=writer_for(repo, clock),
         gateway=None,
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
@@ -1165,7 +773,7 @@ def test_peak_filing_guards() -> None:
 
     boom = GraphExecutionSupervisor(
         executions=repo,
-        writer=_writer(repo, clock),
+        writer=writer_for(repo, clock),
         gateway=None,
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
@@ -1216,7 +824,7 @@ class _CapturingChild(GraphTaskGateway):
 def _capturing_supervisor(root: Path, repo, clock, gateway) -> GraphExecutionSupervisor:
     return GraphExecutionSupervisor(
         executions=repo,
-        writer=_writer(repo, clock),
+        writer=writer_for(repo, clock),
         gateway=gateway,
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
@@ -1229,12 +837,12 @@ def _capturing_supervisor(root: Path, repo, clock, gateway) -> GraphExecutionSup
 def test_spawn_carries_the_rows_memory_numbers() -> None:
     print("-- the launch the supervisor builds carries the row's grant and budget --")
     root = Path(tempfile.mkdtemp(prefix="backend-mem-spawnargs-"))
-    repo = _graph_repo(root)
+    repo = graph_repo(root)
     clock = FakeClock()
-    provider = _provider(FakeDeviceProbe(), repo)
+    provider = ledger_provider(FakeDeviceProbe(), repo)
     gateway = _CapturingChild()
     supervisor = _capturing_supervisor(root, repo, clock, gateway)
-    start = _graph_start(repo, provider, launcher=supervisor, clock=clock)
+    start = graph_start(repo, provider, launcher=supervisor, clock=clock)
 
     summary = start.execute(valid_graph())
     row = repo.get(summary.execution_id)
@@ -1267,7 +875,7 @@ def test_a_launch_without_a_row_names_its_unknown_memory_numbers() -> None:
     import logging
 
     root = Path(tempfile.mkdtemp(prefix="backend-mem-spawnunknown-"))
-    repo = _graph_repo(root)
+    repo = graph_repo(root)
     clock = FakeClock()
     gateway = _CapturingChild()
     supervisor = _capturing_supervisor(root, repo, clock, gateway)
@@ -1698,7 +1306,7 @@ def test_memory_telemetry_writes_frames_on_a_schedule() -> None:
 def test_bad_budget_numbers_never_reach_the_ledger() -> None:
     print("-- 422 at the edge: a bad budget claims nothing, writes no row --")
     root = Path(tempfile.mkdtemp(prefix="backend-mem-badnum-"))
-    repo = _graph_repo(root)
+    repo = graph_repo(root)
     services = build_services(project_root=root, graph_executions=repo)
     app = create_app(services)
     ledger = services.memory_ledger()
@@ -1709,7 +1317,7 @@ def test_bad_budget_numbers_never_reach_the_ledger() -> None:
         "fixture: the card starts free",
     )
 
-    # The reproduction seeds, through the real endpoint (MEM-03H-01):
+    # The reproduction seeds, through the real endpoint:
     # -9000 used to be a 201 that made the ledger report 19,592 MB free
     # on an 11,192 MB card. The inverted pair is the model-level rule,
     # whose 422 loc is the block -- the field names ride in the message.
@@ -1881,12 +1489,6 @@ def main() -> None:
     test_reconcile_drain_files_peaks()
     test_peak_filing_guards()
     test_bad_budget_numbers_never_reach_the_ledger()
-    test_vram_min_floor_refuses_an_exploratory_start_it_cannot_cover()
-    test_vram_min_floor_admits_an_exploratory_start_it_can_cover()
-    test_vram_min_is_no_extra_condition_for_a_stated_demand_that_fits()
-    test_vram_min_above_the_remembered_demand_is_refused()
-    test_vram_min_under_the_remembered_demand_admits()
-    test_a_floor_never_answers_before_the_unknown_device_total()
     test_health_names_row_holders_while_the_total_is_unknown()
     test_spawn_carries_the_rows_memory_numbers()
     test_a_launch_without_a_row_names_its_unknown_memory_numbers()

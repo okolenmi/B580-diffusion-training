@@ -45,7 +45,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | acceptance | trainer | `check_card` | 212 | todo | |
 | acceptance | trainer | `check_resume` | 94 | done | kept (cut and continued run equals the uninterrupted one, five recipes). Recipes now run in parallel on separate dataset copies: 194 s -> 138 s on 2 cores |
 | acceptance | trainer | `check_anima_pipeline` | 53 | done | kept (Anima starter end to end with the real objective, conditioning kit and file scheme) |
-| acceptance | backend | `test_memory_wiring` | 1903 | todo | |
+| acceptance | backend | `test_memory_wiring` | 1500 | in progress | shared fixtures moved to `backend/tests/memory_support.py`; the `vram_min` floor cluster (6 tests, 31 checks) split out to scoped `test_memory_floor`; ticket ids removed; the rest (admission/release, peaks, argv, physical check, allocator backstop, telemetry, auto budget) still to be read |
 | acceptance | backend | `test_graph_execution` | 1428 | verified | read the entity, repository, supervisor, library, history, retry and sweep sections: all check behaviour; ticket ids and history removed from comments, one weak `find_active` check made exact (newest row). Long single script; a split by layer is possible, not needed |
 | acceptance | backend | `test_graph_adoption` | 908 | todo | |
 | acceptance | backend | `test_graph_task_gateway` | 692 | verified | 405 s → 11 s: its stop/kill tests ran a 4000-node graph and `Schedule.steps` was cubic (fixed in source, scale check in `check_graph_core`). Two stop-test checks failed in about one run in six: during `execve` a live process reads an empty cmdline, which `cmdline_mentions` took for a zombie, so `is_alive` said False (reproduced: 37 of 300 spawns; fixed in `process_identity`, 0 failures in 14 runs after). History comments in the stop tests removed |
@@ -72,6 +72,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | scoped | trainer | `check_sixbit` | 153 | todo | |
 | scoped | backend | `test_memory_settings` | 609 | todo | |
 | scoped | backend | `test_event_replay` | 539 | todo | |
+| scoped | backend | `test_memory_floor` | 259 | verified | split out of `test_memory_wiring`; checks refusal, breakdown, admit, stated demand, remembered demand, unknown-total precedence |
 | scoped | backend | `test_memory_ledger` | 528 | todo | |
 | scoped | backend | `test_memory_peak_store` | 495 | todo | |
 | scoped | backend | `test_installer` | 469 | todo | |

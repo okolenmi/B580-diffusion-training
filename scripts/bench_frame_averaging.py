@@ -11,15 +11,28 @@ The first version of this bench compared frame's six-latent average (23.25) with
 pass (22.84): equal training compute, but different deliverables (six latents against one).
 See docs/research/hex-grid.md, "Where a hexagonal advantage could be", orientation item.
 
+Six-from-one-code readings, added 2026-12-16 after the objection that frame's ``six`` (23.16) beats
+plain24's ``single`` (22.84) at equal training speed (1,268s vs 1,269s to 2,000 steps -- the speed
+claim is right): ``decsix`` (one code, code rotated in latent space, six decodes averaged) and
+``latsix`` (six encodes averaged in latent space into one code, one decode) put frame last in both
+(decsix: plain24 18.67, aug24 18.14, plain 17.94, frame 17.60; latsix: plain24 18.81, aug24 18.19,
+plain 18.00, frame 17.90 dB). Both are depressed ~4 dB for every arm by a known geometric distortion:
+at level 3 the picture centre falls between latent rows 8 and 9, so a code-space rotation about the
+latent centre cell rotates about a point half a latent row off the picture centre and every branch
+returns systematically translated (even aug24, trained on rotated pictures, loses ~3.7 dB). Treat
+decsix/latsix as distorted lower bounds; the verdict rests on the exact readings -- frame last on
+``single`` and behind plain24 on the exact picture-space ``six`` -- whose ordering the distorted
+readings agree with.
+
 
 The frame arm's reconstruction is the average of six *independent* encode/decode passes, i.e. six latent codes per picture: evaluated that way it is not a VAE with one latent.
-So every arm reports two numbers: ``single`` (one pass, one latent: what a denoiser would be trained on) and ``six`` (six rotated passes averaged, the same test-time
-ensemble the frame arm gets). Arms: ``plain`` batch 4, ``plain24`` batch 24, ``aug24`` (the frame arm's 24 rotated patches, but each scored against its own rotated
+So every arm reports ``single`` (one pass, one latent: what a denoiser would be trained on), ``six`` (six rotated passes averaged, the same test-time
+ensemble the frame arm gets), and the two six-from-one-code readings ``decsix``/``latsix`` (see the caveat above). Arms: ``plain`` batch 4, ``plain24`` batch 24, ``aug24`` (the frame arm's 24 rotated patches, but each scored against its own rotated
 target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
 means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
 
 Usage: ``python scripts/bench_frame_averaging.py [--steps N] [plain plain24 aug24 frame]`` (needs the card and ``datasets/my_set``).
-A long run (``--steps 20000``) prints the held-out curve every 1,000 steps for both readings.
+A long run (``--steps 20000``) prints the held-out curve every 1,000 steps for all readings.
 
 Same data order, init, schedule (AdamW 1e-4, warmup 100, cosine to 0.2), EMA and held-out eval for both
 arms. Frame arm: each crop is pulled from a 2x bigger source crop in all six 60-degree rotations, the
@@ -159,19 +172,43 @@ class FrameBench:
     def averaged(self, recon_frames):
         return sum(back_rotated(recon_frames[g], self.inv_maps[g]) for g in range(6)) / self.coverage[None, None]
 
-    def evaluate(self, trunk) -> tuple[float, float]:
-        """(single pass, six rotated passes averaged) held-out PSNR in dB."""
+    def _pull_lat(self, x, index):
+        """Gather a latent field (B,C,2,Lr,Lc) by flat pull indices (last = appended zero cell)."""
+        B, C, P, R, J = x.shape
+        flat = torch.cat((x.reshape(B, C, -1), x.new_zeros(B, C, 1)), dim=2)
+        return flat.index_select(2, index).reshape(B, C, P, R, J)
+
+    def _lat_maps(self, shape) -> None:
+        if getattr(self, "lat_fwd", None) is None:
+            lr, lc = shape
+            self.lat_fwd = [pull_map((lr, lc), (lr, lc), g) for g in range(6)]
+            self.lat_inv = [pull_map((lr, lc), (lr, lc), (-g) % 6) for g in range(6)]
+            self.lat_coverage = sum((m < 2 * lr * lc).float().reshape(2, lr, lc) for m in self.lat_inv).to(DEV)
+
+    def evaluate(self, trunk) -> tuple[float, float, float, float]:
+        """Four held-out readings, all from one picture: ``single`` (one code, one decode); ``six`` (bench
+        reading: six rotated encodes, six decodes, pictures averaged -- needs the picture at run time);
+        ``decsix`` (one code, code rotated six ways in latent space, six decodes averaged -- the only
+        six-picture reading a generated code can use); ``latsix`` (six rotated encodes averaged in latent
+        space into one code, one decode -- one code stored, six encodes paid once at cache time)."""
         trunk.eval()
         with torch.no_grad():
             floor = self.grid.to_square(self.fixed)
             mean, _ = trunk.encode(self.fixed)
+            self._lat_maps(mean.shape[-2:])
             single = self.grid.to_square(trunk.decode(mean))
-            recs = []
+            recs, latents = [], []
             for g in range(6):
-                mean, _ = trunk.encode(gather_frames(self.big_held, [self.maps[g]]))
-                recs.append(trunk.decode(mean))
+                m, _ = trunk.encode(gather_frames(self.big_held, [self.maps[g]]))
+                latents.append(m)
+                recs.append(trunk.decode(m))
             six = self.grid.to_square(self.averaged(recs))
-            return tuple(float(10 * torch.log10(4.0 / (r.float() - floor.float()).pow(2).mean().clamp_min(1e-12))) for r in (single, six))
+            dec_recs = [trunk.decode(self._pull_lat(mean, self.lat_fwd[g])) for g in range(6)]
+            decsix = self.grid.to_square(self.averaged(dec_recs))
+            z_bar = sum(self._pull_lat(latents[g], self.lat_inv[g]) for g in range(6)) / self.lat_coverage[None, None]
+            latsix = self.grid.to_square(trunk.decode(z_bar))
+            return tuple(float(10 * torch.log10(4.0 / (r.float() - floor.float()).pow(2).mean().clamp_min(1e-12)))
+                         for r in (single, six, decsix, latsix))
 
     def reconstruct(self, net, arm, big):
         """(reconstruction, its target, mean, logvar) of one training batch for ``arm``."""
@@ -209,8 +246,9 @@ class FrameBench:
             with torch.no_grad():
                 torch._foreach_lerp_(list(ema.parameters()), list(net.parameters()), 1.0 - decay)
             if (step + 1) % (250 if steps <= 4000 else 1000) == 0 or step + 1 == steps:
-                single, six = self.evaluate(ema)
-                print(f"{arm} step {step + 1}: held-out PSNR single {single:.2f} / six {six:.2f} dB "
+                single, six, decsix, latsix = self.evaluate(ema)
+                print(f"{arm} step {step + 1}: held-out PSNR single {single:.2f} / six {six:.2f} / "
+                      f"decsix {decsix:.2f} / latsix {latsix:.2f} dB "
                       f"(l1 {float(l1):.4f}, {time.time() - started:.0f}s)", flush=True)
         return self.evaluate(ema)
 
@@ -224,8 +262,8 @@ def main():
         del args[at : at + 2]
     bench = FrameBench()
     finals = {arm: bench.run(arm, steps) for arm in args or ["plain", "plain24", "aug24", "frame"]}
-    for arm, (single, six) in finals.items():
-        print(f"FINAL {arm:8s} single {single:.2f} dB | six-rotation average {six:.2f} dB")
+    for arm, (single, six, decsix, latsix) in finals.items():
+        print(f"FINAL {arm:8s} single {single:.2f} dB | six {six:.2f} dB | decsix {decsix:.2f} dB | latsix {latsix:.2f} dB")
 
 
 if __name__ == "__main__":

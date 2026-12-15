@@ -186,7 +186,9 @@ square band includes corners (up to radius 0.71 cycles/px) that a lattice of den
    card 2026-12-15 (2,000 steps/arm, equal trunk samples for the 24-wide arms): one-latent PSNR plain24 22.84, aug24 21.95, plain (batch 4) 21.54, frame 19.07 dB; six-rotation average plain24 23.38, frame
    23.16, aug24 22.37, plain 21.92 dB. So pixel averaging is worse on both readings — its one-latent quality peaks near step 750 then declines while the average climbs (the branches learn to cancel each other's
    errors, which only the average sees), and a plain batch-24 net with the same test-time ensemble beats its ensemble too; plain rotation augmentation also trails plain at equal trunk samples. Frame averaging is
-   therefore off by default in the trainer; the surviving rotation lever is none, consistent with the p6 result below. A true p6 group convolution mixes orientations at every layer, which frame averaging does not;
+   therefore off by default in the trainer; the surviving rotation lever is none, consistent with the p6 result below. The generation-realizable six-from-one-code readings (``decsix``: rotate the code, six
+   decodes averaged; ``latsix``: six encodes averaged into one code) also put frame last in both (17.60/17.90 dB against plain24's 18.67/18.81), though both are depressed for every arm by a half-latent-row
+   centre offset in code-space rotation (bench docstring) — so picture-space ``six`` needs the picture at encode time, which generation does not have. A true p6 group convolution mixes orientations at every layer, which frame averaging does not;
    whether that adds more is untested, and the build is correspondingly bigger.
 4. *Group convolutions (p6, p6m).* The literature's real gain, with six (twelve) rotated copies of each filter. Upright photographs have no rotation symmetry to share weights over, so expect it to help aerial,
    microscopy or texture sets, not portraits. Built and measured 2026-12-15 (`research/hex/gconv.py`, layer-equivariance verified): at ~equal parameters and 1,200 steps the p6 net reached 17.06 dB held-out

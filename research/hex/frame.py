@@ -5,7 +5,9 @@ and equal trunk samples (``scripts/bench_frame_averaging.py``, fixed protocol): 
 19.07 dB against a plain batch-24 trunk's 22.84 dB, and the six-rotation average itself 23.16 dB
 against 23.38 dB for the same ensemble on the plain net. Training on the pixel average lets the
 six branches cancel each other's errors, so individual passes degrade after ~750 steps while the
-average keeps improving. Kept as the verified research record, like ``gconv``; the node port
+average keeps improving. The six-from-one-code readings (``decsix``/``latsix`` in the bench) are likewise
+last (17.60/17.90 dB), with a half-latent-row centre-offset caveat recorded in the bench docstring. Kept
+as the verified research record, like ``gconv``; the node port
 ``frame_average`` defaults off. The trainer draws a crop twice the patch size, rotates the whole
 crop by each +60g degrees (axial pull-maps about the crop centre, so every centre-patch cell has a true
 source in every frame), runs the shared trunk on the six centre patches as one batch, counter-rotates

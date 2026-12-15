@@ -184,7 +184,9 @@ square band includes corners (up to radius 0.71 cycles/px) that a lattice of den
    parameters, steps and trunk samples (2,000 steps; `scripts/bench_frame_averaging.py`), widening over the run. A true p6 group convolution mixes orientations at every layer, which frame averaging does not;
    whether that adds more is untested, and the build is correspondingly bigger.
 4. *Group convolutions (p6, p6m).* The literature's real gain, with six (twelve) rotated copies of each filter. Upright photographs have no rotation symmetry to share weights over, so expect it to help aerial,
-   microscopy or texture sets, not portraits. Not built.
+   microscopy or texture sets, not portraits. Built and measured 2026-12-15 (`research/hex/gconv.py`, layer-equivariance verified): at ~equal parameters and 1,200 steps the p6 net reached 17.06 dB held-out
+   against the plain trunk's 20.70 dB, at ~12x the step time and activation memory growing past 10 GB within 1,200 steps at small widths — an init-variance fix changed nothing material (15.59 vs 15.87 dB at
+   step 750), so it is not adopted; frame averaging (item 3, measured +0.41 dB at equal compute) is the rotation sharing that survives, and it is the trainer's hex default.
 5. *A three-to-one hierarchy.* A lattice of spacing sqrt(3) a, rotated 30 degrees, is a coarser hexagonal lattice with area ratio 3 instead of 4: latent sizes 3^k rather than 4^k and an alternating
    orientation per level. The brick layout cannot express it as a strided subset. Speculation; no literature read.
 6. *Dimension.* The gain grows with the number of dimensions. In 3-D (the depth idea above, or video) the body-centred cubic lattice is the optimal sampling lattice, about 29 % fewer samples than a cubic one

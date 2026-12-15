@@ -18,6 +18,16 @@ Downs, ups and norms act per slice (shared across rotations); the norm groups ar
 its six rotations, so its statistics are rotation invariant. Frame averaging
 (``scripts/bench_frame_averaging.py``) is the cheap approximation of this; this module is the exact
 intermediate mixing built to test whether it beats the approximation.
+
+**Verdict (2026-12-15): measured worse and impractical, not adopted.** At 1,200 steps and ~equal
+parameters the group net reached 17.06 dB held-out against the plain trunk's 20.70 dB (the sqrt(2)
+init fix changed nothing material: 15.59 vs 15.87 dB at step 750). Its step time is ~12x the plain
+net's even eager, and activation memory -- group fields plus the rolled/grouped copies saved for
+backward -- grew from ~8 GB past 10 GB within 1,200 steps at these small widths, which rules out
+bigger networks on this card. Frame averaging (``frame.FrameTrainer``, the trainer default for hex)
+keeps the measured rotation-sharing gain (+0.41 dB at equal compute) at plain-trunk memory. This
+module stays as the verified record; do not wire it into the node without a formulation that beats
+both numbers in a training comparison.
 """
 
 from __future__ import annotations
@@ -43,20 +53,46 @@ def _rotated_taps(taps: Tensor, g: int) -> Tensor:
     return taps[perm]
 
 
-def _dense_from_taps(taps: Tensor) -> Tensor:
-    """Batched dense weights: ``taps (N, 7, Cout, Cin)`` -> ``(N, 2Cout, 2Cin, 3, 3)`` interleaved-parity weights.
+_DENSE_INDEX: dict = {}
 
-    Offset (dq, dr) from an output cell (p, i, j) lands in input (p_in, i+di, j+dj), computed through axial
-    coordinates; the dense kernel position is (di+1, dj+1).
-    """
+
+def _dense_index(cout: int, cin: int, down: bool, device) -> Tensor:
+    """Flat tap index per dense-weight entry (interleaved layout), -1 where structurally zero. Cached."""
+    key = (cout, cin, down, str(device))
+    if key not in _DENSE_INDEX:
+        kh, kw = (3, 4) if down else (3, 3)
+        idx = torch.full((2, cout, 2, cin, kh, kw), -1, dtype=torch.long)
+        co = torch.arange(cout)[:, None]
+        ci = torch.arange(cin)[None, :]
+        for k, (dq, dr) in enumerate(OFFSETS):
+            for p in range(2):
+                if down:
+                    m = n = 8
+                    fi, fj = (2 * m, 2 * n) if p == 0 else (2 * m - 1, 2 * n - 1)
+                    q0, r0 = _axial(0, fi, fj)
+                    p2, i2, j2 = _from_axial(q0 + dq, r0 + dr)
+                    idx[p, :, p2, :, i2 - 2 * m + 1, j2 - 2 * n + 2] = k * cout * cin + co * cin + ci
+                else:
+                    q0, r0 = _axial(p, 8, 8)
+                    p2, i2, j2 = _from_axial(q0 + dq, r0 + dr)
+                    idx[p, :, p2, :, i2 - 8 + 1, j2 - 8 + 1] = k * cout * cin + co * cin + ci
+        _DENSE_INDEX[key] = idx.permute(1, 0, 3, 2, 4, 5).reshape(-1).to(device)
+    return _DENSE_INDEX[key]
+
+
+def _assemble(taps: Tensor, down: bool = False) -> Tensor:
+    """Batched dense weights from taps by one gather (index into the flattened taps, zero-padded)."""
     N, _, Cout, Cin = taps.shape
-    W = taps.new_zeros(N, 2, Cout, 2, Cin, 3, 3)
-    for k, (dq, dr) in enumerate(OFFSETS):
-        for p in range(2):
-            q0, r0 = _axial(p, 8, 8)
-            p2, i2, j2 = _from_axial(q0 + dq, r0 + dr)
-            W[:, p, :, p2, :, i2 - 8 + 1, j2 - 8 + 1] = taps[:, k]
-    return W.permute(0, 2, 1, 4, 3, 5, 6).reshape(N, 2 * Cout, 2 * Cin, 3, 3)
+    kh, kw = (3, 4) if down else (3, 3)
+    flat = F.pad(taps.reshape(N, -1), (0, 1))
+    idx = _dense_index(Cout, Cin, down, taps.device)
+    full = torch.where(idx[None, :] >= 0, idx[None, :], torch.full_like(idx[None, :], flat.shape[1] - 1))
+    return flat.gather(1, full.expand(N, -1)).reshape(N, 2 * Cout, 2 * Cin, kh, kw)
+
+
+def _dense_from_taps(taps: Tensor) -> Tensor:
+    """Batched dense weights: ``taps (N, 7, Cout, Cin)`` -> ``(N, 2Cout, 2Cin, 3, 3)`` interleaved-parity weights."""
+    return _assemble(taps)
 
 
 def _conv_plain(x: Tensor, taps: Tensor, bias: Tensor | None) -> Tensor:
@@ -83,8 +119,9 @@ def _grouped_conv(slices: list[Tensor], W: Tensor, bias: Tensor | None = None, s
 
 
 def _rotated_weights(taps: Tensor) -> Tensor:
-    """Dense weights for all six rotations of one kernel: ``taps (7,,)`` -> ``(6, 2Cout, 2Cin, 3, 3)``."""
-    return _dense_from_taps(torch.stack([_rotated_taps(taps, g) for g in range(6)]))
+    """Dense weights for all six rotations of one kernel: ``taps (7, Cout, Cin)`` -> ``(6, 2Cout, 2Cin, 3, 3)``."""
+    perm = torch.tensor([[_INDEX[_rot_axial(q, r, (-g) % 6)] for (q, r) in OFFSETS] for g in range(6)], device=taps.device)
+    return _dense_from_taps(taps[perm])
 
 
 def _interleaved(bias: Tensor) -> Tensor:
@@ -92,8 +129,15 @@ def _interleaved(bias: Tensor) -> Tensor:
 
 
 def _init_taps(taps: Tensor) -> None:
-    """Kaiming-uniform over the flattened (Cout, fan-in) view, fan-in = all taps x Cin (the plain conv's count)."""
+    """Kaiming-uniform over the flattened (Cout, fan-in) view, then scaled to the plain conv's output variance.
+
+    A group conv sums 6 relative rotations x 7 taps x Cin terms per output; kaiming over that fan-in gives
+    output variance 1/3, where the plain centre+cross conv gives 2/3 (two independent kaiming draws summed).
+    The sqrt(2) restores parity -- without it activations shrink layer over layer and training lags badly.
+    """
     nn.init.kaiming_uniform_(taps.reshape(taps.shape[-2], -1), a=5 ** 0.5)
+    with torch.no_grad():
+        taps.mul_(2 ** 0.5)
 
 
 class Lifting(nn.Module):
@@ -129,16 +173,21 @@ class GroupConv(nn.Module):
         self.register_buffer("mask", mask[None, None, None], persistent=False)
         self.masked = bool((mask != 1).any())
 
-    def forward(self, F: Tensor) -> Tensor:
-        # one batched assembly for all 36 (g, r) kernels, one grouped convolution, sum over r
+    def forward(self, x: Tensor) -> Tensor:
+        # one batched assembly for all 36 (g, r) kernels; then per relative rotation r, one grouped
+        # convolution over the six output frames (inputs are x rolled by r, no per-pair slice copies)
         taps36 = self.taps.reshape(42, *self.taps.shape[2:])[self._perm]
         W = _dense_from_taps(taps36)
-        B, Cin, _, P, R, J = F.shape
-        slices = [F[:, :, (g - r) % 6].reshape(B, 2 * Cin, R, J) for g in range(6) for r in range(6)]
-        out = _grouped_conv(slices, W, padding=1)
-        out = out.reshape(B, 6, 6, -1, P, R, J).sum(2)  # (B, g, Cout, 2, R, J) -> permute to (B, Cout, g, 2, R, J)
-        out = out.permute(0, 2, 1, 3, 4, 5) + self.bias.view(1, -1, 1, 1, 1, 1)
-        return out * self.mask.to(F.dtype) if self.masked else out
+        B, Cin, _, P, R, J = x.shape
+        Cout = self.taps.shape[2]
+        acc = None
+        for r in range(6):
+            inp = torch.roll(x, shifts=r, dims=2).permute(0, 2, 1, 3, 4, 5).reshape(B, 6 * 2 * Cin, R, J)
+            out_r = F.conv2d(inp, W[r::6].reshape(6 * 2 * Cout, 2 * Cin, 3, 3), None, padding=1, groups=6)
+            out_r = out_r.reshape(B, 6, Cout, P, R, J).permute(0, 2, 1, 3, 4, 5)
+            acc = out_r if acc is None else acc + out_r
+        out = acc + self.bias.view(1, -1, 1, 1, 1, 1)
+        return out * self.mask.to(x.dtype) if self.masked else out
 
 
 def _dense_down_from_taps(taps: Tensor) -> Tensor:
@@ -149,16 +198,7 @@ def _dense_down_from_taps(taps: Tensor) -> Tensor:
     parity through axial coordinates of the coarse output cells (even ``E[2m,2n]``, odd ``E[2m-1,2n-1]``
     in fine-array terms).
     """
-    N, _, Cout, Cin = taps.shape
-    W = taps.new_zeros(N, 2, Cout, 2, Cin, 3, 4)
-    for k, (dq, dr) in enumerate(OFFSETS):
-        for p in range(2):
-            m = n = 8
-            fi, fj = (2 * m, 2 * n) if p == 0 else (2 * m - 1, 2 * n - 1)
-            q0, r0 = _axial(0, fi, fj)
-            p2, i2, j2 = _from_axial(q0 + dq, r0 + dr)
-            W[:, p, :, p2, :, i2 - 2 * m + 1, j2 - 2 * n + 2] = taps[:, k]
-    return W.permute(0, 2, 1, 4, 3, 5, 6).reshape(N, 2 * Cout, 2 * Cin, 3, 4)
+    return _assemble(taps, down=True)
 
 
 class GroupDown(nn.Module):

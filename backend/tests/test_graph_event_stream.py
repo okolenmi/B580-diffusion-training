@@ -98,7 +98,7 @@ def test_memory_record_round_trip() -> None:
 
 def test_memory_event_frame_round_trip() -> None:
     print("\n== a lease/eviction frame survives with its MB and cost ==")
-    # MEM-05 #4: the decision's three fields alongside the snapshot,
+    # The decision's three fields alongside the snapshot,
     # so the frame sits in the timeline like any other.
     with tempfile.TemporaryDirectory() as tmp:
         path = _path(tmp)

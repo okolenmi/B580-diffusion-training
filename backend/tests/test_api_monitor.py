@@ -140,7 +140,7 @@ def test_api_miss_keeps_error_envelope() -> None:
 
 
 def test_subscriber_backlog_is_bounded() -> None:
-    # docs 07 F-14: a subscriber that stops consuming must not grow the
+    # A subscriber that stops consuming must not grow the
     # process's memory forever. Telemetry frames are dropped oldest-first;
     # the state frames (clear / run_end) are kept.
     print("\n== monitor bus: a stalled subscriber's queue stays bounded ==")

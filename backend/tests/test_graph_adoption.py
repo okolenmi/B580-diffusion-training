@@ -702,7 +702,7 @@ def test_a_new_run_does_not_inherit_the_last_one_s_records() -> None:
 def test_one_failed_poll_does_not_cost_a_run_its_supervisor() -> None:
     """A transient poll failure must be ridden out, not fatal.
 
-    Round-3 finding N3-01. The watcher re-reads the row on every poll, and
+    The watcher re-reads the row on every poll, and
     that read was not guarded individually, so one "database is locked"
     landed in the loop's outer handler -- which then finalised the row as a
     dead process while the child carried on. Nothing stopped the child, and
@@ -767,8 +767,7 @@ def test_one_failed_poll_does_not_cost_a_run_its_supervisor() -> None:
 def test_a_watcher_that_cannot_continue_stops_the_child_it_was_watching() -> None:
     """...but a *persistent* failure must not leave a run unobserved.
 
-    The other half of N3-01, and the reason the retry is bounded rather
-    than infinite: when the watcher really cannot continue, the invariant
+    The reason the retry is bounded rather than infinite: when the watcher really cannot continue, the invariant
     is that a row is never terminal while its child is alive. So it asks
     the child to stop, escalates, and says what actually happened --
     instead of reporting a crash that did not occur and leaving a process
@@ -817,8 +816,7 @@ def test_a_watcher_that_cannot_continue_stops_the_child_it_was_watching() -> Non
 def test_a_failed_read_does_not_swallow_the_records_it_arrived_with() -> None:
     """A poll cycle that fails must not cost the run the batch in hand.
 
-    The other half of round-3 N3-01, and the reason a lost result is
-    permanent rather than deferred. `tail.poll()` advances its offset as it
+    Why a lost result is permanent rather than deferred: `tail.poll()` advances its offset as it
     hands a batch over, so from that moment the batch lives only in the
     caller's frame, and the loop-level retry re-polls an empty tail.
 

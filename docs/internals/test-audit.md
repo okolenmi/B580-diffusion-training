@@ -47,11 +47,11 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | acceptance | trainer | `check_anima_pipeline` | 53 | done | kept (Anima starter end to end with the real objective, conditioning kit and file scheme) |
 | acceptance | backend | `test_memory_wiring` | 1500 | in progress | shared fixtures moved to `backend/tests/memory_support.py`; the `vram_min` floor cluster (6 tests, 31 checks) split out to scoped `test_memory_floor`; ticket ids removed; the rest (admission/release, peaks, argv, physical check, allocator backstop, telemetry, auto budget) still to be read |
 | acceptance | backend | `test_graph_execution` | 1428 | verified | read the entity, repository, supervisor, library, history, retry and sweep sections: all check behaviour; ticket ids and history removed from comments, one weak `find_active` check made exact (newest row). Long single script; a split by layer is possible, not needed |
-| acceptance | backend | `test_graph_adoption` | 908 | todo | |
+| acceptance | backend | `test_graph_adoption` | 908 | in progress | ticket ids removed from three docstrings; passes (54); bodies not yet read |
 | acceptance | backend | `test_graph_task_gateway` | 692 | verified | 405 s → 11 s: its stop/kill tests ran a 4000-node graph and `Schedule.steps` was cubic (fixed in source, scale check in `check_graph_core`). Two stop-test checks failed in about one run in six: during `execve` a live process reads an empty cmdline, which `cmdline_mentions` took for a zombie, so `is_alive` said False (reproduced: 37 of 300 spawns; fixed in `process_identity`, 0 failures in 14 runs after). History comments in the stop tests removed |
-| acceptance | backend | `test_graph_event_stream` | 283 | todo | |
-| acceptance | backend | `test_api_monitor` | 250 | todo | |
-| acceptance | backend | `test_parallel_runs` | 100 | todo | |
+| acceptance | backend | `test_graph_event_stream` | 283 | in progress | one ticket id removed; passes (41); bodies not yet read |
+| acceptance | backend | `test_api_monitor` | 250 | in progress | one ticket id removed; passes (20); bodies not yet read |
+| acceptance | backend | `test_parallel_runs` | 100 | verified | read in full: modes, planned order, names, cancel, pump; no comments, no history; 22 checks, 2.9 s |
 | scoped | trainer | `check_adapters` | 646 | todo | |
 | scoped | trainer | `check_accept` | 566 | todo | |
 | scoped | trainer | `check_regions` | 531 | todo | |

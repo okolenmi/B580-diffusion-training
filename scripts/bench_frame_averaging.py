@@ -6,6 +6,12 @@ sharing itself at equal compute, widening over the run. See docs/research/hex-gr
 advantage could be", orientation item.
 
 
+The frame arm's reconstruction is the average of six *independent* encode/decode passes, i.e. six latent codes per picture: evaluated that way it is not a VAE with one latent.
+So every arm reports two numbers: ``single`` (one pass, one latent: what a denoiser would be trained on) and ``six`` (six rotated passes averaged, the same test-time
+ensemble the frame arm gets). Arms: ``plain`` batch 4, ``plain24`` batch 24, ``aug24`` (the frame arm's 24 rotated patches, but each scored against its own rotated
+target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
+means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
+
 Same data order, init, schedule (AdamW 1e-4, warmup 100, cosine to 0.2), EMA and held-out eval for both
 arms. Frame arm: each crop is pulled from a 2x bigger source crop in all six 60-degree rotations, the
 shared trunk reconstructs each, reconstructions are counter-rotated and averaged (masked by coverage).
@@ -81,130 +87,130 @@ def gather_frames(big, maps):
     return torch.cat(parts, dim=0)
 
 
-def main():
-    c = sqlite3.connect("datasets/my_set/library.sqlite")
-    rows = c.execute("select id,path,width,height from images").fetchall()
-    images = ImageSet(tuple(r[0] for r in rows), {r[0]: r[1] for r in rows}, {r[0]: (r[2], r[3]) for r in rows}, dataset="my_set")
-    store = HexStore("datasets/my_set/hex/d0.866025-b1024-a2-r3-v1")
-    hexes = store.view(images, skip_missing=True)
-    train_paths, held_paths = split_held_out([images.paths[i] for i in hexes.ids])
-    by_path = {images.paths[i]: i for i in hexes.ids}
-    train_ids = [by_path[p] for p in train_paths]
-    held_ids = [by_path[p] for p in held_paths][:8]
-    crops = HexCrops(hexes, columns=COLS, rows=ROWS, seed=0, ids=train_ids, levels=3)
-    held_crops = HexCrops(hexes, columns=COLS, rows=ROWS, seed=0, ids=held_ids, levels=3)
+def padded(field):
+    """Replicate-pad a (C,2,R,J) field up to the big crop size when the picture is smaller."""
+    _, _, fr, fj = field.shape
+    if fr < BROWS or fj < BCOLS:
+        field = F.pad(field, (0, max(0, BCOLS - fj), 0, max(0, BROWS - fr)), mode="replicate")
+    return field
 
-    maps = [pull_map((ROWS, COLS), (BROWS, BCOLS), g) for g in range(6)]
-    inv_maps = [pull_map((ROWS, COLS), (ROWS, COLS), (-g) % 6) for g in range(6)]
-    coverage = sum((m < 2 * ROWS * COLS).float().reshape(2, ROWS, COLS) for m in inv_maps).to(DEV)
 
-    def decoded(crops_obj, image_id):
-        return crops_obj._field(image_id).to(DEV).float() / 127.5 - 1.0  # decode on the card: CPU-side conversion starves it at batch 24
+def back_rotated(rec, inv_map):
+    """Counter-rotate a (B,C,2,ROWS,COLS) reconstruction with ``inv_map`` (cells without a source stay zero)."""
+    B, C = rec.shape[:2]
+    flat = torch.cat((rec.reshape(B, C, -1), rec.new_zeros(B, C, 1)), dim=2)
+    return flat.index_select(2, inv_map).reshape(B, C, 2, ROWS, COLS)
 
-    def big_crop(crops_obj, image_id, rng):
-        field = decoded(crops_obj, image_id)
+
+def centre_patch(big):
+    return big[..., (BROWS - ROWS) // 2:(BROWS - ROWS) // 2 + ROWS, (BCOLS - COLS) // 2:(BCOLS - COLS) // 2 + COLS]
+
+
+def centre_big(field):
+    field = padded(field.float() / 127.5 - 1.0 if field.dtype == torch.uint8 else field)
+    _, _, fr, fj = field.shape
+    top, left = (fr - BROWS) // 2, (fj - BCOLS) // 2
+    return field[:, :, top:top + BROWS, left:left + BCOLS]
+
+
+def kl_term(mean, logvar):
+    return masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), None)
+
+
+class FrameBench:
+    """The data, the rotation maps and the held-out evaluation shared by every arm; ``run(arm)`` trains one arm from the same seed."""
+
+    def __init__(self):
+        c = sqlite3.connect("datasets/my_set/library.sqlite")
+        rows = c.execute("select id,path,width,height from images").fetchall()
+        images = ImageSet(tuple(r[0] for r in rows), {r[0]: r[1] for r in rows}, {r[0]: (r[2], r[3]) for r in rows}, dataset="my_set")
+        hexes = HexStore("datasets/my_set/hex/d0.866025-b1024-a2-r3-v1").view(images, skip_missing=True)
+        train_paths, held_paths = split_held_out([images.paths[i] for i in hexes.ids])
+        by_path = {images.paths[i]: i for i in hexes.ids}
+        self.train_ids = [by_path[p] for p in train_paths]
+        self.held_ids = [by_path[p] for p in held_paths][:8]
+        self.crops = HexCrops(hexes, columns=COLS, rows=ROWS, seed=0, ids=self.train_ids, levels=3)
+        self.maps = [pull_map((ROWS, COLS), (BROWS, BCOLS), g) for g in range(6)]
+        self.inv_maps = [pull_map((ROWS, COLS), (ROWS, COLS), (-g) % 6) for g in range(6)]
+        self.coverage = sum((m < 2 * ROWS * COLS).float().reshape(2, ROWS, COLS) for m in self.inv_maps).to(DEV)
+        self.grid = HexGrid(HexCells(ROWS, COLS, density=0.8660254, levels=3))
+        self.big_held = torch.stack([centre_big(self.crops._field(i).to(DEV)) for i in self.held_ids])
+        self.fixed = centre_patch(self.big_held)
+
+    def big_crop(self, image_id, rng):
+        field = padded(self.crops._field(image_id).to(DEV).float() / 127.5 - 1.0)  # decoded on the card: CPU-side conversion starves it at batch 24
         _, _, fr, fj = field.shape
-        if fr < BROWS or fj < BCOLS:
-            field = F.pad(field, (0, max(0, BCOLS - fj), 0, max(0, BROWS - fr)), mode="replicate")
-            _, _, fr, fj = field.shape
         top = int(rng.integers(0, fr - BROWS + 1)) if fr > BROWS else 0
         left = int(rng.integers(0, fj - BCOLS + 1)) if fj > BCOLS else 0
         return field[:, :, top:top + BROWS, left:left + BCOLS]
 
-    def batch(rng):
-        parts = []
-        for _ in range(BATCH):
-            image_id = train_ids[int(rng.integers(0, len(train_ids)))]
-            parts.append(big_crop(crops, image_id, rng))
-        return torch.stack(parts)
+    def batch(self, rng, size):
+        return torch.stack([self.big_crop(self.train_ids[int(rng.integers(0, len(self.train_ids)))], rng) for _ in range(size)])
 
-    def centre_patch(big):
-        return big[..., (BROWS - ROWS) // 2:(BROWS - ROWS) // 2 + ROWS, (BCOLS - COLS) // 2:(BCOLS - COLS) // 2 + COLS]
+    def averaged(self, recon_frames):
+        return sum(back_rotated(recon_frames[g], self.inv_maps[g]) for g in range(6)) / self.coverage[None, None]
 
-    grid = HexGrid(HexCells(ROWS, COLS, density=0.8660254, levels=3))
+    def evaluate(self, trunk) -> tuple[float, float]:
+        """(single pass, six rotated passes averaged) held-out PSNR in dB."""
+        trunk.eval()
+        with torch.no_grad():
+            floor = self.grid.to_square(self.fixed)
+            mean, _ = trunk.encode(self.fixed)
+            single = self.grid.to_square(trunk.decode(mean))
+            recs = []
+            for g in range(6):
+                mean, _ = trunk.encode(gather_frames(self.big_held, [self.maps[g]]))
+                recs.append(trunk.decode(mean))
+            six = self.grid.to_square(self.averaged(recs))
+            return tuple(float(10 * torch.log10(4.0 / (r.float() - floor.float()).pow(2).mean().clamp_min(1e-12))) for r in (single, six))
 
-    def centre_big(field):
-        field = field.float() / 127.5 - 1.0 if field.dtype == torch.uint8 else field
-        _, _, fr, fj = field.shape
-        if fr < BROWS or fj < BCOLS:
-            field = F.pad(field, (0, max(0, BCOLS - fj), 0, max(0, BROWS - fr)), mode="replicate")
-            _, _, fr, fj = field.shape
-        top, left = (fr - BROWS) // 2, (fj - BCOLS) // 2
-        return field[:, :, top:top + BROWS, left:left + BCOLS]
+    def reconstruct(self, net, arm, big):
+        """(reconstruction, its target, mean, logvar) of one training batch for ``arm``."""
+        if arm in ("plain", "plain24"):
+            target = centre_patch(big)
+            recon, mean, logvar = net(target)
+            return recon, target, mean, logvar
+        frames = gather_frames(big, self.maps)
+        recon, mean, logvar = net(frames)
+        if arm == "aug24":
+            return recon, frames, mean, logvar
+        return self.averaged(recon.reshape(6, big.shape[0], 3, 2, ROWS, COLS)), centre_patch(big), mean, logvar
 
-    def run(frame: bool):
+    def run(self, arm: str):
+        size = 24 if arm == "plain24" else BATCH
         torch.manual_seed(0)
-        net = VAESpec((32, 64, 128, 128), 1, 4, 3, 8).build(grid, checkpointing=True).to(DEV)
+        net = VAESpec((32, 64, 128, 128), 1, 4, 3, 8).build(self.grid, checkpointing=True).to(DEV)
         ema = copy.deepcopy(net).eval().requires_grad_(False)
         opt = torch.optim.AdamW(net.parameters(), lr=1e-4, weight_decay=0.0, betas=(0.9, 0.99))
         rng = np.random.default_rng(0)
-        fixed = []
-        for image_id in held_ids:
-            fixed.append(centre_big(crops._field(image_id).to(DEV))[None][0])
-            fixed[-1] = centre_patch(fixed[-1][None])[0]
-        fixed = torch.stack(fixed)
-
-        def evaluate(trunk):
-            trunk.eval()
-            with torch.no_grad():
-                if not frame:
-                    mean, _ = trunk.encode(fixed)
-                    rec = grid.to_square(trunk.decode(mean))
-                else:
-                    big = torch.stack([centre_big(crops._field(i).to(DEV)) for i in held_ids])
-                    recs = []
-                    for g in range(6):
-                        patch = gather_frames(big, [maps[g]])[:len(held_ids)]
-                        mean, _ = trunk.encode(patch)
-                        rec_g = trunk.decode(mean)
-                        flat = torch.cat((rec_g.reshape(len(held_ids), 3, -1), rec_g.new_zeros(len(held_ids), 3, 1)), dim=2)
-                        recs.append(flat.index_select(2, inv_maps[g]).reshape(len(held_ids), 3, 2, ROWS, COLS))
-                    rec = grid.to_square(sum(recs) / coverage[None, None])
-                floor = grid.to_square(fixed)
-                return float(10 * torch.log10(4.0 / (rec.float() - floor.float()).pow(2).mean().clamp_min(1e-12)))
-
         started = time.time()
         for step in range(STEPS):
-            rise = min(1.0, (step + 1) / 100)
             run_frac = min(1.0, max(0.0, (step - 100) / max(STEPS - 1 - 100, 1)))
-            fall = 0.2 + 0.8 * 0.5 * (1.0 + math.cos(math.pi * run_frac))
             for group in opt.param_groups:
-                group["lr"] = 1e-4 * rise * fall
-            big = batch(rng)
-            target = centre_patch(big)
+                group["lr"] = 1e-4 * min(1.0, (step + 1) / 100) * (0.2 + 0.8 * 0.5 * (1.0 + math.cos(math.pi * run_frac)))
+            net.train()
             with torch.autocast(DEV, dtype=torch.bfloat16):
-                if frame:
-                    frames = gather_frames(big, maps)
-                    recon_f, mean, logvar = net(frames)
-                    B = big.shape[0]
-                    recon_frames = recon_f.reshape(6, B, 3, 2, ROWS, COLS)
-                    backs = []
-                    for g in range(6):
-                        flat_g = torch.cat((recon_frames[g].reshape(B, 3, -1), recon_frames[g].new_zeros(B, 3, 1)), dim=2)
-                        backs.append(flat_g.index_select(2, inv_maps[g]).reshape(B, 3, 2, ROWS, COLS))
-                    recon = sum(backs) / coverage[None, None]
-                    kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), None)
-                else:
-                    recon, mean, logvar = net(target)
-                    kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), None)
+                recon, target, mean, logvar = self.reconstruct(net, arm, self.batch(rng, size))
             l1 = masked_mean((recon.float() - target.float()).abs(), None)
-            loss = l1 + 1e-6 * kl
             opt.zero_grad(set_to_none=True)
-            loss.backward()
+            (l1 + 1e-6 * kl_term(mean, logvar)).backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             opt.step()
             decay = min(0.999, (1 + step) / (10 + step))
             with torch.no_grad():
                 torch._foreach_lerp_(list(ema.parameters()), list(net.parameters()), 1.0 - decay)
             if (step + 1) % 250 == 0 or step + 1 == STEPS:
-                ps = evaluate(ema)
-                print(f"{'frame' if frame else 'plain'} step {step + 1}: held-out PSNR {ps:.2f} dB "
+                single, six = self.evaluate(ema)
+                print(f"{arm} step {step + 1}: held-out PSNR single {single:.2f} / six {six:.2f} dB "
                       f"(l1 {float(l1):.4f}, {time.time() - started:.0f}s)", flush=True)
-        return evaluate(ema)
+        return self.evaluate(ema)
 
-    plain_final = run(False)
-    frame_final = run(True)
-    print(f"FINAL plain {plain_final:.2f} dB | frame {frame_final:.2f} dB | gap {frame_final - plain_final:+.2f} dB")
+
+def main():
+    bench = FrameBench()
+    finals = {arm: bench.run(arm) for arm in sys.argv[1:] or ["plain", "plain24", "aug24", "frame"]}
+    for arm, (single, six) in finals.items():
+        print(f"FINAL {arm:8s} single {single:.2f} dB | six-rotation average {six:.2f} dB")
 
 
 if __name__ == "__main__":

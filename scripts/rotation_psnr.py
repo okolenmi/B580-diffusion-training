@@ -2,7 +2,6 @@
 
 import sqlite3
 import sys
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -54,7 +53,7 @@ def main():
 
     angles = [0, 15, 30, 45, 60, 75, 90]
     results = {a: {"hex": [], "square": []} for a in angles}
-    for _, path, w, h in held:
+    for _, path, _w, _h in held:
         with Image.open(path) as opened:
             base = to_rgb(opened)
         side = min(base.size) // 2 * 2

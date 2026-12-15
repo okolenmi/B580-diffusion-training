@@ -69,7 +69,10 @@ def layers() -> None:
     conv = HexConv(3, 5, mask)
     x = torch.randn(2, 3, 2, *lattice.shape) * mask
     got = conv(x)
-    want = reference(lattice, 0, x, conv.center.weight.detach(), conv.center.bias.detach(), conv.cross.weight.detach())
+    dense = conv.conv.weight.detach().view(5, 2, 3, 2, 3, 3)  # (Cout, p_out, Cin, p_in, kh, kw), channels interleaved
+    centre = dense[:, 0, :, 0, 1, :][:, :, None, None]
+    cross = dense[:, 0, :, 1, 1:, 1:]
+    want = reference(lattice, 0, x, centre, conv.conv.bias.detach()[0::2], cross)
     sel = mask.flatten().bool()
     check(torch.allclose(got.flatten(2)[:, :, sel], want[:, :, sel], atol=1e-5), "the fast hexagonal convolution reads exactly the cell and its six neighbours")
     check(float((got.detach() * (1 - mask)).abs().sum()) == 0.0, "cells outside the picture stay zero")
@@ -219,7 +222,7 @@ def memory() -> None:
         torch.manual_seed(1)
         net = GridUNet(grid, widths=(8, 8, 8), blocks=1, attention=(1, 2), context_dim=8, pooled_dim=6, groups=4, heads=2, checkpointing=checkpointing)
         out = net(torch.randn(2, 4, *grid.noise_shape(1, 4)[2:]), torch.rand(2), torch.randn(2, 5, 8), torch.randn(2, 6))
-        (out.pow(2).sum() + sum(p.sum() for p in net.parameters()) * 0 + net.out.center.weight.sum()).backward()
+        (out.pow(2).sum() + sum(p.sum() for p in net.parameters()) * 0 + net.out.conv.weight.sum()).backward()
         return [p.grad for p in net.parameters() if p.grad is not None]
     a, b_ = grads(False), grads(True)
     check(len(a) == len(b_) and all(torch.allclose(u, w, atol=1e-5) for u, w in zip(a, b_)), "checkpointed blocks give the same gradients")
@@ -535,7 +538,7 @@ def expansion() -> None:
         raises(ValueError, lambda: VAEExpander((8, 24, 24), None).expand(model, second), "an origin that belongs to another network is refused", "does not describe")
         frozen_net = vae.build(grid_spec.build())
         frozen_net.load_state_dict(model.state)
-        name = "mid_in.0.conv1.center.weight" if kind == "hex" else "mid_in.0.conv1.weight"
+        name = "mid_in.0.conv1.conv.weight" if kind == "hex" else "mid_in.0.conv1.weight"
         masks = {name: torch.zeros_like(dict(frozen_net.named_parameters())[name])}
         source = (lambda n: torch.randn(*frozen_net.grid.noise_shape(n, 3))) if kind == "hex" else (lambda n: torch.rand(n, 3, 32, 32) * 2 - 1)
         trainer = VAETrainer(frozen_net, source, VAEConfig(steps=3, batch=2, lr=1e-2, warmup=1), torch.device("cpu"), scales=UpdateScales(masks))

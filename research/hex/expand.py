@@ -5,6 +5,7 @@ from __future__ import annotations
 import torch
 from torch import Tensor
 
+from .grid import dense_hex_state
 from .origin import WeightOrigin
 from .spec import GridSpec, VAESpec
 from .vae import HexVAEModel
@@ -51,6 +52,7 @@ class VAEExpander:
     def expand(self, model: HexVAEModel, origin: WeightOrigin | None = None) -> tuple[HexVAEModel, WeightOrigin]:
         old = VAESpec.from_dict(model.extra["vae"])
         new = self.spec(old)
+        trained_state = dense_hex_state(model.state)  # old-format files carry split centre/cross hex convs
         torch.manual_seed(self.seed)
         net = new.build(GridSpec.from_dict(model.extra["grid"]).build())
         trained = dict(net.named_parameters())
@@ -60,7 +62,7 @@ class VAEExpander:
         used: set[str] = set()
         for name, tensor in state.items():
             source = old_name(name, old, new)
-            if source is not None and source not in model.state:
+            if source is not None and source not in trained_state:
                 self._carry_over(name, source, tensor, model)
                 continue
             if source is None:
@@ -68,7 +70,7 @@ class VAEExpander:
                     tensor.zero_()
                 continue
             used.add(source)
-            kept = model.state[source]
+            kept = trained_state[source]
             corner = tuple(slice(0, n) for n in kept.shape)
             tensor[corner] = kept
             if tensor.dim() >= 2:
@@ -78,7 +80,7 @@ class VAEExpander:
                 if before is None or before.shape != kept.shape:
                     raise ValueError(f"the weight origin does not describe this network: {source}")
                 generations[name][corner] = before
-        if set(model.state) - used:
+        if set(trained_state) - used:
             raise ValueError(f"these widths would drop trained weights ({sorted(set(model.state) - used)[0]}): keep levels that differ in width differing")
         extra = {**model.extra, "vae": new.to_dict()}
         return HexVAEModel(state, model.step, model.config, extra), WeightOrigin(generations)

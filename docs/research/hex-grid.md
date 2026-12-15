@@ -77,19 +77,19 @@ on a folder of real photos yet.
 
 Built: dense brick layout (no padding waste); 7/9 of the multiplications of a 3x3; strided convolution evaluated only at the cells that are kept; 2-tap gather
 up-sampling; exact masked norm and attention; conversion once on clean data (the data lives on the lattice in memory); bf16 autocast; EMA weights for sampling and
-the saved file. Measured on the card (batch 4, bf16, widths 32 64 128 128, 136x240 patch) a training step is 91 ms on the lattice against 63 ms on the square twin.
-`HexConv` runs as one dense `Conv2d` over the two parity arrays stacked as interleaved channels (12 taps of arithmetic
-where the stencil has 7; the dense weight is assembled from the centre/cross parameters each forward, so saved weights
-and the Expander are unchanged) — 1.3-2.1x faster forward+backward than the split centre+cross form at the VAE's shapes
-(`scripts/bench_hexconv_forms.py`). `HexDown` stays split: its odd centre taps sit one column left of the even ones,
-which no single kernel alignment expresses. Tight patches (mask all ones) skip every mask multiply and use the fused
-GroupNorm, and the up-sampling gather keeps only the two taps that are ever nonzero (of the table's six); together with
-the dense form that took the step from 201 ms to 91 ms (the pointwise `Conv3d` already beats a matmul here, and batching
-the paired cross convolutions into one call measured neutral, so neither is in). A fused Triton `HexConv` was built and
-verified in xpu-kernels and measured slower than even the split eager form at these shapes (2.5-5x), so it is not
-registered there — see `xpu-kernels/docs/experiments.md` 5e. Possible next: a SYCL kernel over blocked layouts, a learned
-conversion codec with extra channels (a trained encoder to the lattice, not built), and caching a teacher's outputs on
-the lattice.
+the saved file. Measured on the card (batch 4, bf16, widths 32 64 128 128, 136x240 patch) a training step is 75 ms on the lattice against 63 ms on the square twin.
+`HexConv` is one dense `Conv2d` over the two parity arrays stacked as interleaved channels (12 taps of arithmetic
+where the stencil has 7), its weight masked to the stencil's taps — 1.3-2.1x faster forward+backward than the split
+centre+cross form at the VAE's shapes (`scripts/bench_hexconv_forms.py`); saved files with the old split parameters
+remap on load, and the Expander converts them the same way. `HexDown` stays split: its odd centre taps sit one column
+left of the even ones (a 3x4 dense kernel can express that, but measured slower). Tight patches (mask all ones) skip
+every mask multiply and use the fused GroupNorm, and up-sampling is sublattice arithmetic (copy or mean of two coarse
+cells per sublattice, border ring from the gather table whose tie-breaks are float artefacts); together that took the
+step from 201 ms to 75 ms (the pointwise `Conv3d` already beats a matmul here, and batching the paired cross
+convolutions into one call measured neutral, so neither is in). A fused Triton `HexConv` was built and verified in
+xpu-kernels and measured slower than even the split eager form at these shapes (2.5-5x), so it is not registered there —
+see `xpu-kernels/docs/experiments.md` 5e. Possible next: a SYCL kernel over blocked layouts, a learned conversion codec
+with extra channels (a trained encoder to the lattice, not built), and caching a teacher's outputs on the lattice.
 
 ## Memory
 

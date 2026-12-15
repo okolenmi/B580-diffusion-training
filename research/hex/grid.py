@@ -7,6 +7,7 @@ convolution, up-sampling, normalization, attention tokens. Cells outside the pic
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 
 import torch
 import torch.nn.functional as F
@@ -128,23 +129,52 @@ def _interleaved_bias(bias: Tensor) -> Tensor:
 
 class HexConv(nn.Module):
     """The hexagonal 3x3: a cell and its six neighbours, the same seven weights everywhere. Per output cell that is 7 taps against a square kernel's 9, and
-    nothing is computed for cells that are not there. Run as one dense Conv2d over the two parity arrays
-    stacked as interleaved channels (see ``_dense_hex_weight``); the parameters stay the centre ``Conv3d``
-    and cross ``Conv2d`` a saved model was trained with."""
+    nothing is computed for cells that are not there. One dense ``Conv2d`` over the two parity arrays stacked as interleaved
+    channels (see ``_dense_hex_weight``), masked to the stencil's taps so the parameter count stays 7 per output channel
+    pair. A state dict saved with the older centre/cross parameters is remapped on load (``_load_from_state_dict``)."""
 
     def __init__(self, cin: int, cout: int, mask: Tensor):
         super().__init__()
-        self.center = nn.Conv3d(cin, cout, (1, 1, 3), padding=(0, 0, 1))
-        self.cross = nn.Conv2d(cin, cout, 2, bias=False)
+        self.conv = nn.Conv2d(2 * cin, 2 * cout, 3, padding=1)
         self.register_buffer("mask", mask[None, None], persistent=False)
         self.masked = bool((mask != 1).any())  # a tight patch has no margin cells: multiplying by its all-ones mask would only cost time
+        struct = _dense_hex_weight(torch.ones(cout, cin, 3), torch.ones(cout, cin, 2, 2), odd_centre_row=1)
+        self.register_buffer("struct", struct, persistent=False)
+        with torch.no_grad():  # initialise from the centre/cross inits this layout replaced, so the scale is the old one
+            centre = nn.Conv3d(cin, cout, (1, 1, 3), padding=(0, 0, 1))
+            cross = nn.Conv2d(cin, cout, 2, bias=False)
+            self.conv.weight.copy_(_dense_hex_weight(centre.weight[:, :, 0, 0, :], cross.weight, odd_centre_row=1))
+            self.conv.bias.copy_(_interleaved_bias(centre.bias))
 
     def forward(self, x: Tensor) -> Tensor:
         b, c, p, r, j = x.shape
-        weight = _dense_hex_weight(self.center.weight[:, :, 0, 0, :], self.cross.weight, odd_centre_row=1)
-        out = F.conv2d(x.reshape(b, 2 * c, r, j), weight, _interleaved_bias(self.center.bias), padding=1)
+        out = F.conv2d(x.reshape(b, 2 * c, r, j), self.conv.weight * self.struct, self.conv.bias, padding=1)
         out = out.reshape(b, -1, p, r, j)
         return out * self.mask.to(x.dtype) if self.masked else out
+
+    def _load_from_state_dict(self, state_dict, prefix, *args):
+        centre_w = prefix + "center.weight"
+        if centre_w in state_dict:  # a file saved with the split centre/cross parameters
+            wc = state_dict.pop(centre_w)
+            bc = state_dict.pop(prefix + "center.bias")
+            wx = state_dict.pop(prefix + "cross.weight")
+            state_dict[prefix + "conv.weight"] = _dense_hex_weight(wc[:, :, 0, 0, :], wx, odd_centre_row=1)
+            state_dict[prefix + "conv.bias"] = _interleaved_bias(bc)
+        super()._load_from_state_dict(state_dict, prefix, *args)
+
+
+def dense_hex_state(state: Mapping[str, Tensor]) -> dict[str, Tensor]:
+    """A saved state dict with split centre/cross hex-conv parameters, rewritten to dense ones (see ``HexConv``)."""
+    out = dict(state)
+    for key in [k for k in state if k.endswith("center.weight")]:
+        prefix = key.removesuffix("center.weight")
+        wc, wx = state[key], state.get(prefix + "cross.weight")
+        if wc.dim() != 5 or wx is None:
+            continue
+        out[prefix + "conv.weight"] = _dense_hex_weight(wc[:, :, 0, 0, :], wx, odd_centre_row=1)
+        out[prefix + "conv.bias"] = _interleaved_bias(state[prefix + "center.bias"])
+        del out[key], out[prefix + "center.bias"], out[prefix + "cross.weight"]
+    return out
 
 
 class HexDown(nn.Module):
@@ -169,40 +199,73 @@ class HexDown(nn.Module):
         return out * self.mask.to(x.dtype) if self.masked else out
 
 
+def _up_arithmetic(CE: Tensor, CO: Tensor) -> Tensor:
+    """Straight-line interpolation between the lattices by sublattice arithmetic (no gathers).
+
+    A fine point coincides with a coarse point or sits halfway along an edge of the coarse lattice, so each
+    of the eight sublattices (parity x row parity x column parity) is a copy or the mean of two coarse
+    cells. Edge-replicated shifts make a missing partner copy its neighbour, which is what the gather
+    table's renormalised weights do -- except where no coarse point is within one fine spacing at all
+    (the last row and column), where the table's nearest-point tie-break depends on float rounding in
+    its own construction. Those border cells are overwritten from the table in ``HexUp.forward``.
+    """
+    CEr = torch.cat((CE[..., 1:], CE[..., -1:]), dim=-1)
+    COr = torch.cat((CO[..., 1:], CO[..., -1:]), dim=-1)
+    COd = torch.cat((CO[..., 1:, :], CO[..., -1:, :]), dim=-2)
+    COdr = torch.cat((COd[..., 1:], COd[..., -1:]), dim=-1)
+    E = CE.new_zeros(*CE.shape[:2], 2 * CE.shape[2], 2 * CE.shape[3])
+    E[..., 0::2, 0::2] = CE
+    E[..., 0::2, 1::2] = CE * 0.5 + CEr * 0.5
+    E[..., 1::2, 0::2] = COd * 0.5 + COdr * 0.5
+    E[..., 1::2, 1::2] = COdr
+    O = torch.zeros_like(E)
+    O[..., 0::2, 0::2] = CE * 0.5 + CO * 0.5
+    O[..., 0::2, 1::2] = CE * 0.5 + COr * 0.5
+    O[..., 1::2, 0::2] = CE * 0.5 + COd * 0.5
+    O[..., 1::2, 1::2] = CE * 0.5 + COdr * 0.5
+    return torch.stack((E, O), dim=2)
+
+
 class HexUp(nn.Module):
-    """Straight-line interpolation onto the finer lattice, from a table: a point of the coarse lattice is copied, a point halfway along an edge is the mean of its ends."""
+    """Straight-line interpolation onto the finer lattice: a point of the coarse lattice is copied, a point halfway along an edge is the mean of its ends.
+
+    Computed by sublattice arithmetic (``_up_arithmetic``); the border ring, where the gather table's
+    nearest-point tie-breaks are float-rounding artefacts, is taken from the table itself (trimmed to the
+    two taps that are ever nonzero -- a coarse lattice has at most two points within one fine spacing).
+    """
 
     def __init__(self, resampler, shape: tuple[int, int], mask: Tensor):
         super().__init__()
         self.shape = shape
         self.register_buffer("mask", mask[None, None], persistent=False)
         self.masked = bool((mask != 1).any())
-        # The gather table holds six taps, but a coarse lattice (spacing 2a) has at most two points within
-        # one fine spacing of any fine point: itself, or the two ends of an edge. The rest are exact zeros
-        # the generic resampler still gathers and multiplies by, forward and backward. Keep the two.
         self.resampler = None
         index, weight = resampler.index, resampler.weight
-        if weight.shape[1] >= 2 and bool((weight[:, 2:] == 0).all()):
-            self.register_buffer("up_index0", index[:, 0].clone(), persistent=False)
-            self.register_buffer("up_index1", index[:, 1].clone(), persistent=False)
-            self.register_buffer("up_weight0", weight[:, 0].clone(), persistent=False)
-            self.register_buffer("up_weight1", weight[:, 1].clone(), persistent=False)
-        elif weight.shape[1] == 1:
-            self.register_buffer("up_index0", index[:, 0].clone(), persistent=False)
-            self.register_buffer("up_index1", index[:, 0].clone(), persistent=False)
-            self.register_buffer("up_weight0", weight[:, 0].clone(), persistent=False)
-            self.register_buffer("up_weight1", torch.zeros_like(weight[:, 0]), persistent=False)
+        rows_ok = weight.shape[1] >= 2 and bool((weight[:, 2:] == 0).all())
+        if rows_ok or weight.shape[1] == 1:
+            index1 = index[:, 1] if weight.shape[1] >= 2 else index[:, 0]
+            weight1 = weight[:, 1] if weight.shape[1] >= 2 else torch.zeros_like(weight[:, 0])
+            border = torch.zeros(2, *shape, dtype=torch.bool)
+            border[:, 0, :] = border[:, -1, :] = True
+            border[:, :, 0] = border[:, :, -1] = True
+            pos = border.flatten().nonzero().flatten()
+            self.register_buffer("border_pos", pos, persistent=False)
+            self.register_buffer("border_index0", index[pos, 0].clone(), persistent=False)
+            self.register_buffer("border_index1", index1[pos].clone(), persistent=False)
+            self.register_buffer("border_weight0", weight[pos, 0].clone(), persistent=False)
+            self.register_buffer("border_weight1", weight1[pos].clone(), persistent=False)
         else:
             self.resampler = resampler
 
     def forward(self, x: Tensor) -> Tensor:
-        flat = x.flatten(2)
         if self.resampler is not None:
-            out = self.resampler(flat)
+            out = self.resampler(x.flatten(2)).reshape(*x.shape[:2], 2, *self.shape)
         else:
-            out = flat.index_select(-1, self.up_index0) * self.up_weight0.to(flat.dtype) \
-                + flat.index_select(-1, self.up_index1) * self.up_weight1.to(flat.dtype)
-        out = out.reshape(*x.shape[:2], 2, *self.shape)
+            out = _up_arithmetic(x[:, :, 0], x[:, :, 1])
+            flat = x.flatten(2)
+            vals = flat.index_select(-1, self.border_index0) * self.border_weight0.to(flat.dtype) \
+                + flat.index_select(-1, self.border_index1) * self.border_weight1.to(flat.dtype)
+            out = out.flatten(2).index_copy(-1, self.border_pos, vals).reshape(*x.shape[:2], 2, *self.shape)
         return out * self.mask.to(x.dtype) if self.masked else out
 
 

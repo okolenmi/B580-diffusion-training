@@ -113,7 +113,7 @@ class GridUNet(nn.Module):
             if level > 0:
                 self.ups.append(nn.ModuleList([grid.up(level - 1), grid.conv(cin, cin, level - 1)]))
         self.out_norm, self.out = grid.norm(cin, 0, groups), grid.conv(cin, in_channels, 0)
-        nn.init.zeros_(self.out.center.weight if hasattr(self.out, "center") else self.out.weight)
+        nn.init.zeros_(self.out.conv.weight if hasattr(self.out, "conv") else self.out.center.weight if hasattr(self.out, "center") else self.out.weight)
         if hasattr(self.out, "cross"):
             nn.init.zeros_(self.out.cross.weight)
 

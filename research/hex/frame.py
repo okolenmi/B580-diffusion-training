@@ -1,0 +1,152 @@
+"""Frame averaging for the hex VAE trainer: one shared trunk over all six 60-degree rotations of a crop.
+
+Measured +0.41 dB over the plain trunk at equal parameters, steps and trunk samples (2,000 steps;
+``scripts/bench_frame_averaging.py``). The trainer draws a crop twice the patch size, rotates the whole
+crop by each +60g degrees (axial pull-maps about the crop centre, so every centre-patch cell has a true
+source in every frame), runs the shared trunk on the six centre patches as one batch, counter-rotates
+the reconstructions and averages them with coverage weights (patch corners are covered by fewer frames).
+Evaluation mirrors training branch by branch. Rotating the patch itself instead (replicate-filled
+wedges) measured 2.9 dB *worse* than plain, which is why the source crop is doubled.
+
+``VAETrainer`` is subclassed only in how a batch is turned into reconstructions and loss; optimiser,
+EMA, scales and export are the base trainer's, and saved models are plain grids' state dicts.
+"""
+
+from __future__ import annotations
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor
+
+from .vae import VAETrainer, masked_mean
+
+
+def _axial(p: int, i: int, j: int) -> tuple[int, int]:
+    r = 2 * i if p == 0 else 2 * i - 1
+    return j - (r + (r & 1)) // 2, r
+
+
+def _from_axial(q: int, r: int) -> tuple[int, int, int]:
+    p = r & 1
+    i = r // 2 if p == 0 else (r + 1) // 2
+    return p, i, q + (r + (r & 1)) // 2
+
+
+def _rot_axial(q: int, r: int, g: int) -> tuple[int, int]:
+    x, z = q, r
+    y = -x - z
+    for _ in range(g % 6):
+        x, y, z = -z, -x, -y
+    return x, z
+
+
+def _pull_maps(patch_shape: tuple[int, int], big_shape: tuple[int, int], g: int, device) -> Tensor:
+    """Flat source indices rotating dest patch cells by +60g degrees, reading from a bigger crop.
+
+    Patch and big crop share their centre even cell; a dest cell outside the big crop's rotated footprint
+    reads the appended zero cell (index ``2*Rb*Jb``).
+    """
+    Rp, Jp = patch_shape
+    Rb, Jb = big_shape
+    qc, rc = _axial(0, Rb // 2, Jb // 2)
+    qp, rp = _axial(0, Rp // 2, Jp // 2)
+    out = []
+    for p in range(2):
+        for i in range(Rp):
+            for j in range(Jp):
+                q, r = _axial(p, i, j)
+                sq, sr = _rot_axial(q - qp, r - rp, (-g) % 6)
+                sp, si, sj = _from_axial(sq + qc, sr + rc)
+                out.append((sp * Rb + si) * Jb + sj if 0 <= si < Rb and 0 <= sj < Jb else 2 * Rb * Jb)
+    return torch.tensor(out, device=device)
+
+
+def _pull(x: Tensor, index: Tensor) -> Tensor:
+    """``x (B,C,2,R,J)`` gathered by flat pull indices (last index reads an appended zero cell)."""
+    shape = x.shape
+    flat = F.pad(x.reshape(*shape[:2], -1), (0, 1))
+    return flat.index_select(-1, index).reshape(*shape)
+
+
+class FrameTrainer(VAETrainer):
+    """``VAETrainer`` whose source returns crops of ``big_shape`` and whose loss is on the frame-averaged
+    reconstruction of the centre ``patch_shape`` (see module docstring)."""
+
+    def __init__(self, model, source, config, device, autocast=None, compile: bool = False, resumed: int = 0, scales=None,
+                 *, patch_shape: tuple[int, int]):
+        super().__init__(model, source, config, device, autocast, compile=compile, resumed=resumed, scales=scales)
+        self.patch_shape = patch_shape
+        self.big_shape = (2 * patch_shape[0], 2 * patch_shape[1])
+        self.fwd_maps = torch.stack([_pull_maps(patch_shape, self.big_shape, g, self.device) for g in range(6)])
+        self.inv_maps = torch.stack([_pull_maps(patch_shape, patch_shape, (-g) % 6, self.device) for g in range(6)])
+        lat = self.grid.noise_shape(1, 1, self.grid.levels)[3:]
+        self.lat_inv_maps = torch.stack([_pull_maps(lat, lat, (-g) % 6, self.device) for g in range(6)])
+        Rp, Jp = patch_shape
+        self.coverage = sum((m < 2 * Rp * Jp).float().reshape(2, Rp, Jp) for m in self.inv_maps)
+
+    def _centre(self, big: Tensor) -> Tensor:
+        Rp, Jp = self.patch_shape
+        Rb, Jb = self.big_shape
+        return big[..., (Rb - Rp) // 2:(Rb - Rp) // 2 + Rp, (Jb - Jp) // 2:(Jb - Jp) // 2 + Jp]
+
+    def _frames(self, big: Tensor) -> Tensor:
+        B = big.shape[0]
+        flat = F.pad(big.reshape(B, big.shape[1], -1), (0, 1))
+        return torch.cat([flat.index_select(-1, self.fwd_maps[g]).reshape(B, big.shape[1], 2, *self.patch_shape)
+                          for g in range(6)], dim=0)
+
+    def _average(self, frames_out: Tensor, batch: int) -> Tensor:
+        """Counter-rotate six frame outputs (any channel count) and coverage-average them."""
+        parts = frames_out.reshape(6, batch, *frames_out.shape[1:])
+        out = None
+        for g in range(6):
+            back = _pull(parts[g], self.inv_maps[g])
+            out = back if out is None else out + back
+        return out / self.coverage
+
+    def _forward_backward(self, network, big: Tensor) -> dict[str, Tensor]:
+        with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
+            recon_f, mean, logvar = network(self._frames(big))
+        recon = self._average(recon_f, big.shape[0])
+        target = self._centre(big)
+        l1 = masked_mean((recon.float() - target.float()).abs(), self.grid.mask(0))
+        kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), self.grid.mask(self.grid.levels))
+        loss = l1 + self.config.kl * kl
+        self.optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        return {"loss": loss.detach(), "l1": l1.detach(), "kl": kl.detach()}
+
+    @torch.no_grad()
+    def _reconstruct_field(self, big: Tensor) -> Tensor:
+        frames = self._frames(big.to(self.device))
+        mean_f, _ = self.average.encode(frames)
+        b = big.shape[0]
+        rec_f = self.average.decode(mean_f)
+        return self._average(rec_f, b)
+
+    @torch.no_grad()
+    def evaluate(self, big: Tensor) -> dict[str, float]:
+        recon = self._reconstruct_field(big)
+        floor = self.grid.to_square(self._centre(big.to(self.device)))
+        trip = self.grid.to_square(recon)
+        psnr = lambda a, b: float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))  # noqa: E731
+        return {"psnr": psnr(trip, floor), "latent_samples": self._cells(self.grid.levels)}
+
+    @torch.no_grad()
+    def latent_scale(self, big: Tensor) -> float:
+        frames = self._frames(big.to(self.device))
+        mean_f, _ = self.average.encode(frames)
+        b = big.shape[0]
+        parts = mean_f.reshape(6, b, *mean_f.shape[1:])
+        mean = sum(_pull(parts[g], self.lat_inv_maps[g]) for g in range(6)) / 6
+        mask = self.grid.mask(self.grid.levels)
+        values = mean.float() if mask is None else mean.float()[mask.expand_as(mean).bool()]
+        return float(1.0 / values.std().clamp_min(1e-6))
+
+    @torch.no_grad()
+    def reconstruct(self, big: Tensor) -> Tensor:
+        return self.grid.to_square(self._reconstruct_field(big)).float().cpu()
+
+    @torch.no_grad()
+    def converted(self, big: Tensor) -> Tensor:
+        return self.grid.to_square(self._centre(big.to(self.device))).float().cpu()

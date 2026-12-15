@@ -163,6 +163,18 @@ class HexConv(nn.Module):
         super()._load_from_state_dict(state_dict, prefix, *args)
 
 
+def effective_param_count(module: nn.Module) -> int:
+    """Number of trained weights, counting a ``HexConv``'s structurally masked-out dense entries as absent."""
+    total = 0
+    for name, p in module.named_parameters():
+        owner = module.get_submodule(name.rpartition(".")[0]) if "." in name else module
+        if isinstance(owner, HexConv) and p is owner.conv.weight:
+            total += int(owner.struct.sum())
+        else:
+            total += p.numel()
+    return total
+
+
 def dense_hex_state(state: Mapping[str, Tensor]) -> dict[str, Tensor]:
     """A saved state dict with split centre/cross hex-conv parameters, rewritten to dense ones (see ``HexConv``)."""
     out = dict(state)

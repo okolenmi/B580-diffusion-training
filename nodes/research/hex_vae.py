@@ -13,6 +13,8 @@ from engine.generate.recipe import Image, ImageStore, Recipe
 from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
 from engine.savable import write
+from research.hex.frame import FrameTrainer
+from research.hex.grid import effective_param_count
 from research.hex.heximage import HexCrops, HexSet, cell_patch, square_size
 from research.hex.lattice import HexCells
 from research.hex.pictures import CropsAhead, split_held_out
@@ -43,6 +45,8 @@ class HexVAETrainerNode(EngineNode):
                        doc="How much of each update every weight takes (from Hex VAE Expander: old weights frozen or slowed next to the new ones). Without it every weight is trained fully."),
         "crop_columns": Port("crop_columns", int, required=False, default=240, minimum=8, maximum=4096, group="run", doc="Width of the training crops in hex cells (columns of each parity array), rounded to a multiple of 2^levels of the model. The default patch 240x136 cells (65,280 cells) is the old 272px crop at density √3/2; at another density the same cells cover proportionally less or more of the picture. Memory grows with the patch's cell count."),
         "crop_rows": Port("crop_rows", int, required=False, default=136, minimum=8, maximum=4096, group="run", doc="Height of the training crops in hex cells (rows of each parity array). 136 with 240 columns makes a patch covering a roughly square piece of picture (row pitch is √3/2 of the column spacing, two parities)."),
+        "frame_average": Port("frame_average", bool, required=False, default=True, group="loop",
+                              doc="Hex only: run the shared trunk on all six 60-degree rotations of each crop (drawn twice the patch size so every rotation has true content) and average the counter-rotated reconstructions. Measured +0.4 dB at equal compute (scripts/bench_frame_averaging.py); costs about 6x the step time. Ignored on the square grid."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),
@@ -101,8 +105,10 @@ class HexVAETrainerNode(EngineNode):
         train_ids, held_ids = [by_path[p] for p in train_paths], [by_path[p] for p in held_paths]
         held = len(held_ids)
         mode = "hex" if spec.kind == "hex" else "square"
-        train = HexCrops(hexes, columns=columns, rows=rows, seed=inp.seed, ids=train_ids, mode=mode, levels=spec.levels, flip=True)
-        test = HexCrops(hexes, columns=columns, rows=rows, seed=inp.seed, ids=held_ids, mode=mode, levels=spec.levels)
+        frame = bool(inp.frame_average and spec.kind == "hex")
+        crop_rows, crop_columns = (2 * rows, 2 * columns) if frame else (rows, columns)
+        train = HexCrops(hexes, columns=crop_columns, rows=crop_rows, seed=inp.seed, ids=train_ids, mode=mode, levels=spec.levels, flip=True)
+        test = HexCrops(hexes, columns=crop_columns, rows=crop_rows, seed=inp.seed, ids=held_ids, mode=mode, levels=spec.levels)
         grid = spec.build()
         torch.manual_seed(inp.seed)
         net = vae_spec.build(grid, inp.checkpointing)
@@ -115,16 +121,19 @@ class HexVAETrainerNode(EngineNode):
         extra = {"grid": spec.to_dict(), "vae": vae_spec.to_dict()}
         autocast = self.context.settings.get("precision.autocast")
         feed = CropsAhead(train, inp.batch_size)
-        trainer = VAETrainer(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed, inp.ema, inp.lr_end), device,
-                             None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile, resumed=model.step, scales=inp.scales)
+        trainer_cls = FrameTrainer if frame else VAETrainer
+        extra_trainer = {"patch_shape": (rows, columns)} if frame else {}
+        trainer = trainer_cls(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed, inp.ema, inp.lr_end), device,
+                              None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile, resumed=model.step, scales=inp.scales, **extra_trainer)
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
         if spec.kind == "hex":
             width, height = HexCells(rows, columns, density=spec.density, levels=spec.levels).pixel_size
         else:
             width, height = spec.width, spec.height
         conversion = sum(hexes.info(i).psnr_stored for i in held_ids) / held
-        header = (f"{spec.kind} {rows}x{columns} cells ({width}x{height}px), density {spec.density:g}, {sum(p.numel() for p in net.parameters()) / 1e6:.1f}M parameters, "
+        header = (f"{spec.kind} {rows}x{columns} cells ({width}x{height}px), density {spec.density:g}, {effective_param_count(net) / 1e6:.1f}M parameters, "
                   f"{len(train_ids)} pictures (+{held} held out, conversion alone {conversion:.1f} dB vs source)"
+                  + (", frame-averaged (6 rotations)" if frame else "")
                   + (f", continuing from step {model.step}" if model.step else "")
                   + (f", {inp.scales.frozen_share:.0%} of the scaled weights frozen" if inp.scales is not None else ""))
         directory = Path(inp.directory)

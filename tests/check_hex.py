@@ -388,6 +388,21 @@ def vae() -> None:
         trainer._compiled = fails_in_backward
         check(torch.isfinite(trainer.step()["l1"]) and trainer.compile_error == "RuntimeError: backward refused" and trainer._compiled is None
               and all(p.grad is not None and torch.isfinite(p.grad).all() for p in net.parameters()), "hex: a compiler that fails in the backward pass falls back too, from clean gradients")
+        # frame averaging: the loss and "psnr" use six rotated passes (six latent codes); "psnr_single" is one pass, which is all a denoiser is trained on
+        from research.hex.frame import FrameTrainer
+
+        wide = HexCrops(hexes, columns=2 * columns, rows=2 * rows, ids=hexes.ids[:4], seed=0, mode="hex", levels=levels)
+        torch.manual_seed(0)
+        framed = FrameTrainer(VAESpec((8, 16, 16), 1, 4, 3, 4).build(grid_spec.build()), lambda n: wide(n), VAEConfig(steps=4, batch=1, lr=3e-3, warmup=1),
+                              torch.device("cpu"), patch_shape=(rows, columns))
+        first, last = float(framed.step()["l1"]), 0.0
+        for _ in range(3):
+            last = float(framed.step()["l1"])
+        scores = framed.evaluate(wide.fixed(2))
+        check(math.isfinite(last) and math.isfinite(scores["psnr"]) and math.isfinite(scores["psnr_single"]) and scores["psnr_single"] != scores["psnr"],
+              f"frame averaging reports the six-rotation PSNR and, separately, the one-latent PSNR ({scores['psnr']:.2f} / {scores['psnr_single']:.2f} dB)")
+        check(framed.reconstruct(wide.fixed(2)).shape == framed.converted(wide.fixed(2)).shape, "and its reconstruction has the converted picture's shape")
+
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
         for grid_name in ("hex", "square"):
             built = HexVAEBuilderNode(ctx.scoped("b", (), "HexVAEBuilderNode")).build(grid=grid_name, widths="8 16 16", latent=4)["model"]

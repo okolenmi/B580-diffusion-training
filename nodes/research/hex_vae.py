@@ -46,7 +46,7 @@ class HexVAETrainerNode(EngineNode):
         "crop_columns": Port("crop_columns", int, required=False, default=240, minimum=8, maximum=4096, group="run", doc="Width of the training crops in hex cells (columns of each parity array), rounded to a multiple of 2^levels of the model. The default patch 240x136 cells (65,280 cells) is the old 272px crop at density √3/2; at another density the same cells cover proportionally less or more of the picture. Memory grows with the patch's cell count."),
         "crop_rows": Port("crop_rows", int, required=False, default=136, minimum=8, maximum=4096, group="run", doc="Height of the training crops in hex cells (rows of each parity array). 136 with 240 columns makes a patch covering a roughly square piece of picture (row pitch is √3/2 of the column spacing, two parities)."),
         "frame_average": Port("frame_average", bool, required=False, default=True, group="loop",
-                              doc="Hex only: run the shared trunk on all six 60-degree rotations of each crop (drawn twice the patch size so every rotation has true content) and average the counter-rotated reconstructions. Measured +0.4 dB at equal compute (scripts/bench_frame_averaging.py); costs about 6x the step time. Ignored on the square grid."),
+                              doc="Hex only: run the shared trunk on all six 60-degree rotations of each crop (drawn twice the patch size so every rotation has true content) and average the counter-rotated reconstructions. The +0.4 dB of the first bench compared six latent codes with one, so it is not established: the status line gives the held-out PSNR of the six-rotation average and of one latent pass (the one that counts for a denoiser); judge by the second. Costs about 6x the step time. Ignored on the square grid."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),
@@ -171,7 +171,8 @@ class HexVAETrainerNode(EngineNode):
                     scores = trainer.evaluate(fixed)
                     shown = self._pictures(trainer, fixed, n + 1, directory, grid)
                 if (n + 1) % 20 == 0 or last:
-                    held_out = f"  held-out PSNR {scores['psnr']:.2f} dB vs the stored pictures, {int(scores['latent_samples'])} latent samples" if scores else ""
+                    single = f" ({scores['psnr_single']:.2f} dB from one latent pass)" if "psnr_single" in scores else ""
+                    held_out = f"  held-out PSNR {scores['psnr']:.2f} dB vs the stored pictures{single}, {int(scores['latent_samples'])} latent samples" if scores else ""
                     fallback = ""
                     if trainer.compile_error and not reported:
                         fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True

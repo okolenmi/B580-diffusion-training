@@ -9,7 +9,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 Scoped tier, 2026-12-15: the trainer and backend scoped files were run once each, with timings (backend 0.3-8 s a file; trainer 100 s in all, `check_hex` apart). Everything passed except
 `test_environment_port` (4 checks; needs an XPU, so not a finding). The two real source bugs of this audit (cubic `Schedule.steps`, the `execve` cmdline race) came from running acceptance tests
 and chasing a slow or flaky result, not from reading files, so the remaining `todo` scoped rows are not read line by line now: the tier is an archive (see `tests/tiers.py`) and a file is read when its feature is next touched.
-What is still worth doing here is running the acceptance tier for slowness and flakiness (repeat runs), and `check_card` on a machine with the card.
+Stress results (2026-12-15): the backend acceptance files run six at a time, four rounds, and the apps/api guard files nine at a time, three rounds, pass; the guard tier of trainer and backend run three times in a row without a difference. The warm-worker pool starts no process (it hands runs to waiting workers), so the spawn-identity fix does not concern it. What is still worth doing here is running the acceptance tier for slowness and flakiness (repeat runs), and `check_card` on a machine with the card.
 
 | tier | suite | file | lines | status | result |
 |---|---|---|---|---|---|

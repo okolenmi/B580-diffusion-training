@@ -264,8 +264,7 @@ check(
 other = GraphExecution.create(graph=make(node("o", "SumNode", a=1.0, b=1.0)),
                               created_at=NOW)
 repo.add(other)
-check(repo.find_active().id in (row.id, other.id),
-      "find_active returns a queued/running row")
+check(repo.find_active().id == other.id, "find_active returns the newest queued/running row")
 check(
     [item.id for item in repo.list_executions(limit=10)] == [other.id, row.id],
     "list is newest-first",
@@ -300,7 +299,7 @@ check(repo.delete_all() == 3, "delete_all wipes every row (counted)")
 check(repo.get(row.id) is None, "rows are gone after delete_all")
 
 # memory_json round-trips, and a row with no admitted values restores
-# memory=None (MEM-02 #2: the effective values are stored on the row).
+# memory=None (the effective values are stored on the row).
 mem_db = SqliteDatabase(Path(tempfile.mkdtemp(prefix="backend-graph-mem-")) / "m.db")
 mem_db.initialize()
 mem_repo = SqliteGraphExecutionRepository(mem_db)
@@ -506,7 +505,7 @@ check(
     "limit=500 accepted; history listed newest-first",
 )
 
-# MEM-02 #2: the execution request's overrides land on the row as the
+# The execution request's overrides land on the row as the
 # effective values (stated demand beats the probe's capacity claim).
 over = graphs.start_execution.execute(
     VALID, memory_overrides={"vram_max_mb": 4096.0, "strict": False}
@@ -1077,8 +1076,7 @@ for _where, _what in (
 # ==========================================================================
 print("-- scratch sweep: terminal or orphaned, and nothing else --")
 
-# The safety half of round-3 N3-07, and the half that is easy to get
-# backwards. Deleting the scratch of a run that is *going* would leave a
+# The half that is easy to get backwards: deleting the scratch of a run that is *going* would leave a
 # watcher with nothing to drain and a restarted server with nothing to
 # adopt from, which is the failure the event file exists to prevent. The
 # API-level test covers the deletion; this covers the refusal.
@@ -1165,13 +1163,8 @@ check(never.files == 0 and not absent.exists(),
 
 
 # ==========================================================================
-print("\n-- R4-02: a crashed run's evidence must survive the sweep --")
-# The first version of the sweep deleted all three files for every terminal
-# run. For a child that died without writing an outcome, the row said
-# "exited without reporting an outcome (crashed, or a device fault killed
-# it) -- see the execution log", and the next server start deleted the
-# execution log. The one place a user could look for the traceback was
-# removed by the code tidying up.
+print("\n-- a crashed run's evidence must survive the sweep --")
+# The row of a child that died without an outcome points at the execution log, so the sweep keeps that log (and only that).
 
 crash_dir = Path(tempfile.mkdtemp(prefix="backend-sweep-crash-"))
 crash_db = SqliteDatabase(crash_dir / "g.db")
@@ -1309,10 +1302,8 @@ check(not any(p.exists() for p in ok_files),
       f"a successful run loses all three, log included -- keeping it would "
       f"be keeping nothing ({[p.name for p in ok_files if p.exists()]})")
 # ==========================================================================
-print("\n-- R4-02: a crashed run's log tail goes into the row --")
-# The sweep now keeps a failed run's log, but the row has to stand on its
-# own too: the log is a bounded set of the newest failures, and a row whose
-# log has aged out still has to say something useful.
+print("\n-- a crashed run's log tail goes into the row --")
+# The kept logs are a bounded set of the newest failures, so the row must say something useful once its log has aged out.
 
 tail_dir = Path(tempfile.mkdtemp(prefix="backend-tail-"))
 tail_db = SqliteDatabase(tail_dir / "g.db")

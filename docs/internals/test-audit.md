@@ -46,7 +46,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | acceptance | trainer | `check_resume` | 94 | done | kept (cut and continued run equals the uninterrupted one, five recipes). Recipes now run in parallel on separate dataset copies: 194 s -> 138 s on 2 cores |
 | acceptance | trainer | `check_anima_pipeline` | 53 | done | kept (Anima starter end to end with the real objective, conditioning kit and file scheme) |
 | acceptance | backend | `test_memory_wiring` | 1903 | todo | |
-| acceptance | backend | `test_graph_execution` | 1433 | todo | |
+| acceptance | backend | `test_graph_execution` | 1428 | verified | read the entity, repository, supervisor, library, history, retry and sweep sections: all check behaviour; ticket ids and history removed from comments, one weak `find_active` check made exact (newest row). Long single script; a split by layer is possible, not needed |
 | acceptance | backend | `test_graph_adoption` | 908 | todo | |
 | acceptance | backend | `test_graph_task_gateway` | 692 | verified | 405 s → 11 s: its stop/kill tests ran a 4000-node graph and `Schedule.steps` was cubic (fixed in source, scale check in `check_graph_core`). Two stop-test checks failed in about one run in six: during `execve` a live process reads an empty cmdline, which `cmdline_mentions` took for a zombie, so `is_alive` said False (reproduced: 37 of 300 spawns; fixed in `process_identity`, 0 failures in 14 runs after). History comments in the stop tests removed |
 | acceptance | backend | `test_graph_event_stream` | 283 | todo | |

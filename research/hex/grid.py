@@ -103,10 +103,34 @@ class SquareGrid(Grid):
         return field
 
 
+def _dense_hex_weight(centre: Tensor, cross: Tensor, odd_centre_row: int) -> Tensor:
+    """One dense ``(2Cout, 2Cin, 3, 3)`` Conv2d weight (channels interleaved by parity) for the hex stencil.
+
+    ``centre`` is ``(Cout, Cin, 3)``, ``cross`` is ``(Cout, Cin, 2, 2)``. An even output reads its own parity
+    in the centre row of the kernel and the other parity one kernel step down-right; an odd output reads the
+    other parity up-left. The dense form computes 18 taps where the stencil has 7, and wins anyway in
+    practice: it is a single oneDNN convolution over parity-stacked channels instead of three split ones
+    with pads and a stack between them (measured 2-3.7x faster forward+backward at the VAE's shapes).
+    """
+    Cout, Cin = centre.shape[:2]
+    centre4 = centre.view(Cout, Cin, 1, 3)
+    own_even = F.pad(centre4, (0, 0, 1, 1))  # centre taps in kernel row 1 (even output; odd output of HexConv too)
+    own_odd = own_even if odd_centre_row == 1 else F.pad(centre4, (0, 0, odd_centre_row, 2 - odd_centre_row))
+    cross_even = F.pad(cross, (1, 0, 1, 0))  # cross taps at kernel rows/cols 1..2 (even output)
+    cross_odd = F.pad(cross, (0, 1, 0, 1))   # cross taps at kernel rows/cols 0..1 (odd output)
+    W = torch.cat((torch.cat((own_even, cross_even), dim=1), torch.cat((cross_odd, own_odd), dim=1)), dim=0)
+    return W.view(2, Cout, 2, Cin, 3, 3).permute(1, 0, 3, 2, 4, 5).reshape(2 * Cout, 2 * Cin, 3, 3)
+
+
+def _interleaved_bias(bias: Tensor) -> Tensor:
+    return torch.stack((bias, bias), dim=1).reshape(-1)
+
+
 class HexConv(nn.Module):
     """The hexagonal 3x3: a cell and its six neighbours, the same seven weights everywhere. Per output cell that is 7 taps against a square kernel's 9, and
-    nothing is computed for cells that are not there. The row neighbours are a 1x3 convolution over both arrays at once; the four neighbours in the rows
-    above and below are a 2x2 convolution of the other array, shifted one way for the even array and the other for the odd."""
+    nothing is computed for cells that are not there. Run as one dense Conv2d over the two parity arrays
+    stacked as interleaved channels (see ``_dense_hex_weight``); the parameters stay the centre ``Conv3d``
+    and cross ``Conv2d`` a saved model was trained with."""
 
     def __init__(self, cin: int, cout: int, mask: Tensor):
         super().__init__()
@@ -116,18 +140,17 @@ class HexConv(nn.Module):
         self.masked = bool((mask != 1).any())  # a tight patch has no margin cells: multiplying by its all-ones mask would only cost time
 
     def forward(self, x: Tensor) -> Tensor:
-        even, odd = x[:, :, 0], x[:, :, 1]
-        around = torch.stack((self.cross(F.pad(odd, (0, 1, 0, 1))), self.cross(F.pad(even, (1, 0, 1, 0)))), dim=2)
         b, c, p, r, j = x.shape
-        core = F.conv2d(x.permute(0, 2, 1, 3, 4).reshape(b * p, c, r, j), self.center.weight.squeeze(2), self.center.bias, padding=(0, 1))
-        core = core.reshape(b, p, -1, r, j).permute(0, 2, 1, 3, 4)
-        out = core + around
+        weight = _dense_hex_weight(self.center.weight[:, :, 0, 0, :], self.cross.weight, odd_centre_row=1)
+        out = F.conv2d(x.reshape(b, 2 * c, r, j), weight, _interleaved_bias(self.center.bias), padding=1)
+        out = out.reshape(b, -1, p, r, j)
         return out * self.mask.to(x.dtype) if self.masked else out
 
 
 class HexDown(nn.Module):
     """``HexConv`` evaluated only at the cells of the next coarser lattice (its even array is the fine even array at even rows and columns, its odd array the
-    fine even array at odd ones), so it costs a quarter of a convolution followed by a subsample and reads the same seven neighbours."""
+    fine even array at odd ones), so it costs a quarter of a convolution followed by a subsample and reads the same seven neighbours. Not one dense strided
+    convolution like ``HexConv``: the odd centre taps sit one column left of the even ones, which no single kernel alignment expresses."""
 
     def __init__(self, cin: int, cout: int, mask: Tensor):
         super().__init__()

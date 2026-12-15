@@ -1,18 +1,14 @@
-"""Hex convolution forms against each other: the current HexConv (three convolutions) and one that treats the parity as channels.
+"""HexConv forms: the split centre+cross convolutions vs one dense Conv2d over parity-stacked channels.
 
-    python scripts/bench_hexconv_forms.py                      # on the XPU
-    python scripts/bench_hexconv_forms.py --device cpu --size 32 --iters 2   # smoke test of the script itself
-
-The pair form folds the two parities into the channels of one tensor (a free reshape of the brick layout) and computes each output parity with ONE
-Conv2d of kernel 2x3 over 2*cin channels, with the centre and cross weights placed in it and zeros elsewhere. That is 12 taps' worth of arithmetic per output cell instead of 7,
-in exchange for two library convolutions instead of three plus pads, a permute and an add. Whether that trade wins on the card is what this measures; the outputs are first
-compared with HexConv, so a form that is not the same function is not timed.
-Times are synchronised wall times per forward+backward call in milliseconds, bf16 autocast.
+Checks the two forms agree (fp32), then times forward and forward+backward on the XPU at the VAE's
+shapes (batch 4, bf16). Run: ``python scripts/bench_hexconv_forms.py`` (needs the card; on a CPU-only
+machine it says so and exits). The dense form is what ``HexConv`` runs now
+(``research/hex/grid.py`` ``_dense_hex_weight``); this script keeps the split form as the reference
+so the comparison stays reproducible.
 """
 
 from __future__ import annotations
 
-import argparse
 import sys
 import time
 from pathlib import Path
@@ -20,74 +16,69 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from research.hex.grid import HexConv  # noqa: E402
-
-# (cin = cout, rows, cells per row) of the levels of the Hex VAE at 1080x1920-ish crops, batch 4
-SHAPES = ((32, 136, 240), (64, 68, 120), (128, 34, 60))
+from research.hex.grid import _dense_hex_weight, _interleaved_bias  # noqa: E402
 
 
-def pair_weights(conv: HexConv) -> tuple[torch.Tensor, torch.Tensor]:
-    """The two 2x3 kernels over (cin, parity) channels, ordered ``2 * c + parity`` as the reshape of ``[B, C, 2, R, J]`` gives them."""
-    centre, cross = conv.center.weight[:, :, 0, 0], conv.cross.weight  # [cout, cin, 3], [cout, cin, 2, 2]
-    cout, cin = centre.shape[:2]
-    even = centre.new_zeros(cout, cin, 2, 2, 3)  # output parity 0: even cells in row i, odd cells in rows i..i+1, cells j..j+1
-    odd = centre.new_zeros(cout, cin, 2, 2, 3)  # output parity 1: even cells in rows i-1..i, cells j-1..j; odd cells in row i
-    even[:, :, 0, 0, :] = centre
-    even[:, :, 1, :, 1:] = cross
-    odd[:, :, 0, :, :2] = cross
-    odd[:, :, 1, 1, :] = centre
-    return even.reshape(cout, 2 * cin, 2, 3), odd.reshape(cout, 2 * cin, 2, 3)
+def split_form(x, wc, bc, wx):
+    """The original three-convolution form: centre over both arrays, cross per parity on pads."""
+    even, odd = x[:, :, 0], x[:, :, 1]
+    around = torch.stack((F.conv2d(F.pad(odd, (0, 1, 0, 1)), wx),
+                          F.conv2d(F.pad(even, (1, 0, 1, 0)), wx)), dim=2)
+    b, c, p, r, j = x.shape
+    core = F.conv2d(x.permute(0, 2, 1, 3, 4).reshape(b * p, c, r, j), wc.squeeze(2), bc, padding=(0, 1))
+    return core.reshape(b, p, -1, r, j).permute(0, 2, 1, 3, 4) + around
 
 
-def pair_form(conv: HexConv, x: torch.Tensor) -> torch.Tensor:
-    b, c, _, r, j = x.shape
-    even_w, odd_w = pair_weights(conv)
-    z = x.reshape(b, 2 * c, r, j)
-    bias = conv.center.bias
-    out_even = F.conv2d(F.pad(z, (1, 1, 0, 1)), even_w.to(x.dtype), None if bias is None else bias.to(x.dtype))
-    out_odd = F.conv2d(F.pad(z, (1, 1, 1, 0)), odd_w.to(x.dtype), None if bias is None else bias.to(x.dtype))
-    return torch.stack((out_even, out_odd), dim=2)
+def dense_form(x, wc, bc, wx):
+    b, c, p, r, j = x.shape
+    out = F.conv2d(x.reshape(b, 2 * c, r, j), _dense_hex_weight(wc[:, :, 0, 0, :], wx, odd_centre_row=1),
+                   _interleaved_bias(bc), padding=1)
+    return out.reshape(b, -1, p, r, j)
 
 
-def timed(fn, device: torch.device, iters: int) -> float:
-    sync = getattr(getattr(torch, device.type, None), "synchronize", lambda: None)
-    for _ in range(max(2, iters // 4)):
+def bench(fn, iters=30):
+    for _ in range(5):
         fn()
-    sync()
-    start = time.perf_counter()
+    torch.xpu.synchronize()
+    t0 = time.time()
     for _ in range(iters):
         fn()
-    sync()
-    return (time.perf_counter() - start) / iters * 1000
+    torch.xpu.synchronize()
+    return (time.time() - t0) / iters * 1000
 
 
-def step_time(form, conv: HexConv, x: torch.Tensor, device: torch.device, iters: int) -> float:
-    def step() -> None:
-        with torch.autocast(device.type, dtype=torch.bfloat16):
-            form(conv, x).float().square().mean().backward()
-
-    return timed(step, device, iters)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--device", default="xpu")
-    parser.add_argument("--batch", type=int, default=4)
-    parser.add_argument("--size", type=int, default=0, help="override rows and cells per row of every shape (smoke tests)")
-    parser.add_argument("--iters", type=int, default=20)
-    args = parser.parse_args()
-    device = torch.device(args.device)
-    print(f"{'shape':>16} {'current':>10} {'pair':>10}   max difference")
-    for width, rows, cols in SHAPES:
-        rows, cols = (args.size, args.size) if args.size else (rows, cols)
-        conv = HexConv(width, width, torch.ones(2, rows, cols)).to(device)
-        x = torch.randn(args.batch, width, 2, rows, cols, device=device, requires_grad=True)
+def main():
+    if not (hasattr(torch, "xpu") and torch.xpu.is_available()):
+        print("no XPU here: the timing comparison needs the card")
+        return
+    for (B, Cin, Cout, R, J) in [(4, 3, 32, 136, 240), (4, 32, 32, 136, 240), (4, 64, 64, 68, 120),
+                                 (4, 128, 128, 17, 30), (4, 32, 3, 136, 240)]:
+        g = torch.Generator(device="xpu").manual_seed(0)
+        wc = (torch.randn(Cout, Cin, 1, 1, 3, generator=g, device="xpu") * 0.3).float()
+        bc = (torch.randn(Cout, generator=g, device="xpu") * 0.1).float()
+        wx = (torch.randn(Cout, Cin, 2, 2, generator=g, device="xpu") * 0.3).float()
+        x = torch.randn(B, Cin, 2, R, J, generator=g, device="xpu") * 0.5
         with torch.no_grad():
-            difference = (conv(x) - pair_form(conv, x)).abs().max().item()
-        times = [step_time(form, conv, x, device, args.iters) for form in (lambda c, v: c(v), pair_form)]
-        print(f"{width:>4} {rows:>3}x{cols:<4}  {times[0]:>8.2f}   {times[1]:>8.2f}   {difference:.2e}")
+            diff = float((split_form(x, wc, bc, wx) - dense_form(x, wc, bc, wx)).abs().max())
+        print(f"{(B, Cin, Cout, R, J)} fp32 maxdiff {diff:.2e}")
+        xb = x.bfloat16()
+        wcb, bcb, wxb = wc.bfloat16(), bc.bfloat16(), wx.bfloat16()
+        dy = torch.randn(B, Cout, 2, R, J, generator=g, device="xpu", dtype=torch.bfloat16)
+
+        def run(form):
+            xt = xb.detach().clone().requires_grad_(True)
+            w1 = wcb.detach().clone().requires_grad_(True)
+            w2 = wxb.detach().clone().requires_grad_(True)
+            b1 = bcb.detach().clone().requires_grad_(True)
+            torch.autograd.grad(form(xt, w1, b1, w2), (xt, w1, b1, w2), dy)
+
+        with torch.no_grad():
+            f_split = bench(lambda: split_form(xb, wcb, bcb, wxb))
+            f_dense = bench(lambda: dense_form(xb, wcb, bcb, wxb))
+        print(f"   fwd {f_split:.3f} ms vs {f_dense:.3f} ms | fwd+bwd {bench(lambda: run(split_form)):.3f} ms "
+              f"vs {bench(lambda: run(dense_form)):.3f} ms")
 
 
 if __name__ == "__main__":

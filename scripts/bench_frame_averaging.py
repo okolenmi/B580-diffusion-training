@@ -1,9 +1,15 @@
 """Plain hex VAE vs frame-averaged (6 rotations, shared trunk) at equal params/steps.
 
-Measured 2026-12-15 (2,000 steps, batch 4 / frame batch 24 equiv.): frame 23.25 dB vs plain 21.58 dB at
-equal steps, and vs plain-at-batch-24 (equal trunk samples) 22.84 dB -- a +0.41 dB gain from rotation
-sharing itself at equal compute, widening over the run. See docs/research/hex-grid.md, "Where a hexagonal
-advantage could be", orientation item.
+Measured 2026-12-15 with the fixed protocol below (2,000 steps per arm, same init/schedule/EMA):
+single-pass (one latent) -- plain24 22.84, aug24 21.95, plain 21.54, frame 19.07 dB;
+six-rotation average -- plain24 23.38, frame 23.16, aug24 22.37, plain 21.92 dB.
+Pixel-space frame averaging is worse on both readings: its one-latent quality peaks near step 750
+and then declines while the average climbs (branches learn to cancel each other's errors, which
+only the average sees), and a plain batch-24 net given the same test-time ensemble beats its
+ensemble too. Rotation augmentation alone (aug24) also trails plain at equal trunk samples.
+The first version of this bench compared frame's six-latent average (23.25) with plain24's single
+pass (22.84) and read a "+0.41 dB rotation-sharing gain" into that mismatch; that was invalid.
+See docs/research/hex-grid.md, "Where a hexagonal advantage could be", orientation item.
 
 
 The frame arm's reconstruction is the average of six *independent* encode/decode passes, i.e. six latent codes per picture: evaluated that way it is not a VAE with one latent.

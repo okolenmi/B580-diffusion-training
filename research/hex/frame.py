@@ -1,7 +1,12 @@
 """Frame averaging for the hex VAE trainer: one shared trunk over all six 60-degree rotations of a crop.
 
-Measured +0.41 dB over the plain trunk at equal parameters, steps and trunk samples (2,000 steps;
-``scripts/bench_frame_averaging.py``). The trainer draws a crop twice the patch size, rotates the whole
+**Verdict (2026-12-15): measured worse on both readings, not the trainer default.** At 2,000 steps
+and equal trunk samples (``scripts/bench_frame_averaging.py``, fixed protocol): one-latent PSNR
+19.07 dB against a plain batch-24 trunk's 22.84 dB, and the six-rotation average itself 23.16 dB
+against 23.38 dB for the same ensemble on the plain net. Training on the pixel average lets the
+six branches cancel each other's errors, so individual passes degrade after ~750 steps while the
+average keeps improving. Kept as the verified research record, like ``gconv``; the node port
+``frame_average`` defaults off. The trainer draws a crop twice the patch size, rotates the whole
 crop by each +60g degrees (axial pull-maps about the crop centre, so every centre-patch cell has a true
 source in every frame), runs the shared trunk on the six centre patches as one batch, counter-rotates
 the reconstructions and averages them with coverage weights (patch corners are covered by fewer frames).
@@ -79,8 +84,6 @@ class FrameTrainer(VAETrainer):
         self.big_shape = (2 * patch_shape[0], 2 * patch_shape[1])
         self.fwd_maps = torch.stack([_pull_maps(patch_shape, self.big_shape, g, self.device) for g in range(6)])
         self.inv_maps = torch.stack([_pull_maps(patch_shape, patch_shape, (-g) % 6, self.device) for g in range(6)])
-        lat = self.grid.noise_shape(1, 1, self.grid.levels)[3:]
-        self.lat_inv_maps = torch.stack([_pull_maps(lat, lat, (-g) % 6, self.device) for g in range(6)])
         Rp, Jp = patch_shape
         self.coverage = sum((m < 2 * Rp * Jp).float().reshape(2, Rp, Jp) for m in self.inv_maps)
 
@@ -137,18 +140,20 @@ class FrameTrainer(VAETrainer):
 
     @torch.no_grad()
     def latent_scale(self, big: Tensor) -> float:
-        frames = self._frames(big.to(self.device))
-        mean_f, _ = self.average.encode(frames)
-        b = big.shape[0]
-        parts = mean_f.reshape(6, b, *mean_f.shape[1:])
-        mean = sum(_pull(parts[g], self.lat_inv_maps[g]) for g in range(6)) / 6
+        """1 / std of the *single-pass* latent means of the centre patch: downstream latents are encoded in
+        one pass, so the saved scale must describe those, not the average of six rotated latent means
+        (whose std is shrunk by the averaging)."""
+        mean, _ = self.average.encode(self._centre(big.to(self.device)))
         mask = self.grid.mask(self.grid.levels)
         values = mean.float() if mask is None else mean.float()[mask.expand_as(mean).bool()]
         return float(1.0 / values.std().clamp_min(1e-6))
 
     @torch.no_grad()
     def reconstruct(self, big: Tensor) -> Tensor:
-        return self.grid.to_square(self._reconstruct_field(big)).float().cpu()
+        """Single-pass reconstruction of the centre patch: what the saved model delivers downstream.
+        (``_reconstruct_field``'s six-pass average is the training objective, not a deliverable.)"""
+        mean, _ = self.average.encode(self._centre(big.to(self.device)))
+        return self.grid.to_square(self.average.decode(mean)).float().cpu()
 
     @torch.no_grad()
     def converted(self, big: Tensor) -> Tensor:

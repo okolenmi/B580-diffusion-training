@@ -24,8 +24,9 @@ parameters the group net reached 17.06 dB held-out against the plain trunk's 20.
 init fix changed nothing material: 15.59 vs 15.87 dB at step 750). Its step time is ~12x the plain
 net's even eager, and activation memory -- group fields plus the rolled/grouped copies saved for
 backward -- grew from ~8 GB past 10 GB within 1,200 steps at these small widths, which rules out
-bigger networks on this card. Frame averaging (``frame.FrameTrainer``, the trainer default for hex)
-keeps the measured rotation-sharing gain (+0.41 dB at equal compute) at plain-trunk memory. This
+bigger networks on this card. Frame averaging (``frame.FrameTrainer``) measured likewise worse
+under the fixed one-latent protocol (19.07 vs plain24's 22.84 dB single-pass; see
+``scripts/bench_frame_averaging.py``) and is off by default in the trainer. This
 module stays as the verified record; do not wire it into the node without a formulation that beats
 both numbers in a training comparison.
 """

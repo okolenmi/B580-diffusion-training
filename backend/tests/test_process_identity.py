@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -180,6 +181,11 @@ def test_vanished_and_zombie() -> None:
     check(cmdline_mentions(zombie_pid, ABSENT) is False,
           "a zombie is a firm no, as documented -- it is not pre-exec")
     zombie.wait()
+
+    # A live process whose cmdline reads empty is in the middle of execve
+    # (seen in about one spawn in eight on a busy machine), not gone.
+    with mock.patch("backend.infrastructure.graph_run.process_identity._read_cmdline", return_value=""):
+        check(cmdline_mentions(os.getpid(), ABSENT) is None, "an empty cmdline on a live process is unknown, not a no")
 
 
 def test_parent_pid_parsing() -> None:

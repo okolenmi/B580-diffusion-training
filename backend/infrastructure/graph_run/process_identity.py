@@ -56,12 +56,18 @@ def cmdline_mentions(pid: int, marker: str) -> bool | None:
     guess, because that copy is the defining property of the pre-exec
     state. ``None`` also errs toward alive, which is the documented
     fail-safe for an unreadable marker.
+
+    ``execve`` has a second window: while the kernel swaps the address
+    space, a live process reads back an *empty* cmdline, as a zombie does.
+    Only the zombie state tells them apart.
     """
     cmdline = _read_cmdline(pid)
     if cmdline is None:
         return None
     if marker in cmdline:
         return True
+    if not cmdline and _state(pid) != "Z":
+        return None
     if _cmdline_is_inherited(pid, cmdline):
         logger.debug(
             "pid %s has not exec'd yet (cmdline still its parent's): "
@@ -173,13 +179,12 @@ def _cmdline_is_inherited(pid: int, cmdline: str) -> bool:
     return _read_cmdline(parent) == cmdline
 
 
-def _parent_pid(pid: int) -> int | None:
-    """``ppid`` from ``/proc/<pid>/stat``, or ``None`` if unreadable.
+def _stat_fields(pid: int) -> list[str] | None:
+    """The fields of ``/proc/<pid>/stat`` from field 3 (state) on, or ``None`` if unreadable.
 
     Field 2 is the executable name in parentheses and may itself contain
     spaces and parentheses, so the fields are taken from after the *last*
-    ``)`` rather than by splitting the whole line. What follows the last
-    ``)`` starts at field 3 (state), making ``ppid`` the second token.
+    ``)`` rather than by splitting the whole line.
     """
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(errors="replace")
@@ -189,10 +194,21 @@ def _parent_pid(pid: int) -> int | None:
     close = stat.rfind(")")
     if close == -1:
         return None
-    fields = stat[close + 1:].split()
-    if len(fields) < 2:
+    return stat[close + 1:].split()
+
+
+def _parent_pid(pid: int) -> int | None:
+    """``ppid`` (the second field after the name), or ``None`` if unreadable."""
+    fields = _stat_fields(pid)
+    if fields is None or len(fields) < 2:
         return None
     try:
         return int(fields[1])
     except ValueError:
         return None
+
+
+def _state(pid: int) -> str | None:
+    """The one-letter process state ("Z" for a zombie), or ``None`` if unreadable."""
+    fields = _stat_fields(pid)
+    return fields[0] if fields else None

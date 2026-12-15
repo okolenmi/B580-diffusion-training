@@ -67,18 +67,8 @@ GATEWAY = SubprocessGraphTaskGateway(ThisInterpreterLayout(Path(__file__).resolv
 #: enough that a hung test is a failure rather than a stall.
 WAIT = 90.0
 
-#: The wait for a child to reach its *first node record* -- i.e. past
-#: exec, past torch's import, past node discovery, and into building a
-#: 4000-node graph -- is a different quantity from WAIT, and needs a
-#: different ceiling. On a loaded gate (all 40 files at once, each
-#: spawning real children that each import torch) that startup exceeded
-#: WAIT and the stop tests reported "got 0 node records" about one run
-#: in five -- the file's own comments already named that rate. The tests
-#: below are about the *signal path*, not about how fast a child starts,
-#: so their startup wait gets room the ordinary record wait does not;
-#: the post-stop waits stay at WAIT so a genuinely hung child still
-#: fails rather than stalling.
-STARTUP_WAIT = 300.0
+#: The wait for a child's first node record: exec, torch import and node discovery come before it, so it gets more room than WAIT.
+STARTUP_WAIT = 120.0
 
 
 #: The child compares the grant with the card's real free memory and refuses a run the card cannot give, so a test that must run its graph asks for
@@ -517,15 +507,7 @@ def test_a_killed_child_reports_no_outcome() -> None:
     print("\n== the headline: a child that dies does not look like a success ==")
     # This is the WP-22 property with no in-process equivalent.
     #
-    # The graph is large on purpose. The run has to still be in progress when
-    # the SIGKILL lands, and the only margin this test had was the ~2s of
-    # torch import and node discovery before it. That is not a margin, it is a
-    # hope: it failed once in a gate run, where the child ran its graph and
-    # wrote a clean outcome while the kill was still in flight, and the
-    # check then correctly reported an outcome record for a child that had
-    # not died at all. Four thousand nodes, as its sibling signal tests use,
-    # makes the child's work outlast any plausible scheduling delay instead
-    # of racing it.
+    # Large, so the run is still in progress when the SIGKILL lands.
     nodes = [_float_node(f"n{i}", float(i)) for i in range(4000)]
     launch = _launch(3, nodes)
     pid = GATEWAY.spawn(launch)
@@ -549,23 +531,14 @@ def test_a_killed_child_reports_no_outcome() -> None:
 
 def test_stopping_a_run_actually_stops_it() -> None:
     print("\n== a cooperative stop reaches the child's runtime ==")
-    # Waited on the first node record, not on a timer: that is what makes
-    # this a test of the signal path rather than of the child's startup.
-    # Signalling earlier finds a process that has not installed its
-    # handler yet, so the default SIGINT raises KeyboardInterrupt, the
-    # child dies, "it stopped" passes -- and the cooperative path was
-    # never executed at all.
+    # Signalled after the first node record: earlier, the handler is not installed yet and the default SIGINT kills the child, which
+    # would pass "it stopped" without running the cooperative path.
     nodes = [_float_node(f"n{i}", float(i)) for i in range(4000)]
     launch = _launch(4, nodes)
     pid = GATEWAY.spawn(launch)
     tail = ExecutionEventTail(launch.event_path)
     events = _collect(tail, pid, until=lambda seen: any(map(_is_node, seen)),
                       timeout=STARTUP_WAIT)
-    # `_why_silent` because this fires about one suite run in five on a
-    # loaded machine, and a child that reached no node record has usually
-    # said why in its log. A bare "got 0" is not a diagnosis -- and it is
-    # how the 2026-10-04 gate run reported this one, in a file that already
-    # had the helper for exactly this and simply was not calling it here.
     check(any(map(_is_node, events)),
           f"the child got past startup and started building nodes "
           f"(got {len([e for e in events if _is_node(e)])} node records; "
@@ -592,41 +565,9 @@ def test_stopping_a_run_actually_stops_it() -> None:
 
 def test_a_sigterm_stops_the_run_the_same_way_a_sigint_does() -> None:
     print("\n== SIGTERM is a stop request, not a crash ==")
-    # Round-3 N3-08. The gateway sends SIGINT and escalates to SIGKILL, so
-    # the supervisor's own two signals were both handled correctly. SIGTERM
-    # -- which is what `kill`, `docker stop` and systemd send -- had no
-    # handler at all, so the default disposition killed the child on
-    # arrival. Measured mid-run on a 60000-node graph before the fix:
-    #
-    #   SIGINT   exit 0,   outcome record, 200 node records
-    #   SIGTERM  exit -15, no record,       86 node records lost
-    #
-    # With no record the supervisor falls back to "execution process exited
-    # without reporting an outcome (crashed, or a device fault killed it)".
-    # For a run somebody deliberately stopped that sentence is false, and
-    # the results already on disk are thrown away with it.
-    #
-    # Deliberately not a gateway verb. `request_stop` sends SIGINT and
-    # `kill` sends SIGKILL on purpose -- SIGKILL cannot be caught, and that
-    # is what makes it the escalation. The question here is what a signal
-    # from *outside* the supervisor does, so the test sends it itself.
-    #
-    # To the pid, not to the process group, and only after re-checking
-    # whose it is. The first version of this test did
-    # `os.killpg(os.getpgid(pid), SIGTERM)` and that was a way to kill the
-    # test runner: `_collect` returns as soon as the child is gone, so the
-    # pid it hands back may already be dead, and if the kernel has since
-    # given that number to anything in *our* process group then
-    # `os.getpgid` returns our own group and the killpg SIGTERMs every test
-    # in the file. It did exactly that once: every check printed, and then
-    # the process died with no traceback and a non-zero exit, which reads
-    # in the suite report as a file that failed having passed everything.
-    #
-    # The gateway guards the same hazard with a cmdline marker and refuses
-    # to signal when it does not match; the test uses that guard rather
-    # than hand-rolling a weaker one. Signalling a single pid also caps
-    # the damage if the check is simply wrong: one innocent process rather
-    # than this whole process group.
+    # SIGTERM (kill, docker stop, systemd) must stop the run like SIGINT does, with an outcome record: without one the supervisor reports
+    # a crash and drops the results already on disk. The test sends the signal itself, to the pid only and after the gateway's cmdline
+    # check, since a recycled pid in our own process group would take the test runner down.
     nodes = [_float_node(f"n{i}", float(i)) for i in range(4000)]
     launch = _launch(5, nodes)
     pid = GATEWAY.spawn(launch)
@@ -635,19 +576,10 @@ def test_a_sigterm_stops_the_run_the_same_way_a_sigint_does() -> None:
                       timeout=STARTUP_WAIT)
     if not any(map(_is_node, events)):
         print(f"    DIAG {_why_silent(launch)}")
-    # `_why_silent` because this fires about one suite run in five on a
-    # loaded machine, and a child that reached no node record has usually
-    # said why in its log. A bare "got 0" is not a diagnosis -- and it is
-    # how the 2026-10-04 gate run reported this one, in a file that already
-    # had the helper for exactly this and simply was not calling it here.
     check(any(map(_is_node, events)),
           f"the child got past startup and started building nodes "
           f"(got {len([e for e in events if _is_node(e)])} node records; "
           f"{_why_silent(launch)})")
-    # By this point the child has written records, so it has long exec'd --
-    # but `is not True` is used rather than `is True` anyway, because the
-    # assertion that matters is the one that must not fire: that the pid is
-    # ours before it is signalled. See the pre-exec window noted above.
     check(
         cmdline_mentions(pid, "backend.infrastructure.graph_worker")
         is not False,
@@ -674,14 +606,7 @@ def test_a_sigterm_stops_the_run_the_same_way_a_sigint_does() -> None:
         f"and it wrote an outcome, so the row is not told the process "
         f"crashed (got {[e.kind.name for e in events][-3:]})",
     )
-    # `is not True`, not `is False`: `cmdline_mentions` has three answers,
-    # and for a process that no longer exists it returns None ("nothing is
-    # known about *this* process yet"), which is documented to err toward
-    # alive. Asserting `is False` here therefore failed on a bare checkout
-    # -- where the pid is reliably gone -- while passing on a developer
-    # machine, where the number had usually been recycled onto something
-    # whose cmdline reads as a definite no. What matters after a stop is
-    # that the pid is no longer identified as a live graph child.
+    # `is not True`: for a pid that is gone the answer is None (unknown), not False.
     check(
         cmdline_mentions(pid, "backend.infrastructure.graph_worker") is not True,
         f"and pid {pid} is no longer a live graph child, so the stop "

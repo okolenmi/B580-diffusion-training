@@ -48,7 +48,7 @@ Status: `todo`, `done` (reviewed, with what changed). A step costs about one fil
 | acceptance | backend | `test_memory_wiring` | 1903 | todo | |
 | acceptance | backend | `test_graph_execution` | 1433 | todo | |
 | acceptance | backend | `test_graph_adoption` | 908 | todo | |
-| acceptance | backend | `test_graph_task_gateway` | 767 | in progress | its stop/kill tests ran a 4000-node graph; ordering it took minutes because `Schedule.steps` was cubic. Fixed in source (linear, equal to the old plan on 3000 random graphs, scale check in `check_graph_core`); the test itself still to be reviewed |
+| acceptance | backend | `test_graph_task_gateway` | 692 | verified | 405 s → 11 s: its stop/kill tests ran a 4000-node graph and `Schedule.steps` was cubic (fixed in source, scale check in `check_graph_core`). Two stop-test checks failed in about one run in six: during `execve` a live process reads an empty cmdline, which `cmdline_mentions` took for a zombie, so `is_alive` said False (reproduced: 37 of 300 spawns; fixed in `process_identity`, 0 failures in 14 runs after). History comments in the stop tests removed |
 | acceptance | backend | `test_graph_event_stream` | 283 | todo | |
 | acceptance | backend | `test_api_monitor` | 250 | todo | |
 | acceptance | backend | `test_parallel_runs` | 100 | todo | |

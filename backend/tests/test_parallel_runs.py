@@ -86,10 +86,10 @@ print("-- planned rows start when room appears --")
 pump = PlannedRunsPump(start.promote_planned)
 check(pump.tick() == 0, "nothing starts while both holders run")
 stop.execute(a.execution_id)
-check(wait_until(lambda: pump.tick() > 0 or status_of(c.execution_id) is not GraphStatus.PLANNED, timeout=10.0),
+check(wait_until(lambda: pump.tick() > 0 or status_of(c.execution_id) is not GraphStatus.PLANNED, timeout=45.0),
       "the oldest planned run starts once room is freed")
 check(repo.get(c.execution_id).reserved_mb is not None, "its claim is stored when it starts")
-check(wait_until(lambda: (pump.tick(), not repo.list_planned())[1], timeout=10.0), "the small run behind it starts too")
+check(wait_until(lambda: (pump.tick(), not repo.list_planned())[1], timeout=45.0), "the small run behind it starts too")
 stop.execute(b.execution_id)
 
 print("-- queue mode --")

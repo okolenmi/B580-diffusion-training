@@ -56,7 +56,7 @@ What is still worth doing here is running the acceptance tier for slowness and f
 | acceptance | backend | `test_graph_task_gateway` | 692 | verified | 405 s → 11 s: its stop/kill tests ran a 4000-node graph and `Schedule.steps` was cubic (fixed in source, scale check in `check_graph_core`). Two stop-test checks failed in about one run in six: during `execve` a live process reads an empty cmdline, which `cmdline_mentions` took for a zombie, so `is_alive` said False (reproduced: 37 of 300 spawns; fixed in `process_identity`, 0 failures in 14 runs after). History comments in the stop tests removed |
 | acceptance | backend | `test_graph_event_stream` | 270 | verified | read in full: round trips, torn tail, bad records, NaN, shrinking file, reset, shared directory; mutation-story comment condensed, one vacuous `check(True)` dropped (40 checks) |
 | acceptance | backend | `test_api_monitor` | 175 | verified | the two SSE tests each carried a copy of the ASGI scaffolding: one `_sse` helper now; history comments and a vacuous check removed; `main()` guarded (19 checks) |
-| acceptance | backend | `test_parallel_runs` | 100 | verified | read in full: modes, planned order, names, cancel, pump; no comments, no history; 22 checks, 2.9 s |
+| acceptance | backend | `test_parallel_runs` | 100 | verified | read in full: modes, planned order, names, cancel, pump; no comments, no history; 22 checks, 2.9 s; its 10 s waits were too tight when six suites share two cores (failed 1 in 3 under load), now 45 s: they only matter when slow |
 | scoped | trainer | `check_adapters` | 646 | todo | |
 | scoped | trainer | `check_accept` | 566 | todo | |
 | scoped | trainer | `check_regions` | 531 | todo | |
@@ -88,7 +88,7 @@ What is still worth doing here is running the acceptance tier for slowness and f
 | scoped | backend | `test_json_safe` | 346 | todo | |
 | scoped | backend | `test_bootstrap` | 295 | todo | |
 | scoped | backend | `test_standby` | 289 | todo | |
-| scoped | backend | `test_process_identity` | 256 | todo | |
+| scoped | backend | `test_process_identity` | 270 | verified | the pre-exec / zombie / foreign-process answers, plus `await_identity`. Stress runs (six acceptance files at once, repeated) found a second window of the same family: for a moment after `Popen` returns, discovery by argv misses a live child (25-33 % of immediate lookups under load, 0 idle). `spawn` now waits until the child is recognisable (0 of 1800 misses after) |
 | scoped | backend | `test_environment_port` | 231 | todo | |
 | scoped | backend | `test_host_ram` | 211 | todo | |
 | scoped | frontend | `board_sections` | 200 | todo | |

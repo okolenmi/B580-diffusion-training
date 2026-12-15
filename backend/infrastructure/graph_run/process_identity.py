@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,22 @@ def argv_of(pid: int) -> list[str] | None:
     if raw is None:
         return None
     return [part for part in raw.split("\x00") if part]
+
+
+def await_identity(pid: int, marker: str, timeout: float = 5.0) -> bool:
+    """Wait until ``pid`` can be recognised by ``marker`` in its cmdline; ``False`` if it never can (gone, or not ours) within ``timeout``.
+
+    A freshly spawned child is not discoverable for a moment after ``Popen`` returns: its cmdline reads as the parent's copy, then empty,
+    while ``execve`` finishes. Under load that moment is long enough that a discovery by argv right after a spawn misses a live child.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if cmdline_mentions(pid, marker) is True:
+            return True
+        if _state(pid) in (None, "Z"):
+            return False
+        time.sleep(0.001)
+    return False
 
 
 def find_by_argv(marker: str, *pairs: str) -> list[int]:

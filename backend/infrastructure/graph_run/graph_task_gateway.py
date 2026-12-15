@@ -29,7 +29,7 @@ from ...application.ports.graph_task_gateway import (
     GraphTaskGateway,
     GraphTaskLaunch,
 )
-from .process_identity import cmdline_mentions, find_by_argv
+from .process_identity import await_identity, cmdline_mentions, find_by_argv
 from .standby_pool import StandbyPool
 from ..stores.workspace import WorkspacePaths
 
@@ -85,6 +85,8 @@ class SubprocessGraphTaskGateway(GraphTaskGateway):
             ) from exc
         with self._lock:
             self._procs[proc.pid] = proc
+        # Discovery by argv (adoption, has_running_child) must find the child from the moment spawn returns.
+        await_identity(proc.pid, CMDLINE_MARKER)
         return proc.pid
 
     def _build_command(self, launch: GraphTaskLaunch, channel=None) -> list[str]:

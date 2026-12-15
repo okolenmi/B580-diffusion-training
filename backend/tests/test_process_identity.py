@@ -27,7 +27,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.infrastructure.graph_run.process_identity import (
     _parent_pid,
     _read_cmdline,
+    await_identity,
     cmdline_mentions,
+    find_by_argv,
 )
 from backend.tests.support import check, finish, wait_until
 
@@ -250,7 +252,24 @@ def _wait_for_cmdline(pid: int, timeout: float = 5.0) -> str | None:
     return _read_cmdline(pid)
 
 
+def test_a_spawned_child_is_discoverable_once_identity_is_awaited() -> None:
+    print("\n== await_identity: discovery by argv works from the moment it returns ==")
+    marker = "oko-identity-probe-marker"
+    missed = 0
+    for _ in range(40):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)", marker, "--execution", "7"])
+        try:
+            check(await_identity(child.pid, marker), "a live child with the marker in its argv is recognised")
+            missed += child.pid not in find_by_argv(marker, "--execution", "7")
+        finally:
+            child.kill()
+            child.wait()
+    check(missed == 0, f"and is found by argv at once ({missed} of 40 missed)")
+    check(not await_identity(child.pid, marker, timeout=0.2), "a reaped child is not recognised, and the wait does not run to its timeout")
+
+
 def main() -> None:
+    test_a_spawned_child_is_discoverable_once_identity_is_awaited()
     test_pre_exec_child_is_cannot_tell()
     test_genuinely_foreign_process_is_still_false()
     test_vanished_and_zombie()

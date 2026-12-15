@@ -49,6 +49,20 @@ def bench(fn, iters=30):
     return (time.time() - t0) / iters * 1000
 
 
+def measure(x, wc, bc, wx, dy):
+    """Forward and forward+backward times of both forms, bf16, printed on one line."""
+
+    def run(form):
+        xt, w1, b1, w2 = (t.detach().clone().requires_grad_(True) for t in (x, wc, bc, wx))
+        torch.autograd.grad(form(xt, w1, b1, w2), (xt, w1, b1, w2), dy)
+
+    with torch.no_grad():
+        f_split = bench(lambda: split_form(x, wc, bc, wx))
+        f_dense = bench(lambda: dense_form(x, wc, bc, wx))
+    print(f"   fwd {f_split:.3f} ms vs {f_dense:.3f} ms | fwd+bwd {bench(lambda: run(split_form)):.3f} ms "
+          f"vs {bench(lambda: run(dense_form)):.3f} ms")
+
+
 def main():
     if not (hasattr(torch, "xpu") and torch.xpu.is_available()):
         print("no XPU here: the timing comparison needs the card")
@@ -63,22 +77,8 @@ def main():
         with torch.no_grad():
             diff = float((split_form(x, wc, bc, wx) - dense_form(x, wc, bc, wx)).abs().max())
         print(f"{(B, Cin, Cout, R, J)} fp32 maxdiff {diff:.2e}")
-        xb = x.bfloat16()
-        wcb, bcb, wxb = wc.bfloat16(), bc.bfloat16(), wx.bfloat16()
         dy = torch.randn(B, Cout, 2, R, J, generator=g, device="xpu", dtype=torch.bfloat16)
-
-        def run(form):
-            xt = xb.detach().clone().requires_grad_(True)
-            w1 = wcb.detach().clone().requires_grad_(True)
-            w2 = wxb.detach().clone().requires_grad_(True)
-            b1 = bcb.detach().clone().requires_grad_(True)
-            torch.autograd.grad(form(xt, w1, b1, w2), (xt, w1, b1, w2), dy)
-
-        with torch.no_grad():
-            f_split = bench(lambda: split_form(xb, wcb, bcb, wxb))
-            f_dense = bench(lambda: dense_form(xb, wcb, bcb, wxb))
-        print(f"   fwd {f_split:.3f} ms vs {f_dense:.3f} ms | fwd+bwd {bench(lambda: run(split_form)):.3f} ms "
-              f"vs {bench(lambda: run(dense_form)):.3f} ms")
+        measure(x.bfloat16(), wc.bfloat16(), bc.bfloat16(), wx.bfloat16(), dy)
 
 
 if __name__ == "__main__":

@@ -209,6 +209,12 @@ sweep over the **latent channel count**, which is one setting: square at 3, 4, 6
 at fewer values, i.e. the hex curve shifted left by about 14 %, is the lattice's advantage in the form it can actually be spent; a curve on top of the square one means the 0.866 lattice is not a free
 saving. The parameter side needs the width sweep as before. Hex at density 1.0 has about the square net's latent sample count (1178 against 1190), which makes it the equal-latent twin.
 
+**Latent sweep, measured (`scripts/latent_sweep.py`, 5,000 steps per config).** Hex: 3060 values 22.76 dB, 4080: 23.44, 6120: 23.55.
+Square: 3570: 23.39, 4760: 23.66, 7140: 23.65. At matched latent values square is ahead by 0.1-0.3 dB (single seed, within noise) —
+the curves lie on top of each other with no ~14 % left shift of the hex curve, so at these budgets density 0.866 is just a
+smaller latent, not a free gain. Both saturate beyond ~4500 values (hex +0.11 dB from 4 to 6 channels, square +0.00), so latent
+size is not the bottleneck here; widths and training length are. The width side (equal parameters, swept widths) remains untested.
+
 ## What the trainer is and is not
 
 Plain rectified-flow training on cached latents (logit-normal time, optional shift, caption dropout for guidance, AdamW with warmup, EMA), text from the SDXL

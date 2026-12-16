@@ -42,7 +42,7 @@ ensemble the frame arm gets), and the two six-from-one-code readings ``decsix``/
 target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
 means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
 
-Usage: ``python scripts/bench_frame_averaging.py [--steps N] [--rows N] [--lr X] [--mix A:B] [--block N] [plain plain24 aug24 frame cycle equiv]`` (needs the card and ``datasets/my_set``).
+Usage: ``python scripts/bench_frame_averaging.py [--steps N] [--rows N] [--lr X] [--mix A:B] [--block N] [--grow W W W W [--freeze F]] [plain plain24 aug24 frame cycle equiv]`` (needs the card and ``datasets/my_set``).
 A long run (``--steps 20000``) prints the held-out curve every 1,000 steps for all readings.
 
 ``cycle`` alternates plain24 and frame steps in blocks of 50 (same trunk samples a step, so equal time to either): does the frame phase's
@@ -72,12 +72,14 @@ from safetensors.torch import load_file, save_file
 
 sys.path.insert(0, ".")
 from data.library import ImageSet
+from engine.savable import read
+from research.hex.expand import VAEExpander
 from research.hex.heximage import HexCrops, HexStore
 from research.hex.lattice import HexCells
 from research.hex.grid import HexGrid
 from research.hex.pictures import split_held_out
 from research.hex.spec import VAESpec
-from research.hex.vae import masked_mean
+from research.hex.vae import HexVAEModel, masked_mean
 
 DEV = "xpu"
 ROWS, COLS = 136, 240
@@ -188,6 +190,8 @@ class Recipe:
     lr: float = 1e-4
     mix: tuple[int, int] = (1, 1)
     block: int = CYCLE_BLOCK
+    grow: tuple[int, ...] | None = None
+    freeze: float = 1.0
 
 
 def phase(arm: str, step: int, mix: tuple[int, int] = (1, 1), block: int = CYCLE_BLOCK) -> str:
@@ -303,13 +307,29 @@ class FrameBench:
             return recon, frames, mean, logvar
         return self.averaged(recon.reshape(6, big.shape[0], 3, 2, ROWS, COLS)), centre_patch(big), mean, logvar
 
+    def grown(self, path: str, recipe: Recipe):
+        """The saved VAE (a Save-node file) grown to ``recipe.grow`` widths with the Expander, and the update scales that hold its old weights at ``recipe.freeze``
+        (1 = frozen): the network answers like the old one at step 0, and only the new weights (or the share of the old ones left free) learn."""
+        model = read(path, HexVAEModel)
+        bigger, origin = VAEExpander(widths=recipe.grow).expand(model)
+        net = VAESpec.from_dict(bigger.extra["vae"]).build(self.grid, checkpointing=True).to(DEV)
+        net.load_state_dict(bigger.state)
+        scales = origin.scales([recipe.freeze])
+        print(f"grown to widths {recipe.grow}, old weights held at {recipe.freeze}; {scales.frozen_share:.0%} of the named weights take no update", flush=True)
+        return net, scales.bind(net, torch.device(DEV))
+
     def run(self, arm: str, recipe: Recipe):
         steps, init, latent, save = recipe.steps, recipe.init, recipe.latent, recipe.save
         torch.manual_seed(0)
-        net = VAESpec((32, 64, 128, 128), 1, latent, 3, 8).build(self.grid, checkpointing=True).to(DEV)
+        scaled = []
+        if recipe.grow:
+            net, scaled = self.grown(init, recipe)
+        else:
+            net = VAESpec((32, 64, 128, 128), 1, latent, 3, 8).build(self.grid, checkpointing=True).to(DEV)
+            if init:
+                net.load_state_dict(load_file(init))
         if init:
-            net.load_state_dict(load_file(init))
-            print(f"{arm}: initialized from {init}; step 0 reads "
+            print(f"{arm}: initialized from {init}{' and grown to ' + str(recipe.grow) if recipe.grow else ''}; step 0 reads "
                   f"{tuple(round(v, 2) for v in self.evaluate(net))} (single/six/decsix/latsix)", flush=True)
         ema = copy.deepcopy(net).eval().requires_grad_(False)
         opt = torch.optim.AdamW(net.parameters(), lr=recipe.lr, weight_decay=0.0, betas=(0.9, 0.99))
@@ -328,7 +348,11 @@ class FrameBench:
             opt.zero_grad(set_to_none=True)
             (l1 + extra + 1e-6 * kl_term(mean, logvar)).backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+            before = [p.detach().clone() for p, _ in scaled]
             opt.step()
+            with torch.no_grad():
+                for (p, mask), was in zip(scaled, before, strict=True):
+                    p.copy_(was + (p - was) * mask)
             decay = min(0.999, (1 + step) / (10 + step))
             with torch.no_grad():
                 torch._foreach_lerp_(list(ema.parameters()), list(net.parameters()), 1.0 - decay)
@@ -353,6 +377,8 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-4, help="peak learning rate (a run from a long-trained model restarts it; the frame run ended at 2e-5)")
     parser.add_argument("--mix", default="1:1", help="cycle: plain24:frame blocks per round of 50-step blocks, e.g. 1:4")
     parser.add_argument("--block", type=int, default=CYCLE_BLOCK, help="cycle: steps per block; 1 switches every step")
+    parser.add_argument("--grow", type=int, nargs=4, metavar="W", help="widen the --init model (a Save-node file) to these level widths with the Expander before training")
+    parser.add_argument("--freeze", type=float, default=1.0, help="with --grow: how firmly the old weights are held (1 = frozen, 0 = trained fully)")
     parser.add_argument("--save", help="write the final EMA weights here (one arm only), to start a later run with --init")
     parser.add_argument("--init", help="start every arm from this saved VAE (safetensors)")
     args = parser.parse_args()
@@ -360,7 +386,8 @@ def main():
         parser.error("--save needs exactly one arm")
     if args.rows:
         configure(args.rows)
-    recipe = Recipe(args.steps, args.init, args.latent, args.save, args.lr, tuple(int(n) for n in args.mix.split(":")), args.block)
+    recipe = Recipe(args.steps, args.init, args.latent, args.save, args.lr, tuple(int(n) for n in args.mix.split(":")), args.block,
+                    tuple(args.grow) if args.grow else None, args.freeze)
     bench = FrameBench()
     finals = {arm: bench.run(arm, recipe) for arm in args.arms}
     for arm, (single, six, decsix, latsix) in finals.items():

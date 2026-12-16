@@ -6,8 +6,11 @@ and equal trunk samples (``scripts/bench_frame_averaging.py``, fixed protocol): 
 against 23.38 dB for the same ensemble on the plain net. Training on the pixel average lets the
 six branches cancel each other's errors, so individual passes degrade after ~750 steps while the
 average keeps improving. The six-from-one-code readings (``decsix``/``latsix`` in the bench) are likewise
-last (17.60/17.90 dB), with a half-latent-row centre-offset caveat recorded in the bench docstring. Kept
-as the verified research record, like ``gconv``; the node port
+last (17.60/17.90 dB), with a half-latent-row centre-offset caveat recorded in the bench docstring. At
+20,000 steps (~9,890s, model saved in ``output/saved/``) ``six`` reaches 28.60 dB (past 27 at step 7,000,
+``single`` flat 19.08); plain fine-tuning from those weights recovers single to 24.16 in 250 steps and
+24.96 in 2,000, still 1.24 dB behind an equal-time plain24 run's 26.20 single (bench docstring has the
+curve). Kept as the verified research record, like ``gconv``; the node port
 ``frame_average`` defaults off. The trainer draws a crop twice the patch size, rotates the whole
 crop by each +60g degrees (axial pull-maps about the crop centre, so every centre-patch cell has a true
 source in every frame), runs the shared trunk on the six centre patches as one batch, counter-rotates

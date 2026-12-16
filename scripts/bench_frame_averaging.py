@@ -24,6 +24,17 @@ decsix/latsix as distorted lower bounds; the verdict rests on the exact readings
 ``single`` and behind plain24 on the exact picture-space ``six`` -- whose ordering the distorted
 readings agree with.
 
+Long runs (2026-12-16, ``--steps 20000``, 9,891s frame vs 9,853s plain24 -- equal by time, steps,
+trunk samples and schedule; both EMA models saved in ``output/saved/``): frame ``six`` 28.60 dB
+(crossed 27 at step 7,000; ``single`` flat at 19.08 throughout), plain24 ``single`` 26.20 / ``six``
+26.94 (single flattening at +0.04..0.06 dB per 1,000 steps -- the ~26 plateau holds in bench
+conditions too, and plain24's six also stays under 27). Fine-tuning the frame EMA weights with the
+plain arm (batch 4, 2,000 steps, ~200s, ``--init``): single jumps 19.08 -> 24.16 in 250 steps ->
+24.96 at 2,000, so the features transfer and specialization is fast; but at equal total time
+(frame 20k + fine-tune vs plain24 20k) the fine-tuned single trails plain24 by 1.24 dB. By the
+``six`` reading frame wins the long run (28.60 vs 26.94); by the one-latent reading plain24 wins
+(26.20 vs 19.08, or 24.96 fine-tuned).
+
 
 The frame arm's reconstruction is the average of six *independent* encode/decode passes, i.e. six latent codes per picture: evaluated that way it is not a VAE with one latent.
 So every arm reports ``single`` (one pass, one latent: what a denoiser would be trained on), ``six`` (six rotated passes averaged, the same test-time

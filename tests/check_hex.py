@@ -3,6 +3,7 @@ the up-sampling, how much the square <-> hexagonal conversion loses, and a tiny 
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import torch
@@ -60,6 +61,43 @@ def geometry() -> None:
     inside = [(round(float(px) * 1000), round(float(py) * 1000)) for px, py in zip(cx.flatten(), cy.flatten()) if px >= 0 and py >= 0]
     check(sum(key in fine for key in inside) / len(inside) > 0.95, "a coarser lattice is made of points of the finer one")
     check(all(s % (1 << 2) == 0 for s in lattice.shape), "array sizes are multiples of 2**levels")
+
+
+def latent_rotation() -> None:
+    """A 60-degree rotation of the picture about its centre cell, read at the latent's lattice points, equals the same rotation of the latent about its centre cell:
+    exactly when both sides of the crop are multiples of 16 (three halvings put the centre on a latent point), nowhere otherwise."""
+    from research.hex.frame import _axial, _pull_maps
+
+    levels = 3
+
+    def agreement(rows: int, columns: int) -> tuple[int, int]:
+        lr, lc = rows >> levels, columns >> levels
+        same = other = 0
+        for g in range(1, 6):
+            fine = _pull_maps((rows, columns), (rows, columns), g, "cpu").tolist()
+            coarse = _pull_maps((lr, lc), (lr, lc), g, "cpu").tolist()
+            for p, i, j in itertools.product(range(2), range(lr), range(lc)):
+                a, b = _axial(p, i, j)
+                q, r = a << levels, b << levels
+                fi, fj = (r // 2 if r % 2 == 0 else (r + 1) // 2), q + (r + (r & 1)) // 2
+                if not (0 <= fi < rows and 0 <= fj < columns):
+                    continue
+                fine_src, coarse_src = fine[(r & 1) * rows * columns + fi * columns + fj], coarse[p * lr * lc + i * lc + j]
+                if fine_src >= 2 * rows * columns or coarse_src >= 2 * lr * lc:
+                    continue
+                fp, rest = divmod(fine_src, rows * columns)
+                lp, lrest = divmod(coarse_src, lr * lc)
+                fq, fr = _axial(fp, *divmod(rest, columns))
+                la, lb = _axial(lp, *divmod(lrest, lc))
+                same += (fq, fr) == (la << levels, lb << levels)
+                other += (fq, fr) != (la << levels, lb << levels)
+        return same, other
+
+    print("hex latent rotation")
+    same, other = agreement(32, 48)
+    check(same > 100 and other == 0, f"crop 32x48: every rotated latent cell is the rotated picture read at the lattice ({same} cells, {other} differ)")
+    same, other = agreement(40, 48)
+    check(same == 0 and other > 100, f"crop 40x48: the centre is off the latent lattice, so no cell agrees ({same} agree, {other} differ)")
 
 
 def layers() -> None:
@@ -625,4 +663,4 @@ def node() -> None:
 
 
 if __name__ == "__main__":
-    run(geometry, layers, conversion, tiny_model, trainer, memory, vae, heximages, expansion, node)
+    run(geometry, latent_rotation, layers, conversion, tiny_model, trainer, memory, vae, heximages, expansion, node)

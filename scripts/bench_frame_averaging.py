@@ -42,6 +42,7 @@ arms. Frame arm: each crop is pulled from a 2x bigger source crop in all six 60-
 shared trunk reconstructs each, reconstructions are counter-rotated and averaged (masked by coverage).
 """
 
+import argparse
 import copy
 import math
 import sqlite3
@@ -270,19 +271,16 @@ class FrameBench:
 
 
 def main():
-    args = sys.argv[1:]
-    steps = STEPS
-    if "--steps" in args:
-        at = args.index("--steps")
-        steps = int(args[at + 1])
-        del args[at : at + 2]
-    init = None
-    if "--init" in args:
-        at = args.index("--init")
-        init = args[at + 1]
-        del args[at : at + 2]
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("arms", nargs="*", default=["plain", "plain24", "aug24", "frame"], choices=["plain", "plain24", "aug24", "frame", "cycle"])
+    parser.add_argument("--steps", type=int, default=STEPS)
+    parser.add_argument("--rows", type=int, help="crop height in cells (default 136); a multiple of 16 makes decsix/latsix exact")
+    parser.add_argument("--init", help="start every arm from this saved VAE (safetensors)")
+    args = parser.parse_args()
+    if args.rows:
+        configure(args.rows)
     bench = FrameBench()
-    finals = {arm: bench.run(arm, steps, init) for arm in args or ["plain", "plain24", "aug24", "frame"]}
+    finals = {arm: bench.run(arm, args.steps, args.init) for arm in args.arms}
     for arm, (single, six, decsix, latsix) in finals.items():
         print(f"FINAL {arm:8s} single {single:.2f} dB | six {six:.2f} dB | decsix {decsix:.2f} dB | latsix {latsix:.2f} dB")
 

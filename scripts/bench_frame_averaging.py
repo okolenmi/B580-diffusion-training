@@ -42,11 +42,15 @@ ensemble the frame arm gets), and the two six-from-one-code readings ``decsix``/
 target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
 means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
 
-Usage: ``python scripts/bench_frame_averaging.py [--steps N] [--rows N] [plain plain24 aug24 frame cycle]`` (needs the card and ``datasets/my_set``).
+Usage: ``python scripts/bench_frame_averaging.py [--steps N] [--rows N] [plain plain24 aug24 frame cycle equiv]`` (needs the card and ``datasets/my_set``).
 A long run (``--steps 20000``) prints the held-out curve every 1,000 steps for all readings.
 
 ``cycle`` alternates plain24 and frame steps in blocks of 50 (same trunk samples a step, so equal time to either): does the frame phase's
 averaging gain survive when the plain phase keeps each single pass honest? Read ``single`` against plain24 and ``six`` against frame.
+
+``equiv`` is plain24 plus an equivariance term (EQ-VAE's idea on the hexagonal lattice, where 60-degree rotations of a code are exact): each step it also decodes the code
+rotated by 60g degrees (g cycles 1..5) and scores it against the picture rotated the same way. Read ``decsix`` (the one-code six-picture reading) and ``single`` against plain24;
+time a step is about a decode longer.
 
 Same data order, init, schedule (AdamW 1e-4, warmup 100, cosine to 0.2), EMA and held-out eval for both
 arms. Frame arm: each crop is pulled from a 2x bigger source crop in all six 60-degree rotations, the
@@ -79,6 +83,7 @@ ROWS, COLS = 136, 240
 BROWS, BCOLS = 272, 480
 STEPS = 2000  # default; ``--steps N`` stretches the run (the cosine schedule follows it)
 BATCH = 4
+EQ_WEIGHT = 1.0  # ``equiv`` arm: weight of the rotated-code reconstruction term against the plain one
 CYCLE_BLOCK = 50  # steps per phase of the ``cycle`` arm; short against the ~750 steps after which a frame-trained single pass starts to decline
 
 
@@ -260,9 +265,18 @@ class FrameBench:
             region = (self.coverage > 5.5)[None, None].expand_as(errors[0])
             return error_correlation(errors, region)
 
+    def equivariance(self, net, mean, x, g: int):
+        """L1 between the decode of the code rotated by 60g degrees and the picture rotated the same way, on the cells the rotated picture keeps
+        (the footprint of a rotated crop does not fit its own rectangle). Makes ``decsix`` something the net is trained for."""
+        self._lat_maps(mean.shape[-2:])
+        rotated = net.decode(self._pull_lat(mean, self.lat_fwd[g]))
+        index = self.inv_maps[(-g) % 6]
+        keep = (index < 2 * ROWS * COLS).float().reshape(2, ROWS, COLS)
+        return EQ_WEIGHT * masked_mean((rotated.float() - back_rotated(x, index).float()).abs(), keep)
+
     def reconstruct(self, net, arm, big):
         """(reconstruction, its target, mean, logvar) of one training batch for ``arm``."""
-        if arm in ("plain", "plain24"):
+        if arm in ("plain", "plain24", "equiv"):
             target = centre_patch(big)
             recon, mean, logvar = net(target)
             return recon, target, mean, logvar
@@ -290,10 +304,11 @@ class FrameBench:
             net.train()
             mode = phase(arm, step)
             with torch.autocast(DEV, dtype=torch.bfloat16):
-                recon, target, mean, logvar = self.reconstruct(net, mode, self.batch(rng, 24 if mode == "plain24" else BATCH))
+                recon, target, mean, logvar = self.reconstruct(net, mode, self.batch(rng, 24 if mode in ("plain24", "equiv") else BATCH))
+                extra = self.equivariance(net, mean, target, 1 + step % 5) if mode == "equiv" else 0.0
             l1 = masked_mean((recon.float() - target.float()).abs(), None)
             opt.zero_grad(set_to_none=True)
-            (l1 + 1e-6 * kl_term(mean, logvar)).backward()
+            (l1 + extra + 1e-6 * kl_term(mean, logvar)).backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             opt.step()
             decay = min(0.999, (1 + step) / (10 + step))
@@ -303,7 +318,7 @@ class FrameBench:
                 single, six, decsix, latsix = self.evaluate(ema)
                 print(f"{arm} step {step + 1}: held-out PSNR single {single:.2f} / six {six:.2f} / "
                       f"decsix {decsix:.2f} / latsix {latsix:.2f} dB "
-                      f"(l1 {float(l1):.4f}, {time.time() - started:.0f}s)", flush=True)
+                      f"(l1 {float(l1.detach()):.4f}, {time.time() - started:.0f}s)", flush=True)
         if save:
             save_file({k: v.detach().cpu().contiguous() for k, v in ema.state_dict().items()}, save)
         print(f"{arm}: error correlation between the six rotated passes {self.branch_correlation(ema):+.3f}", flush=True)
@@ -312,7 +327,7 @@ class FrameBench:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("arms", nargs="*", default=["plain", "plain24", "aug24", "frame"], choices=["plain", "plain24", "aug24", "frame", "cycle"])
+    parser.add_argument("arms", nargs="*", default=["plain", "plain24", "aug24", "frame"], choices=["plain", "plain24", "aug24", "frame", "cycle", "equiv"])
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--rows", type=int, help="crop height in cells (default 136); a multiple of 16 makes decsix/latsix exact")
     parser.add_argument("--latent", type=int, default=4, help="latent channels (6x the default is the six-latent code frame averaging gets for free)")

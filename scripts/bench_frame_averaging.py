@@ -31,8 +31,11 @@ ensemble the frame arm gets), and the two six-from-one-code readings ``decsix``/
 target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
 means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
 
-Usage: ``python scripts/bench_frame_averaging.py [--steps N] [plain plain24 aug24 frame]`` (needs the card and ``datasets/my_set``).
+Usage: ``python scripts/bench_frame_averaging.py [--steps N] [plain plain24 aug24 frame cycle]`` (needs the card and ``datasets/my_set``).
 A long run (``--steps 20000``) prints the held-out curve every 1,000 steps for all readings.
+
+``cycle`` alternates plain24 and frame steps in blocks of 50 (same trunk samples a step, so equal time to either): does the frame phase's
+averaging gain survive when the plain phase keeps each single pass honest? Read ``single`` against plain24 and ``six`` against frame.
 
 Same data order, init, schedule (AdamW 1e-4, warmup 100, cosine to 0.2), EMA and held-out eval for both
 arms. Frame arm: each crop is pulled from a 2x bigger source crop in all six 60-degree rotations, the
@@ -64,6 +67,7 @@ ROWS, COLS = 136, 240
 BROWS, BCOLS = 272, 480
 STEPS = 2000  # default; ``--steps N`` stretches the run (the cosine schedule follows it)
 BATCH = 4
+CYCLE_BLOCK = 50  # steps per phase of the ``cycle`` arm; short against the ~750 steps after which a frame-trained single pass starts to decline
 
 
 def axial(p, i, j):
@@ -138,6 +142,13 @@ def centre_big(field):
 
 def kl_term(mean, logvar):
     return masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), None)
+
+
+def phase(arm: str, step: int) -> str:
+    """The arm that trains this step: ``cycle`` alternates plain24 and frame in blocks of ``CYCLE_BLOCK`` steps (24 trunk samples either way)."""
+    if arm != "cycle":
+        return arm
+    return "frame" if (step // CYCLE_BLOCK) % 2 else "plain24"
 
 
 class FrameBench:
@@ -224,7 +235,6 @@ class FrameBench:
         return self.averaged(recon.reshape(6, big.shape[0], 3, 2, ROWS, COLS)), centre_patch(big), mean, logvar
 
     def run(self, arm: str, steps: int = STEPS, init: str | None = None):
-        size = 24 if arm == "plain24" else BATCH
         torch.manual_seed(0)
         net = VAESpec((32, 64, 128, 128), 1, 4, 3, 8).build(self.grid, checkpointing=True).to(DEV)
         if init:
@@ -240,8 +250,9 @@ class FrameBench:
             for group in opt.param_groups:
                 group["lr"] = 1e-4 * min(1.0, (step + 1) / 100) * (0.2 + 0.8 * 0.5 * (1.0 + math.cos(math.pi * run_frac)))
             net.train()
+            mode = phase(arm, step)
             with torch.autocast(DEV, dtype=torch.bfloat16):
-                recon, target, mean, logvar = self.reconstruct(net, arm, self.batch(rng, size))
+                recon, target, mean, logvar = self.reconstruct(net, mode, self.batch(rng, 24 if mode == "plain24" else BATCH))
             l1 = masked_mean((recon.float() - target.float()).abs(), None)
             opt.zero_grad(set_to_none=True)
             (l1 + 1e-6 * kl_term(mean, logvar)).backward()

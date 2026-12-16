@@ -42,7 +42,7 @@ ensemble the frame arm gets), and the two six-from-one-code readings ``decsix``/
 target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
 means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
 
-Usage: ``python scripts/bench_frame_averaging.py [--steps N] [--rows N] [plain plain24 aug24 frame cycle equiv]`` (needs the card and ``datasets/my_set``).
+Usage: ``python scripts/bench_frame_averaging.py [--steps N] [--rows N] [--lr X] [--mix A:B] [plain plain24 aug24 frame cycle equiv]`` (needs the card and ``datasets/my_set``).
 A long run (``--steps 20000``) prints the held-out curve every 1,000 steps for all readings.
 
 ``cycle`` alternates plain24 and frame steps in blocks of 50 (same trunk samples a step, so equal time to either): does the frame phase's
@@ -59,6 +59,7 @@ shared trunk reconstructs each, reconstructions are counter-rotated and averaged
 
 import argparse
 import copy
+from dataclasses import dataclass
 import math
 import sqlite3
 import sys
@@ -176,11 +177,23 @@ def configure(rows: int) -> None:
     ROWS, BROWS = rows, 2 * rows
 
 
-def phase(arm: str, step: int) -> str:
-    """The arm that trains this step: ``cycle`` alternates plain24 and frame in blocks of ``CYCLE_BLOCK`` steps (24 trunk samples either way)."""
+@dataclass
+class Recipe:
+    """How one arm is trained; ``mix`` is the (plain24, frame) share of blocks in a ``cycle`` round."""
+
+    steps: int = STEPS
+    init: str | None = None
+    latent: int = 4
+    save: str | None = None
+    lr: float = 1e-4
+    mix: tuple[int, int] = (1, 1)
+
+
+def phase(arm: str, step: int, mix: tuple[int, int] = (1, 1)) -> str:
+    """The arm that trains this step: ``cycle`` goes through ``mix`` blocks of plain24 then of frame, ``CYCLE_BLOCK`` steps each (24 trunk samples either way)."""
     if arm != "cycle":
         return arm
-    return "frame" if (step // CYCLE_BLOCK) % 2 else "plain24"
+    return "plain24" if (step // CYCLE_BLOCK) % sum(mix) < mix[0] else "frame"
 
 
 class FrameBench:
@@ -289,7 +302,8 @@ class FrameBench:
             return recon, frames, mean, logvar
         return self.averaged(recon.reshape(6, big.shape[0], 3, 2, ROWS, COLS)), centre_patch(big), mean, logvar
 
-    def run(self, arm: str, steps: int = STEPS, init: str | None = None, latent: int = 4, save: str | None = None):
+    def run(self, arm: str, recipe: Recipe):
+        steps, init, latent, save = recipe.steps, recipe.init, recipe.latent, recipe.save
         torch.manual_seed(0)
         net = VAESpec((32, 64, 128, 128), 1, latent, 3, 8).build(self.grid, checkpointing=True).to(DEV)
         if init:
@@ -297,15 +311,15 @@ class FrameBench:
             print(f"{arm}: initialized from {init}; step 0 reads "
                   f"{tuple(round(v, 2) for v in self.evaluate(net))} (single/six/decsix/latsix)", flush=True)
         ema = copy.deepcopy(net).eval().requires_grad_(False)
-        opt = torch.optim.AdamW(net.parameters(), lr=1e-4, weight_decay=0.0, betas=(0.9, 0.99))
+        opt = torch.optim.AdamW(net.parameters(), lr=recipe.lr, weight_decay=0.0, betas=(0.9, 0.99))
         rng = np.random.default_rng(0)
         started = time.time()
         for step in range(steps):
             run_frac = min(1.0, max(0.0, (step - 100) / max(steps - 1 - 100, 1)))
             for group in opt.param_groups:
-                group["lr"] = 1e-4 * min(1.0, (step + 1) / 100) * (0.2 + 0.8 * 0.5 * (1.0 + math.cos(math.pi * run_frac)))
+                group["lr"] = recipe.lr * min(1.0, (step + 1) / 100) * (0.2 + 0.8 * 0.5 * (1.0 + math.cos(math.pi * run_frac)))
             net.train()
-            mode = phase(arm, step)
+            mode = phase(arm, step, recipe.mix)
             with torch.autocast(DEV, dtype=torch.bfloat16):
                 recon, target, mean, logvar = self.reconstruct(net, mode, self.batch(rng, 24 if mode in ("plain24", "equiv") else BATCH))
                 extra = self.equivariance(net, mean, target, 1 + step % 5) if mode == "equiv" else 0.0
@@ -335,6 +349,8 @@ def main():
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--rows", type=int, help="crop height in cells (default 136); a multiple of 16 makes decsix/latsix exact")
     parser.add_argument("--latent", type=int, default=4, help="latent channels (6x the default is the six-latent code frame averaging gets for free)")
+    parser.add_argument("--lr", type=float, default=1e-4, help="peak learning rate (a run from a long-trained model restarts it; the frame run ended at 2e-5)")
+    parser.add_argument("--mix", default="1:1", help="cycle: plain24:frame blocks per round of 50-step blocks, e.g. 1:4")
     parser.add_argument("--save", help="write the final EMA weights here (one arm only), to start a later run with --init")
     parser.add_argument("--init", help="start every arm from this saved VAE (safetensors)")
     args = parser.parse_args()
@@ -342,8 +358,9 @@ def main():
         parser.error("--save needs exactly one arm")
     if args.rows:
         configure(args.rows)
+    recipe = Recipe(args.steps, args.init, args.latent, args.save, args.lr, tuple(int(n) for n in args.mix.split(":")))
     bench = FrameBench()
-    finals = {arm: bench.run(arm, args.steps, args.init, args.latent, args.save) for arm in args.arms}
+    finals = {arm: bench.run(arm, recipe) for arm in args.arms}
     for arm, (single, six, decsix, latsix) in finals.items():
         print(f"FINAL {arm:8s} single {single:.2f} dB | six {six:.2f} dB | decsix {decsix:.2f} dB | latsix {latsix:.2f} dB")
 

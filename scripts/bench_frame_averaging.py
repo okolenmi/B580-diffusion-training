@@ -156,6 +156,14 @@ def kl_term(mean, logvar):
     return masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), None)
 
 
+def error_correlation(errors: list, region) -> float:
+    """Mean pairwise correlation of six branches' errors over ``region``: 0 for independent errors, 1 for identical ones, -0.2 at the most negative six can reach.
+    From mse(mean) = var * (1 + 5 rho) / 6 for equal variances."""
+    mean = sum(errors) / 6
+    var = sum(float(e[region].float().pow(2).mean()) for e in errors) / 6
+    return (36 * float(mean[region].float().pow(2).mean()) / var - 6) / 30
+
+
 def configure(rows: int) -> None:
     """Set the crop height (default 136). Code-space rotation (``decsix``/``latsix``) is exact when rows and columns are multiples of 16, e.g. ``--rows 128``;
     otherwise the picture centre is off the latent lattice (``tests/check_hex.py``, latent rotation)."""
@@ -241,6 +249,17 @@ class FrameBench:
             return tuple(float(10 * torch.log10(4.0 / (r.float() - floor.float()).pow(2).mean().clamp_min(1e-12)))
                          for r in (single, six, decsix, latsix))
 
+    def branch_correlation(self, trunk) -> float:
+        """How alike the six rotated passes' errors are, on the cells all six frames cover (held-out pictures)."""
+        trunk.eval()
+        with torch.no_grad():
+            errors = []
+            for g in range(6):
+                m, _ = trunk.encode(gather_frames(self.big_held, [self.maps[g]]))
+                errors.append(back_rotated(trunk.decode(m), self.inv_maps[g]) - self.fixed)
+            region = (self.coverage > 5.5)[None, None].expand_as(errors[0])
+            return error_correlation(errors, region)
+
     def reconstruct(self, net, arm, big):
         """(reconstruction, its target, mean, logvar) of one training batch for ``arm``."""
         if arm in ("plain", "plain24"):
@@ -287,6 +306,7 @@ class FrameBench:
                       f"(l1 {float(l1):.4f}, {time.time() - started:.0f}s)", flush=True)
         if save:
             save_file({k: v.detach().cpu().contiguous() for k, v in ema.state_dict().items()}, save)
+        print(f"{arm}: error correlation between the six rotated passes {self.branch_correlation(ema):+.3f}", flush=True)
         return self.evaluate(ema)
 
 

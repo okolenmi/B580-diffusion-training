@@ -63,7 +63,7 @@ import time
 import numpy as np
 import torch
 import torch.nn.functional as F
-from safetensors.torch import load_file
+from safetensors.torch import load_file, save_file
 
 sys.path.insert(0, ".")
 from data.library import ImageSet
@@ -253,7 +253,7 @@ class FrameBench:
             return recon, frames, mean, logvar
         return self.averaged(recon.reshape(6, big.shape[0], 3, 2, ROWS, COLS)), centre_patch(big), mean, logvar
 
-    def run(self, arm: str, steps: int = STEPS, init: str | None = None, latent: int = 4):
+    def run(self, arm: str, steps: int = STEPS, init: str | None = None, latent: int = 4, save: str | None = None):
         torch.manual_seed(0)
         net = VAESpec((32, 64, 128, 128), 1, latent, 3, 8).build(self.grid, checkpointing=True).to(DEV)
         if init:
@@ -285,6 +285,8 @@ class FrameBench:
                 print(f"{arm} step {step + 1}: held-out PSNR single {single:.2f} / six {six:.2f} / "
                       f"decsix {decsix:.2f} / latsix {latsix:.2f} dB "
                       f"(l1 {float(l1):.4f}, {time.time() - started:.0f}s)", flush=True)
+        if save:
+            save_file({k: v.detach().cpu().contiguous() for k, v in ema.state_dict().items()}, save)
         return self.evaluate(ema)
 
 
@@ -294,12 +296,15 @@ def main():
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--rows", type=int, help="crop height in cells (default 136); a multiple of 16 makes decsix/latsix exact")
     parser.add_argument("--latent", type=int, default=4, help="latent channels (6x the default is the six-latent code frame averaging gets for free)")
+    parser.add_argument("--save", help="write the final EMA weights here (one arm only), to start a later run with --init")
     parser.add_argument("--init", help="start every arm from this saved VAE (safetensors)")
     args = parser.parse_args()
+    if args.save and len(args.arms) != 1:
+        parser.error("--save needs exactly one arm")
     if args.rows:
         configure(args.rows)
     bench = FrameBench()
-    finals = {arm: bench.run(arm, args.steps, args.init, args.latent) for arm in args.arms}
+    finals = {arm: bench.run(arm, args.steps, args.init, args.latent, args.save) for arm in args.arms}
     for arm, (single, six, decsix, latsix) in finals.items():
         print(f"FINAL {arm:8s} single {single:.2f} dB | six {six:.2f} dB | decsix {decsix:.2f} dB | latsix {latsix:.2f} dB")
 

@@ -31,7 +31,7 @@ ensemble the frame arm gets), and the two six-from-one-code readings ``decsix``/
 target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
 means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
 
-Usage: ``python scripts/bench_frame_averaging.py [--steps N] [plain plain24 aug24 frame cycle]`` (needs the card and ``datasets/my_set``).
+Usage: ``python scripts/bench_frame_averaging.py [--steps N] [--rows N] [plain plain24 aug24 frame cycle]`` (needs the card and ``datasets/my_set``).
 A long run (``--steps 20000``) prints the held-out curve every 1,000 steps for all readings.
 
 ``cycle`` alternates plain24 and frame steps in blocks of 50 (same trunk samples a step, so equal time to either): does the frame phase's
@@ -143,6 +143,13 @@ def centre_big(field):
 
 def kl_term(mean, logvar):
     return masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), None)
+
+
+def configure(rows: int) -> None:
+    """Set the crop height (default 136). Code-space rotation (``decsix``/``latsix``) is exact when rows and columns are multiples of 16, e.g. ``--rows 128``;
+    otherwise the picture centre is off the latent lattice (``tests/check_hex.py``, latent rotation)."""
+    global ROWS, BROWS
+    ROWS, BROWS = rows, 2 * rows
 
 
 def phase(arm: str, step: int) -> str:

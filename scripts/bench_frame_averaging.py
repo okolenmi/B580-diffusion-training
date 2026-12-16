@@ -254,8 +254,8 @@ class FrameBench:
             return tuple(float(10 * torch.log10(4.0 / (r.float() - floor.float()).pow(2).mean().clamp_min(1e-12)))
                          for r in (single, six, decsix, latsix))
 
-    def branch_correlation(self, trunk) -> float:
-        """How alike the six rotated passes' errors are, on the cells all six frames cover (held-out pictures)."""
+    def branch_correlation(self, trunk) -> tuple[float, float]:
+        """How alike the six passes' errors are on the cells all six cover (held-out pictures): six rotated pictures encoded separately, and one code rotated six ways (``decsix``)."""
         trunk.eval()
         with torch.no_grad():
             errors = []
@@ -263,7 +263,10 @@ class FrameBench:
                 m, _ = trunk.encode(gather_frames(self.big_held, [self.maps[g]]))
                 errors.append(back_rotated(trunk.decode(m), self.inv_maps[g]) - self.fixed)
             region = (self.coverage > 5.5)[None, None].expand_as(errors[0])
-            return error_correlation(errors, region)
+            mean, _ = trunk.encode(self.fixed)
+            self._lat_maps(mean.shape[-2:])
+            code_errors = [back_rotated(trunk.decode(self._pull_lat(mean, self.lat_fwd[g])), self.inv_maps[g]) - self.fixed for g in range(6)]
+            return error_correlation(errors, region), error_correlation(code_errors, region)
 
     def equivariance(self, net, mean, x, g: int):
         """L1 between the decode of the code rotated by 60g degrees and the picture rotated the same way, on the cells the rotated picture keeps
@@ -321,7 +324,8 @@ class FrameBench:
                       f"(l1 {float(l1.detach()):.4f}, {time.time() - started:.0f}s)", flush=True)
         if save:
             save_file({k: v.detach().cpu().contiguous() for k, v in ema.state_dict().items()}, save)
-        print(f"{arm}: error correlation between the six rotated passes {self.branch_correlation(ema):+.3f}", flush=True)
+        frames, code = self.branch_correlation(ema)
+        print(f"{arm}: error correlation between the six passes: rotated pictures {frames:+.3f}, one code rotated {code:+.3f}", flush=True)
         return self.evaluate(ema)
 
 

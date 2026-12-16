@@ -48,6 +48,7 @@ import time
 import numpy as np
 import torch
 import torch.nn.functional as F
+from safetensors.torch import load_file
 
 sys.path.insert(0, ".")
 from data.library import ImageSet
@@ -222,10 +223,14 @@ class FrameBench:
             return recon, frames, mean, logvar
         return self.averaged(recon.reshape(6, big.shape[0], 3, 2, ROWS, COLS)), centre_patch(big), mean, logvar
 
-    def run(self, arm: str, steps: int = STEPS):
+    def run(self, arm: str, steps: int = STEPS, init: str | None = None):
         size = 24 if arm == "plain24" else BATCH
         torch.manual_seed(0)
         net = VAESpec((32, 64, 128, 128), 1, 4, 3, 8).build(self.grid, checkpointing=True).to(DEV)
+        if init:
+            net.load_state_dict(load_file(init))
+            print(f"{arm}: initialized from {init}; step 0 reads "
+                  f"{tuple(round(v, 2) for v in self.evaluate(net))} (single/six/decsix/latsix)", flush=True)
         ema = copy.deepcopy(net).eval().requires_grad_(False)
         opt = torch.optim.AdamW(net.parameters(), lr=1e-4, weight_decay=0.0, betas=(0.9, 0.99))
         rng = np.random.default_rng(0)
@@ -260,8 +265,13 @@ def main():
         at = args.index("--steps")
         steps = int(args[at + 1])
         del args[at : at + 2]
+    init = None
+    if "--init" in args:
+        at = args.index("--init")
+        init = args[at + 1]
+        del args[at : at + 2]
     bench = FrameBench()
-    finals = {arm: bench.run(arm, steps) for arm in args or ["plain", "plain24", "aug24", "frame"]}
+    finals = {arm: bench.run(arm, steps, init) for arm in args or ["plain", "plain24", "aug24", "frame"]}
     for arm, (single, six, decsix, latsix) in finals.items():
         print(f"FINAL {arm:8s} single {single:.2f} dB | six {six:.2f} dB | decsix {decsix:.2f} dB | latsix {latsix:.2f} dB")
 

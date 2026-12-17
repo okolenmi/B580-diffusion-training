@@ -440,6 +440,7 @@ def vae() -> None:
         check(math.isfinite(last) and math.isfinite(scores["psnr"]) and math.isfinite(scores["psnr_single"]) and scores["psnr_single"] != scores["psnr"],
               f"frame averaging reports the six-rotation PSNR and, separately, the one-latent PSNR ({scores['psnr']:.2f} / {scores['psnr_single']:.2f} dB)")
         check(framed.reconstruct(wide.fixed(2)).shape == framed.converted(wide.fixed(2)).shape, "and its reconstruction has the converted picture's shape")
+        check(framed.reconstruct_six(wide.fixed(2)).shape == framed.converted(wide.fixed(2)).shape, "and so has its six-pass average")
 
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
         for grid_name in ("hex", "square"):

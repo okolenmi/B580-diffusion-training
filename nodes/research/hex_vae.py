@@ -27,7 +27,7 @@ class HexVAETrainerNode(EngineNode):
     """Trains the autoencoder of ``model`` (from Hex VAE Builder, Hex VAE Expander, Load or an earlier run) on crops of stored hex pictures. The conversion happened once,
     when the folder was built; the encoder and decoder work on the lattice only, and the reconstruction loss is taken on the lattice. The status line reports, on pictures
     held out of training, the network's reconstruction in picture terms and the stored pictures' conversion loss against their sources, so what the lattice costs and what
-    the network costs are separate. Reconstructions always show the stored field's own picture (the conversion alone) on the left and the reconstruction on the right, so the
+    the network costs are separate. Reconstructions always show the stored field's own picture (the conversion alone) on the left and the reconstruction on the right (with frame averaging, one pass and then the six-pass average), so the
     difference between the halves is the network's alone. ``compile`` hands it to torch.compile (about twice the steps per second once compiled; the first step waits for the
     compiler, and a backend that cannot run it leaves the run in eager mode with a note in the status line)."""
 
@@ -46,7 +46,7 @@ class HexVAETrainerNode(EngineNode):
         "crop_columns": Port("crop_columns", int, required=False, default=240, minimum=8, maximum=4096, group="run", doc="Width of the training crops in hex cells (columns of each parity array), rounded to a multiple of 2^levels of the model. The default patch 240x136 cells (65,280 cells) is the old 272px crop at density √3/2; at another density the same cells cover proportionally less or more of the picture. Memory grows with the patch's cell count."),
         "crop_rows": Port("crop_rows", int, required=False, default=136, minimum=8, maximum=4096, group="run", doc="Height of the training crops in hex cells (rows of each parity array). 136 with 240 columns makes a patch covering a roughly square piece of picture (row pitch is √3/2 of the column spacing, two parities)."),
         "frame_average": Port("frame_average", bool, required=False, default=False, group="loop",
-                              doc="Hex only: run the shared trunk on all six 60-degree rotations of each crop (drawn twice the patch size so every rotation has true content) and average the counter-rotated reconstructions. Measured worse at equal compute on the card (scripts/bench_frame_averaging.py, 2,000 steps): 19.07 dB from one latent pass against 22.84 dB for a plain batch-24 trunk, and the six-rotation average itself 23.16 dB against 23.38 dB for the same ensemble on the plain net -- so it defaults off. The status line still reports both numbers when it is on. Costs about 6x the step time. Ignored on the square grid."),
+                              doc="Hex only: run the shared trunk on all six 60-degree rotations of each crop (drawn twice the patch size so every rotation has true content) and average the counter-rotated reconstructions. The six-pass average is a different object from a single latent: it needs six encodes of the picture, and its score says little about one latent pass (long equal-time runs, docs/research/hex-grid.md: six passes about 29 dB against 27 for a plain net, one pass about 19 against 26). It defaults off. The status line and the pictures show both numbers when it is on. Costs about 6x the step time. Ignored on the square grid."),
         "steps": Port("steps", int, required=False, default=2000, minimum=1, group="run"),
         "batch_size": Port("batch_size", int, required=False, default=4, minimum=1, group="run"),
         "learning_rate": Port("learning_rate", float, required=False, default=1e-4, minimum=0.0, group="run"),
@@ -70,7 +70,7 @@ class HexVAETrainerNode(EngineNode):
     }
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The weights; wire it to Save.")}
     MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, held-out PSNR, speed, peak memory; the header names the stored pictures' conversion loss."),
-               DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: the stored picture left, the reconstruction right."))
+               DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: the stored picture left, the one-pass reconstruction next to it (what a saved model delivers) and, with frame averaging, the six-pass average (what the reported PSNR scores) on the right."))
 
     def _specs(self, inp: Inputs) -> tuple[GridSpec, VAESpec, int, int]:
         """The tight grid the crops use, the network the model was made with, and its rows and columns of cells."""
@@ -192,8 +192,11 @@ class HexVAETrainerNode(EngineNode):
         recon = trainer.reconstruct(fixed)
         left = trainer.converted(fixed)
         label = "stored"
-        pairs = torch.cat([left, recon], dim=3).clamp(-1, 1)
-        images = [Image(Recipe(prompt=f"{label} | reconstruction (step {step})", width=p.shape[-1], height=p.shape[-2]), ((p + 1) * 127.5).round().to(torch.uint8), {"step": step, "grid": grid, "left": label})
+        six = getattr(trainer, "reconstruct_six", None)
+        panels = [left, recon] + ([six(fixed)] if six else [])
+        pairs = torch.cat(panels, dim=3).clamp(-1, 1)
+        caption = f"{label} | one pass | six passes" if six else f"{label} | reconstruction"
+        images = [Image(Recipe(prompt=f"{caption} (step {step})", width=p.shape[-1], height=p.shape[-2]), ((p + 1) * 127.5).round().to(torch.uint8), {"step": step, "grid": grid, "left": label})
                   for p in pairs]
         store = ImageStore(directory / "reconstructions")
         for k, image in enumerate(images):

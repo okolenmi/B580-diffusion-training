@@ -161,5 +161,10 @@ class FrameTrainer(VAETrainer):
         return self.grid.to_square(self.average.decode(mean)).float().cpu()
 
     @torch.no_grad()
+    def reconstruct_six(self, big: Tensor) -> Tensor:
+        """The six-pass average of the centre patch: the picture the reported ``psnr`` scores (six latent codes, not a deliverable)."""
+        return self.grid.to_square(self._reconstruct_field(big)).float().cpu()
+
+    @torch.no_grad()
     def converted(self, big: Tensor) -> Tensor:
         return self.grid.to_square(self._centre(big.to(self.device))).float().cpu()

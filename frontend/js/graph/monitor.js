@@ -54,7 +54,7 @@ class Section {
     this.tabs = h("div", { class: "mon-tabs", role: "tablist" });
     this.shown = ALL;
     this.grid = h("div", { class: "mon-grid" });
-    this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.tabs), h("div", { class: "mon-layout" }, this.grid, this.side));
+    this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.tabs), h("div", { class: `mon-layout${info.modules.length < 2 ? " is-alone" : ""}` }, this.grid, this.side));
     // The live stream is acquired only while the panel is shown (setLive): every open stream holds one of
     // the browser's few per-host connections, and sections on a hidden panel would starve ordinary requests.
     this._live = null;
@@ -147,6 +147,7 @@ class Section {
 
   /** The picker: every display of the groups in view with a box to switch it on or off, under its group's name. */
   renderSide(chosen, inView) {
+    if (this.modules.length < 2) return; // nothing to choose from
     const parts = [h("div", { class: "mon-side-title", text: "Displays" })];
     for (const [key, title] of GROUPS) {
       const here = this.modules.filter((m) => groupOf(m) === key && inView(m));

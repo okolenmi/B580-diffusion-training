@@ -176,6 +176,8 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .mon-section { container-type: inline-size; }
 .mon-layout { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 14px; align-items: start; }
 @container (max-width: 760px) { .mon-layout { grid-template-columns: minmax(0, 1fr); } }
+.mon-layout.is-alone { grid-template-columns: minmax(0, 1fr); }
+.mon-layout.is-alone .mon-side { display: none; }
 .mon-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; grid-auto-flow: dense; }
 .mon-cell {
   grid-column: span var(--w, 6); height: var(--px, 174px); min-height: 0; position: relative;

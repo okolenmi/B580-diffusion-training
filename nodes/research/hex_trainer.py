@@ -75,8 +75,8 @@ class HexTrainerNode(EngineNode):
         "directory": Port("directory", str, required=False, default="output/hex", group="run", doc="Sample pictures go here (the weights are saved by Save Hex Model)."),
     }
     OUTPUTS = {"model": Port("model", HexModel, doc="The averaged weights; wire it to Save Hex Model.")}
-    MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, speed and the conversion's error."),
-               DisplayModule("images", "image", "Samples", value_key="images", size=(6, 6), group="pictures", doc="Pictures of the averaged weights."))
+    MODULES = (DisplayModule("status", "line", "Run", value_key="status", group="overview", doc="Step, loss, speed and the conversion's error."),
+               DisplayModule("images", "image", "Samples", value_key="images", group="pictures", doc="Pictures of the averaged weights."))
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         device = torch.device(self.device)

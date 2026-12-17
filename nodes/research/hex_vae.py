@@ -69,8 +69,8 @@ class HexVAETrainerNode(EngineNode):
         "directory": Port("directory", str, required=False, default="output/hex_vae", group="output", doc="Reconstruction pictures go here (the weights are saved by Save)."),
     }
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The weights; wire it to Save.")}
-    MODULES = (DisplayModule("status", "line", "Run", value_key="status", size=(12, 1), group="overview", doc="Step, loss, held-out PSNR, speed, peak memory; the header names the stored pictures' conversion loss."),
-               DisplayModule("images", "image", "Reconstructions", value_key="images", size=(6, 6), group="pictures", doc="Held-out crops: the stored picture left, the one-pass reconstruction next to it (what a saved model delivers) and, with frame averaging, the six-pass average (what the reported PSNR scores) on the right."))
+    MODULES = (DisplayModule("status", "line", "Run", value_key="status", group="overview", doc="Step, loss, held-out PSNR, speed, peak memory; the header names the stored pictures' conversion loss."),
+               DisplayModule("images", "image", "Reconstructions", value_key="images", group="pictures", doc="Held-out crops: the stored picture left, the one-pass reconstruction next to it (what a saved model delivers) and, with frame averaging, the six-pass average (what the reported PSNR scores) on the right."))
 
     def _specs(self, inp: Inputs) -> tuple[GridSpec, VAESpec, int, int]:
         """The tight grid the crops use, the network the model was made with, and its rows and columns of cells."""

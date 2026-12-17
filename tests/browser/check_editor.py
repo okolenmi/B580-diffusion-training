@@ -178,6 +178,39 @@ def watch_monitor(server, browser):
     check(all(c["h"] >= 300 for c in cards if not c["note"] and c["title"] in ("Loss", "Device memory", "Learning rate")), f"its charts are tall enough ({[(c['title'], c['h']) for c in cards]})")
 
 
+def monitor_layout(server, browser):
+    """The Watch monitor's boxes: a bar and a sentence stay short, the picker (not chips) switches displays, and a width and a height a person chose are kept."""
+    dataset = fixtures.toy_dataset(server.home, "layout")
+    page = app_in_editor(server, browser, "layout", fixtures.lora_graph(server.home, dataset, steps=4, save_every=100, out="layout-out"))
+    p = page.page
+    p.click("#mode-watch")
+    p.wait_for_selector(".mon-section .mon-cell", state="visible", timeout=15000)
+    p.wait_for_timeout(500)
+    box = "(title) => { const c = [...document.querySelectorAll('.mon-cell')].find((x) => x.querySelector('.mon-cell-title').textContent === title); const r = c.getBoundingClientRect(); return {h: Math.round(r.height), w: Math.round(r.width), x: Math.round(r.x), y: Math.round(r.y), span: c.style.getPropertyValue('--w')}; }"
+    progress, status = p.evaluate(box, "Progress"), p.evaluate(box, "Status")
+    check(progress["h"] < 90 and status["h"] < 90, f"a progress bar and a status sentence are short boxes ({progress['h']}, {status['h']} px)")
+    check(p.locator(".mon-chip").count() == 0 and p.locator(".mon-side .mon-pick").count() >= 8, "the displays are picked from the side list, not from chips above")
+    p.locator(".mon-side .mon-pick", has_text="Progress").locator("input").uncheck()
+    p.wait_for_timeout(200)
+    check(p.locator(".mon-cell-title", has_text="Progress").count() == 0, "unchecking a display removes its box")
+    p.locator(".mon-side .mon-pick", has_text="Progress").locator("input").check()
+    loss = p.evaluate(box, "Loss")
+    p.locator(".mon-cell", has=p.get_by_text("Loss", exact=True)).locator(".mon-cell-width").click()
+    p.wait_for_timeout(300)
+    half = p.evaluate(box, "Loss")
+    check(half["w"] < loss["w"] * 0.6 and half["span"] == "6", f"the width button takes a chart to half width ({loss['w']} -> {half['w']} px)")
+    corner = {"x": half["x"] + half["w"] - 4, "y": half["y"] + half["h"] - 4}
+    p.mouse.move(corner["x"], corner["y"])
+    p.mouse.down()
+    p.mouse.move(corner["x"], corner["y"] + 120, steps=6)
+    p.mouse.up()
+    p.wait_for_timeout(300)
+    taller = p.evaluate(box, "Loss")
+    saved = p.evaluate("() => JSON.parse(localStorage.getItem('graph2.monitor.layout'))")
+    mine = next(iter(saved.values())).get("loss", {})
+    check(taller["h"] > half["h"] + 80 and abs(mine.get("px", 0) - taller["h"]) <= 2 and mine.get("span") == 6, f"a dragged height and the chosen width are kept ({half['h']} -> {taller['h']} px, saved {mine})")
+
+
 FAKE_MONITOR = """
 const Native = window.EventSource;
 window.__monitor = [];
@@ -411,7 +444,7 @@ def issue_marks(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (quick_workflow_asks, issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, watch_follows_after_reopen):
+        for part in (quick_workflow_asks, issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, monitor_layout, watch_follows_after_reopen):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

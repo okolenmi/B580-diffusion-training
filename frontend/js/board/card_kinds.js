@@ -1,7 +1,7 @@
 /* What kind of card a field makes: tones, layout, default size. Pure: no DOM, network or clock. See model.js for the document shape. */
 
 import { gridMetrics } from "./grid.js";
-import { minRows } from "./looks.js";
+import { minRows, sizeOf } from "./looks.js";
 import { findTarget } from "./doc.js";
 
 const JSON_TYPES = new Set(["list", "dict", "tuple"]);
@@ -32,8 +32,7 @@ export function defaultSize(ref, modules, columns, nested = false, grid = 1) {
   const { descriptor } = findTarget(ref, modules);
   let w = 4, h = 2;
   if (ref.kind === "display") {
-    const size = descriptor && Array.isArray(descriptor.size) ? descriptor.size : [6, 4];
-    [w, h] = size;
+    [w, h] = sizeOf(descriptor);
     if (descriptor) {
       const { rowPx, gapPx } = gridMetrics(1);
       h = Math.max(h, minRows(descriptor, rowPx, gapPx));  // the coarse rows; the fine grid scales h below

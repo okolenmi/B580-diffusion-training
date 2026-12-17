@@ -33,10 +33,16 @@ Plain JS modules and CSS served by the backend, no build step (`frontend/`); che
 
 - Every display module declares a `group` (`overview, loss, speed, memory, pictures, files`; `graph/modules.py GROUPS`) and may be off by
   default (`on_by_default=False`: it needs a setting, or is rarely read). Their sizes are written for the coarse grid.
-- `board/looks.js` is the one place that says how much room a kind needs (a chart at least 340 px, a line 40 px, ...): the node monitor
-  (`graph/monitor.js`), a card added from the tray and a new monitor view all ask it, and a display's own size only ever raises it.
+- `board/looks.js` is the one place that says what a display is made of and how much room it takes. Each kind has a **container**
+  (`LOOKS`): `meter` (progress, scalar: compact, packs beside others), `readout` (line, result: content height), `plot` (chart, bars:
+  at least 340 / 200 px, can be pulled taller), `console` (text: monospace box that scrolls, can be pulled taller) and `picture` (image,
+  compare: the full row, real size, grows with what it holds). A module's own `size` is optional and only an override: without it the
+  kind decides, so a progress bar is never given a chart's room. The node monitor (`graph/monitor.js`), a card added from the tray and
+  a new monitor view all ask it.
 - **Node monitor** (Watch mode, top section): one section per node with a tab per group the node has displays in (`All` lists them
-  sorted by group); the chips under the tabs switch the displays of the open group on and off, which the browser remembers per node class.
+  sorted by group). The displays are switched on and off from a "Displays" list at the right of the section (under it on a narrow
+  one), which the browser remembers per node class. A plot or console box has a width button (half / full) and a drag handle for its
+  height; both are remembered per node class and display (`graph2.monitor.layout`, a per-viewer convenience).
 - **New monitor view**: `board/monitor_plan.js` lays out the on-by-default displays of the graph's nodes under one heading per group, a
   group always on fresh rows; "Standard layout" in the tray of a monitor view in Edit mode rebuilds a view that way after asking. A view
   is a flat page, so the groups are headings and not tabs.

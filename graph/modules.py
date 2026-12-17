@@ -82,7 +82,7 @@ class DisplayModule:
     total_key: str | None = None
     reference_key: str | None = None
     doc: str = ""
-    size: tuple[int, int] = (6, 4)
+    size: tuple[int, int] | None = None  # (columns of 12, rows); None: what the kind takes (frontend board/looks.js)
     group: str = "overview"
     on_by_default: bool = True  # False: offered, but a new monitor does not start with it (it needs a setting, or is rarely read)
 
@@ -100,7 +100,7 @@ class DisplayModule:
         if self.x not in X_KEYS:
             raise ValueError(f"DisplayModule {self.name!r}: x must be one of {X_KEYS}")
         self._check_inputs()
-        if len(self.size) != 2 or any(not isinstance(v, int) or v < 1 for v in self.size):
+        if self.size is not None and (len(self.size) != 2 or any(not isinstance(v, int) or v < 1 for v in self.size)):
             raise ValueError(f"DisplayModule {self.name!r}: size must be two positive ints")
 
     def _check_inputs(self) -> None:
@@ -121,6 +121,6 @@ class DisplayModule:
             "series": [s.as_dict() for s in self.series], "pattern": self.pattern,
             "exclude": list(self.exclude), "cadence": self.cadence, "x": self.x,
             "scale": self.scale, "value_key": self.value_key, "total_key": self.total_key,
-            "reference_key": self.reference_key, "doc": self.doc, "size": list(self.size),
+            "reference_key": self.reference_key, "doc": self.doc, "size": list(self.size) if self.size else None,
             "group": self.group, "on_by_default": self.on_by_default,
         }

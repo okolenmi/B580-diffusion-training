@@ -48,7 +48,7 @@ class HexImageConverterNode(EngineNode):
                         doc="Also write a PNG of the picture the stored cells represent (the conversion alone), for a quick look without a reader."),
     }
     OUTPUTS = {"hexes": Port("hexes", HexSet, doc="The stored hex pictures: ids, paths, exact cell counts and the conversion's measured PSNR. Wire it to Hex VAE Trainer or Hex Image Preview.")}
-    MODULES = (DisplayModule("status", "line", "Folder", value_key="status", size=(12, 1), group="overview",
+    MODULES = (DisplayModule("status", "line", "Folder", value_key="status", group="overview",
                              doc="Pictures converted or reused, cells, conversion PSNR against the sources, and where the folder is."),)
 
     def make(self, inp: Inputs) -> dict[str, Any]:
@@ -96,7 +96,7 @@ class HexImagePreviewNode(EngineNode):
         "directory": Port("directory", str, required=False, default="output/hex_preview", group="view"),
     }
     OUTPUTS = {"folder": Port("folder", str, doc="Where the preview PNGs were written.")}
-    MODULES = (DisplayModule("images", "image", "Stored pictures", value_key="images", size=(6, 6), group="pictures",
+    MODULES = (DisplayModule("images", "image", "Stored pictures", value_key="images", group="pictures",
                              doc="The 2D picture each stored hex field represents, decoded from the file."),)
 
     def make(self, inp: Inputs) -> dict[str, Any]:

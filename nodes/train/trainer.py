@@ -124,7 +124,7 @@ class DiffusionTrainerNode(EngineNode):
     }
     # Every key is one of the step's metrics (engine/step/trainer.py); a key a step does not carry is a gap in the chart.
     MODULES = (
-        DisplayModule("progress", "progress", "Progress", value_key="step", total_key="total", size=(12, 2), doc="Optimizer step out of the run's total."),
+        DisplayModule("progress", "progress", "Progress", value_key="step", total_key="total", doc="Optimizer step out of the run's total."),
         DisplayModule("loss", "chart", "Loss", scale="symlog", size=(12, 7), group="loss",
                       series=(Series("loss", "loss", "#6c8cff"), Series("loss_t_low", "t low", "#4caf50"), Series("loss_t_mid", "t mid", "#ffb300"),
                               Series("loss_t_high", "t high", "#ff5252")),
@@ -136,13 +136,13 @@ class DiffusionTrainerNode(EngineNode):
                       series=(Series("device_mb", "in use", "#6c8cff", "MB"), Series("step_peak_mb", "step peak", "#ff9800", "MB"),
                               Series("reserved_mb", "reserved", "#4caf50", "MB")),
                       doc="What the step used on the device, its peak inside the step, and what the allocator holds."),
-        DisplayModule("loss_now", "scalar", "Loss (latest)", size=(3, 2), series=(Series("loss", "loss", "#6c8cff"),)),
+        DisplayModule("loss_now", "scalar", "Loss (latest)", series=(Series("loss", "loss", "#6c8cff"),)),
         DisplayModule("loss_by_t", "bars", "Loss by timestep", size=(6, 3), group="loss",
                       series=(Series("loss_t_low", "t low", "#4caf50"), Series("loss_t_mid", "t mid", "#ffb300"), Series("loss_t_high", "t high", "#ff5252"))),
         DisplayModule("timing", "chart", "Step phases", size=(12, 5), pattern="*_ms", exclude=("step_ms",), group="speed", on_by_default=False,
                       doc="Milliseconds per phase of the step (present with `timing` on)."),
-        DisplayModule("status", "line", "Status", value_key="status", size=(12, 1), doc="What the trainer is doing, in one sentence."),
-        DisplayModule("result", "result", "Result", size=(4, 3), series=(Series("step", "steps done"), Series("total", "of"), Series("loss", "last loss")),
+        DisplayModule("status", "line", "Status", value_key="status", doc="What the trainer is doing, in one sentence."),
+        DisplayModule("result", "result", "Result", series=(Series("step", "steps done"), Series("total", "of"), Series("loss", "last loss")),
                       doc="Where training got to: the latest step, the planned total and the last loss."),
     )
     EVENTS_IN = {"save_now": EventIn(SaveRequested, handler="on_save_now", label="Save now",

@@ -15,24 +15,61 @@ const KEYS = new Set(GROUPS.map(([key]) => key));
 /** The group of a display descriptor; a descriptor without a known one is part of the overview. */
 export const groupOf = (descriptor) => (descriptor && KEYS.has(descriptor.group) ? descriptor.group : "overview");
 
-/** The least height, in pixels, a card of this kind is useful at (controls and legend included). */
-const MIN_PX = { chart: 340, bars: 200, scalar: 84, progress: 64, line: 40, result: 110, image: 300, compare: 340, text: 160, status: 110, history: 220, queue: 110 };
+/**
+ * What each kind of display is made of and how much room it takes when its author says nothing: the container it sits in, its width in
+ * the 12 columns, and the least height (px) it reads at. A `fit` container takes the height of its content; the others keep `px`.
+ *   meter    a bar or a number: compact, packs beside others
+ *   readout  a sentence or a list of values: content height
+ *   plot     a chart: needs height to read, can be dragged taller
+ *   console  text in order, newest last: monospace, scrolls inside its box, can be dragged taller
+ *   picture  images at their real size: the full row, grows with what it holds
+ */
+export const LOOKS = {
+  progress: { container: "meter", span: 12, px: 56, fit: true },
+  scalar: { container: "meter", span: 3, px: 84, fit: true },
+  line: { container: "readout", span: 12, px: 40, fit: true },
+  result: { container: "readout", span: 4, px: 110, fit: true },
+  status: { container: "readout", span: 12, px: 110, fit: true },
+  queue: { container: "readout", span: 6, px: 110, fit: true },
+  history: { container: "readout", span: 12, px: 220, fit: false },
+  text: { container: "console", span: 12, px: 200, fit: false },
+  chart: { container: "plot", span: 6, px: 340, fit: false },
+  bars: { container: "plot", span: 6, px: 200, fit: false },
+  image: { container: "picture", span: 12, px: 300, fit: true },
+  compare: { container: "picture", span: 12, px: 340, fit: true },
+};
+const UNKNOWN = { container: "readout", span: 6, px: 174, fit: false };
 
-/** Whether a display's card grows with what it holds (a picture, a grid of them) instead of keeping the height its size asks for. */
-export const flows = (descriptor) => descriptor.kind === "image" || descriptor.kind === "compare";
+/** The look of a display's kind. */
+export const lookOf = (descriptor) => LOOKS[descriptor && descriptor.kind] || UNKNOWN;
+
+/** The least height, in pixels, a card of this kind is useful at (controls and legend included). */
+const minPx = (descriptor) => lookOf(descriptor).px;
+
+/** Whether a display's card grows with what it holds (a picture, a grid of them) instead of keeping a fixed height. */
+export const flows = (descriptor) => lookOf(descriptor).container === "picture";
+
+/** The container a display sits in: meter, readout, plot, console or picture. */
+export const containerOf = (descriptor) => lookOf(descriptor).container;
+
+/** [columns of 12, rows] a display asks for: its author's `size` when given, else what its kind takes (rows from the kind's height). */
+export function sizeOf(descriptor) {
+  if (descriptor && Array.isArray(descriptor.size)) return descriptor.size;
+  return [lookOf(descriptor).span, Math.max(1, Math.ceil((lookOf(descriptor).px - MONITOR_CHROME_PX) / MONITOR_ROW_PX))];
+}
 
 /** Pixels the node monitor gives one grid row, and what each cell spends on its own title and padding. */
 const MONITOR_ROW_PX = 36;
 const MONITOR_CHROME_PX = 30;
 
-/** The height in pixels of a display's cell in the node monitor: what its size asks for, never less than its kind needs. */
+/** The height in pixels of a display's cell in the node monitor: what its size asks for, never less than its kind needs; a `fit` kind needs no more than its minimum and grows with its content. */
 export function monitorPx(descriptor) {
-  const asked = (descriptor.size ? descriptor.size[1] : 4) * MONITOR_ROW_PX + MONITOR_CHROME_PX;
-  return Math.max(asked, MIN_PX[descriptor.kind] || 0);
+  const asked = sizeOf(descriptor)[1] * MONITOR_ROW_PX + MONITOR_CHROME_PX;
+  return lookOf(descriptor).fit ? minPx(descriptor) : Math.max(asked, minPx(descriptor));
 }
 
 /** The rows a display needs on a board whose rows are `rowPx` tall with `gapPx` between them (grid.js gridMetrics). */
 export function minRows(descriptor, rowPx, gapPx) {
-  const px = MIN_PX[descriptor.kind] || 0;
+  const px = minPx(descriptor);
   return Math.max(1, Math.ceil((px + gapPx) / (rowPx + gapPx)));
 }

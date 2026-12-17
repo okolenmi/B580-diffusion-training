@@ -37,7 +37,7 @@ class HexSamplerNode(EngineNode):
         "directory": Port("directory", str, required=False, default="output/hex_samples"),
     }
     OUTPUTS = {"folder": Port("folder", str, doc="Where the pictures were written.")}
-    MODULES = (DisplayModule("images", "image", "Pictures", value_key="images", size=(6, 6), group="pictures", doc="The pictures drawn."),)
+    MODULES = (DisplayModule("images", "image", "Pictures", value_key="images", group="pictures", doc="The pictures drawn."),)
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         model = inp.model

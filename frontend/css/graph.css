@@ -169,32 +169,42 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .mon-section { display: flex; flex-direction: column; gap: 8px; }
 .mon-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .mon-title { font-size: 13px; font-weight: 700; }
-.mon-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.mon-chip {
-  font-size: 11px; padding: 2px 9px; background: var(--surface-alt); color: var(--text-dim);
-  border: 1px solid var(--border); border-radius: 999px; cursor: pointer;
-}
-.mon-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
-.mon-chip:hover { border-color: var(--accent); }
 .mon-tabs { display: flex; gap: 2px; padding: 2px; background: var(--surface-alt); border-radius: var(--radius); }
 .mon-tab { padding: 3px 11px; background: none; border: 0; border-radius: calc(var(--radius) - 2px); color: var(--text-dim); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .mon-tab:hover { color: var(--text); }
 .mon-tab[aria-selected="true"] { background: var(--surface); color: var(--accent); }
-.mon-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; }
+.mon-section { container-type: inline-size; }
+.mon-layout { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 14px; align-items: start; }
+@container (max-width: 760px) { .mon-layout { grid-template-columns: minmax(0, 1fr); } }
+.mon-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; grid-auto-flow: dense; }
 .mon-cell {
-  grid-column: span var(--w, 6); height: var(--px, 174px); min-height: 90px;
+  grid-column: span var(--w, 6); height: var(--px, 174px); min-height: 0; position: relative;
   display: flex; flex-direction: column; gap: 4px; padding: 6px 10px 8px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
 }
-/* pictures take the room they need, up to most of the window, instead of a box of fixed height that has to be scrolled */
+/* a bar, a number or a few lines take the height of their content; pictures take the room they need, up to most of the window */
+.mon-cell.is-fit { height: auto; }
 .mon-cell.is-flow { height: auto; min-height: 0; --xy-max: min(78vh, 1100px); }
 .mon-cell.is-flow .mon-cell-body { flex: none; }
 .mon-cell.is-flow .bd-images.is-single { display: flex; justify-content: center; }
 .mon-cell.is-flow .bd-images.is-single .bd-image { flex: 0 1 auto; max-width: 100%; }
 .mon-cell.is-flow .bd-images.is-single .bd-image img { width: auto; max-width: 100%; max-height: min(72vh, 1000px); object-fit: contain; margin: 0 auto; }
-.mon-cell-title { font-size: 11.5px; font-weight: 600; color: var(--text-dim); flex: none; }
+.mon-cell.is-flow .bd-images:not(.is-single) .bd-image img { width: auto; max-width: 100%; }
+/* a plot and a console can be pulled taller from their corner; the height is remembered per display */
+.mon-cell.is-tall { resize: vertical; overflow: hidden; min-height: 120px; }
+.mon-cell.kind-console .mon-cell-body { background: var(--bg); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); padding: 6px 8px; overflow: auto; }
+.mon-cell-head { display: flex; align-items: center; gap: 6px; flex: none; }
+.mon-cell-title { font-size: 11.5px; font-weight: 600; color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mon-cell-width { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--text-dim); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
+.mon-cell-width:hover { color: var(--text); border-color: var(--accent); }
 .mon-cell-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-@media (max-width: 900px) { .mon-cell { grid-column: span 12; } }
+@container (max-width: 560px) { .mon-cell { grid-column: span 12; } .mon-cell-width { display: none; } }
+.mon-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 10px; padding: 8px 10px; font-size: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.mon-side-title { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim); }
+.mon-side-group { display: flex; flex-direction: column; gap: 3px; }
+.mon-side-group > b { font-size: 11px; color: var(--text-dim); font-weight: 600; margin-top: 2px; }
+.mon-pick { display: flex; align-items: center; gap: 7px; cursor: pointer; line-height: 1.5; }
+.mon-pick input { margin: 0; accent-color: var(--accent); }
 .mon-bar { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; padding: 5px 10px; font-size: 12.5px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); }
 .mon-bar[hidden] { display: none; }
 

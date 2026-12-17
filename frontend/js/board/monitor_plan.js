@@ -9,7 +9,7 @@
 
 import { nodeRef, noteRef } from "./doc.js";
 import { gridMetrics } from "./grid.js";
-import { GROUPS, groupOf, minRows } from "./looks.js";
+import { GROUPS, groupOf, minRows, sizeOf } from "./looks.js";
 import { resolve } from "./layout.js";
 
 /** The displays a new monitor starts with: those of the graph's nodes that are on by default, [{ref, descriptor, group}] in plan order. */
@@ -52,8 +52,9 @@ export function planMonitor(modules, { columns = 12, grid = 1 } = {}, used = new
         options: { text: GROUPS.find(([key]) => key === group)[1], look: "heading" } });
       y += grid;
     }
-    const w = Math.min(columns, Math.max(1, Math.round(((descriptor.size || [6, 4])[0] * columns) / 12)));
-    const h = Math.max(((descriptor.size || [6, 4])[1]) * grid, minRows(descriptor, rowPx, gapPx));
+    const [span, rows] = sizeOf(descriptor);
+    const w = Math.min(columns, Math.max(1, Math.round((span * columns) / 12)));
+    const h = Math.max(rows * grid, minRows(descriptor, rowPx, gapPx));
     if (x + w > columns) {
       y += rowH;
       x = rowH = 0;

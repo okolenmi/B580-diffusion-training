@@ -33,7 +33,7 @@ class LoadNode(Node):
     OUTPUTS: dict[str, Port] = {}
     POSSIBLE_OUTPUTS = {"item": Port("item", Savable,
                                      doc="One saved thing; which kind it is follows the path/kind above once they are set.")}
-    MODULES = (DisplayModule("status", "line", "File", value_key="status", size=(12, 1), group="files", doc="What was read."),)
+    MODULES = (DisplayModule("status", "line", "File", value_key="status", group="files", doc="What was read."),)
 
     @classmethod
     def resolve(cls, params: dict, _env: Environment | None = None, _wired: dict | None = None) -> Resolution:

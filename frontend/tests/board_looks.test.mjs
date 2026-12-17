@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { defaultSize, groupOf, minRows, monitorDisplays, monitorPx, planMonitor, gridMetrics } from "../js/board/model.js";
+import { containerOf, defaultSize, flows, groupOf, lookOf, minRows, monitorDisplays, monitorPx, planMonitor, gridMetrics, sizeOf } from "../js/board/model.js";
 
 const display = (name, kind, size, group, extra = {}) => ({ name, kind, title: name, size, group, ...extra });
 const modules = {
@@ -77,4 +77,16 @@ test("the same graph always gives the same plan, and the fine grid scales rows a
 test("ids already taken by other cards are not reused", () => {
   const cards = planMonitor(modules, { columns: 12 }, new Set(["b1", "b2", "b3"]));
   assert.ok(cards.every((c) => !["b1", "b2", "b3"].includes(c.id)));
+});
+
+test("a display that gives no size takes what its kind takes: bars and lines stay compact, pictures get the whole row", () => {
+  const bare = (kind) => ({ name: kind, kind, title: kind, group: "overview" });
+  assert.deepEqual(["progress", "scalar", "line", "result", "text", "chart", "image", "compare"].map((k) => containerOf(bare(k))),
+    ["meter", "meter", "readout", "readout", "console", "plot", "picture", "picture"]);
+  assert.equal(sizeOf(bare("image"))[0], 12);
+  assert.equal(sizeOf(bare("scalar"))[0], 3);
+  assert.ok(monitorPx(bare("progress")) < 80 && monitorPx(bare("line")) < 80, "a bar and a sentence are not given a tall box");
+  assert.ok(flows(bare("image")) && flows(bare("compare")) && !flows(bare("chart")));
+  assert.deepEqual(sizeOf({ kind: "chart", size: [12, 7] }), [12, 7], "an author's size still wins");
+  assert.ok(lookOf({ kind: "nonsense" }).px > 0, "an unknown kind still gets a box");
 });

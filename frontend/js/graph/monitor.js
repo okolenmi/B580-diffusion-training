@@ -10,7 +10,7 @@
    --------------------------------------------------------------------------- */
 
 import { createDisplay } from "../board/displays.js";
-import { GROUPS, flows, groupOf, monitorPx } from "../board/looks.js";
+import { GROUPS, containerOf, flows, groupOf, lookOf, monitorPx, sizeOf } from "../board/looks.js";
 import { LiveStreams } from "../board/live.js";
 import { StreamState } from "../board/series.js";
 import { api } from "../api.js";
@@ -18,6 +18,7 @@ import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 
 const STORE = "graph2.monitor.modules";
+const LAYOUT = "graph2.monitor.layout"; // per node class and display: the height and width a person gave it
 const ALL = "all"; // the tab that shows every group, in the order of GROUPS
 
 const remembered = () => {
@@ -27,6 +28,20 @@ const remember = (all) => {
   try { localStorage.setItem(STORE, JSON.stringify(all)); } catch { /* storage may be unavailable */ }
 };
 
+const store = (key) => ({
+  read() {
+    try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
+  },
+  write(all) {
+    try { localStorage.setItem(key, JSON.stringify(all)); } catch { /* storage may be unavailable */ }
+  },
+});
+const layouts = store(LAYOUT);
+
+const TALL = new Set(["plot", "console"]); // the containers a person can pull taller and widen
+const MIN_PULL_PX = 120;
+const MAX_PULL_PX = 2400;
+
 class Section {
   constructor(monitor, node, info) {
     this.monitor = monitor;
@@ -35,11 +50,11 @@ class Section {
     this.modules = info.modules;
     this.displays = new Map(); // module name -> {cell, display}
     this.title = h("span", { class: "mon-title" });
-    this.chips = h("div", { class: "mon-chips" });
+    this.side = h("aside", { class: "mon-side", "aria-label": "Displays" });
     this.tabs = h("div", { class: "mon-tabs", role: "tablist" });
     this.shown = ALL;
     this.grid = h("div", { class: "mon-grid" });
-    this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.tabs, this.chips), this.grid);
+    this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.tabs), h("div", { class: "mon-layout" }, this.grid, this.side));
     // The live stream is acquired only while the panel is shown (setLive): every open stream holds one of
     // the browser's few per-host connections, and sections on a hidden panel would starve ordinary requests.
     this._live = null;
@@ -110,10 +125,7 @@ class Section {
       class: "mon-tab", type: "button", role: "tab", text: title, "aria-selected": String(key === this.shown), onclick: () => this.show(key),
     })));
     const inView = (m) => this.shown === ALL || groupOf(m) === this.shown;
-    this.chips.replaceChildren(...this.modules.filter(inView).map((m) => h("button", {
-      class: "mon-chip", type: "button", text: m.title, title: m.doc || m.title,
-      "aria-pressed": String(chosen.has(m.name)), onclick: () => this.toggle(m.name),
-    })));
+    this.renderSide(chosen, inView);
     for (const [name, entry] of this.displays) {
       if (chosen.has(name) && inView(this.modules.find((m) => m.name === name))) continue;
       entry.display.destroy();
@@ -123,8 +135,7 @@ class Section {
     for (const module of this.modules) {
       if (!chosen.has(module.name) || !inView(module) || this.displays.has(module.name)) continue;
       const display = createDisplay({ module, state: this.state, ctx: { execution: () => null } });
-      const cell = h("div", { class: `mon-cell${flows(module) ? " is-flow" : ""}`, style: `--w:${module.size[0]};--px:${monitorPx(module)}px` },
-        h("div", { class: "mon-cell-title", text: module.title }), h("div", { class: "mon-cell-body" }, display.el));
+      const cell = this.cell(module, display);
       this.displays.set(module.name, { cell, display });
     }
     // by group, then in the declared order, whatever order they were switched on in
@@ -132,6 +143,64 @@ class Section {
     const placed = this.modules.filter((m) => this.displays.has(m.name)).sort((a, b) => order(a) - order(b));
     this.grid.replaceChildren(...placed.map((m) => this.displays.get(m.name).cell));
     this.redraw();
+  }
+
+  /** The picker: every display of the groups in view with a box to switch it on or off, under its group's name. */
+  renderSide(chosen, inView) {
+    const parts = [h("div", { class: "mon-side-title", text: "Displays" })];
+    for (const [key, title] of GROUPS) {
+      const here = this.modules.filter((m) => groupOf(m) === key && inView(m));
+      if (!here.length) continue;
+      parts.push(h("div", { class: "mon-side-group" }, h("b", { text: title }), ...here.map((m) => h("label", { class: "mon-pick", title: m.doc || m.title },
+        h("input", { type: "checkbox", checked: chosen.has(m.name), onchange: () => this.toggle(m.name) }), h("span", { text: m.title })))));
+    }
+    this.side.replaceChildren(...parts);
+  }
+
+  /** What a person changed about one display: {px?, span?}. */
+  saved(name) {
+    return (layouts.read()[this.className] || {})[name] || {};
+  }
+
+  keep(name, patch) {
+    const all = layouts.read();
+    const mine = (all[this.className] ||= {});
+    mine[name] = { ...mine[name], ...patch };
+    layouts.write(all);
+  }
+
+  /** One display's box: its container decides the look, its kind the room; a plot or a console can be pulled taller and made full width. */
+  cell(module, display) {
+    const look = lookOf(module);
+    const kind = containerOf(module);
+    const mine = this.saved(module.name);
+    const fixed = !flows(module) && !look.fit;
+    const cell = h("div", {
+      class: `mon-cell kind-${kind}${flows(module) ? " is-flow" : ""}${look.fit && !flows(module) ? " is-fit" : ""}${TALL.has(kind) ? " is-tall" : ""}`,
+      style: `--w:${mine.span ?? sizeOf(module)[0]};--px:${Math.round(mine.px ?? monitorPx(module))}px`,
+    });
+    const head = h("div", { class: "mon-cell-head" }, h("div", { class: "mon-cell-title", text: module.title }));
+    if (TALL.has(kind)) {
+      const base = sizeOf(module)[0];
+      head.append(h("button", { class: "mon-cell-width", type: "button", title: "Half or full width", text: "⇔", onclick: () => {
+        const now = Number(cell.style.getPropertyValue("--w"));
+        const next = now >= 12 ? Math.min(6, base) : 12;
+        cell.style.setProperty("--w", String(next));
+        this.keep(module.name, { span: next });
+      } }));
+    }
+    cell.append(head, h("div", { class: "mon-cell-body" }, display.el));
+    if (fixed && TALL.has(kind) && typeof ResizeObserver === "function") {
+      // the browser's own drag handle writes an inline height; take it over into the display's remembered height
+      new ResizeObserver(() => {
+        const px = Math.round(cell.getBoundingClientRect().height);
+        if (!cell.style.height || px < MIN_PULL_PX || px > MAX_PULL_PX) return;
+        cell.style.setProperty("--px", `${px}px`);
+        cell.style.height = "";
+        this.keep(module.name, { px });
+      }).observe(cell);
+    }
+    return cell;
   }
 
   redraw() {

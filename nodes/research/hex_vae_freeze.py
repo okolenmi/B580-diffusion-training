@@ -24,7 +24,7 @@ class HexVAEFreezeNode(Node):
         "freeze": Port("freeze", str, required=False, default="1.0", group="hold", doc="Numbers between 0 and 1, oldest growth first (`1` or `1.0 0.5`)."),
     }
     OUTPUTS = {"scales": Port("scales", UpdateScales, doc="The rules; wire them to Hex VAE Trainer.")}
-    MODULES = (DisplayModule("status", "line", "Rules", value_key="status", size=(12, 1), group="overview", doc="How many weights are frozen, slowed and free."),)
+    MODULES = (DisplayModule("status", "line", "Rules", value_key="status", group="overview", doc="How many weights are frozen, slowed and free."),)
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         origin = inp.origin

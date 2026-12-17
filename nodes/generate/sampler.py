@@ -34,7 +34,7 @@ class SamplerNode(EngineNode):
                       doc="Images drawn in one go; image i uses the settings' seed + i."),
     }
     OUTPUTS = {"latents": Port("latents", Latents)}
-    MODULES = (DisplayModule("progress", "progress", "Sampling", value_key="step", total_key="total", size=(12, 2),
+    MODULES = (DisplayModule("progress", "progress", "Sampling", value_key="step", total_key="total",
                              doc="Denoising steps done, of the steps asked for."),)
 
     def make(self, inp: Inputs) -> dict[str, Any]:

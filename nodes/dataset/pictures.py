@@ -54,7 +54,7 @@ class TrainingPicturesNode(EngineNode):
     }
     OUTPUTS = {"saved": Port("saved", int, doc="Pictures written.")}
     LIVE_FRAMES = ("image",)
-    MODULES = (DisplayModule("images", "image", "Pictures", value_key="images", size=(6, 6), group="pictures",
+    MODULES = (DisplayModule("images", "image", "Pictures", value_key="images", group="pictures",
                              doc="The decoded pictures, with their prompts."),)
 
     def make(self, inp: Inputs) -> dict[str, Any]:

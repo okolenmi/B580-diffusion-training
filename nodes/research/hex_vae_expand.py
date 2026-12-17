@@ -30,7 +30,7 @@ class HexVAEExpanderNode(Node):
         "blocks": Port("blocks", int, required=False, default=0, minimum=0, maximum=8, group="grow", doc="New number of blocks per level, not fewer than the saved network has; 0 keeps it."),
         "seed": Port("seed", int, required=False, default=0, minimum=0, group="grow", doc="Seed of the new weights."),
     }
-    MODULES = (DisplayModule("status", "line", "Result", value_key="status", size=(12, 1), group="overview", doc="Widths, blocks and weight counts before and after."),)
+    MODULES = (DisplayModule("status", "line", "Result", value_key="status", group="overview", doc="Widths, blocks and weight counts before and after."),)
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The grown network with the old weights in place; wire it to Hex VAE Trainer."),
                "origin": Port("origin", WeightOrigin, doc="Which growth added each weight; wire it to Hex VAE Freeze, and to Save to keep it.")}
 

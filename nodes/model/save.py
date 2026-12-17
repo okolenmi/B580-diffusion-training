@@ -22,7 +22,7 @@ class SaveNode(Node):
         "overwrite": Port("overwrite", bool, required=False, default=False),
     }
     OUTPUTS = {"path": Port("path", str, doc="The file written.")}
-    MODULES = (DisplayModule("status", "line", "File", value_key="status", size=(12, 1), group="files", doc="The file written."),)
+    MODULES = (DisplayModule("status", "line", "File", value_key="status", group="files", doc="The file written."),)
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         path = write(inp.item, Path(inp.directory), inp.name, overwrite=inp.overwrite)

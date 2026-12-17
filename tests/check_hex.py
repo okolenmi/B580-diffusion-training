@@ -266,6 +266,19 @@ def memory() -> None:
     check(len(a) == len(b_) and all(torch.allclose(u, w, atol=1e-5) for u, w in zip(a, b_)), "checkpointed blocks give the same gradients")
 
 
+def edge_score() -> None:
+    """The edge PSNR: a blur that barely moves the whole picture's PSNR drops it, and it is the same number for equal pictures."""
+    print("edge psnr")
+    from research.hex.vae import edge_psnr, psnr
+
+    torch.manual_seed(0)
+    sharp = torch.linspace(-0.3, 0.3, 128).expand(2, 3, 128, 128).clone()
+    sharp[..., 60:62, :] = 1.0
+    blur = torch.nn.functional.avg_pool2d(sharp, 3, 1, 1)
+    check(edge_psnr(sharp, sharp) > 80 and psnr(sharp, sharp) > 80, "equal pictures score very high")
+    check(edge_psnr(blur, sharp, share=0.03) < psnr(blur, sharp) - 3, f"a blurred line (3% of the pixels) costs the edge score more than the whole ({edge_psnr(blur, sharp, share=0.03):.1f} vs {psnr(blur, sharp):.1f} dB)")
+
+
 def vae() -> None:
     """Stored hex pictures and the VAE on them: the converter's measured loss, the crops both grids train on, the held-out numbers, and the node's saved model."""
     print("hex vae")
@@ -441,6 +454,7 @@ def vae() -> None:
               f"frame averaging reports the six-rotation PSNR and, separately, the one-latent PSNR ({scores['psnr']:.2f} / {scores['psnr_single']:.2f} dB)")
         check(framed.reconstruct(wide.fixed(2)).shape == framed.converted(wide.fixed(2)).shape, "and its reconstruction has the converted picture's shape")
         check(framed.reconstruct_six(wide.fixed(2)).shape == framed.converted(wide.fixed(2)).shape, "and so has its six-pass average")
+        check(math.isfinite(scores["psnr_edge"]) and math.isfinite(scores["psnr_single_edge"]), "and an edge PSNR for each, over the sharpest tenth of the pixels")
 
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
         for grid_name in ("hex", "square"):
@@ -664,4 +678,4 @@ def node() -> None:
 
 
 if __name__ == "__main__":
-    run(geometry, latent_rotation, layers, conversion, tiny_model, trainer, memory, vae, heximages, expansion, node)
+    run(geometry, latent_rotation, layers, conversion, tiny_model, trainer, memory, edge_score, vae, heximages, expansion, node)

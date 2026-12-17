@@ -119,6 +119,21 @@ def masked_mean(value: Tensor, mask: Tensor | None) -> Tensor:
     return (value * mask).sum() / (mask.expand_as(value).sum())
 
 
+def psnr(a: Tensor, b: Tensor) -> float:
+    """PSNR of pictures in [-1, 1] (range 2)."""
+    return float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))
+
+
+def edge_psnr(trip: Tensor, floor: Tensor, share: float = 0.1) -> float:
+    """PSNR over the ``share`` of pixels with the strongest local contrast in ``floor`` (lines, text, outlines): the places where a blur costs
+    little of the whole picture's PSNR and a lot of what a person sees. Both are pictures ``(B, C, H, W)`` in [-1, 1]."""
+    f = floor.float()
+    contrast = ((f[..., :-1, 1:] - f[..., :-1, :-1]).abs().sum(1) + (f[..., 1:, :-1] - f[..., :-1, :-1]).abs().sum(1)).flatten()
+    squared = (trip.float() - f)[..., :-1, :-1].pow(2).mean(1).flatten()
+    error = squared[contrast.topk(max(1, int(share * contrast.numel()))).indices].mean()
+    return float(10 * torch.log10(4.0 / error.clamp_min(1e-12)))
+
+
 @dataclass
 class VAEConfig:
     steps: int = 2000
@@ -239,8 +254,7 @@ class VAETrainer:
         mean, _ = self.average.encode(field)
         trip = self.grid.to_square(self.average.decode(mean))
         floor = self.grid.to_square(field)
-        psnr = lambda a, b: float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))  # noqa: E731  (range 2: [-1, 1])
-        return {"psnr": psnr(trip, floor), "latent_samples": self._cells(self.grid.levels)}
+        return {"psnr": psnr(trip, floor), "psnr_edge": edge_psnr(trip, floor), "latent_samples": self._cells(self.grid.levels)}
 
     @torch.no_grad()
     def latent_scale(self, field: Tensor) -> float:

@@ -28,7 +28,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from .vae import VAETrainer, masked_mean
+from .vae import VAETrainer, edge_psnr, masked_mean, psnr
 
 
 def _axial(p: int, i: int, j: int) -> tuple[int, int]:
@@ -137,11 +137,11 @@ class FrameTrainer(VAETrainer):
         recon = self._reconstruct_field(big)
         floor = self.grid.to_square(self._centre(big.to(self.device)))
         trip = self.grid.to_square(recon)
-        psnr = lambda a, b: float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))  # noqa: E731
         # One pass over the unrotated patch: one latent, which is all a denoiser gets. "psnr" above averages six latent codes.
         mean, _ = self.average.encode(self._centre(big.to(self.device)))
         single = self.grid.to_square(self.average.decode(mean))
-        return {"psnr": psnr(trip, floor), "psnr_single": psnr(single, floor), "latent_samples": self._cells(self.grid.levels)}
+        return {"psnr": psnr(trip, floor), "psnr_edge": edge_psnr(trip, floor), "psnr_single": psnr(single, floor), "psnr_single_edge": edge_psnr(single, floor),
+                "latent_samples": self._cells(self.grid.levels)}
 
     @torch.no_grad()
     def latent_scale(self, big: Tensor) -> float:

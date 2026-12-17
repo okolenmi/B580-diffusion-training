@@ -171,8 +171,9 @@ class HexVAETrainerNode(EngineNode):
                     scores = trainer.evaluate(fixed)
                     shown = self._pictures(trainer, fixed, n + 1, directory, grid)
                 if (n + 1) % 20 == 0 or last:
-                    single = f" ({scores['psnr_single']:.2f} dB from one latent pass)" if "psnr_single" in scores else ""
-                    held_out = f"  held-out PSNR {scores['psnr']:.2f} dB vs the stored pictures{single}, {int(scores['latent_samples'])} latent samples" if scores else ""
+                    single = f" ({scores['psnr_single']:.2f} dB, edges {scores['psnr_single_edge']:.2f}, from one latent pass)" if "psnr_single" in scores else ""
+                    held_out = (f"  held-out PSNR {scores['psnr']:.2f} dB, edges {scores['psnr_edge']:.2f} dB vs the stored pictures{single}, {int(scores['latent_samples'])} latent samples"
+                                if scores else "")
                     fallback = ""
                     if trainer.compile_error and not reported:
                         fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True

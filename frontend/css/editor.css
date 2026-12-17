@@ -256,6 +256,9 @@ body.editor-body {
   font-size: 0.76rem;
 }
 .mem-row + .mem-row { border-top: 1px solid var(--border); }
+/* The verdict's explanation shares the panel's text size; the page-wide
+   .console-line has none of its own and would fall back to the body size. */
+#memory .console-line { font-size: 0.76rem; margin-bottom: 0.2rem; }
 
 /* ---- inspector ---- */
 

@@ -76,6 +76,7 @@ def picture_and_size(server, browser):
     after = node.bounding_box()
     check(after["width"] > before["width"] + 60 and after["height"] > before["height"] + 40, f"dragging the corner widens and heightens a card with a picture ({before['width']:.0f}x{before['height']:.0f} -> {after['width']:.0f}x{after['height']:.0f})")
     other = page.page.locator(".g2-node", has=page.page.locator(".g2-head", has_text="Sampler")).first
+    sampler_uid = other.get_attribute("data-uid")
     o_before = other.bounding_box()
     other.hover()
     drag_corner(page, other.locator(".g2-grip"), 100, 100)
@@ -85,14 +86,14 @@ def picture_and_size(server, browser):
     page.page.wait_for_function("() => !document.querySelector('#app-bar-title').innerText.includes('unsaved')")
     layout = stored_layout(server, "pic")
     picture_uid = next(uid for uid, lay in layout.items() if "h" in lay)
-    check("w" in layout[picture_uid] and layout["n_dddddd"].get("w", 0) > 300 and "h" not in layout["n_dddddd"],
+    check("w" in layout[picture_uid] and layout[sampler_uid].get("w", 0) > 300 and "h" not in layout[sampler_uid],
           f"the sizes are saved with the graph: a height only for the picture card ({layout[picture_uid]}, sampler {layout['n_dddddd']})")
     page.goto("/graph?app=pic", settle_ms=1500)
     page.page.wait_for_selector(".g2-node .g2-preview")
     sampler = page.page.locator(".g2-node", has=page.page.locator(".g2-head", has_text="Sampler")).first.bounding_box()
     shown = preview_card(page).bounding_box()
     ratio = shown["width"] / sampler["width"]
-    expected = layout[picture_uid]["w"] / layout["n_dddddd"]["w"]
+    expected = layout[picture_uid]["w"] / layout[sampler_uid]["w"]
     check(abs(ratio - expected) < 0.05 * expected, f"after a reload the cards are drawn at their saved sizes (width ratio {ratio:.2f}, saved {expected:.2f})")
     preview_card(page).hover()
     w0 = preview_card(page).bounding_box()["width"]
@@ -334,6 +335,20 @@ def live_preview(server, browser):
     
 
 
+def quick_workflow_asks(server, browser):
+    """Create with the required answers missing says what is missing inside the dialog, where the buttons stay in view, and builds nothing."""
+    page = browser.new_page()
+    page.goto("/graph", settle_ms=1000)
+    page.page.get_by_role("button", name="Quick workflow").click()
+    page.page.locator("dialog[open] button", has_text="Create").click()
+    check(page.wait_text("dialog[open] .error-box", "Still needed:", 4000), f"the dialog names the missing answers ({page.text('dialog[open] .error-box')!r})")
+    shown = page.page.evaluate("""() => {
+        const box = document.querySelector('dialog[open] button.btn:not(.btn-secondary)').getBoundingClientRect();
+        return {inView: box.bottom <= innerHeight, nodes: document.querySelectorAll('.g2-node').length};
+    }""")
+    check(shown["inView"] and shown["nodes"] == 0, f"Create is still in view and no graph was built ({shown})")
+
+
 def settings_gear(server, browser):
     """The graph's settings sit behind a gear in the corner of the canvas: an overlay with the settings, a dot for what differs from the default, Esc and a click outside close it."""
     page = app_in_editor(server, browser, "gear", fixtures.image_graph(server.home, steps=3, out="gear-out"))
@@ -396,7 +411,7 @@ def issue_marks(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, watch_follows_after_reopen):
+        for part in (quick_workflow_asks, issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, watch_follows_after_reopen):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

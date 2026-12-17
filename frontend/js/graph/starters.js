@@ -34,6 +34,12 @@ function remember(name, values) {
   } catch { /* a convenience only */ }
 }
 
+/** Labels of the required fields that have no answer yet, in the order the dialog shows them. */
+export function missingRequired(starter, values) {
+  const empty = (v) => v === undefined || v === null || String(v).trim() === "";
+  return starter.options.filter((o) => o.required && empty(values[o.name])).map((o) => o.label);
+}
+
 export class StarterDialog {
   constructor(doc, { options, note, onBuilt }) {
     this.doc = doc;
@@ -59,7 +65,9 @@ export class StarterDialog {
     const known = new Set(starter.options.map((o) => o.name));
     const kept = Object.fromEntries(Object.entries(remembered(starter.name)).filter(([name]) => known.has(name)));  // a field the starter no longer has is not sent
     const values = { ...Object.fromEntries(starter.options.filter((o) => o.default !== undefined).map((o) => [o.name, o.default])), ...kept };
-    this.dialog.replaceChildren(this._chooser(starter), make("p", "g2-insp-doc", starter.doc));
+    this.problem = make("div", "error-box");
+    this.problem.hidden = true;
+    this.dialog.replaceChildren(make("h3", "g2-dialog-title", "Quick workflow"), this._chooser(starter), make("p", "g2-insp-doc", starter.doc));
     for (const spec of starter.options) {
       const row = make("div", "g2-dialog-row");
       const label = make("label", "gs-label", spec.required ? `${spec.label} *` : spec.label);
@@ -78,8 +86,10 @@ export class StarterDialog {
     create.type = cancel.type = "button";
     cancel.addEventListener("click", () => this.dialog.close());
     create.addEventListener("click", () => this._create(starter, values));
-    this.dialog.append(make("div", "g2-dialog-actions"));
-    this.dialog.lastChild.append(cancel, create);
+    const actions = make("div", "g2-dialog-actions");
+    actions.append(cancel, create);
+    this.dialog.append(make("div", "g2-dialog-foot"));
+    this.dialog.lastChild.append(this.problem, actions);
   }
 
   _chooser(current) {
@@ -94,7 +104,15 @@ export class StarterDialog {
     return choose;
   }
 
+  _say(message) {
+    this.problem.textContent = message;
+    this.problem.hidden = !message;
+  }
+
   async _create(starter, values) {
+    const missing = missingRequired(starter, values);
+    if (missing.length) return this._say(`Still needed: ${missing.join(", ")}.`);
+    this._say("");
     if (this.doc.nodes.size && !window.confirm("Replace the current canvas with the new graph?")) return;
     try {
       const built = await api(`/starters/${encodeURIComponent(starter.name)}`, { method: "POST", body: { options: values } });
@@ -104,6 +122,7 @@ export class StarterDialog {
       this.note(`${starter.label}: ${this.doc.nodes.size} nodes.`, "success");
       this.onBuilt?.();
     } catch (err) {
+      this._say(errText(err));
       this.note(errText(err), "error");
     }
   }

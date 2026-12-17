@@ -149,6 +149,10 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 
 .g2-dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; width: min(480px, 92vw); }
 .g2-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.g2-dialog-title { margin: 0 0 0.6rem; font-size: 15px; }
+/* the answer to Create stays in view however long the form is */
+.g2-dialog-foot { position: sticky; bottom: -1rem; margin: 0.4rem -1rem -1rem; padding: 0.6rem 1rem 1rem; background: var(--surface); border-top: 1px solid var(--border); }
+.g2-dialog-foot .error-box { margin: 0 0 0.6rem; }
 .g2-dialog-row { display: flex; align-items: center; gap: 0.5rem; margin: 0.3rem 0; }
 .g2-dialog-row > .gs-label { flex: 0 0 34%; }
 .g2-dialog-row .cfg-input, .g2-dialog-row .prow { flex: 1; min-width: 0; }

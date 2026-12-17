@@ -43,6 +43,22 @@ def start_page(server, browser):
     check("FINISHED" in body.upper(), "and carries its status")
 
 
+def start_page_layout(server, browser):
+    """The start page keeps a figure on one line and a button off the text it belongs to, at desktop and at phone width."""
+    page = browser.new_page()
+    page.goto("/", settle_ms=1500)
+    wrapped = page.page.evaluate("[...document.querySelectorAll('.kv-tight .kv-value')].filter(e => e.getBoundingClientRect().height > 24).length")
+    check(wrapped == 0, f"the card memory figures stay on one line ({wrapped} wrapped)")
+    phone = browser.new_page(viewport={"width": 390, "height": 844})
+    phone.goto("/", settle_ms=1500)
+    row = phone.page.evaluate("""() => {
+        const title = document.querySelector('.todo-item .todo-title').getBoundingClientRect();
+        const button = document.querySelector('.todo-item > .btn').getBoundingClientRect();
+        return {width: title.width, below: button.top >= title.bottom - 1};
+    }""")
+    check(row["width"] > 150 and row["below"], f"on a phone the Getting started title keeps its width and the button sits under it ({row})")
+
+
 def settings_page(server, browser):
     page = browser.new_page()
     page.goto("/settings", settle_ms=1500)
@@ -216,7 +232,7 @@ DATASET: list[str] = []
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
         DATASET.append(fixtures.toy_dataset(server.home))
-        for part in (every_page_loads, start_page, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept):
+        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept):
             name = getattr(part, "__name__", "part")
             print(f"\n{name if name != '<lambda>' else 'datasets_grid / noise_ranges / console_on_error'}")
             try:

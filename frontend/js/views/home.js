@@ -147,10 +147,10 @@ function memoryPanel() {
   return panel("Card memory", `${gb(view.totalMb)} in total.`,
     h("div", { class: "meter", role: "img", "aria-label": `${gb(view.heldMb)} of ${gb(view.totalMb)} held by runs` },
       h("span", { style: `width:${share(view.heldMb)}` })),
-    h("div", { class: "kv", style: "margin-top:12px" },
-      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Held by runs"), h("span", { class: "kv-value" }, gb(view.heldMb)), h("span", {})),
-      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Free for a new run"), h("span", { class: "kv-value" }, view.freeMb == null ? "—" : gb(view.freeMb)), h("span", {})),
-      view.holders.map((holder) => h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, holder.owner), h("span", { class: "kv-value" }, gb(holder.mb)), h("span", {})))));
+    h("div", { class: "kv kv-tight", style: "margin-top:12px" },
+      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Held by runs"), h("span", { class: "kv-value" }, gb(view.heldMb))),
+      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Free for a new run"), h("span", { class: "kv-value" }, view.freeMb == null ? "—" : gb(view.freeMb))),
+      view.holders.map((holder) => h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, holder.owner), h("span", { class: "kv-value" }, gb(holder.mb))))));
 }
 
 function render() {

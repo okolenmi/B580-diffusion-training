@@ -94,6 +94,9 @@
 .kv-key { color: var(--text-dim); font-size: 13px; }
 .kv-value { min-width: 0; overflow-wrap: anywhere; }
 .kv-value .mono, .mono { font-family: var(--font-mono); font-size: 12.5px; }
+/* short figures against a label (card memory): the value takes what it needs, the label the rest, at any width */
+.kv-tight .kv-row { grid-template-columns: minmax(0, 1fr) auto; }
+.kv-tight .kv-value { text-align: right; white-space: nowrap; }
 .kv-note { grid-column: 2 / -1; color: var(--text-dim); font-size: 12.5px; line-height: 1.5; margin-top: -2px; }
 
 /* ---- 4. Small pieces ------------------------------------------------------ */

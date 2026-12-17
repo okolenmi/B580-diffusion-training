@@ -64,7 +64,7 @@ class Chromium:
         return self
 
     def new_page(self, **options) -> WatchedPage:
-        context = self._browser.new_context(viewport=self.size, **options)
+        context = self._browser.new_context(**{"viewport": self.size, **options})
         page = WatchedPage(context.new_page(), self.base)
         self.pages.append(page)
         return page

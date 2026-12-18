@@ -194,6 +194,20 @@ def monitor_layout(server, browser):
     p.wait_for_timeout(200)
     check(p.locator(".mon-cell-title", has_text="Progress").count() == 0, "unchecking a display removes its box")
     p.locator(".mon-side .mon-pick", has_text="Progress").locator("input").check()
+    mine = p.locator(".mon-section", has=p.locator(".mon-pick", has_text="Progress"))
+    picks = mine.locator(".mon-pick input")
+    total = picks.count()
+    for i in range(total):
+        picks.nth(i).uncheck()
+    p.wait_for_timeout(200)
+    check(mine.is_visible() and mine.locator(".mon-pick").first.is_visible() and mine.locator(".mon-cell").count() == 0,
+          "with every display switched off the picker stays, so they can be switched on again")
+    picks.first.check()
+    p.wait_for_timeout(200)
+    check(mine.locator(".mon-cell").count() == 1, "one box comes back from the picker")
+    for i in range(1, total):
+        picks.nth(i).check()
+    p.wait_for_timeout(200)
     loss = p.evaluate(box, "Loss")
     p.locator(".mon-cell", has=p.get_by_text("Loss", exact=True)).locator(".mon-cell-width").click()
     p.wait_for_timeout(300)
@@ -231,6 +245,10 @@ def monitor_boxes(server, browser):
         p.wait_for_function("window.__nodeBus() !== null")
         bus = p.evaluate("window.__nodeBus()")
         check(p.locator(".mon-waiting").is_visible() and "Nothing to show yet" in p.locator(".mon-waiting").inner_text(), "before anything is reported the nodes are named in one line, with no empty boxes")
+        name = p.locator(".mon-waiting-open").first
+        opened = name.inner_text()
+        name.click()
+        check(p.locator(".mon-section:visible .mon-title", has_text=opened).count() == 1, f"a name in that line opens the node's displays ({opened})")
         frame = {"step": 2, "total": 2, "images": [{"path": f"boxes-check/p{i}.png", "seed": 0, "width": 831, "height": 272} for i in range(2)]}
         p.evaluate("([bus, f]) => window.__send(bus, f)", [bus, frame])
         p.wait_for_selector(".mon-cell.kind-picture img", state="visible")

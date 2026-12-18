@@ -44,7 +44,7 @@ window narrower than 900 px, unless a choice is kept in the browser.
   own `size` is optional and only an override: without it the kind decides, so a progress bar is never given a chart's room.
 - **Node monitor** (Watch mode, top section): one section per node, with a tab per group and a "Displays" list at the right of the
   section (under it on a narrow one) that switches any display of the node on or off whichever tab is open. A node none of whose
-  displays has anything to show yet takes no room: its name goes into one "Nothing to show yet" line below the others. A plot or a
+  displays has anything to show yet takes no room: its name goes into one "Nothing to show yet" line below the others (each name opens the node, to switch on a display it does not show by default). A node with every display switched off stays, with its list, so they can be switched on again. A plot or a
   console that keeps a height of its own has a width button and a drag handle; a picture box has Fit / 100% / 200% (fit scales a
   picture down to the box, the others keep its own size and scroll sideways). All of it is remembered per node class and display in
   this browser (`graph2.monitor.layout`).

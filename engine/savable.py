@@ -1,7 +1,7 @@
 """Things a run produces that are kept in a file: one safe format and one place that writes and reads it.
 
 A ``Savable`` gives tensors and plain JSON-able settings. The file is safetensors (no pickle, so reading one cannot run code), written under a clean name, atomically,
-with a SHA-256 beside it. Reading checks the kind, the hash when there is one, the sizes and that the settings are plain data.
+with a SHA-256 beside it unless that is switched off. Reading checks the kind, the hash when there is one, the sizes and that the settings are plain data.
 """
 
 from __future__ import annotations
@@ -69,8 +69,8 @@ def clean_name(text: str) -> str:
     return re.sub(r"\.{2,}", ".", _NAME.sub("_", text)).strip("._") or "file"
 
 
-def write(item: Savable, directory: str | Path, name: str, overwrite: bool = False, labelled: bool = True) -> Path:
-    """Write ``item`` as ``<directory>/<name>[_<label>].safetensors`` and ``.sha256`` next to it; refuses an unclean setup rather than repairing it quietly."""
+def write(item: Savable, directory: str | Path, name: str, overwrite: bool = False, labelled: bool = True, hashed: bool = True) -> Path:
+    """Write ``item`` as ``<directory>/<name>[_<label>].safetensors`` and, when ``hashed``, ``.sha256`` next to it; refuses an unclean setup rather than repairing it quietly."""
     if not hasattr(item, "KIND"):
         raise SaveError(f"{type(item).__name__} has no KIND: it cannot be saved")
     tensors, settings = item.parts()
@@ -95,15 +95,24 @@ def write(item: Savable, directory: str | Path, name: str, overwrite: bool = Fal
     temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     try:
         save_file({k: v.detach().contiguous().cpu() for k, v in tensors.items()}, str(temporary), metadata={"claude_saved": metadata})
-        digest = hashlib.sha256()
-        with open(temporary, "rb") as handle:
-            for block in iter(lambda: handle.read(1 << 20), b""):
-                digest.update(block)
+        digest = _digest(temporary) if hashed else None
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
-    target.with_name(target.name + ".sha256").write_text(f"{digest.hexdigest()}  {target.name}\n", encoding="utf8")
+    sidecar = target.with_name(target.name + ".sha256")
+    if digest is None:
+        sidecar.unlink(missing_ok=True)  # one left by an earlier write would fail the hash check of this file
+    else:
+        sidecar.write_text(f"{digest}  {target.name}\n", encoding="utf8")
     return target
+
+
+def _digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def peek_kind(path: str | Path) -> str | None:
@@ -131,13 +140,8 @@ def read(path: str | Path, expect: type[Savable] | None = None) -> Savable:
     if path.stat().st_size > MAX_FILE_BYTES:
         raise SaveError(f"{path} is larger than {MAX_FILE_BYTES >> 30} GB")
     sidecar = path.with_name(path.name + ".sha256")
-    if sidecar.is_file():
-        digest = hashlib.sha256()
-        with open(path, "rb") as handle:
-            for block in iter(lambda: handle.read(1 << 20), b""):
-                digest.update(block)
-        if sidecar.read_text(encoding="utf8").split()[0] != digest.hexdigest():
-            raise SaveError(f"{path} does not match its .sha256: it was changed after it was written")
+    if sidecar.is_file() and sidecar.read_text(encoding="utf8").split()[0] != _digest(path):
+        raise SaveError(f"{path} does not match its .sha256: it was changed after it was written")
     with safe_open(str(path), framework="pt", device="cpu") as handle:
         raw = (handle.metadata() or {}).get("claude_saved")
         if raw is None or len(raw) > MAX_METADATA_BYTES:

@@ -58,6 +58,11 @@ def saver() -> None:
         data[-1] ^= 1
         path.write_bytes(bytes(data))
         raises(SaveError, lambda: read(path), "a file changed after writing fails its hash", "sha256")
+        plain = write(thing, tmp / "out", "plain", hashed=False)
+        check(not plain.with_name(plain.name + ".sha256").exists() and read(plain, Thing).settings == thing.settings, "without a hash no .sha256 is written and the file still reads")
+        write(thing, tmp / "out", "plain", overwrite=True)
+        write(thing, tmp / "out", "plain", overwrite=True, hashed=False)
+        check(read(plain, Thing).settings == thing.settings, "an unhashed rewrite removes the old .sha256 instead of failing against it")
         (tmp / "pickle.safetensors").write_bytes(b"\x80\x04not safetensors")
         raises(Exception, lambda: read(tmp / "pickle.safetensors"), "something that is not safetensors is not read", "")
         link = tmp / "out" / "link.safetensors"

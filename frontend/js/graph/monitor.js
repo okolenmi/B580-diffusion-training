@@ -222,9 +222,9 @@ class Section {
     return cell;
   }
 
-  /** True when no display of this node has anything to show yet (every one is on its "waiting" or "—" face). */
+  /** True when every display this node shows is on its "waiting" or "—" face. A node with none switched on is not idle: its picker is the way back. */
   idle() {
-    if (!this.displays.size) return true;
+    if (this.opened || !this.displays.size) return false;
     return [...this.displays.values()].every(({ cell }) => cell.querySelector(".bd-empty, .is-empty"));
   }
 
@@ -263,14 +263,19 @@ export class Monitor {
 
   /** A node none of whose displays has anything to show yet takes no room: its name goes into one line under the others. */
   arrange() {
-    const names = [];
+    const idle = [];
     for (const section of this.sections.values()) {
-      const idle = section.idle();
-      section.el.hidden = idle;
-      if (idle) names.push(section.title.textContent);
+      const quiet = section.idle();
+      section.el.hidden = quiet;
+      if (quiet) idle.push(section);
     }
-    this.waiting.hidden = !names.length;
-    this.waiting.textContent = `Nothing to show yet: ${names.join(" · ")}`;
+    this.waiting.hidden = !idle.length;
+    // a waiting node can still be opened, to switch on a display it does not show by default
+    this.waiting.replaceChildren("Nothing to show yet: ", ...idle.flatMap((section, i) => [
+      i ? " · " : "",
+      h("button", { class: "mon-waiting-open", type: "button", title: "Open this node's displays", text: section.title.textContent,
+        onclick: () => { section.opened = true; this.arrange(); } }),
+    ]));
   }
 
   /** Redraw at most once per animation frame, however fast the frames arrive. */

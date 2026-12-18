@@ -41,8 +41,10 @@ test("resync runs when the server says it could not replay", () => {
   const resync = [];
   subscribeEvents({ onEvent: () => {}, onResync: (r) => resync.push(r) });
   source().onmessage(opened(true));
-  assert.equal(resync.length, 1, "one un-replayable connect, one resync");
-  assert.match(resync[0], /could not replay/);
+  source().onmessage(opened(true));
+  assert.equal(resync.length, 2, "each un-replayable connect is one resync");
+  assert.match(resync[0], /connected/, "the first open missed nothing, and does not claim it did");
+  assert.match(resync[1], /could not replay/);
 });
 
 test("resync is SKIPPED when the server replayed the gap", () => {

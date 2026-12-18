@@ -48,7 +48,7 @@ export const NOTICE_INTERVAL_MS = 5000;
  *
  * @param {object} opts
  * @param {(e: object) => void} opts.onEvent       one parsed frame
- * @param {(reason: string) => void} [opts.onResync]
+ * @param {(reason: string, first: boolean) => void} [opts.onResync]
  *        when the server could not replay the gap -- first connect
  *        included, and any reconnect it cannot cover. NOT on every open.
  * @param {(message: string) => void} [opts.onNotice] unreadable frames, rate-limited
@@ -65,6 +65,7 @@ export function subscribeEvents({
 } = {}) {
   let unreadable = 0;
   let lastNotice = 0;
+  let opened = false;
 
   const note = (reason) => {
     if (!onNotice) return;
@@ -93,6 +94,8 @@ export function subscribeEvents({
         return;
       }
       if (event.type === "stream_opened") {
+        const wasOpened = opened;
+        opened = true;
         // Resync *before* forwarding, so a view's handler runs against
         // already-current data and cannot observe a half-applied frame.
         //
@@ -101,10 +104,13 @@ export function subscribeEvents({
         // Treating "I do not know" as "I am current" is the failure that
         // leaves a page saying a finished run is still running.
         if (event.resync_required !== false && onResync) {
-          const reason = event.resync_required
-            ? "Event stream could not replay missed events — refetching."
-            : "Event stream (re)connected — refetching.";
-          onResync(reason);
+          // The first open has nothing to replay: a page that just loaded missed nothing.
+          const reason = !wasOpened
+            ? "Event stream connected."
+            : event.resync_required
+              ? "Event stream could not replay missed events — refetching."
+              : "Event stream (re)connected — refetching.";
+          onResync(reason, !wasOpened);
         }
       }
       if (onEvent) onEvent(event);

@@ -37,11 +37,13 @@ const MODE_KEY = "g2.mode";
 const WATCH_KEY = "g2.watch"; // the tab Watch was left on
 const WATCH_TABS = ["monitor", "views", "runs"];
 
+/** Both side panels start closed on a screen too narrow to leave the canvas any room; a kept choice wins. */
 function readLayout() {
+  const roomy = window.innerWidth >= 900;
   try {
-    return { left: true, right: true, ...JSON.parse(localStorage.getItem(LAYOUT_KEY)) };
+    return { left: roomy, right: roomy, ...JSON.parse(localStorage.getItem(LAYOUT_KEY)) };
   } catch {
-    return { left: true, right: true };
+    return { left: roomy, right: roomy };
   }
 }
 
@@ -354,7 +356,7 @@ async function boot() {
 
   subscribeEvents({
     onEvent: (event) => runs.onEvent(event),
-    onResync: (reason) => { log(reason); runs.resync(); },
+    onResync: (reason, first) => { if (!first) log(reason); runs.resync(); },
     onNotice: (message) => log(message, "error"),
     onError: (message) => log(message, "warn"),
   });

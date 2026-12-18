@@ -16,6 +16,10 @@ Plain JS modules and CSS served by the backend, no build step (`frontend/`); che
 | setup | locks the rest of the app until finished; reopens when the chosen environment is gone |
 | help | a searchable guide with troubleshooting entries |
 
+Start, settings, help, the Apps list and the Datasets list share one reading column (1240 px, centred, title and body alike; `style.css`).
+The graph editor, an app's own page and an open dataset use the whole width. The graph editor starts with its two side panels closed on a
+window narrower than 900 px, unless a choice is kept in the browser.
+
 ## Graph editor
 
 - **Two sessions:** a free canvas kept in the browser, and `/graph?app=<name>`, which edits an app's own graph with a Save bar

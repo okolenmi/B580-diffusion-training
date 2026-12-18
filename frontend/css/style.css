@@ -263,6 +263,11 @@ input[type="checkbox"]:checked::after {
     margin-top: 16px;
 }
 .page-body .card { margin-bottom: 0; }
+/* A reading column: capped for line length but centred, so a wide screen is not left with a blank half. Pages that
+   use the full width (graph, the open dataset, an app's own page) are not in this list. */
+body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])), :has(> #page-content)) > :is(.page-topbar, .page-body) {
+    width: 100%; max-width: 1240px; margin-inline: auto;
+}
 
 /* Tabs: one active panel at a time; ids/aria live in the markup. */
 .tabs {

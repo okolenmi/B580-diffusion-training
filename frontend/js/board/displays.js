@@ -381,6 +381,8 @@ function imageDisplay({ module, state }) {
     const natural = items[0].width > 0 && items[0].width <= NATURAL_MAX ? items[0].width : 0;
     if (natural) root.style.setProperty("--natural", `${natural}px`);
     else root.style.removeProperty("--natural");
+    if (items[0].width > 0) root.style.setProperty("--real", `${items[0].width}px`); // the node monitor shows every picture at its own size
+    else root.style.removeProperty("--real");
     root.replaceChildren();
     root.classList.remove("is-single");
     for (const item of items) {

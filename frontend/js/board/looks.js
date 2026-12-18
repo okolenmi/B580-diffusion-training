@@ -19,17 +19,18 @@ export const groupOf = (descriptor) => (descriptor && KEYS.has(descriptor.group)
  * What each kind of display is made of and how much room it takes when its author says nothing: the container it sits in, its width in
  * the 12 columns, and the least height (px) it reads at. A `fit` container takes the height of its content; the others keep `px`.
  *   meter    a bar or a number: compact, packs beside others
- *   readout  a sentence or a list of values: content height
+ *   readout  a list of values: content height, its name above
  *   plot     a chart: needs height to read, can be dragged taller
- *   console  text in order, newest last: monospace, scrolls inside its box, can be dragged taller
+ *   console  text a node writes (a status sentence, a log): a dark monospace box; its name runs in line with the text; a long log keeps its
+ *            height and scrolls
  *   picture  images at their real size: the full row, grows with what it holds
  */
 export const LOOKS = {
   progress: { container: "meter", span: 12, px: 56, fit: true },
   scalar: { container: "meter", span: 3, px: 84, fit: true },
-  line: { container: "readout", span: 12, px: 40, fit: true },
+  line: { container: "console", span: 12, px: 40, fit: true },
   result: { container: "readout", span: 4, px: 110, fit: true },
-  status: { container: "readout", span: 12, px: 110, fit: true },
+  status: { container: "console", span: 12, px: 110, fit: true },
   queue: { container: "readout", span: 6, px: 110, fit: true },
   history: { container: "readout", span: 12, px: 220, fit: false },
   text: { container: "console", span: 12, px: 200, fit: false },
@@ -48,6 +49,9 @@ const minPx = (descriptor) => lookOf(descriptor).px;
 
 /** Whether a display's card grows with what it holds (a picture, a grid of them) instead of keeping a fixed height. */
 export const flows = (descriptor) => lookOf(descriptor).container === "picture";
+
+/** Whether a display's name runs in line with its content (a bar, a console) instead of sitting above it. */
+export const inlineLabel = (descriptor) => descriptor?.kind === "progress" || containerOf(descriptor) === "console";
 
 /** The container a display sits in: meter, readout, plot, console or picture. */
 export const containerOf = (descriptor) => lookOf(descriptor).container;

@@ -82,7 +82,7 @@ test("ids already taken by other cards are not reused", () => {
 test("a display that gives no size takes what its kind takes: bars and lines stay compact, pictures get the whole row", () => {
   const bare = (kind) => ({ name: kind, kind, title: kind, group: "overview" });
   assert.deepEqual(["progress", "scalar", "line", "result", "text", "chart", "image", "compare"].map((k) => containerOf(bare(k))),
-    ["meter", "meter", "readout", "readout", "console", "plot", "picture", "picture"]);
+    ["meter", "meter", "console", "readout", "console", "plot", "picture", "picture"]);
   assert.equal(sizeOf(bare("image"))[0], 12);
   assert.equal(sizeOf(bare("scalar"))[0], 3);
   assert.ok(monitorPx(bare("progress")) < 80 && monitorPx(bare("line")) < 80, "a bar and a sentence are not given a tall box");

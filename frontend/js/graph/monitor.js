@@ -10,7 +10,7 @@
    --------------------------------------------------------------------------- */
 
 import { createDisplay } from "../board/displays.js";
-import { GROUPS, containerOf, flows, groupOf, lookOf, monitorPx, sizeOf } from "../board/looks.js";
+import { GROUPS, containerOf, flows, groupOf, inlineLabel, lookOf, monitorPx, sizeOf } from "../board/looks.js";
 import { LiveStreams } from "../board/live.js";
 import { StreamState } from "../board/series.js";
 import { api } from "../api.js";
@@ -38,7 +38,8 @@ const store = (key) => ({
 });
 const layouts = store(LAYOUT);
 
-const TALL = new Set(["plot", "console"]); // the containers a person can pull taller and widen
+const TALL = new Set(["plot", "console"]); // the containers a person can pull taller and widen (a console only when it keeps a height of its own)
+const ZOOMS = [["fit", "Fit"], ["1", "100%"], ["2", "200%"]]; // a picture: scaled down to the box, at its own size, doubled
 const MIN_PULL_PX = 120;
 const MAX_PULL_PX = 2400;
 
@@ -125,7 +126,7 @@ class Section {
       class: "mon-tab", type: "button", role: "tab", text: title, "aria-selected": String(key === this.shown), onclick: () => this.show(key),
     })));
     const inView = (m) => this.shown === ALL || groupOf(m) === this.shown;
-    this.renderSide(chosen, inView);
+    this.renderSide(chosen);
     for (const [name, entry] of this.displays) {
       if (chosen.has(name) && inView(this.modules.find((m) => m.name === name))) continue;
       entry.display.destroy();
@@ -145,12 +146,12 @@ class Section {
     this.redraw();
   }
 
-  /** The picker: every display of the groups in view with a box to switch it on or off, under its group's name. */
-  renderSide(chosen, inView) {
+  /** The picker: every display of the node, whichever tab is open, with a box to switch it on or off, under its group's name. */
+  renderSide(chosen) {
     if (this.modules.length < 2) return; // nothing to choose from
     const parts = [h("div", { class: "mon-side-title", text: "Displays" })];
     for (const [key, title] of GROUPS) {
-      const here = this.modules.filter((m) => groupOf(m) === key && inView(m));
+      const here = this.modules.filter((m) => groupOf(m) === key);
       if (!here.length) continue;
       parts.push(h("div", { class: "mon-side-group" }, h("b", { text: title }), ...here.map((m) => h("label", { class: "mon-pick", title: m.doc || m.title },
         h("input", { type: "checkbox", checked: chosen.has(m.name), onchange: () => this.toggle(m.name) }), h("span", { text: m.title })))));
@@ -170,18 +171,35 @@ class Section {
     layouts.write(all);
   }
 
-  /** One display's box: its container decides the look, its kind the room; a plot or a console can be pulled taller and made full width. */
+  /** One display's box: its container decides the look, its kind the room; a plot or a tall console can be pulled taller and made full width. */
   cell(module, display) {
     const look = lookOf(module);
     const kind = containerOf(module);
     const mine = this.saved(module.name);
-    const fixed = !flows(module) && !look.fit;
+    const inline = inlineLabel(module);
+    const tall = TALL.has(kind) && !look.fit;
     const cell = h("div", {
-      class: `mon-cell kind-${kind}${flows(module) ? " is-flow" : ""}${look.fit && !flows(module) ? " is-fit" : ""}${TALL.has(kind) ? " is-tall" : ""}`,
+      class: `mon-cell kind-${kind}${flows(module) ? " is-flow" : ""}${look.fit && !flows(module) ? " is-fit" : ""}${tall ? " is-tall" : ""}${inline ? " is-inline" : ""}`,
       style: `--w:${mine.span ?? sizeOf(module)[0]};--px:${Math.round(mine.px ?? monitorPx(module))}px`,
     });
-    const head = h("div", { class: "mon-cell-head" }, h("div", { class: "mon-cell-title", text: module.title }));
-    if (TALL.has(kind)) {
+    const title = h("div", { class: "mon-cell-title", text: module.title });
+    if (inline) {
+      // the name runs in the same flow as the text, so a short value sits beside it and a long one wraps under it
+      cell.append(h("div", { class: "mon-cell-body" }, title, display.el));
+      return cell;
+    }
+    const head = h("div", { class: "mon-cell-head" }, title);
+    if (kind === "picture") {
+      const zoom = mine.zoom || "fit";
+      const set = (value) => {
+        cell.dataset.zoom = value;
+        for (const button of head.querySelectorAll(".mon-zoom")) button.setAttribute("aria-pressed", String(button.dataset.zoom === value));
+      };
+      head.append(...ZOOMS.map(([value, text]) => h("button", { class: "mon-zoom", type: "button", "data-zoom": value, text, title: `Pictures: ${text}`,
+        onclick: () => { set(value); this.keep(module.name, { zoom: value }); } })));
+      set(zoom);
+    }
+    if (tall) {
       const base = sizeOf(module)[0];
       head.append(h("button", { class: "mon-cell-width", type: "button", title: "Half or full width", text: "⇔", onclick: () => {
         const now = Number(cell.style.getPropertyValue("--w"));
@@ -191,7 +209,7 @@ class Section {
       } }));
     }
     cell.append(head, h("div", { class: "mon-cell-body" }, display.el));
-    if (fixed && TALL.has(kind) && typeof ResizeObserver === "function") {
+    if (tall && typeof ResizeObserver === "function") {
       // the browser's own drag handle writes an inline height; take it over into the display's remembered height
       new ResizeObserver(() => {
         const px = Math.round(cell.getBoundingClientRect().height);
@@ -204,8 +222,15 @@ class Section {
     return cell;
   }
 
+  /** True when no display of this node has anything to show yet (every one is on its "waiting" or "—" face). */
+  idle() {
+    if (!this.displays.size) return true;
+    return [...this.displays.values()].every(({ cell }) => cell.querySelector(".bd-empty, .is-empty"));
+  }
+
   redraw() {
     for (const { display } of this.displays.values()) display.update();
+    this.monitor.arrange();
   }
 
   destroy() {
@@ -226,13 +251,26 @@ export class Monitor {
     this.empty = h("div", { class: "console-line info", text: "No node of this graph has live displays yet (add a Diffusion Trainer)." });
     this.bar = h("div", { class: "mon-bar", hidden: true });
     this.body = h("div", { class: "mon-sections" });
-    this.root.append(this.bar, this.body);
+    this.waiting = h("div", { class: "mon-waiting", hidden: true });
+    this.root.append(this.bar, this.body, this.waiting);
     this._viewing = null;
     this._queued = new Set();
     this._frame = 0;
     this._live = false;
     for (const type of ["reset", "node:add", "node:remove", "node:title"]) doc.on(type, () => this.sync());
     this.sync();
+  }
+
+  /** A node none of whose displays has anything to show yet takes no room: its name goes into one line under the others. */
+  arrange() {
+    const names = [];
+    for (const section of this.sections.values()) {
+      const idle = section.idle();
+      section.el.hidden = idle;
+      if (idle) names.push(section.title.textContent);
+    }
+    this.waiting.hidden = !names.length;
+    this.waiting.textContent = `Nothing to show yet: ${names.join(" · ")}`;
   }
 
   /** Redraw at most once per animation frame, however fast the frames arrive. */
@@ -267,6 +305,7 @@ export class Monitor {
       }
     }
     this.body.replaceChildren(...(this.sections.size ? [...this.sections.values()].map((s) => s.el) : [this.empty]));
+    this.arrange();
   }
 
   /**

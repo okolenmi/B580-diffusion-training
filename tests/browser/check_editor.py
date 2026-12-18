@@ -211,6 +211,63 @@ def monitor_layout(server, browser):
     check(taller["h"] > half["h"] + 80 and abs(mine.get("px", 0) - taller["h"]) <= 2 and mine.get("span") == 6, f"a dragged height and the chosen width are kept ({half['h']} -> {taller['h']} px, saved {mine})")
 
 
+def monitor_boxes(server, browser):
+    """The Watch monitor's looks: nothing is listed for a node with nothing to show, text sits in a console with its name in line, and pictures keep their own size with a zoom."""
+    import shutil
+    from pathlib import Path
+
+    from PIL import Image
+
+    page = app_in_editor(server, browser, "boxes", fixtures.image_graph(server.home, steps=2, out="boxes-out"), init_script=FAKE_MONITOR)
+    p = page.page
+    p.set_viewport_size({"width": 1300, "height": 900})
+    folder = Path("artifacts") / "boxes-check"
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        for i in range(2):
+            Image.new("RGB", (831, 272), (60 + i * 60, 80, 120)).save(folder / f"p{i}.png")
+        p.click("#mode-watch")
+        p.wait_for_selector(".mon-section", state="attached", timeout=15000)
+        p.wait_for_function("window.__nodeBus() !== null")
+        bus = p.evaluate("window.__nodeBus()")
+        check(p.locator(".mon-waiting").is_visible() and "Nothing to show yet" in p.locator(".mon-waiting").inner_text(), "before anything is reported the nodes are named in one line, with no empty boxes")
+        frame = {"step": 2, "total": 2, "images": [{"path": f"boxes-check/p{i}.png", "seed": 0, "width": 831, "height": 272} for i in range(2)]}
+        p.evaluate("([bus, f]) => window.__send(bus, f)", [bus, frame])
+        p.wait_for_selector(".mon-cell.kind-picture img", state="visible")
+        p.wait_for_timeout(600)
+        widths = p.evaluate("[...document.querySelectorAll('.mon-cell.kind-picture .bd-image img')].map((i) => Math.round(i.getBoundingClientRect().width))")
+        check(widths and all(abs(w - 831) <= 2 for w in widths), f"pictures of 831 px show at their own size in a wide box ({widths})")
+        p.locator(".mon-zoom", has_text="200%").click()
+        p.wait_for_timeout(300)
+        doubled = p.evaluate("Math.round(document.querySelector('.mon-cell.kind-picture .bd-image img').getBoundingClientRect().width)")
+        check(abs(doubled - 1662) <= 4, f"the 200% button doubles them ({doubled})")
+        p.set_viewport_size({"width": 700, "height": 900})
+        p.locator(".mon-zoom", has_text="Fit").click()
+        p.wait_for_timeout(300)
+        narrow = p.evaluate("Math.round(document.querySelector('.mon-cell.kind-picture .bd-image img').getBoundingClientRect().width)")
+        box = p.evaluate("Math.round(document.querySelector('.mon-cell.kind-picture').getBoundingClientRect().width)")
+        check(0 < narrow <= box and narrow < 831, f"'Fit' scales them down to a narrow box instead of a thumbnail ({narrow} px in {box})")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def monitor_console(server, browser):
+    """Text a node writes is a console box with the name in line; a bar has its name beside it, not above."""
+    dataset = fixtures.toy_dataset(server.home, "console")
+    page = app_in_editor(server, browser, "console", fixtures.lora_graph(server.home, dataset, steps=3, save_every=100, out="console-out"))
+    run_in_editor(server, page)
+    p = page.page
+    p.wait_for_timeout(6000)
+    p.click("#mode-watch")
+    p.wait_for_selector(".mon-cell.kind-console", state="visible", timeout=15000)
+    look = p.evaluate("""() => { const c = document.querySelector('.mon-cell.kind-console'); const b = c.querySelector('.mon-cell-body'); const t = c.querySelector('.mon-cell-title');
+        return {font: getComputedStyle(b).fontFamily, bg: getComputedStyle(b).backgroundColor, float: getComputedStyle(t).float, h: Math.round(c.getBoundingClientRect().height)}; }""")
+    check("mono" in look["font"].lower() or "consolas" in look["font"].lower() or "courier" in look["font"].lower(), f"a status line is in a monospace console box ({look['font'][:40]})")
+    check(look["float"] == "left" and look["h"] < 60, f"its name runs in line with the text, one short row ({look['float']}, {look['h']} px)")
+    progress = p.evaluate("""() => { const c = [...document.querySelectorAll('.mon-cell')].find((x) => x.querySelector('.mon-cell-title').textContent === 'Progress'); const t = c.querySelector('.mon-cell-title').getBoundingClientRect(); const bar = c.querySelector('.bd-progress-track').getBoundingClientRect(); return {titleBottom: t.bottom, barTop: bar.top, h: c.getBoundingClientRect().height}; }""")
+    check(progress["titleBottom"] > progress["barTop"] and progress["h"] < 70, f"a progress bar has its name beside it ({round(progress['h'])} px high)")
+
+
 FAKE_MONITOR = """
 const Native = window.EventSource;
 window.__monitor = [];
@@ -444,7 +501,7 @@ def issue_marks(server, browser):
 
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (quick_workflow_asks, issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, monitor_layout, watch_follows_after_reopen):
+        for part in (quick_workflow_asks, issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, monitor_layout, monitor_boxes, monitor_console, watch_follows_after_reopen):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

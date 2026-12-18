@@ -34,15 +34,16 @@ Plain JS modules and CSS served by the backend, no build step (`frontend/`); che
 - Every display module declares a `group` (`overview, loss, speed, memory, pictures, files`; `graph/modules.py GROUPS`) and may be off by
   default (`on_by_default=False`: it needs a setting, or is rarely read). Their sizes are written for the coarse grid.
 - `board/looks.js` is the one place that says what a display is made of and how much room it takes. Each kind has a **container**
-  (`LOOKS`): `meter` (progress, scalar: compact, packs beside others), `readout` (line, result: content height), `plot` (chart, bars:
-  at least 340 / 200 px, can be pulled taller), `console` (text: monospace box that scrolls, can be pulled taller) and `picture` (image,
-  compare: the full row, real size, grows with what it holds). A module's own `size` is optional and only an override: without it the
-  kind decides, so a progress bar is never given a chart's room. The node monitor (`graph/monitor.js`), a card added from the tray and
-  a new monitor view all ask it.
-- **Node monitor** (Watch mode, top section): one section per node with a tab per group the node has displays in (`All` lists them
-  sorted by group). The displays are switched on and off from a "Displays" list at the right of the section (under it on a narrow
-  one), which the browser remembers per node class. A plot or console box has a width button (half / full) and a drag handle for its
-  height; both are remembered per node class and display (`graph2.monitor.layout`, a per-viewer convenience).
+  (`LOOKS`): `meter` (progress, scalar: compact), `readout` (result: a list of values, its name above), `console` (line, status, text:
+  a dark monospace box with the name running in line with the text, so a short value sits beside it and a long one wraps under it),
+  `plot` (chart, bars: at least 340 / 200 px) and `picture` (image, compare: the full row, each picture at its own size). A module's
+  own `size` is optional and only an override: without it the kind decides, so a progress bar is never given a chart's room.
+- **Node monitor** (Watch mode, top section): one section per node, with a tab per group and a "Displays" list at the right of the
+  section (under it on a narrow one) that switches any display of the node on or off whichever tab is open. A node none of whose
+  displays has anything to show yet takes no room: its name goes into one "Nothing to show yet" line below the others. A plot or a
+  console that keeps a height of its own has a width button and a drag handle; a picture box has Fit / 100% / 200% (fit scales a
+  picture down to the box, the others keep its own size and scroll sideways). All of it is remembered per node class and display in
+  this browser (`graph2.monitor.layout`).
 - **New monitor view**: `board/monitor_plan.js` lays out the on-by-default displays of the graph's nodes under one heading per group, a
   group always on fresh rows; "Standard layout" in the tray of a monitor view in Edit mode rebuilds a view that way after asking. A view
   is a flat page, so the groups are headings and not tabs.

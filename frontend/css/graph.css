@@ -194,7 +194,28 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .mon-cell.is-flow .bd-images:not(.is-single) .bd-image img { width: auto; max-width: 100%; }
 /* a plot and a console can be pulled taller from their corner; the height is remembered per display */
 .mon-cell.is-tall { resize: vertical; overflow: hidden; min-height: 120px; }
-.mon-cell.kind-console .mon-cell-body { background: var(--bg); border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); padding: 6px 8px; overflow: auto; }
+/* text a node writes sits in a console: dark, monospace, the name running in line with the text and the text wrapping under it */
+.mon-cell.kind-console { padding: 0; background: none; border: 0; }
+.mon-cell.kind-console .mon-cell-body { display: block; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 9px; overflow: auto; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; }
+.mon-cell.kind-console.is-tall { padding: 0; }
+.mon-cell.kind-console.is-tall .mon-cell-body { height: 100%; }
+.mon-cell.is-inline .mon-cell-title { float: left; margin-right: 9px; padding-right: 9px; border-right: 1px solid var(--border); flex: none; overflow: visible; text-overflow: clip; color: var(--accent); }
+.mon-cell.is-inline .bd-line, .mon-cell.is-inline .bd-text { font-family: inherit; font-size: inherit; line-height: inherit; padding: 0; white-space: pre-wrap; }
+.mon-cell.kind-meter.is-inline { flex-direction: row; align-items: center; gap: 10px; padding: 6px 10px; }
+.mon-cell.kind-meter.is-inline .mon-cell-body { flex-direction: row; align-items: center; gap: 10px; }
+.mon-cell.kind-meter.is-inline .mon-cell-title { float: none; margin: 0; padding: 0; border: 0; color: var(--text-dim); min-width: 64px; }
+.mon-cell.kind-meter.is-inline .bd-progress { flex: 1; min-width: 0; height: auto; }
+.mon-zoom { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--text-dim); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
+.mon-zoom + .mon-zoom { margin-left: -5px; border-radius: 0 4px 4px 0; } .mon-zoom:has(+ .mon-zoom) { border-radius: 4px 0 0 4px; }
+.mon-zoom[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: var(--surface-2, transparent); position: relative; }
+/* pictures at their own size: wider than the box they shrink to it ("fit"), "100%" and "200%" keep their size and scroll sideways */
+.mon-cell.kind-picture .bd-images:not(.is-single) { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--real, 100%)), 1fr)); }
+.mon-cell.kind-picture .bd-images .bd-image img { width: auto; max-width: min(100%, var(--real, 100%)); }
+.mon-cell.kind-picture[data-zoom="1"] .mon-cell-body, .mon-cell.kind-picture[data-zoom="2"] .mon-cell-body { overflow-x: auto; }
+.mon-cell.kind-picture[data-zoom="1"] .bd-images, .mon-cell.kind-picture[data-zoom="2"] .bd-images { display: flex; flex-direction: column; align-items: flex-start; }
+.mon-cell.kind-picture.is-flow[data-zoom="1"] .bd-images .bd-image img, .mon-cell.kind-picture.is-flow[data-zoom="2"] .bd-images .bd-image img { width: var(--real, auto); max-width: none; max-height: none; }
+.mon-cell.kind-picture.is-flow[data-zoom="2"] .bd-images .bd-image img { width: calc(2 * var(--real, 100%)); }
+.mon-waiting { margin-top: 8px; font-size: 12px; color: var(--text-dim); }
 .mon-cell-head { display: flex; align-items: center; gap: 6px; flex: none; }
 .mon-cell-title { font-size: 11.5px; font-weight: 600; color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mon-cell-width { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--text-dim); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }

@@ -455,11 +455,14 @@ class LossChart {
       ? linearTicks(range.fullMin, range.fullMax)
       : [range.fullMax, range.linMax, ...rules, range.linMin, range.fullMin]
           .filter((v, i, arr) => isFinite(v) && arr.findIndex(o => Math.abs(o - v) <= Math.abs(v) * 1e-6 + 1e-12) === i);
+    const drawn = new Set(); // two landmarks that round to the same label (1.43 and 1.4) are one rule
     for (const tick of ticks) {
       const py = yPos(tick);
-      if (py >= plotT - 0.5 && py <= plotB + 0.5) {
+      const label = linear ? formatLinearTick(tick) : formatAxisLabel(tick);
+      if (py >= plotT - 0.5 && py <= plotB + 0.5 && !drawn.has(label)) {
+        drawn.add(label);
         ctx.beginPath(); ctx.moveTo(plotL, py); ctx.lineTo(plotR, py); ctx.stroke();
-        ctx.fillText(linear ? formatLinearTick(tick) : formatAxisLabel(tick), plotL - 6, py);
+        ctx.fillText(label, plotL - 6, py);
       }
     }
 

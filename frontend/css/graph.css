@@ -279,7 +279,16 @@ body.mode-watch .mon-sections, body.mode-watch .bd-work { max-height: none; }
 body.mode-watch .ed-executions[open] .ed-list { max-height: none; }
 .ed-toolbar { flex-wrap: wrap; }
 .ed-toolbar .btn, .ed-toolbar .seg-btn { white-space: nowrap; }
-.ed-toolbar #run-mode { width: auto; }
+.ed-more { position: relative; }
+.ed-more > summary { list-style: none; cursor: pointer; user-select: none; }
+.ed-more > summary::-webkit-details-marker { display: none; }
+.ed-more > summary::after { content: "\25BE"; margin-left: 5px; font-size: 10px; opacity: 0.7; }
+.ed-more[open] > summary { border-color: var(--accent); }
+.ed-more-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 150px; display: flex; flex-direction: column; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
+.ed-more-item { border: 0; background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
+.ed-more-item:hover { background: var(--surface-alt); }
+.ed-more-item.is-danger { color: var(--red, #ef4444); }
+.ed-toolbar #run-mode { width: auto; padding-right: 22px; }
 
 /* ---- the picture a node made, on the node ---- */
 .g2-preview { padding: 6px 8px; border-top: 1px solid var(--border); }

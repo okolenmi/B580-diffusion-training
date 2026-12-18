@@ -114,13 +114,14 @@ body.editor-body {
 .ed-toolbar {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
+    gap: 0.4rem;
+    padding: 0.5rem 0.6rem;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
 }
 .ed-spacer { flex: 1; }
-.ed-hint { font-size: 0.78rem; color: var(--text-dim); }
+.ed-hint { font-size: 0.78rem; color: var(--text-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-hint:empty { display: none; }
 .ed-hint code { color: var(--accent); }
 
 /* ---- palette ---- */
@@ -258,7 +259,7 @@ body.editor-body {
 .mem-row + .mem-row { border-top: 1px solid var(--border); }
 /* The verdict's explanation shares the panel's text size; the page-wide
    .console-line has none of its own and would fall back to the body size. */
-#memory .console-line { font-size: 0.76rem; margin-bottom: 0.2rem; }
+#memory .console-line, #issues .console-line, #inspector .console-line { font-size: 0.76rem; margin-bottom: 0.2rem; }
 
 /* ---- inspector ---- */
 

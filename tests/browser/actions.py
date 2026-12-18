@@ -8,7 +8,10 @@ import time
 
 def create_app(page, name: str, start: str = "An empty app") -> None:
     page.goto("/apps")
-    page.page.select_option("#new-graph", label=start)
+    # the starting graphs are listed with their node count ("A copy of img (7 nodes)"): match on the name so a fixture's size can change
+    labels = page.page.evaluate("[...document.querySelectorAll('#new-graph option')].map((o) => o.textContent)")
+    label = next((x for x in labels if x == start), None) or next((x for x in labels if x.split(" (")[0] == start.split(" (")[0]), start)
+    page.page.select_option("#new-graph", label=label)
     page.page.fill("#new-name", name)
     page.page.click("#btn-new")
     wait_url(page, f"/apps/{name}")

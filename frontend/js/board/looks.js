@@ -39,6 +39,8 @@ export const LOOKS = {
   image: { container: "picture", span: 12, px: 300, fit: true },
   compare: { container: "picture", span: 12, px: 340, fit: true },
 };
+/** The title tab and padding of a board card around a display. */
+const BOARD_CHROME_PX = 40;
 const UNKNOWN = { container: "readout", span: 6, px: 174, fit: false };
 
 /** The look of a display's kind. */
@@ -74,6 +76,7 @@ export function monitorPx(descriptor) {
 
 /** The rows a display needs on a board whose rows are `rowPx` tall with `gapPx` between them (grid.js gridMetrics). */
 export function minRows(descriptor, rowPx, gapPx) {
-  const px = minPx(descriptor);
+  // a bar or a sentence is given its content's height; on a board the card's title tab and padding come on top of it
+  const px = minPx(descriptor) + (lookOf(descriptor).fit && !flows(descriptor) ? BOARD_CHROME_PX : 0);
   return Math.max(1, Math.ceil((px + gapPx) / (rowPx + gapPx)));
 }

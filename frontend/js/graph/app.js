@@ -276,6 +276,11 @@ async function boot() {
   );
   const starters = new StarterDialog(doc, { options: pickerOptions, note: log, onBuilt: () => canvas.fit() });
   el("btn-starter").addEventListener("click", () => starters.open());
+  // the "More" menu closes after an action, on Escape and on a click anywhere else
+  const more = el("ed-more");
+  more.addEventListener("click", (event) => { if (event.target.closest(".ed-more-item")) more.open = false; });
+  document.addEventListener("click", (event) => { if (!more.contains(event.target)) more.open = false; });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") more.open = false; });
   el("btn-arrange").addEventListener("click", arrangeAll);
 
   // A class with dynamic ports is asked for its shape when it appears, when the document is replaced,

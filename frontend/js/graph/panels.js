@@ -9,6 +9,18 @@ import { api } from "../api.js";
 import { errText } from "../lib/errors.js";
 import { describeRefusal, panelModel } from "../lib/memory_panel.js";
 
+const pair = (label, value) => {
+  const node = document.createElement("div");
+  node.className = "mem-row";
+  const key = document.createElement("span");
+  key.className = "text-dim";
+  key.textContent = label;
+  const val = document.createElement("span");
+  val.textContent = value;
+  node.append(key, val);
+  return node;
+};
+
 const row = (className, text) => {
   const node = document.createElement("div");
   node.className = className;
@@ -74,10 +86,13 @@ export class MemoryPanel {
   show(preview) {
     const model = panelModel(preview);
     this.root.replaceChildren();
-    for (const [label, value] of model.settings) this.root.append(row("mem-row", `${label}: ${value}`));
+    for (const [label, value] of model.settings) this.root.append(pair(label, value));
     this.root.append(row(`issue ${model.fit.level === "bad" ? "error" : model.fit.level}`, model.fit.headline));
-    this.root.append(row("console-line info", model.fit.detail), row("console-line info", model.peak));
-    for (const holder of model.holders) this.root.append(row("mem-row", `${holder.owner} holds ${holder.mb}`));
+    // the verdict's detail already says so when nothing has been measured: the peak line is shown only where it adds something
+    const repeats = model.fit.verdict === "exploratory" && /^Never measured/.test(model.peak);
+    this.root.append(row("console-line info", model.fit.detail));
+    if (!repeats) this.root.append(row("console-line info", model.peak));
+    for (const holder of model.holders) this.root.append(pair(holder.owner, `holds ${holder.mb}`));
   }
 
   refusal(details, reason) {

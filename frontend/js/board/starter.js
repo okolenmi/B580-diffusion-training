@@ -72,9 +72,20 @@ function placeRefs(fieldRefs, displayRefs, modules, columns, at) {
   let yLeft = 0;
   for (const ref of fieldRefs) yLeft += add(ref, 0, yLeft, leftW, defaultSize(ref, modules, columns)[1]);
   let yRight = narrow ? yLeft : 0;
-  for (const ref of displayRefs) {
-    const [w, h] = defaultSize(ref, modules, columns);
-    yRight += add(ref, rightX, yRight, Math.min(w, rightW), h);
+  // the views share one column: a wide one takes its whole width, two small ones in a row split it, so the edges line up
+  const half = Math.floor(rightW / 2);
+  const sizes = displayRefs.map((ref) => defaultSize(ref, modules, columns));
+  for (let i = 0; i < displayRefs.length; i++) {
+    const small = (k) => k < displayRefs.length && sizes[k][0] <= half && half >= 2;
+    if (small(i) && small(i + 1)) {
+      const h = Math.max(sizes[i][1], sizes[i + 1][1]);
+      add(displayRefs[i], rightX, yRight, half, h);
+      add(displayRefs[i + 1], rightX + half, yRight, rightW - half, h);
+      yRight += h;
+      i++;
+    } else {
+      yRight += add(displayRefs[i], rightX, yRight, rightW, sizes[i][1]);
+    }
   }
   return resolve(blocks, columns);
 }

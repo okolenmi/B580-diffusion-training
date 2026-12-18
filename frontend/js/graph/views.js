@@ -41,6 +41,8 @@ export class Views {
     this.runBtn = h("button", { class: "btn btn-start btn-small", type: "button", text: "▶ Run", onclick: () => hooks.onRun() });
     this.stopBtn = h("button", { class: "btn btn-danger btn-small", type: "button", text: "■ Stop", onclick: () => hooks.onStop() });
     this.state = h("span", { class: "bd-state" });
+    this.renameBtn = h("button", { class: "btn btn-secondary btn-small", type: "button", text: "Rename", onclick: () => this.rename() });
+    this.deleteBtn = h("button", { class: "btn btn-kill btn-small", type: "button", text: "Delete", onclick: () => this.remove() });
     this.bar = h("div", { class: "vw-bar" },
       this.pick,
       h("span", { class: "bd-seg", role: "group", "aria-label": "Mode" }, this.useBtn, this.editBtn),
@@ -48,8 +50,7 @@ export class Views {
       h("span", { class: "vw-actions" },
         h("button", { class: "btn btn-secondary btn-small", type: "button", text: "New monitor", title: "A view laid out from the displays of this graph's nodes", onclick: () => this.create("monitor") }),
         h("button", { class: "btn btn-secondary btn-small", type: "button", text: "New page", title: "An empty page to build yourself", onclick: () => this.create("page") }),
-        h("button", { class: "btn btn-secondary btn-small", type: "button", text: "Rename", onclick: () => this.rename() }),
-        h("button", { class: "btn btn-kill btn-small", type: "button", text: "Delete", onclick: () => this.remove() })));
+        this.renameBtn, this.deleteBtn));
     this.issues = h("div", { class: "error-box", role: "alert", hidden: true });
     this.search = h("input", { class: "cfg-input", type: "search", placeholder: "Search…", "aria-label": "Search available blocks", oninput: () => this.renderTray() });
     this.advanced = h("input", { type: "checkbox", onchange: () => this.renderTray() });
@@ -61,7 +62,7 @@ export class Views {
     this.boardEl = h("div", { class: "bd-main" });
     this.empty = h("div", { class: "console-line info", text: "No views yet. A monitor view watches the live displays of your nodes; a page view also edits their values." });
     this.work = h("div", { class: "bd-work" }, this.boardEl, this.tray);
-    root.append(this.bar, this.issues, this.empty, this.work);
+    root.append(this.empty, this.bar, this.issues, this.work);
 
     this.board = new Board(this.boardEl, {
       live, ctx: { execution: () => hooks.execution() },
@@ -135,8 +136,9 @@ export class Views {
   show() {
     const view = this.current();
     this.empty.hidden = !!view;
+    this.bar.classList.toggle("is-bare", !view);
     this.work.hidden = !view;
-    for (const b of [this.useBtn, this.editBtn, this.runBtn, this.stopBtn]) b.hidden = !view;
+    for (const b of [this.pick, this.useBtn.parentElement, this.renameBtn, this.deleteBtn, this.useBtn, this.editBtn, this.runBtn, this.stopBtn]) b.hidden = !view;
     if (!view) { this.board.setDoc({ kind: "monitor", columns: 12, blocks: [], graph: { nodes: [] } }); return; }
     this.runBtn.hidden = view.mode !== "page";
     this.stopBtn.hidden = view.mode !== "page" || !this._active;

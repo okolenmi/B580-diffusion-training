@@ -24,7 +24,7 @@ export class Toolbar {
   /** @param {import("./library_state.js").LibraryState} state  @param {import("./mosaic.js").Mosaic} mosaic */
   constructor(root, state, mosaic) {
     this.state = state;
-    this.search = h("input", { type: "search", class: "tb-search", placeholder: "Search captions or names", spellcheck: false, "aria-label": "Search" });
+    this.search = h("input", { type: "search", class: "tb-search", placeholder: "Search…", title: "Search captions and file names", spellcheck: false, "aria-label": "Search captions and file names" });
     let typing = null;
     this.search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => state.setView({ q: this.search.value.trim() }), 280); });
     this.missing = h("select", { class: "tb-select", "aria-label": "Caption filter", onchange: () => state.setView({ missing: this.missing.value }) },

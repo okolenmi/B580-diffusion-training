@@ -2,8 +2,12 @@
    images, the selection and the operations on them. Panels read it and listen for events; they never call the API
    for the dataset themselves, so one change reaches every panel.
 
-   Events: "summary" (counts changed), "items" (the loaded images changed), "item" (one image's caption or range changed, detail.id),
-   "selection", "channel". */
+   A view is known in two steps. First the shape (width / height) of every picture in it, which is small and lets the
+   mosaic plan the whole layout and say in what order the pictures should be read ("shapes", `sequence`). Then the pictures
+   themselves are loaded in that order, a page at a time, so the loaded part is always the top of a finished layout.
+
+   Events: "summary" (counts changed), "shapes" (a new view: ids and ratios), "items" (the loaded images changed),
+   "item" (one image's caption or range changed, detail.id), "selection", "channel". */
 
 import { errText } from "../lib/errors.js";
 import { datasets, CHANNELS } from "./client.js";
@@ -20,8 +24,11 @@ export class LibraryState extends EventTarget {
     this.selection = new Selection();
     this.view = { set: "all", q: "", missing: "" };
     this.channel = CHANNELS[0];
-    this.items = [];
-    this.display = null;
+    this.items = [];     // the loaded part of `sequence`, in that order
+    this.ids = [];       // every id of the view, in import order, and the shape of each
+    this.ratios = [];
+    this.sequence = [];  // the same ids in the order the mosaic reads them
+    this.cache = new Map();
     this.total = 0;
     this.summary = null;
     this.loading = false;
@@ -31,10 +38,10 @@ export class LibraryState extends EventTarget {
 
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
 
-  /** Ids as they read on screen: the mosaic may deal pictures out of import order (packing.js). */
-  get order() { return this.display ?? this.items.map((i) => i.id); }
-  shown() { return this.order.map((id) => this.find(id)).filter(Boolean); }
-  find(id) { return this.items.find((i) => i.id === id) ?? null; }
+  /** Ids of the loaded images as they read on screen. */
+  get order() { return this.items.map((i) => i.id); }
+  shown() { return this.items; }
+  find(id) { return this.cache.get(id) ?? null; }
   setNames() { return Object.keys(this.summary?.sets ?? {}).filter((n) => n !== "all"); }
 
   async start() {
@@ -50,37 +57,66 @@ export class LibraryState extends EventTarget {
     this.emit("summary");
   }
 
-  /** First page of the current view; a newer call makes an older one that is still in flight irrelevant. */
+  /** The shapes of the current view, then its first page. A newer call makes an older one that is still in flight irrelevant. */
   async load() {
     const token = ++this.token;
     this.stalled = false;
     this.loading = true;
     try {
-      const page = await datasets.images(this.name, this.view, { limit: PAGE });
+      const shapes = await datasets.shapes(this.name, this.view);
       if (token !== this.token) return;
-      this.items = page.items;
-      this.total = page.total;
+      this.setShapes(shapes);
     } catch (err) {
       this.note(errText(err), "error");
     } finally {
       if (token === this.token) this.loading = false;
     }
-    this.emit("items");
+    if (token !== this.token) return;
+    this.emit("shapes");
+    if (!this.total) this.emit("items");
+    else await this.loadMore();
   }
 
-  /** The next page. ``retry`` is for a person's own movement (scrolling, arrow keys): after a failed or empty page the layout's
-   *  own top-up must not ask again and again, but moving on is allowed to try once more. */
+  setShapes({ ids, ratios }) {
+    this.ids = ids;
+    this.ratios = ratios;
+    this.sequence = ids;
+    this.items = [];
+    this.cache.clear();
+    this.total = ids.length;
+  }
+
+  /** The mosaic's wish for the reading order. What is loaded stays as far as it is a prefix of the new order and is cached;
+   *  the rest follows page by page. False when nothing changed. */
+  arrange(sequence) {
+    if (sequence === this.sequence || sequence.length === this.sequence.length && sequence.every((id, n) => id === this.sequence[n])) return false;
+    this.token++;
+    this.loading = false;
+    this.sequence = sequence;
+    const keep = this.items.length;
+    this.items = [];
+    for (const id of sequence.slice(0, keep)) {
+      const item = this.cache.get(id);
+      if (!item) break;
+      this.items.push(item);
+    }
+    this.emit("items");
+    this.loadMore(true);
+    return true;
+  }
+
+  /** The next page of `sequence`: what the cache lacks is fetched by id. ``retry`` is for a person's own movement (scrolling, arrow
+   *  keys): after a failed or empty page the layout's own top-up must not ask again and again, but moving on is allowed to try once more. */
   async loadMore(retry = false) {
     if (retry) this.stalled = false;
-    if (this.loading || this.stalled || this.items.length >= this.total) return;
+    if (this.loading || this.stalled || this.items.length >= this.sequence.length) return;
     const token = this.token;
     this.loading = true;
     try {
-      const page = await datasets.images(this.name, this.view, { offset: this.items.length, limit: PAGE });
+      const got = await this.fetch(this.sequence.slice(this.items.length, this.items.length + PAGE));
       if (token !== this.token) return;
-      this.items.push(...page.items);
-      this.total = page.total;
-      this.stalled = page.items.length === 0;
+      this.items.push(...got);
+      this.stalled = got.length === 0;
     } catch (err) {
       this.stalled = true;
       this.note(errText(err), "error");
@@ -90,25 +126,34 @@ export class LibraryState extends EventTarget {
     this.emit("items");
   }
 
-  /** After an edit: counts, and the images already on screen, fresh. */
+  /** Images for ids, in that order, from the cache or the server; ones the server no longer knows are left out. */
+  async fetch(ids) {
+    const missing = ids.filter((id) => !this.cache.has(id));
+    for (let at = 0; at < missing.length; at += FETCH_MAX) {
+      for (const item of await datasets.lookup(this.name, missing.slice(at, at + FETCH_MAX))) this.cache.set(item.id, item);
+    }
+    return ids.map((id) => this.cache.get(id)).filter(Boolean);
+  }
+
+  /** After an edit: counts, the shapes and the images already on screen, fresh. */
   async refresh() {
     await this.refreshSummary();
     const token = ++this.token;
     this.stalled = false;
-    const want = Math.max(this.items.length, PAGE);
-    const items = [];
-    let total = 0;
-    for (let offset = 0; offset < want; offset += FETCH_MAX) {
-      const page = await datasets.images(this.name, this.view, { offset, limit: Math.min(FETCH_MAX, want - offset) });
-      items.push(...page.items);
-      total = page.total;
-      if (items.length >= total) break;
-    }
+    const keep = Math.max(this.items.length, PAGE);
+    const shapes = await datasets.shapes(this.name, this.view);
+    if (token !== this.token) return;
+    const was = this.sequence;
+    this.setShapes(shapes);
+    // the mosaic's order is for the old ids; ids that are still there keep their places until it plans again
+    const here = new Set(shapes.ids);
+    const old = new Set(was);
+    this.sequence = [...was.filter((id) => here.has(id)), ...shapes.ids.filter((id) => !old.has(id))];
+    const items = await this.fetch(this.sequence.slice(0, keep));
     if (token !== this.token) return;
     this.items = items;
-    this.total = total;
-    const loaded = new Set(items.map((i) => i.id));
-    for (const id of this.selection.list()) if (!loaded.has(id) && items.length >= total) this.selection.ids.delete(id);
+    for (const id of this.selection.list()) if (!here.has(id)) this.selection.ids.delete(id);
+    this.emit("shapes");
     this.emit("items");
     this.emit("selection");
   }
@@ -145,8 +190,8 @@ export class LibraryState extends EventTarget {
   }
 
   /** Every image the view selects, also the ones not loaded yet. */
-  async selectAll() {
-    this.selection.fill(await datasets.ids(this.name, this.view));
+  selectAll() {
+    this.selection.fill(this.ids);
     this.emit("selection");
   }
 

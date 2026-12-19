@@ -55,7 +55,13 @@ def main() -> None:
     check(page["items"][0]["sets"] == [], "an image lists its sets")
     check(call("/mine/images?missing=tags")[1]["total"] == 4 and call("/mine/images?missing=text")[1]["total"] == 0, "missing narrows to images without that caption")
     check(call("/mine/images?missing=nope")[0] == 422, "a missing filter on an unknown channel is refused")
-    check(sorted(call("/mine/image-ids?q=n2")[1]["ids"]) == [i["id"] for i in call("/mine/images?q=n2")[1]["items"]], "the ids route follows the same filters")
+    shapes = call("/mine/image-shapes?q=n2")[1]
+    check(shapes["ids"] == [i["id"] for i in call("/mine/images?q=n2")[1]["items"]] and len(shapes["ratios"]) == 1 and shapes["ratios"][0] > 0,
+          "the shapes route follows the same filters and carries a ratio for each id")
+    everything = call("/mine/image-shapes")[1]["ids"]
+    looked = call("/mine/images/lookup", "POST", {"ids": [*reversed(everything), "deadbeef"]})[1]["items"]
+    check([i["id"] for i in looked] == everything[::-1] and looked[0]["captions"] is not None, "a lookup gives the images in the order asked and leaves out unknown ids")
+    check(call("/mine/images/lookup", "POST", {"ids": ["x"] * 301})[0] == 422, "a lookup is capped")
     status, rep = call("/mine/report")
     check(status == 200 and rep["images"] == 4 and rep["distinct_captions"] == 4 and rep["empty_captions"] == [], "the report describes the dataset")
     check(call("/mine/report?channel=nope")[0] == 422, "a report on an unknown channel is refused")

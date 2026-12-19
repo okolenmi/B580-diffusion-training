@@ -28,8 +28,12 @@ class ImageLibraries(ABC):
         """``{total, items: [{id, width, height, bytes, path, captions, sets}]}`` of one set, newest first; ``missing`` is a caption channel the images must lack."""
 
     @abstractmethod
-    def ids(self, name: str, *, set_name: str, query: str, missing: str) -> list[str]:
-        """Every image id the same filters select, newest first."""
+    def shapes(self, name: str, *, set_name: str, query: str, missing: str) -> dict:
+        """``{ids, ratios}``: every image the same filters select, newest first, with width / height of each."""
+
+    @abstractmethod
+    def items(self, name: str, ids: list[str]) -> list[dict]:
+        """The images of ``page`` for the given ids, in that order; ids that are gone are left out."""
 
     @abstractmethod
     def report(self, name: str, channel: str) -> dict:

@@ -182,6 +182,16 @@ class ImageLibrary:
         rows = self._db.execute(
             f"select i.id, i.path, i.width, i.height, i.bytes from images i {where} order by i.added desc, i.id limit ? offset ?",
             (*args, limit, offset)).fetchall()
+        return self._describe(rows)
+
+    def items(self, ids: Iterable[str]) -> list[dict]:
+        """The same description as ``page`` gives, for the given ids, in the order given; unknown ids are left out."""
+        wanted = list(dict.fromkeys(ids))
+        rows = {r[0]: r for r in self._db.execute(
+            f"select id, path, width, height, bytes from images where id in ({','.join('?' * len(wanted))})", wanted)} if wanted else {}
+        return self._describe([rows[i] for i in wanted if i in rows])
+
+    def _describe(self, rows: list) -> list[dict]:
         marks = {r[0]: [r[1], r[2]] for r in self._db.execute(
             f"select id, low, high from ranges where id in ({','.join('?' * len(rows))})", [r[0] for r in rows])} if rows else {}
         caps: dict[str, dict[str, str]] = {r[0]: {} for r in rows}
@@ -240,6 +250,11 @@ class ImageLibrary:
     def ids(self, set_name: str = DEFAULT_SET, *, query: str = "", missing: str = "") -> list[str]:
         where, args = self._filter(set_name, query, missing)
         return [r[0] for r in self._db.execute(f"select i.id from images i {where} order by i.added desc, i.id", args)]
+
+    def shapes(self, set_name: str = DEFAULT_SET, *, query: str = "", missing: str = "") -> list[tuple[str, float]]:
+        """Every selected image as ``(id, width / height)``, in the order of ``ids``: enough to lay a whole set out before any of it is loaded."""
+        where, args = self._filter(set_name, query, missing)
+        return [(i, w / max(h, 1)) for i, w, h in self._db.execute(f"select i.id, i.width, i.height from images i {where} order by i.added desc, i.id", args)]
 
     def stats(self) -> dict:
         images, = self._db.execute("select count(*) from images").fetchone()

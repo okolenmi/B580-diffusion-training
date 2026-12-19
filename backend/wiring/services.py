@@ -58,7 +58,7 @@ from ..infrastructure.graph_run.file_command_channel import FileCommandChannel
 from ..infrastructure.stores.image_libraries import FsImageLibraries
 from ..infrastructure.stores.file_asset_store import FileSystemAssetStore
 from ..application.use_cases.image_libraries import (
-    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageIds, ListImages, ListImports,
+    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageShapes, ListImages, ListImports, LookUpImages,
     ListLibraries, ReadImage, RemoveImages, StartImport,
 )
 from ..application.use_cases.node_shapes import GetNodeCatalog, ListImageLibraries, ListModelFiles, ResolveNode
@@ -131,7 +131,8 @@ def _libraries(images: FsImageLibraries) -> LibraryServices:
         create=CreateLibrary(images),
         delete=DeleteLibrary(images),
         images=ListImages(images),
-        image_ids=ListImageIds(images),
+        image_shapes=ListImageShapes(images),
+        image_lookup=LookUpImages(images),
         report=LibraryReport(images),
         export_kohya=ExportKohya(images),
         read_image=ReadImage(images),

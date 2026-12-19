@@ -6,13 +6,17 @@
    squared over its ratio -- about the wanted area whenever the column's shape is near the picture's. Column shapes
    come from the quantiles of a sample of the set, and a column's width follows its share of the pictures, so all
    columns grow at the same pace and end at about the same height. Each new picture goes to the column that suits its
-   shape unless that one is far ahead of the others. Nothing is reflowed when pictures are added; only a change of
-   width or tile size starts over. Empty space is only the ragged bottom. Pure arithmetic (no DOM), testable in node. */
+   shape unless that one is far ahead of the others. The whole set is planned at once, from every picture's shape and in a
+   fixed shuffle of the import order, so the columns end level whatever the import order was and nothing depends on how
+   much has been loaded. Empty space is only the ragged bottom. Pure arithmetic (no DOM), testable in node. */
 
 const SAMPLE = 400;
 const SHAPE_TOLERANCE = 0.15; // ln-ratio distance that costs as much as ...
 const LEVEL_WEIGHT = 1.5;     // ... being one tile-size taller than the shortest column, scaled by this
 const MAX_COLUMNS = 12;
+
+/** At most `count` ratios spread evenly over the whole list: the columns must be shaped after every picture, not the first ones. */
+const strided = (list, count) => (list.length <= count ? list : Array.from({ length: count }, (_, k) => list[Math.floor((k * list.length) / count)]));
 
 /** Column shapes and widths for `count` columns over `space` px, from the ratios of a sample. */
 function plan(sample, space, size, count) {
@@ -45,7 +49,7 @@ export class ColumnPacker {
    *  @param {object} [ready] a finished column plan, to skip choosing one */
   constructor(space, size, sample, ready = null) {
     this.size = size;
-    this.columns = ready ?? ColumnPacker.choose(sample.slice(0, SAMPLE), space, size);
+    this.columns = ready ?? ColumnPacker.choose(strided(sample, SAMPLE), space, size);
     this.lefts = [];
     let x = 0;
     for (const w of this.columns.widths) { this.lefts.push(x); x += w; }
@@ -60,7 +64,7 @@ export class ColumnPacker {
       const p = plan(sample, space, size, count);
       if (p.widths.some((w) => w < size * 0.35)) continue;
       const trial = new ColumnPacker(space, size, sample, p);
-      const cost = sample.reduce((sum, r) => { const b = trial.place(r); return sum + Math.log((b.w * b.h) / area) ** 2; }, 0) / sample.length
+      const cost = dealing(sample.length).reduce((sum, n) => { const b = trial.place(sample[n]); return sum + Math.log((b.w * b.h) / area) ** 2; }, 0) / sample.length
         + 0.5 * trial.unevenness();
       if (!best || cost < best.cost - 1e-9) best = { cost, ...p };
     }
@@ -95,10 +99,17 @@ export function readingOrder(boxes, size) {
   return boxes.map((_, n) => n).sort((a, b) => Math.round(boxes[a].y / band) - Math.round(boxes[b].y / band) || boxes[a].x - boxes[b].x || a - b);
 }
 
+/** The order pictures are placed in: a fixed shuffle of the import order. A long run of one shape (a folder of portraits) would
+ *  otherwise pile up in the columns made for it while the rest stand empty; mixed, every column grows at the pace of its share. */
+export function dealing(count) {
+  return Array.from({ length: count }, (_, n) => n).sort((a, b) => (Math.imul(a + 1, 2654435761) >>> 0) - (Math.imul(b + 1, 2654435761) >>> 0));
+}
+
 /** Whole layout at once. Boxes are inset by gap/2 so the outer edge ends flush. */
 export function pack(ratios, width, size, gap) {
   const packer = new ColumnPacker(width + gap, size, ratios);
-  const cells = ratios.map((r) => packer.place(r));
+  const cells = new Array(ratios.length);
+  for (const n of dealing(ratios.length)) cells[n] = packer.place(ratios[n]);
   const boxes = cells.map((c) => inset(c, gap));
   return { boxes, order: readingOrder(boxes, size), height: Math.max(0, packer.height - gap) };
 }

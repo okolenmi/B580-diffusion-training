@@ -1,12 +1,13 @@
-/* datasets/mosaic.js -- the image mosaic: rows keep every picture's own proportions (a LoRA set mixes portrait and
-   landscape, and a square crop would hide exactly what bucketing does with them). Owns click/keyboard selection,
-   loading more on scroll, and dragging the selection onto a set tab. */
+/* datasets/mosaic.js -- the image mosaic: every picture keeps its own proportions (a LoRA set mixes portrait and
+   landscape, and a square crop would hide exactly what bucketing does with them). The whole set is laid out at once
+   from the shapes the state knows, and the pictures load in reading order, so what is loaded is always the top of the
+   finished layout. Owns click/keyboard selection, loading more on scroll, and dragging the selection onto a set tab. */
 
 import { h } from "../lib/dom.js";
 import { CHANNELS, datasets } from "./client.js";
 import { icon } from "./icons.js";
 import { rowsLayout } from "./layout.js";
-import { ColumnPacker, inset, readingOrder } from "./packing.js";
+import { pack } from "./packing.js";
 import { ThumbQueue } from "./thumb_queue.js";
 
 const THUMB = 384;
@@ -25,9 +26,7 @@ export class Mosaic {
     this.shown = [];
     this.size = 180;
     this.mode = "balanced";
-    this.packer = null; // the balanced layout keeps its columns while pictures are only appended
-    this.cells = [];
-    this.packKey = "";
+    this.plan = null; // the layout of the whole set, kept while only its width, size and shapes are the same
     this.queue = new ThumbQueue();
     this.grid = h("div", { class: "mosaic", role: "listbox", "aria-multiselectable": "true" });
     this.sentinel = h("div", { class: "mosaic-end" });
@@ -44,6 +43,7 @@ export class Mosaic {
 
     let settle = null;
     new ResizeObserver(() => { clearTimeout(settle); settle = setTimeout(() => this.layout(), 120); }).observe(this.grid);
+    state.addEventListener("shapes", () => this.layout());
     state.addEventListener("items", () => this.render());
     state.addEventListener("selection", () => this.paintSelection());
     state.addEventListener("channel", () => this.items().forEach((item) => this.paint(item)));
@@ -63,23 +63,39 @@ export class Mosaic {
   /** Put every tile in its place; runs on new images, a tile-size or mode change, and (debounced) a resize. */
   layout() {
     const width = this.grid.clientWidth;
-    const items = this.items();
-    if (!width || !items.length) return;
-    const ratios = items.map((i) => i.width / i.height);
-    const result = this.mode === "rows" ? rowsLayout(ratios, width, this.size, GAP) : this.columns(ratios, width);
+    const { state } = this;
+    if (!width || !state.ids.length) return;
+    const plan = this.planFor(width);
+    if (state.arrange(plan.sequence)) return; // the state tells "items" when it has taken the new order, and that comes back here
+    let bottom = 0;
     this.boxes.clear();
-    items.forEach((item, n) => {
+    for (const item of state.items) {
       const tile = this.tiles.get(item.id);
-      const box = result.boxes[n];
-      if (!tile) return;
-      tile.hidden = !box;
-      if (!box) return;
+      const box = plan.boxes.get(item.id);
+      if (!tile || !box) continue;
       this.boxes.set(item.id, box);
+      bottom = Math.max(bottom, box.y + box.h);
       Object.assign(tile.style, { left: `${Math.round(box.x)}px`, top: `${Math.round(box.y)}px`, width: `${Math.round(box.w)}px`, height: `${Math.round(box.h)}px` });
-    });
-    this.grid.style.height = `${Math.ceil(result.height)}px`;
-    this.state.display = result.order.map((n) => items[n].id);
+    }
+    this.grid.style.height = `${Math.ceil(bottom)}px`;
     this.topUp();
+  }
+
+  /** The layout of every picture of the view: {sequence: ids in reading order, boxes: id -> box}. Kept until the width, the tile size,
+   *  the mode or the shapes change; the pictures are placed in the order of the whole set, not of what has loaded so far. */
+  planFor(width) {
+    const { state } = this;
+    const stale = !this.plan || this.plan.ids !== state.ids || this.plan.key !== `${this.mode}|${width}|${this.size}`;
+    if (stale) {
+      const { boxes, order } = this.mode === "rows" ? rowsLayout(state.ratios, width, this.size, GAP) : pack(state.ratios, width, this.size, GAP);
+      const rows = this.mode === "rows";
+      this.plan = {
+        ids: state.ids, key: `${this.mode}|${width}|${this.size}`,
+        sequence: rows ? state.ids : order.map((n) => state.ids[n]),
+        boxes: new Map(state.ids.map((id, n) => [id, boxes[n]])),
+      };
+    }
+    return this.plan;
   }
 
   /** The observer on the sentinel only speaks when it *enters* the loading zone, so a page that does not fill a tall window
@@ -90,19 +106,6 @@ export class Mosaic {
   }
 
   items() { return this.state.items; }
-
-  /** Balanced layout: columns are shaped once and later pictures only join them, so scrolling in more never moves what is on screen. */
-  columns(ratios, width) {
-    const key = `${width}|${this.size}`;
-    if (!this.packer || key !== this.packKey) {
-      this.packer = new ColumnPacker(width + GAP, this.size, ratios);
-      this.packKey = key;
-      this.cells = [];
-    }
-    while (this.cells.length < ratios.length) this.cells.push(this.packer.place(ratios[this.cells.length]));
-    const boxes = this.cells.map((c) => inset(c, GAP));
-    return { boxes, order: readingOrder(boxes, this.size), height: Math.max(0, this.packer.height - GAP) };
-  }
 
   /* ---- drawing ---- */
 
@@ -115,7 +118,6 @@ export class Mosaic {
       this.queue = new ThumbQueue();
       this.grid.replaceChildren();
       this.tiles.clear();
-      this.packer = null;
     }
     for (const item of items.slice(continues ? this.shown.length : 0)) {
       const tile = this.makeTile(item);

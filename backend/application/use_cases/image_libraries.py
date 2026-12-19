@@ -32,9 +32,14 @@ class ListImages(_UseCase):
         return self._libraries.page(name, set_name=set_name, query=query, missing=missing, offset=offset, limit=limit)
 
 
-class ListImageIds(_UseCase):
-    def execute(self, name: str, *, set_name: str, query: str, missing: str) -> list[str]:
-        return self._libraries.ids(name, set_name=set_name, query=query, missing=missing)
+class ListImageShapes(_UseCase):
+    def execute(self, name: str, *, set_name: str, query: str, missing: str) -> dict:
+        return self._libraries.shapes(name, set_name=set_name, query=query, missing=missing)
+
+
+class LookUpImages(_UseCase):
+    def execute(self, name: str, ids: list[str]) -> list[dict]:
+        return self._libraries.items(name, ids)
 
 
 class ExportKohya(_UseCase):

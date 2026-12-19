@@ -98,12 +98,20 @@ class FsImageLibraries(ImageLibraries):
         finally:
             lib.close()
 
-    def ids(self, name: str, *, set_name: str, query: str, missing: str) -> list[str]:
+    def shapes(self, name: str, *, set_name: str, query: str, missing: str) -> dict:
         lib = self._open(name)
         try:
-            return lib.ids(set_name, query=query, missing=missing)
+            rows = lib.shapes(set_name, query=query, missing=missing)
         except ValueError as exc:
             raise InvalidQueryError(str(exc)) from exc
+        finally:
+            lib.close()
+        return {"ids": [i for i, _ in rows], "ratios": [round(r, 4) for _, r in rows]}
+
+    def items(self, name: str, ids: list[str]) -> list[dict]:
+        lib = self._open(name)
+        try:
+            return lib.items(ids)
         finally:
             lib.close()
 

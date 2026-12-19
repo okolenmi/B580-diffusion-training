@@ -27,6 +27,21 @@ def toy_dataset(home: Path, name: str = "toy") -> str:
     return full
 
 
+def shaped_dataset(home: Path, name: str, shapes: list[tuple[int, int]]) -> str:
+    """A dataset with one small picture per given (width, height), imported in that order (the files are named so they sort the same way)."""
+    from PIL import Image
+
+    full = DATASET_PREFIX + name
+    folder = home / f"images-{name}"
+    folder.mkdir(parents=True, exist_ok=True)
+    for n, size in enumerate(shapes):
+        Image.new("RGB", size, (n % 250, 40, 120)).save(folder / f"p{n:05d}.png")
+    library = DatasetStore(ROOT / "datasets").library(full, create=True)
+    library.ingest(folder)
+    library.close()
+    return full
+
+
 def lora_graph(home: Path, dataset: str, *, steps: int = 6, save_every: int = 3, out: str = "out", **extra) -> dict:
     """The SDXL LoRA starter on tiny stand-ins, as the dict the library and the apps store."""
     doc = starters.sdxl_lora(model="", dataset=dataset, output=str(home / out), name="toy", resolution=64, batch_size=2, steps=steps, lr=1e-3, rank=4,

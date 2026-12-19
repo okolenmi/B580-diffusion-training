@@ -142,6 +142,47 @@ def datasets_grid(server, browser, dataset):
     check(page.page.locator(".tile.on").count() == 2 and page.page.locator(".tile.ticked").count() == 2, "a plain click then Ctrl-click gives both, ticked")
 
 
+def datasets_balance(server, browser):
+    """The Balanced layout when a folder of one shape comes before another: no part of the width stays empty above the loaded edge,
+    while scrolling and when everything is loaded, and the picture count and order do not depend on how far it has loaded."""
+    name = fixtures.shaped_dataset(server.home, "runs", [(60, 90)] * 150 + [(120, 70)] * 150 + [(90, 90)] * 60)
+    page = browser.new_page()
+    page.page.set_viewport_size({"width": 1400, "height": 900})
+    page.goto("/datasets", settle_ms=1000)
+    page.page.click(f'a.ds-card[href$="{name}"]')
+    page.page.wait_for_selector(".tile", timeout=10000)
+    page.page.wait_for_timeout(800)
+    gaps = """(whole) => {
+      const grid = document.querySelector('.mosaic'); const width = grid.clientWidth;
+      const boxes = [...grid.querySelectorAll('.tile')].map((t) => ({ x: t.offsetLeft, y: t.offsetTop, w: t.offsetWidth, h: t.offsetHeight }));
+      const bottom = Math.max(...boxes.map((b) => b.y + b.h));
+      let worst = 1;  // a band of 12 px is looked at, so the 6 px gap between two pictures is not taken for a hole
+      const ends = new Map();
+      for (const b of boxes) ends.set(b.x, Math.max(ends.get(b.x) ?? 0, b.y + b.h));
+      const limit = whole ? Math.min(...ends.values()) : bottom - 450;  // below it the bottom edge is ragged; while loading it is up to a tall picture ragged
+      for (let y = 0; y < limit; y += 40) {
+        const spans = boxes.filter((b) => b.y < y + 12 && y < b.y + b.h).sort((a, b) => a.x - b.x);
+        let covered = 0, edge = 0;
+        for (const b of spans) { covered += Math.max(0, b.x + b.w - Math.max(edge, b.x)); edge = Math.max(edge, b.x + b.w); }
+        worst = Math.min(worst, covered / width);
+      }
+      return { tiles: boxes.length, worst: Math.round(worst * 100) / 100, bottom };
+    }"""
+    first = page.page.evaluate(gaps)
+    check(first["worst"] > 0.9, f"the first page leaves no empty stretch of the width above its lower edge (worst row {first['worst']:.0%} covered, {first['tiles']} pictures)")
+    scroller = page.page.locator(".mosaic-scroll")
+    for _ in range(40):
+        scroller.evaluate("(el) => { el.scrollTop = el.scrollHeight; }")
+        page.page.wait_for_timeout(250)
+        if page.page.locator(".tile").count() >= 360:
+            break
+    page.page.wait_for_timeout(500)
+    last = page.page.evaluate(gaps, True)
+    check(last["tiles"] == 360 and last["worst"] > 0.9, f"all 360 pictures end up placed with no empty stretch (worst row {last['worst']:.0%}, {last['tiles']} pictures)")
+    columns = page.page.evaluate("() => { const e = new Map(); for (const t of document.querySelectorAll('.tile')) e.set(t.offsetLeft, Math.max(e.get(t.offsetLeft) ?? 0, t.offsetTop + t.offsetHeight)); return [...e.values()]; }")
+    check(max(columns) - min(columns) < 0.06 * max(columns), f"the columns end at about the same height ({min(columns)}..{max(columns)} px)")
+
+
 def noise_ranges(server, browser, dataset):
     """A noise range is set from the slider of a selected picture, shows on its tile, and the Library tab counts it."""
     page = browser.new_page()
@@ -232,7 +273,7 @@ DATASET: list[str] = []
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
         DATASET.append(fixtures.toy_dataset(server.home))
-        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept):
+        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), datasets_balance, lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept):
             name = getattr(part, "__name__", "part")
             print(f"\n{name if name != '<lambda>' else 'datasets_grid / noise_ranges / console_on_error'}")
             try:

@@ -1,8 +1,8 @@
 /* The balanced layout (packing.js): pictures of different shapes get about the same area, nothing overlaps, and
-   adding pictures never moves the ones already placed. */
+   the plan does not depend on the order the pictures were imported in. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ColumnPacker, pack, readingOrder } from "../js/datasets/packing.js";
+import { pack, readingOrder } from "../js/datasets/packing.js";
 import { rowsLayout } from "../js/datasets/layout.js";
 
 /** Pictures like a mixed dataset: tall, square and wide, with varied proportions. */
@@ -49,13 +49,24 @@ test("little is left empty: the packed height is close to what the picture areas
   assert.ok(used / (1200 * height) > 0.88, `filled ${(used / (1200 * height)).toFixed(2)}`);
 });
 
-test("pictures added later never move the earlier ones", () => {
-  const ratios = sample(200);
-  const packer = new ColumnPacker(1206, 180, ratios.slice(0, 60));
-  const first = ratios.slice(0, 60).map((r) => packer.place(r));
-  ratios.slice(60).forEach((r) => packer.place(r));
-  const again = new ColumnPacker(1206, 180, ratios.slice(0, 60));
-  assert.deepEqual(ratios.slice(0, 60).map((r) => again.place(r)), first);
+test("the import order does not matter: a folder of one shape after another ends level and filled", () => {
+  const ratios = sample(1500);
+  for (const order of [ratios, [...ratios].sort((a, b) => a - b), [...ratios].sort((a, b) => b - a)]) {
+    const { boxes, height } = pack(order, 1200, 180, 0);
+    const ends = new Map();
+    for (const b of boxes) ends.set(b.x, Math.max(ends.get(b.x) ?? 0, b.y + b.h));
+    assert.ok(Math.max(...ends.values()) - Math.min(...ends.values()) < 0.04 * height, "columns end within 4% of each other");
+    assert.ok(boxes.reduce((sum, b) => sum + b.w * b.h, 0) / (1200 * height) > 0.9);
+  }
+});
+
+test("the columns are shaped after the whole set, not its first pictures", () => {
+  const ratios = [...Array(500).fill(0.6), ...Array(500).fill(1.7)];
+  const { boxes } = pack(ratios, 1200, 180, 0);
+  const wide = boxes.slice(500).map((b) => b.w * b.h);
+  const tall = boxes.slice(0, 500).map((b) => b.w * b.h);
+  const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
+  assert.ok(mean(wide) / mean(tall) < 1.5 && mean(tall) / mean(wide) < 1.5, "later wide pictures are not squeezed into columns made for tall ones");
 });
 
 test("wide pictures get wider columns than tall ones", () => {

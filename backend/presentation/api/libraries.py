@@ -84,10 +84,21 @@ def list_images(name: str, set: str = "all", q: str = "", missing: str = "", off
     return services.libraries.images.execute(name, set_name=set, query=q, missing=missing, offset=offset, limit=limit)
 
 
-@router.get("/{name}/image-ids")
-def list_image_ids(name: str, set: str = "all", q: str = "", missing: str = "", services: ApplicationServices = Depends(get_services)) -> dict:
-    """Every id the same filters select, so "select all" reaches images that are not loaded yet."""
-    return {"ids": services.libraries.image_ids.execute(name, set_name=set, query=q, missing=missing)}
+@router.get("/{name}/image-shapes")
+def list_image_shapes(name: str, set: str = "all", q: str = "", missing: str = "", services: ApplicationServices = Depends(get_services)) -> dict:
+    """Every image the filters select, as ``ids`` and ``ratios`` (width / height): a whole set can be laid out, and "select all" can
+    reach every id, before any picture is loaded."""
+    return services.libraries.image_shapes.execute(name, set_name=set, query=q, missing=missing)
+
+
+class LookUpIn(BaseModel):
+    ids: list[str] = Field(max_length=300)
+
+
+@router.post("/{name}/images/lookup")
+def look_up_images(name: str, body: LookUpIn, services: ApplicationServices = Depends(get_services)) -> dict:
+    """The images of ``/images`` for the ids asked, in that order (ids that no longer exist are left out)."""
+    return {"items": services.libraries.image_lookup.execute(name, body.ids)}
 
 
 @router.get("/{name}/report")

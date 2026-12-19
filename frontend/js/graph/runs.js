@@ -289,7 +289,7 @@ export class Runs {
       row.className = `exec-row${this.selected === e.execution_id ? " selected" : ""}`;
       const id = Object.assign(document.createElement("span"), { className: "exec-id", textContent: `#${e.execution_id}${e.name ? " " + e.name : ""}`, title: "Double-click to rename" });
       id.addEventListener("dblclick", (ev) => { ev.stopPropagation(); this.rename(e); });
-      const status = Object.assign(document.createElement("span"), { className: `exec-status st-${e.status}`, textContent: e.status + (e.error ? ` -- ${e.error}` : "") });
+      const status = Object.assign(document.createElement("span"), { className: `exec-status st-${e.status}`, textContent: e.status + (e.error ? ` -- ${e.error}` : ""), title: e.error ? `${e.status} -- ${e.error}` : "" });
       const meta = Object.assign(document.createElement("span"), { className: "exec-meta", textContent: ago(e.created_at) });
       row.append(id, status, meta);
       if (ACTIVE.has(e.status)) {

@@ -261,7 +261,7 @@ class ThisInterpreterLayout(WorkspacePaths):
     graph-child tests spawn real children through it, so on a machine
     without that configuration -- a fresh clone, CI, a sandbox -- the child
     ran under a different Python than the test and refused to start ("needs
-    Python 3.14 or newer; this is 3.13"). The tests then failed on the
+    Python 3.99 or newer"). The tests then failed on the
     *child's* absence rather than on anything they check, and the whole
     end-to-end child path went unexercised there.
 

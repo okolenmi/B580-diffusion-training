@@ -34,7 +34,7 @@ FRONTEND = {
               "events"),
     "acceptance": (),
     "scoped": ("adapter_rows", "board_compare", "board_grid", "board_layout", "board_live", "board_looks", "board_sections", "board_series", "board_view", "chart_format",
-               "datasets_caption_edit", "datasets_format", "datasets_layout", "datasets_packing", "datasets_paging", "datasets_selection", "dom", "fit_grid", "format",
+               "datasets_caption_edit", "datasets_format", "datasets_layout", "datasets_packing", "datasets_paging", "datasets_selection", "dom", "fit_grid", "format", "graph_starters",
                "graph_layout", "graph_node_tabs", "graph_palette", "help_nav", "journal", "loss_chart", "memory_panel", "monitor_format", "pages", "picture_swap", "search",
                "task_progress", "thumb_queue"),
 }

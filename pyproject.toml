@@ -12,7 +12,7 @@
 # claims to conform to is the cheapest quality gate available.
 
 [tool.ruff]
-target-version = "py314"
+target-version = "py313"
 line-length = 88          # not enforced (E501 is ignored); the markers below
                           # are about correctness, not line width
 extend-exclude = ["archive"]
@@ -83,7 +83,7 @@ ignore = [
 max-complexity = 12
 
 [tool.mypy]
-python_version = "3.14"
+python_version = "3.13"
 packages = ["backend"]
 ignore_missing_imports = true
 follow_imports = "silent"

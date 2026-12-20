@@ -17,4 +17,4 @@ What the server does, by feature. Layers and processes: `../architecture.md`; th
   models folder; ComfyUI is optional. The server restarts into the chosen environment, and setup reopens when that environment is deleted
   (`decisions/0007-installer-as-browser-surface.md`).
 
-The backend suite needs Python 3.14.
+The backend suite runs on Python 3.13 and 3.14.

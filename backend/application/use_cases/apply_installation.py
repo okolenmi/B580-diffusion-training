@@ -111,7 +111,7 @@ class ApplyInstallation:
         if restarter.running_in(interpreter) and not force:
             return False, None
         if not restarter.can_serve(interpreter):
-            return False, (f"{interpreter} cannot run the server (it needs Python 3.14 or newer and the server's own packages), so the "
+            return False, (f"{interpreter} cannot run the server (it needs Python 3.13 or newer and the server's own packages), so the "
                            "server stays in its temporary environment and most nodes will not load. Choose another environment.")
         restarter.restart_into(interpreter)
         return True, None

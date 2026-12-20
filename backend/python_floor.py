@@ -1,24 +1,17 @@
 """The Python this code is written for, checked before it runs.
 
-Both quality tools are already configured for 3.14 -- `pyproject.toml`
-sets `target-version = "py314"` for ruff and `python_version = "3.14"` for
-mypy -- and neither of those says anything to the person running the code.
-So a checkout on 3.12 passed both gates and then failed somewhere else,
-with a message that pointed at the schema layer rather than at the
-interpreter.
-
-3.14 is not a preference. One place in the code depends on it at runtime:
-`presentation/event_schema.py` decides "is this annotation `X | None`" with
-`get_origin(annotation) is Union`, and that identity holds from 3.14. On an
-earlier interpreter the check is silently false for every union, so the
-schema comes out wrong rather than erroring -- which is the worst way for
-it to fail. (That dependency is the review's claim about older versions,
-not something measured here; this box runs 3.14.7 and only 3.14 was
-available to check against. What *is* measured is that the check passes on
-3.14, and that nothing told a developer which interpreter was expected.)
-
-So the floor is stated in one place and enforced at both process entry
+The quality tools are configured for the floor -- `pyproject.toml` sets
+`target-version = "py313"` for ruff and `python_version = "3.13"` for mypy --
+and neither of those says anything to the person running the code, so a
+checkout on an older interpreter passed both gates and then failed somewhere
+else. The floor is stated in one place and enforced at both process entry
 points, where the message can still be useful.
+
+3.13 and 3.14 are the interpreters the suites were run on (the backend
+and trainer suites, and the graph child processes, on both). The code uses
+no 3.14-only syntax or library: `presentation/event_schema.py` accepts both
+`typing.Union` and `types.UnionType` for `X | None`, which are the two forms
+the annotation takes before and from 3.14. Anything older was not tried.
 """
 
 from __future__ import annotations
@@ -27,20 +20,12 @@ import sys
 
 #: The oldest interpreter this code runs on. Kept as a tuple so the
 #: comparison is a version comparison and not a string one.
-MIN_PYTHON: tuple[int, int] = (3, 14)
+MIN_PYTHON: tuple[int, int] = (3, 13)
 
 #: One line, so the two entry points cannot drift apart in what they say.
-#: Note the version in the explanation is a literal, not the floor being
-#: asked about. Deriving it from `{major}.{minor}` produced a message that
-#: said "which only holds from 99.0" when handed an arbitrary floor, which
-#: is worse than no explanation.
 MESSAGE: str = (
-    "This project needs Python {major}.{minor} or newer; this is "
-    "Python {actual}. The floor is not arbitrary: "
-    "backend/presentation/event_schema.py decides whether an annotation is "
-    "`X | None` with `get_origin(annotation) is Union`, which only holds "
-    "from 3.14, and both quality tools are configured for 3.14 "
-    "(pyproject.toml: ruff target-version, mypy python_version)."
+    "This project needs Python {major}.{minor} or newer; this is Python {actual}. "
+    "It was run on 3.13 and 3.14; older versions were not tried."
 )
 
 

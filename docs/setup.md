@@ -1,10 +1,9 @@
 # Setup and running
 
-## Python 3.14 or newer
+## Python 3.13 or newer
 
-`pyproject.toml` sets ruff and mypy to 3.14, and the backend depends on it at runtime
-(`backend/presentation/event_schema.py` tells `X | None` annotations apart with an identity that only holds from 3.14).
-The floor is stated once, in `backend/python_floor.py`; `python -m backend.cli` and the graph child check it first.
+The suites were run on 3.13 and 3.14; older versions were not tried. `pyproject.toml` sets ruff and mypy to 3.13, so a 3.14-only construct
+is flagged. The floor is stated once, in `backend/python_floor.py`; `python -m backend.cli` and the graph child check it first.
 
 ## First run: the setup page
 

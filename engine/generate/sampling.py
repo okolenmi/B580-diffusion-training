@@ -68,22 +68,29 @@ class SigmaSchedule:
 
 Denoise = Callable[[Tensor, Tensor], Tensor]  # (x, sigma) -> the estimate of the clean sample
 Peek = Callable[[int, Tensor], None]  # (index of the evaluation, the estimate it gave)
+Trace = Callable[[int, Tensor, float], None]  # (index of the state, the state, its sigma): every state of the path, the finished one last
 
 
 class Sampler:
     name = ""
+    markov = False  # the next state is a function of the current one alone, so every (state, next state) pair is a sample of the same map
 
-    def run(self, denoise: Denoise, x: Tensor, sigmas: Tensor) -> Tensor:
+    def run(self, denoise: Denoise, x: Tensor, sigmas: Tensor, trace: Trace | None = None) -> Tensor:
         raise NotImplementedError
 
 
 class Euler(Sampler):
     name = "euler"
+    markov = True
 
-    def run(self, denoise: Denoise, x: Tensor, sigmas: Tensor) -> Tensor:
+    def run(self, denoise: Denoise, x: Tensor, sigmas: Tensor, trace: Trace | None = None) -> Tensor:
         for i in range(len(sigmas) - 1):
+            if trace is not None:
+                trace(i, x, float(sigmas[i]))
             denoised = denoise(x, sigmas[i])
             x = x + (x - denoised) / sigmas[i] * (sigmas[i + 1] - sigmas[i])
+        if trace is not None:
+            trace(len(sigmas) - 1, x, float(sigmas[-1]))
         return x
 
 
@@ -92,7 +99,9 @@ class DPMPP2M(Sampler):
 
     name = "dpmpp_2m"
 
-    def run(self, denoise: Denoise, x: Tensor, sigmas: Tensor) -> Tensor:
+    def run(self, denoise: Denoise, x: Tensor, sigmas: Tensor, trace: Trace | None = None) -> Tensor:
+        if trace is not None:
+            raise ValueError("a multistep sampler carries history besides the state, so its states are not a path of one map; trace with euler")
         previous = None
         for i in range(len(sigmas) - 1):
             denoised = denoise(x, sigmas[i])

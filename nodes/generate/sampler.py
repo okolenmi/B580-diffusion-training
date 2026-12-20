@@ -7,7 +7,6 @@ from typing import Any
 
 import torch
 
-from engine.devices import resolve_dtype
 from engine.generate.denoising import Denoising
 from engine.generate.preview import LivePreview
 from engine.generate.recipe import Recipe
@@ -16,8 +15,7 @@ from engine.handles import Latents, PromptEncoding
 from families.api.parts import DenoiserPart
 from graph import AddonSlot, DisplayModule, Inputs, Port
 from nodes.base import EngineNode
-from engine.adapter_merge import apply_merges
-from .shelf_access import shelf_of
+from .shelf_access import borrow_denoiser
 
 
 class SamplerNode(EngineNode):
@@ -54,23 +52,10 @@ class SamplerNode(EngineNode):
             denoising.check(first)
         except ValueError as error:
             raise self.error(str(error)) from error
-        device = self.device
-        precision = self.machine.precision(part.dtype, "precision.denoiser")
-        shelf = shelf_of(self.context, device)
-        key = (part.family_id, part.source.path, part.source.prefix, precision, part.merges)
-
-        def load() -> Any:
-            with self.context.task("Loading the denoiser"):
-                return family.load_denoiser(part, device="cpu", dtype=resolve_dtype(precision, torch.bfloat16))
-
-        def prepare(loaded: Any) -> None:
-            apply_merges(family, loaded, part.merges, lambda: self.context.env.service("models"), self.context.task)
-            loaded.eval()
-
         preview = self.addons.one("preview")
         if preview is not None:
             preview.begin(family)
-        denoiser = shelf.acquire(key, load, prepare)
+        shelf, key, denoiser = borrow_denoiser(self, part)
         try:
             latents = self._sample(denoiser, encoding, recipes, denoising, preview)
         finally:

@@ -66,7 +66,7 @@ def geometry() -> None:
 def latent_rotation() -> None:
     """A 60-degree rotation of the picture about its centre cell, read at the latent's lattice points, equals the same rotation of the latent about its centre cell:
     exactly when both sides of the crop are multiples of 16 (three halvings put the centre on a latent point), nowhere otherwise."""
-    from research.hex.frame import _axial, _pull_maps
+    from research.hex.rotations import axial as _axial, pull_maps as _pull_maps
 
     levels = 3
 

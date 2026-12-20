@@ -29,7 +29,7 @@ export async function copyText(text) {
  */
 export function liveText(className, initial = "—") {
   const el = document.createElement("div");
-  el.className = "bd-live";
+  el.className = "bd-copyable";
   const text = document.createElement("div");
   text.className = className;
   text.textContent = initial;

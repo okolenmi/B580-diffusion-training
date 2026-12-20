@@ -50,12 +50,13 @@ class Section {
     this.className = node.class_name;
     this.modules = info.modules;
     this.displays = new Map(); // module name -> {cell, display}
+    this.opened = false; // a person opened this node (from the line of idle ones) or used its picker: it stays drawn
     this.title = h("span", { class: "mon-title" });
     this.side = h("aside", { class: "mon-side", "aria-label": "Displays" });
     this.tabs = h("div", { class: "mon-tabs", role: "tablist" });
     this.shown = ALL;
     this.grid = h("div", { class: "mon-grid" });
-    this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.tabs), h("div", { class: `mon-layout${info.modules.length < 2 ? " is-alone" : ""}` }, this.grid, this.side));
+    this.el = h("section", { class: "mon-section" }, h("header", { class: "mon-head" }, this.title, this.tabs), this.layout = h("div", { class: "mon-layout" }, this.grid, this.side));
     // The live stream is acquired only while the panel is shown (setLive): every open stream holds one of
     // the browser's few per-host connections, and sections on a hidden panel would starve ordinary requests.
     this._live = null;
@@ -98,6 +99,7 @@ class Section {
   }
 
   toggle(name) {
+    this.opened = true; // switching the last display off must not make the node and its picker vanish
     const all = remembered();
     const now = this.chosen();
     now.has(name) ? now.delete(name) : now.add(name);
@@ -148,7 +150,10 @@ class Section {
 
   /** The picker: every display of the node, whichever tab is open, with a box to switch it on or off, under its group's name. */
   renderSide(chosen) {
-    if (this.modules.length < 2) return; // nothing to choose from
+    // a single display needs no list, until it is off: then the list is the way back
+    const alone = this.modules.length < 2 && chosen.size > 0;
+    this.layout.classList.toggle("is-alone", alone);
+    if (alone) return;
     const parts = [h("div", { class: "mon-side-title", text: "Displays" })];
     for (const [key, title] of GROUPS) {
       const here = this.modules.filter((m) => groupOf(m) === key);
@@ -222,9 +227,11 @@ class Section {
     return cell;
   }
 
-  /** True when every display this node shows is on its "waiting" or "—" face. A node with none switched on is not idle: its picker is the way back. */
+  /** True when this node has nothing to draw: none of its displays is switched on, or every one shown is on its "waiting" or "—" face. Opening it from the line below keeps it. */
   idle() {
-    if (this.opened || !this.displays.size) return false;
+    if (this.opened) return false;
+    if (!this.chosen().size) return true;
+    if (!this.displays.size) return false;
     return [...this.displays.values()].every(({ cell }) => cell.querySelector(".bd-empty, .is-empty"));
   }
 
@@ -261,21 +268,26 @@ export class Monitor {
     this.sync();
   }
 
-  /** A node none of whose displays has anything to show yet takes no room: its name goes into one line under the others. */
+  /** A node with nothing to show takes no room: its name goes into one line under the others, where it can be opened (to see its displays, or to switch one on). */
   arrange() {
-    const idle = [];
+    const waiting = [];
+    const off = [];
     for (const section of this.sections.values()) {
       const quiet = section.idle();
       section.el.hidden = quiet;
-      if (quiet) idle.push(section);
+      if (quiet) (section.chosen().size ? waiting : off).push(section);
     }
-    this.waiting.hidden = !idle.length;
-    // a waiting node can still be opened, to switch on a display it does not show by default
-    this.waiting.replaceChildren("Nothing to show yet: ", ...idle.flatMap((section, i) => [
+    this.waiting.hidden = !waiting.length && !off.length;
+    const names = (list) => list.flatMap((section, i) => [
       i ? " · " : "",
       h("button", { class: "mon-waiting-open", type: "button", title: "Open this node's displays", text: section.title.textContent,
         onclick: () => { section.opened = true; this.arrange(); } }),
-    ]));
+    ]);
+    this.waiting.replaceChildren(
+      ...(waiting.length ? ["Nothing to show yet: ", ...names(waiting)] : []),
+      ...(waiting.length && off.length ? [h("span", { class: "mon-waiting-gap" })] : []),
+      ...(off.length ? ["Switched off: ", ...names(off)] : []),
+    );
   }
 
   /** Redraw at most once per animation frame, however fast the frames arrive. */

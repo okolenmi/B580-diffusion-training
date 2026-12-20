@@ -308,10 +308,57 @@ def live_text(server, browser):
     check(result["released"] == "step 4 of 9", f"letting the selection go shows the newest text ({result['released']!r})")
 
 
+def monitor_switched_off(server, browser):
+    """The Watch monitor on a node whose only display was switched off (nothing in the picker could bring it back): it takes one line, opens from its name with the checkbox to
+    switch the display on, and the console row it gets is a label, the text inside the box, and a Copy button that is visible."""
+    page = browser.new_page()
+    page.goto("/", settle_ms=600)
+    r = page.page.evaluate("""async () => {
+      const { Monitor } = await import("/ui/js/graph/monitor.js");
+      await Promise.all(["board", "graph"].map((name) => new Promise((done) => {
+        const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: `/ui/css/${name}.css` });
+        link.onload = link.onerror = done;
+        document.head.append(link);
+      })));
+      localStorage.setItem("graph2.monitor.modules", JSON.stringify({ SaveNode: { status: false } }));
+      document.body.innerHTML = '<div id="host" style="width:900px;padding:20px"></div>';
+      const doc = { nodes: new Map([["n1", { uid: "n1", class_name: "SaveNode", title: "Save" }]]), on() {} };
+      const shapes = { info: () => ({ display_name: "Save", modules: [{ name: "status", kind: "line", title: "File", group: "files" }] }) };
+      const monitor = new Monitor(document.getElementById("host"), doc, shapes);
+      const section = document.querySelector(".mon-section");
+      const out = { hidden: section.hidden, line: document.querySelector(".mon-waiting").innerText, noSentence: !document.body.innerText.includes("No display is switched on") };
+      document.querySelector(".mon-waiting-open").click();
+      out.opened = !section.hidden;
+      const pick = section.querySelector(".mon-pick input");
+      out.pick = !!pick && pick.getBoundingClientRect().width > 0;
+      pick.click();
+      await new Promise((r) => setTimeout(r, 100));
+      const row = section.querySelector(".mon-cell.is-inline");
+      const live = section.querySelector(".bd-copyable");
+      live.firstChild.textContent = "x ".repeat(300);
+      const body = row.querySelector(".mon-cell-body").getBoundingClientRect();
+      const title = row.querySelector(".mon-cell-title").getBoundingClientRect();
+      const text = live.firstChild.getBoundingClientRect();
+      const copy = section.querySelector(".bd-copy").getBoundingClientRect();
+      out.row = { title: [title.left, title.top], text: [text.left, text.top, text.right], body: [body.left, body.right], copy: [copy.left, copy.right, copy.width], bodyH: body.height, textH: text.height };
+      pick.click();
+      await new Promise((r) => setTimeout(r, 100));
+      out.stays = !section.hidden;
+      return out;
+    }""")
+    check(r["hidden"] and "Switched off: Save" in r["line"], f"a node with its display switched off takes one line ({r['line']!r})")
+    check(r["noSentence"], "and no sentence about it in the page")
+    check(r["opened"] and r["pick"], "its name opens it, with the checkbox to switch the display on")
+    row = r["row"]
+    check(abs(row["title"][1] - row["text"][1]) <= 4 and row["title"][0] < row["text"][0], f"the label and the first line of the text are level, the label first ({row['title']}, {row['text'][:2]})")
+    check(row["text"][2] <= row["copy"][0] + 1 and row["copy"][1] <= row["body"][1] and row["copy"][2] > 20, f"the text ends before the Copy button and everything is inside the box ({row['text'][2]}, {row['copy']}, {row['body']})")
+    check(r["stays"], "switching the display off again from the picker leaves the node and its picker in place")
+
+
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
         DATASET.append(fixtures.toy_dataset(server.home))
-        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), datasets_balance, lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept, live_text):
+        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), datasets_balance, lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept, live_text, monitor_switched_off):
             name = getattr(part, "__name__", "part")
             print(f"\n{name if name != '<lambda>' else 'datasets_grid / noise_ranges / console_on_error'}")
             try:

@@ -39,12 +39,12 @@ window narrower than 900 px, unless a choice is kept in the browser.
   default (`on_by_default=False`: it needs a setting, or is rarely read). Their sizes are written for the coarse grid.
 - `board/looks.js` is the one place that says what a display is made of and how much room it takes. Each kind has a **container**
   (`LOOKS`): `meter` (progress, scalar: compact), `readout` (result: a list of values, its name above), `console` (line, status, text:
-  a dark monospace box with the name running in line with the text, so a short value sits beside it and a long one wraps under it),
+  a dark monospace box: the name, the text and a Copy button in one row, the text wrapping inside its own column. Text a node keeps rewriting is `board/live_text.js`: an update waits while the reader has a selection in it),
   `plot` (chart, bars: at least 340 / 200 px) and `picture` (image, compare: the full row, each picture at its own size). A module's
   own `size` is optional and only an override: without it the kind decides, so a progress bar is never given a chart's room.
 - **Node monitor** (Watch mode, top section): one section per node, with a tab per group and a "Displays" list at the right of the
   section (under it on a narrow one) that switches any display of the node on or off whichever tab is open. A node none of whose
-  displays has anything to show yet takes no room: its name goes into one "Nothing to show yet" line below the others (each name opens the node, to switch on a display it does not show by default). A node with every display switched off stays, with its list, so they can be switched on again. A plot or a
+  displays has anything to show yet takes no room: its name goes into one dim line below the others ("Nothing to show yet: ..." for nodes with displays on, "Switched off: ..." for nodes with none on); each name opens the node with its Displays list, so a display can be switched on. There is never a sentence in place of a list. A plot or a
   console that keeps a height of its own has a width button and a drag handle; a picture box has Fit / 100% / 200% (fit scales a
   picture down to the box, the others keep its own size and scroll sideways). All of it is remembered per node class and display in
   this browser (`graph2.monitor.layout`).

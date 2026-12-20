@@ -119,6 +119,18 @@ def masked_mean(value: Tensor, mask: Tensor | None) -> Tensor:
     return (value * mask).sum() / (mask.expand_as(value).sum())
 
 
+@torch.no_grad()
+def edge_cells(field: Tensor, share: float) -> Tensor:
+    """1 for the ``share`` of cells of each picture with the strongest contrast to their neighbours along the two array axes (none where there is no contrast at all), 0 elsewhere, shape ``(B, 1, ...)``.
+    ``field`` is ``(B, C, 2, R, J)`` or ``(B, C, H, W)``; the contrast is taken on the stored cells, so it needs no conversion to pixels."""
+    f = field.float()
+    along_columns = F.pad((f[..., 1:] - f[..., :-1]).abs().sum(1, keepdim=True), (0, 1))
+    along_rows = F.pad((f[..., 1:, :] - f[..., :-1, :]).abs().sum(1, keepdim=True), (0, 0, 0, 1))
+    contrast = (along_columns + along_rows).flatten(1)
+    picked = torch.zeros_like(contrast).scatter_(1, contrast.topk(max(1, int(share * contrast.shape[1])), dim=1).indices, 1.0) * (contrast > 0)
+    return picked.reshape(f.shape[0], 1, *f.shape[2:])
+
+
 def psnr(a: Tensor, b: Tensor) -> float:
     """PSNR of pictures in [-1, 1] (range 2)."""
     return float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))
@@ -144,6 +156,8 @@ class VAEConfig:
     seed: int = 0
     ema: float = 0.999
     lr_end: float = 1.0  # share of ``lr`` reached at the last step, by a cosine from the end of the warmup; 1 keeps it constant
+    edge_weight: float = 0.0  # weight of the L1 over the cells with the strongest contrast, added to the L1 over all of them
+    edge_share: float = 0.1  # the share of cells that count as edges
 
 
 @dataclass
@@ -184,8 +198,9 @@ class VAETrainer:
     as fast; a different batch size compiles again."""
 
     def __init__(self, model: GridVAE, source: Callable[[int], Tensor], config: VAEConfig, device: torch.device, autocast: torch.dtype | None = None,
-                 compile: bool = False, resumed: int = 0, scales: UpdateScales | None = None):
-        """``resumed``: steps the weights already have behind them; they count in the exported model's step, not in the learning-rate warmup (the optimizer's moments start again).
+                 compile: bool = False, resumed: int = 0, scales: UpdateScales | None = None, siblings: dict[tuple[int, int], GridVAE] | None = None):
+        """``siblings``: networks for other patch shapes that share ``model``'s weights (``tie``), used for the batches whose patches have that shape; only the largest is compiled.
+        ``resumed``: steps the weights already have behind them; they count in the exported model's step, not in the learning-rate warmup (the optimizer's moments start again).
         ``scales``: the share of each update that each weight takes (old weights of an expanded network); the average follows what the weights become."""
         self.resumed = resumed
         self._scaled = scales.bind(model, device) if scales is not None else []
@@ -194,6 +209,7 @@ class VAETrainer:
         self.optimizer = torch.optim.AdamW(model.parameters(), lr=config.lr, weight_decay=0.0, betas=(0.9, 0.99))
         self.step_count = 0
         self.average = copy.deepcopy(self.model).eval().requires_grad_(False)
+        self.siblings = {shape: net.to(device) for shape, net in (siblings or {}).items()}
         self._compiled = torch.compile(self.model) if compile else None
         self.compile_error: str | None = None
 
@@ -212,16 +228,20 @@ class VAETrainer:
             group["lr"] = self._lr()
         target = self.source(self.config.batch).to(self.device)
         self.model.train()
-        if self._compiled is not None:
+        sibling = self.siblings.get(self._patch_of(target))
+        if sibling is not None:
+            sibling.train()
+            parts = self._forward_backward(sibling, target, sibling.grid)
+        elif self._compiled is not None:
             try:
-                parts = self._forward_backward(self._compiled, target)
+                parts = self._forward_backward(self._compiled, target, self.grid)
             except torch.OutOfMemoryError:
                 raise
             except Exception as error:  # noqa: BLE001  (the compiler is a request to the card's backend, not part of the model: if it cannot run, the model still does)
                 self.compile_error = f"{type(error).__name__}: {error}"
                 self._compiled = None
-        if self._compiled is None:
-            parts = self._forward_backward(self.model, target)
+        if sibling is None and self._compiled is None:
+            parts = self._forward_backward(self.model, target, self.grid)
         torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
         before = [p.detach().clone() for p, _ in self._scaled]
         self.optimizer.step()
@@ -234,16 +254,31 @@ class VAETrainer:
         self.step_count += 1
         return parts
 
-    def _forward_backward(self, network: Callable, target: Tensor) -> dict[str, Tensor]:
+    def _patch_of(self, target: Tensor) -> tuple[int, int]:
+        """The grid shape the network sees for this batch (the key of ``siblings``)."""
+        return (target.shape[-2], target.shape[-1])
+
+    def _forward_backward(self, network: Callable, target: Tensor, grid: Grid) -> dict[str, Tensor]:
         with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
             recon, mean, logvar = network(target)
-        mask = self.grid.mask(0)
-        l1 = masked_mean((recon.float() - target.float()).abs(), mask)
-        kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), self.grid.mask(self.grid.levels))
-        loss = l1 + self.config.kl * kl
+        return self._backward(recon, target, mean, logvar, grid)
+
+    def _backward(self, recon: Tensor, target: Tensor, mean: Tensor, logvar: Tensor, grid: Grid) -> dict[str, Tensor]:
+        """L1 over the grid (and, with ``edge_weight``, over the strongest-contrast cells of the target again: averaging over a whole picture lets blur
+        on lines cost little), plus a small KL."""
+        mask = grid.mask(0)
+        error = (recon.float() - target.float()).abs()
+        l1 = masked_mean(error, mask)
+        kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), grid.mask(grid.levels))
+        loss, parts = l1 + self.config.kl * kl, {"l1": l1.detach(), "kl": kl.detach()}
+        if self.config.edge_weight > 0:
+            edges = edge_cells(target, self.config.edge_share)
+            edges = edges if mask is None else edges * mask.to(edges)
+            edge = (error.mean(1, keepdim=True) * edges).sum() / edges.sum().clamp_min(1.0)
+            loss, parts["edge"] = loss + self.config.edge_weight * edge, edge.detach()
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        return {"loss": loss.detach(), "l1": l1.detach(), "kl": kl.detach()}
+        return {"loss": loss.detach(), **parts}
 
     @torch.no_grad()
     def evaluate(self, field: Tensor) -> dict[str, float]:

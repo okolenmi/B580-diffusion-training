@@ -326,6 +326,13 @@
 
 .bd-line { font-size: 13px; line-height: 1.4; padding: 2px 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .bd-line.is-empty { color: var(--text-dim); }
+/* text a node keeps rewriting: a Copy button in the corner, there when the pointer is, always on a screen without one */
+.bd-live { position: relative; }
+.bd-copy { position: absolute; top: 0; right: 0; padding: 0 7px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface, var(--bg)); color: var(--text-dim);
+  font: inherit; font-family: var(--font-sans, inherit); font-size: 11px; line-height: 17px; cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.bd-live:hover .bd-copy, .bd-copy:focus-visible { opacity: 1; }
+.bd-copy:hover { color: var(--text); border-color: var(--accent); }
+@media (hover: none) { .bd-copy { opacity: 0.7; } }
 .bd-result { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .bd-result-row { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 3px; }
 .bd-result-label { color: var(--text-dim); }

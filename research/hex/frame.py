@@ -35,24 +35,27 @@ class FrameTrainer(VAETrainer):
     """``VAETrainer`` whose source returns crops of ``big_shape`` and whose loss is on the frame-averaged
     reconstruction of the centre ``patch_shape`` (see module docstring)."""
 
-    def __init__(self, model, source, config, device, autocast=None, compile: bool = False, resumed: int = 0, scales=None,
+    def __init__(self, model, source, config, device, autocast=None, compile: bool = False, resumed: int = 0, scales=None, siblings=None,
                  *, patch_shape: tuple[int, int]):
-        super().__init__(model, source, config, device, autocast, compile=compile, resumed=resumed, scales=scales)
+        super().__init__(model, source, config, device, autocast, compile=compile, resumed=resumed, scales=scales, siblings=siblings)
         self.patch_shape = patch_shape
         self.big_shape = (2 * patch_shape[0], 2 * patch_shape[1])
         self.turns = Rotations(patch_shape, self.big_shape, self.device)
+        self._turned = {patch_shape: self.turns}
 
-    def _forward_backward(self, network, big: Tensor) -> dict[str, Tensor]:
+    def _patch_of(self, big: Tensor) -> tuple[int, int]:
+        return (big.shape[-2] // 2, big.shape[-1] // 2)
+
+    def _rotations(self, patch: tuple[int, int]) -> Rotations:
+        if patch not in self._turned:
+            self._turned[patch] = Rotations(patch, (2 * patch[0], 2 * patch[1]), self.device)
+        return self._turned[patch]
+
+    def _forward_backward(self, network, big: Tensor, grid) -> dict[str, Tensor]:
+        turns = self._rotations(self._patch_of(big))
         with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
-            recon_f, mean, logvar = network(self.turns.frames(big))
-        recon = self.turns.average(recon_f, big.shape[0])
-        target = self.turns.centre(big)
-        l1 = masked_mean((recon.float() - target.float()).abs(), self.grid.mask(0))
-        kl = masked_mean(0.5 * (mean.float().pow(2) + logvar.float().exp() - 1.0 - logvar.float()), self.grid.mask(self.grid.levels))
-        loss = l1 + self.config.kl * kl
-        self.optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        return {"loss": loss.detach(), "l1": l1.detach(), "kl": kl.detach()}
+            recon_f, mean, logvar = network(turns.frames(big))
+        return self._backward(turns.average(recon_f, big.shape[0]), turns.centre(big), mean, logvar, grid)
 
     @torch.no_grad()
     def _reconstruct_field(self, big: Tensor) -> Tensor:

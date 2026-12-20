@@ -404,7 +404,7 @@ class HexCrops:
 
     def __init__(self, images: HexSet, columns: int = 256, seed: int = 0, *, ids: Sequence[str] | None = None,
                  mode: str = "hex", budget_mb: int = 1536, levels: int = PAD_LEVELS, rows: int | None = None,
-                 flip: bool = False):
+                 flip: bool = False, shapes: Sequence[tuple[int, int]] | None = None):
         if mode not in ("hex", "square"):
             raise ValueError(f"mode must be 'hex' or 'square', got {mode!r}")
         self.images, self.mode, self.seed, self.levels, self.flip = images, mode, seed, levels, flip
@@ -412,6 +412,9 @@ class HexCrops:
         if not self.ids:
             raise ValueError("no hex pictures to draw crops from")
         self.rows, self.columns = crop_shape(columns, images.density, levels) if rows is None else cell_patch(rows, columns, levels)
+        self.shapes = tuple(cell_patch(r, c, levels) for r, c in shapes) if shapes else ((self.rows, self.columns),)
+        if len(self.shapes) > 1 and (self.rows, self.columns) not in self.shapes:
+            raise ValueError("the sizes to draw must include the patch size (rows and columns), which the held-out crops use")
         self.budget = budget_mb << 20
         self.generator = np.random.default_rng(seed)
         self.cache: OrderedDict[str, Tensor] = OrderedDict()
@@ -437,16 +440,17 @@ class HexCrops:
                 self._held -= evicted.numel() * evicted.element_size()
         return field
 
-    def _crop(self, image_id: str, top: int, left: int, flips: tuple[bool, bool] = (False, False)) -> Tensor:
-        """The ``rows`` x ``columns`` patch at ``(top, left)`` as floats; one more row and column are read for a mirror.
+    def _crop(self, image_id: str, top: int, left: int, flips: tuple[bool, bool] = (False, False), shape: tuple[int, int] | None = None) -> Tensor:
+        """The patch of ``shape`` (default ``rows`` x ``columns``) at ``(top, left)`` as floats; one more row and column are read for a mirror.
 
         A picture smaller than the patch repeats its last row and column.
         """
+        rows, columns = shape or (self.rows, self.columns)
         field = self._field(image_id)
-        rows_at = (top + torch.arange(self.rows + 1)).clamp_(max=field.shape[2] - 1)
-        columns_at = (left + torch.arange(self.columns + 1)).clamp_(max=field.shape[3] - 1)
+        rows_at = (top + torch.arange(rows + 1)).clamp_(max=field.shape[2] - 1)
+        columns_at = (left + torch.arange(columns + 1)).clamp_(max=field.shape[3] - 1)
         region = field[:, :, rows_at][:, :, :, columns_at].float() / 127.5 - 1.0
-        return mirror(region, self.rows, self.columns, *flips)
+        return mirror(region, rows, columns, *flips)
 
     def _square(self, field: Tensor) -> Tensor:
         from .resampling import hex_to_square
@@ -458,17 +462,19 @@ class HexCrops:
         return hex_to_square(field.float()[None], lattice.positions(0), width, height, source_width, source_height, lattice.cutoff)[0]
 
     def __call__(self, batch: int) -> Tensor:
+        """``batch`` crops of one size: the patch size, or when several ``shapes`` are given one of them drawn at random for the whole batch."""
+        rows, columns = self.shapes[int(self.generator.integers(0, len(self.shapes)))] if len(self.shapes) > 1 else self.shapes[0]
         parts = []
         for _ in range(len(self.ids) + 8 * batch):
             if len(parts) == batch:
                 break
             image_id = self.ids[int(self.generator.integers(0, len(self.ids)))]
             info = self.images.info(image_id)
-            top = int(self.generator.integers(0, max(1, info.rows - self.rows)))
-            left = int(self.generator.integers(0, max(1, info.columns - self.columns)))
+            top = int(self.generator.integers(0, max(1, info.rows - rows)))
+            left = int(self.generator.integers(0, max(1, info.columns - columns)))
             flips = tuple(bool(self.generator.integers(0, 2)) and self.flip for _ in range(2))
             try:
-                field = self._crop(image_id, top, left, flips)
+                field = self._crop(image_id, top, left, flips, (rows, columns))
             except OSError:
                 if image_id not in self.unreadable:
                     self.unreadable.append(image_id)

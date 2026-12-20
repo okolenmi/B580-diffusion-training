@@ -270,10 +270,48 @@ def console_is_kept(server, browser):
 DATASET: list[str] = []
 
 
+def live_text(server, browser):
+    """A node's rewritten text (status line, log): a selection survives the updates that arrive while it is held, the text catches up when it is let go, and Copy gives the newest."""
+    page = browser.new_page()
+    page.goto("/", settle_ms=600)
+    result = page.page.evaluate("""async () => {
+      const { liveText } = await import("/ui/js/board/live_text.js");
+      const copied = [];
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { copied.push(t); } }, configurable: true });
+      const live = liveText("bd-text", "step 1 of 9");
+      document.body.append(live.el);
+      const out = {};
+      live.set("step 2 of 9");
+      out.plain = live.text.textContent;
+      const range = document.createRange();
+      range.selectNodeContents(live.text);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      live.set("step 3 of 9");
+      out.held = live.text.textContent;
+      out.selected = String(getSelection());
+      live.set("step 4 of 9");
+      live.el.querySelector(".bd-copy").click();
+      await new Promise((r) => setTimeout(r, 50));
+      out.copied = copied.slice();
+      selection.removeAllRanges();
+      await new Promise((r) => setTimeout(r, 50));
+      out.released = live.text.textContent;
+      live.destroy();
+      live.el.remove();
+      return out;
+    }""")
+    check(result["plain"] == "step 2 of 9", "an update with nothing selected is shown")
+    check(result["held"] == "step 2 of 9" and result["selected"] == "step 2 of 9", f"an update while some of it is selected leaves the text and the selection alone ({result['held']!r})")
+    check(result["copied"] == ["step 4 of 9"], f"Copy puts the newest text on the clipboard, also the one still waiting ({result['copied']})")
+    check(result["released"] == "step 4 of 9", f"letting the selection go shows the newest text ({result['released']!r})")
+
+
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
         DATASET.append(fixtures.toy_dataset(server.home))
-        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), datasets_balance, lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept):
+        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), datasets_balance, lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept, live_text):
             name = getattr(part, "__name__", "part")
             print(f"\n{name if name != '<lambda>' else 'datasets_grid / noise_ranges / console_on_error'}")
             try:

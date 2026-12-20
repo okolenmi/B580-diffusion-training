@@ -21,6 +21,7 @@ import {
 import { plotModel, readGrid } from "./compare_grid.js";
 import { XYPlot } from "../lib/xy_plot.js";
 import { fitColumns } from "./fit_grid.js";
+import { liveText } from "./live_text.js";
 import { PictureSwap } from "./picture_swap.js";
 import { COUNTS, ViewWindow, rowsForWindow } from "./view.js";
 
@@ -264,14 +265,14 @@ function barsDisplay({ module, state }) {
 /* ---- text ---------------------------------------------------------------- */
 
 function textDisplay({ module, state }) {
-  const root = div("bd-text", "—");
+  const live = liveText("bd-text");
   return {
-    el: root,
+    el: live.el,
     update() {
       const t = textOf(module, state);
-      root.textContent = t === null ? "—" : t;
+      live.set(t === null ? "—" : t);
     },
-    destroy() {},
+    destroy: live.destroy,
   };
 }
 
@@ -422,15 +423,15 @@ function imageDisplay({ module, state }) {
 
 /** One sentence a node keeps current ("Training · step 120 of 1000"). */
 function lineDisplay({ module, state }) {
-  const root = div("bd-line", "—");
+  const live = liveText("bd-line");
   return {
-    el: root,
+    el: live.el,
     update() {
       const text = lineOf(module, state);
-      root.textContent = text === null ? "—" : text;
-      root.classList.toggle("is-empty", text === null);
+      live.set(text === null ? "—" : text);
+      live.text.classList.toggle("is-empty", text === null);
     },
-    destroy() {},
+    destroy: live.destroy,
   };
 }
 

@@ -476,6 +476,14 @@ def vae() -> None:
                   and was["levels"] == now["levels"] and shape_of(was) != shape_of(now) and moved,
                   f"{grid_name}: a saved VAE continues on the node's new crop, its step counts on, and the weights move")
             check(now["density"] == hexes.density, f"{grid_name}: the stored pictures' density is the one trained at")
+            sized = node.build(hexes=hexes, model=out["model"], crop_columns=64, crop_rows=32, crop_smallest=0.5, crop_step=16, edge_weight=0.5, steps=6, batch_size=2, warmup=1,
+                               eval_every=0, directory=str(tmp / f"sized_{grid_name}"))
+            check(sized["model"].step == 10 and any(not torch.equal(sized["model"].state[k], out["model"].state[k]) for k in out["model"].state),
+                  f"{grid_name}: the node trains on crops of three sizes with an edge loss, and the weights move")
+            if grid_name == "hex":
+                framed_sizes = node.build(hexes=hexes, model=out["model"], crop_columns=32, crop_rows=16, crop_smallest=0.5, crop_step=16, frame_average=True, steps=4, batch_size=1, warmup=1,
+                                          eval_every=0, directory=str(tmp / "sized_frames"))
+                check(framed_sizes["model"].step == 8, "hex: and with frame averaging, each size with its own turns")
             raises(Exception, lambda node=node: node.build(hexes=hexes, model=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be trained")
             raises(Exception, lambda node=node: node.build(hexes=hexes, model=object(), steps=1), "model refuses a value that is not a hex_vae at all", "HexVAEModel")
             raises(Exception, lambda node=node: node.build(hexes=images, model=out["model"], steps=1), "hexes refuses an image set", "stored hex pictures")
@@ -677,5 +685,54 @@ def node() -> None:
             check(len(list((out / "samples").glob("*.png"))) >= 2 and text.warmed > 0, f"{grid}: sample pictures were written and the prompts encoded ahead")
 
 
+def sizes_and_edges() -> None:
+    """Training on several patch sizes with one set of weights (``sizes.py``, the trainer's siblings, the crops' shapes) and the edge term of the loss."""
+    print("sizes and edges")
+    from research.hex.heximage import HexCrops, cell_patch
+    from research.hex.sizes import ladder, tie
+    from research.hex.spec import GridSpec, VAESpec
+    from research.hex.vae import VAEConfig, VAETrainer, edge_cells
+
+    sizes = ladder((136, 240), 0.5, 48, 3)
+    check(sizes[0] == (136, 240) and all(r % 8 == 0 and c % 8 == 0 for r, c in sizes) and [c for _, c in sizes] == [240, 192, 144] and [r for r, _ in sizes] == [136, 112, 80],
+          f"the sizes go from the largest down in steps, every side a multiple of the unit, rows in proportion ({sizes})")
+    check(ladder((136, 240), 1.0, 32, 3) == [(136, 240)] and ladder((16, 32), 0.5, 4, 2)[0] == (16, 32), "a smallest of 1 is the one size; a step below the unit is rounded up to it")
+
+    spec = VAESpec((8, 16, 16), 1, 4, 3, 4)
+    big_grid, small_grid = GridSpec("hex", rows=16, columns=32, density=1.0, levels=2, tight=True), GridSpec("hex", rows=8, columns=16, density=1.0, levels=2, tight=True)
+    torch.manual_seed(0)
+    big, small = spec.build(big_grid.build()), spec.build(small_grid.build())
+    check(not any(p is q for p, q in zip(big.parameters(), small.parameters(), strict=True)), "two networks built apart have their own weights")
+    tie(small, big)
+    check(all(p is q for p, q in zip(big.parameters(), small.parameters(), strict=True)), "tied, they hold the very same parameters")
+    other = spec.build(GridSpec("hex", rows=8, columns=16, density=1.0, levels=2, tight=True).build())
+    raises(ValueError, lambda: tie(other, VAESpec((8, 16, 24), 1, 4, 3, 4).build(big_grid.build())), "weights of another shape are refused", "same shape")
+
+    class Source:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, n):
+            self.calls += 1
+            rows, columns = (16, 32) if self.calls % 2 else (8, 16)
+            return torch.rand(n, 3, 2, rows, columns) * 2 - 1
+
+    trainer = VAETrainer(big, Source(), VAEConfig(steps=6, batch=2, lr=3e-3, warmup=1, edge_weight=0.5), torch.device("cpu"), siblings={(8, 16): small})
+    before = [p.detach().clone() for p in big.parameters()]
+    parts = [trainer.step() for _ in range(4)]
+    check(all(torch.isfinite(p["loss"]) and "edge" in p for p in parts) and any(not torch.equal(a, b) for a, b in zip(before, big.parameters(), strict=True)),
+          "steps on the large and the small patch both train the one set of weights, and report the edge term")
+    check(float(parts[0]["loss"]) > float(parts[0]["l1"]), "the edge term adds to the loss")
+
+    # the cells the edge term picks are the ones with contrast
+    field = torch.zeros(1, 3, 2, 16, 32)
+    field[..., 10:] = 1.0
+    picked = edge_cells(field, 0.05)
+    check(picked.shape == (1, 1, 2, 16, 32) and int(picked.sum()) == 32 and bool(picked[..., 9].all()),
+          "the edge cells are those along the step in the picture, none of the flat part (only cells with contrast count)")
+    flat = edge_cells(torch.zeros(2, 3, 8, 8), 0.1)
+    check(flat.shape == (2, 1, 8, 8) and flat.sum() == 0, "a flat picture has no edge cells, on a square array as well")
+
+
 if __name__ == "__main__":
-    run(geometry, latent_rotation, layers, conversion, tiny_model, trainer, memory, edge_score, vae, heximages, expansion, node)
+    run(geometry, latent_rotation, layers, conversion, tiny_model, trainer, memory, edge_score, sizes_and_edges, vae, heximages, expansion, node)

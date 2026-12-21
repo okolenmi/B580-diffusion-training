@@ -13,13 +13,14 @@ from collections.abc import Mapping, Sequence
 import torch
 from torch import Tensor
 
+from storage.tensors import TensorFile
+
 from ..api.conditioning import SplitPrompt
 from ..api.parts import ModelPart, role_dtype
 from ..general.clip.checkpoint import to_tower_state
 from ..general.clip.model import CLIP_G, CLIP_L, CLIPConfig, CLIPTextTower
 from ..general.clip.tokenizer import CLIPTokenizer
 from ..general.embeddings import timestep_embedding
-from ..general.tensors import read_prefixed
 
 L_WIDTH, G_WIDTH, SIZE_WIDTH = 768, 1280, 256
 SEGMENT_NAMES = ("clip_l", "clip_g", "pooled", "size")
@@ -244,7 +245,7 @@ def _tower_from_part(part: ModelPart, config: CLIPConfig, dtype: torch.dtype) ->
     layers = part.info.config.get("layers", config.layers)
     if layers != config.layers:
         raise ValueError(f"{part.role} file has {layers} layers, expected {config.layers}")
-    state = read_prefixed(part.source.path, part.source.prefix, dtype=dtype)
+    state = TensorFile.read(part.source.path, part.source.prefix, dtype=dtype)
     state = to_tower_state(state, part.info.config.get("layout", "hf"), config.layers)
     with torch.device("meta"):
         tower = CLIPTextTower(config)

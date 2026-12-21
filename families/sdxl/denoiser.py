@@ -5,11 +5,12 @@ from __future__ import annotations
 import torch
 from torch import Tensor, nn
 
+from storage.tensors import TensorFile
+
 from ..api.parts import ModelPart
 from ..general.ldm_unet.attention_modes import MODES as ATTENTION_MODES, fused_attention_status
 from ..general.ldm_unet.fused import FusedGeglu
 from ..general.ldm_unet.unet import Checkpointer, UNetModel
-from ..general.tensors import read_prefixed
 
 SDXL_UNET_CONFIG = {
     "in_channels": 4, "out_channels": 4, "model_channels": 320,
@@ -98,7 +99,7 @@ def build_unet(config: dict | None = None) -> UNetModel:
 def load_denoiser(part: ModelPart, *, device="cpu", dtype: torch.dtype = torch.bfloat16,
                   config: dict | None = None) -> SDXLDenoiser:
     """Build the UNet from the ``denoiser`` part of a Load Model node. Missing or unexpected keys are an error."""
-    state = read_prefixed(part.source.path, part.source.prefix, dtype=dtype)
+    state = TensorFile.read(part.source.path, part.source.prefix, dtype=dtype)
     model: nn.Module = build_unet(config)
     result = model.load_state_dict(state, strict=False, assign=True)
     if result.missing_keys or result.unexpected_keys:

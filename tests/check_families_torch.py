@@ -16,7 +16,6 @@ from families.general.clip import tokenizer as tok
 from families.general.clip.checkpoint import to_tower_state
 from families.general.clip.model import CLIPConfig, CLIPTextTower
 from families.general.schedules import flow, timesteps
-from families.general.tensors import read_prefixed
 from families.general.schedules.ddpm import (DiffusionProcess, DiscreteSchedule, EpsParameterization,
                                                VPredParameterization, ZeroTerminalSNRSchedule, scale_input)
 from families.general.vae.autoencoder import SDXL_DDCONFIG, AutoencoderKL
@@ -128,11 +127,6 @@ def clip_tower():
     nested = to_tower_state({"transformer." + k: v for k, v in state.items()}, "hf_nested", 3)
     check(set(nested) == set(state), "nested layout drops the transformer prefix")
     raises(ValueError, lambda: to_tower_state({}, "nope", 1), "unknown layout", "nope")
-    with tempfile.TemporaryDirectory() as tmp:
-        from safetensors.torch import save_file
-        save_file({"te.a.weight": torch.ones(2), "te.b.weight": torch.zeros(2), "other.x": torch.ones(1)}, f"{tmp}/f.safetensors")
-        got = read_prefixed(f"{tmp}/f.safetensors", "te.", exclude=("b.",), dtype=torch.float16)
-        check(list(got) == ["a.weight"] and got["a.weight"].dtype == torch.float16, "read_prefixed slices, excludes and casts")
 
 
 def clip_tokenizer():

@@ -5,34 +5,22 @@ an event: one indexed query when nothing is planned."""
 
 from __future__ import annotations
 
-import logging
-import threading
 from collections.abc import Callable
 
-logger = logging.getLogger(__name__)
+from background.worker import PeriodicWorker
 
 
 class PlannedRunsPump:
     def __init__(self, promote: Callable[[], int], *, interval_s: float = 3.0) -> None:
         self._promote = promote
-        self._interval = interval_s
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="planned-runs", daemon=True)
+        self._worker = PeriodicWorker(self.tick, interval_s, "planned-runs")
 
     def start(self) -> None:
-        self._thread.start()
+        self._worker.start()
 
     def stop(self) -> None:
-        self._stop.set()
+        self._worker.stop()
 
     def tick(self) -> int:
-        """One check, for the loop and for tests; a failure is logged and the next tick tries again."""
-        try:
-            return self._promote()
-        except Exception:  # noqa: BLE001 -- the pump must outlive one bad row
-            logger.exception("starting planned runs failed")
-            return 0
-
-    def _run(self) -> None:
-        while not self._stop.wait(self._interval):
-            self.tick()
+        """One check, for the timer and for tests; a failure is logged by the timer, which tries again at the next tick."""
+        return self._promote()

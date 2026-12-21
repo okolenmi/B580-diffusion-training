@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
-import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from storage.atomic import AtomicFile
 
 from ...application.ports.tokenizer_files import TokenizerDownloadError, set_by_key, folder_of, check_content, TokenizerFiles
 
@@ -28,11 +28,7 @@ class HubTokenizerFiles(TokenizerFiles):
             if (folder / name).is_file():
                 continue
             data = self._fetch(key, name, urls)
-            folder.mkdir(parents=True, exist_ok=True)
-            handle, temporary = tempfile.mkstemp(dir=folder, suffix=".part")
-            with os.fdopen(handle, "wb") as out:
-                out.write(data)
-            os.replace(temporary, folder / name)
+            AtomicFile(folder / name).write_bytes(data)
             written.append(name)
         return tuple(written)
 

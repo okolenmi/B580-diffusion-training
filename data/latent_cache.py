@@ -11,7 +11,6 @@ Latents are stored as float16 in append-only safetensors shards and read back as
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import threading
 from dataclasses import dataclass, field
@@ -21,7 +20,8 @@ from collections.abc import Callable, Mapping
 
 import torch
 from safetensors import safe_open
-from safetensors.torch import save_file
+
+from storage.tensors import TensorFile
 
 from .cache_index import INDEX
 from .ids import image_of, sample_id, spec_fields
@@ -114,9 +114,7 @@ class LatentCache:
 
     def _write_shard(self, latents: dict[str, torch.Tensor], policy: SizePolicy, crops_of: dict[str, int]) -> None:
         name = f"shard_{len(list(self.dir.glob('shard_*.safetensors'))):05d}.safetensors"
-        tmp = self.dir / (name + ".tmp")
-        save_file({k: v.contiguous() for k, v in latents.items()}, str(tmp))
-        os.replace(tmp, self.dir / name)
+        TensorFile.write(self.dir / name, latents)
         rows = [(s, policy.key, name, int(v.shape[-2]), int(v.shape[-1])) for s, v in latents.items()]
         by_image: dict[str, int] = {}
         for s in latents:

@@ -13,9 +13,9 @@ Pure functions over dicts, no I/O. The document is stored verbatim apart from th
 
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Any
+
+from storage.digest import Digest
 
 from .board import MAX_NODE_ID, normalize_container, validate_container
 
@@ -96,4 +96,4 @@ def graph_hash(graph: dict) -> str:
     nodes = sorted(
         ({key: node.get(key) for key in _NODE_KEYS} for node in graph.get("nodes", [])), key=lambda n: n["uid"])
     canonical = {"nodes": nodes, **{key: graph.get(key) for key in _GRAPH_KEYS}}
-    return hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf8")).hexdigest()
+    return Digest().add_json(canonical, compact=True).hex()

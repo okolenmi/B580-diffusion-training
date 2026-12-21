@@ -6,17 +6,17 @@ with a SHA-256 beside it unless that is switched off. Reading checks the kind, t
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar
 
-from safetensors import safe_open
-from safetensors.torch import save_file
 from torch import Tensor
+
+from storage.atomic import AtomicFile
+from storage.digest import Digest
+from storage.tensors import TensorFile
 
 MAX_METADATA_BYTES = 1 << 20
 MAX_FILE_BYTES = 64 << 30
@@ -92,27 +92,13 @@ def write(item: Savable, directory: str | Path, name: str, overwrite: bool = Fal
         raise SaveError(f"{target} is a link; it is not written through")
     if target.exists() and not overwrite:
         raise SaveError(f"{target} exists; set overwrite to replace it")
-    temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    try:
-        save_file({k: v.detach().contiguous().cpu() for k, v in tensors.items()}, str(temporary), metadata={"claude_saved": metadata})
-        digest = _digest(temporary) if hashed else None
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    written = TensorFile.write(target, tensors, {"claude_saved": metadata}, digest=hashed)
     sidecar = target.with_name(target.name + ".sha256")
-    if digest is None:
+    if written.sha256 is None:
         sidecar.unlink(missing_ok=True)  # one left by an earlier write would fail the hash check of this file
     else:
-        sidecar.write_text(f"{digest}  {target.name}\n", encoding="utf8")
+        AtomicFile(sidecar).write_text(f"{written.sha256}  {target.name}\n")
     return target
-
-
-def _digest(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def peek_kind(path: str | Path) -> str | None:
@@ -122,8 +108,7 @@ def peek_kind(path: str | Path) -> str | None:
     try:
         if path.suffix != ".safetensors" or not path.is_file():
             return None
-        with safe_open(str(path), framework="pt", device="cpu") as handle:
-            raw = (handle.metadata() or {}).get("claude_saved")
+        raw = TensorFile.metadata(path).get("claude_saved")
         if raw is None or len(raw) > MAX_METADATA_BYTES:
             return None
         kind = json.loads(raw).get("kind")
@@ -140,18 +125,17 @@ def read(path: str | Path, expect: type[Savable] | None = None) -> Savable:
     if path.stat().st_size > MAX_FILE_BYTES:
         raise SaveError(f"{path} is larger than {MAX_FILE_BYTES >> 30} GB")
     sidecar = path.with_name(path.name + ".sha256")
-    if sidecar.is_file() and sidecar.read_text(encoding="utf8").split()[0] != _digest(path):
+    if sidecar.is_file() and sidecar.read_text(encoding="utf8").split()[0] != Digest().add_file(path).hex():
         raise SaveError(f"{path} does not match its .sha256: it was changed after it was written")
-    with safe_open(str(path), framework="pt", device="cpu") as handle:
-        raw = (handle.metadata() or {}).get("claude_saved")
-        if raw is None or len(raw) > MAX_METADATA_BYTES:
-            raise SaveError(f"{path} was not written by this program (no settings block)")
-        header = json.loads(raw)
-        kind = header.get("kind")
-        cls = Savable.KINDS.get(kind)
-        if cls is None or (expect is not None and not issubclass(cls, expect)):
-            raise SaveError(f"{path} holds {kind!r}; " + (f"{expect.__name__} was expected" if expect else "that kind is unknown here"))
-        if not isinstance(header.get("settings"), dict) or not _plain(header["settings"]):
-            raise SaveError(f"{path} has settings that are not plain data")
-        tensors = {k: handle.get_tensor(k) for k in handle.keys()}  # noqa: SIM118 (safe_open is not iterable; keys() is its listing)
+    raw = TensorFile.metadata(path).get("claude_saved")
+    if raw is None or len(raw) > MAX_METADATA_BYTES:
+        raise SaveError(f"{path} was not written by this program (no settings block)")
+    header = json.loads(raw)
+    kind = header.get("kind")
+    cls = Savable.KINDS.get(kind)
+    if cls is None or (expect is not None and not issubclass(cls, expect)):
+        raise SaveError(f"{path} holds {kind!r}; " + (f"{expect.__name__} was expected" if expect else "that kind is unknown here"))
+    if not isinstance(header.get("settings"), dict) or not _plain(header["settings"]):
+        raise SaveError(f"{path} has settings that are not plain data")
+    tensors = TensorFile.read(path)
     return cls.from_parts(tensors, header["settings"])

@@ -9,15 +9,16 @@ and the hash and falls back to the previous state when the newest is damaged.
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from safetensors.torch import load_file, save_file
 from torch import Tensor
+
+from storage.atomic import AtomicFile
+from storage.digest import Digest
+from storage.tensors import TensorFile
 
 
 @dataclass(frozen=True)
@@ -40,19 +41,10 @@ class ResumeStore:
         return stem.with_suffix(".safetensors"), stem.with_suffix(".json")
 
     def save(self, step: int, position: int, identity: str, tensors: dict[str, Tensor], meta: dict) -> Path:
-        self.directory.mkdir(parents=True, exist_ok=True)
         data, record = self._names(step)
-        scratch = data.with_suffix(".safetensors.tmp")
-        save_file(tensors, str(scratch))
-        self._flush(scratch)
-        digest = self._digest(scratch)
-        os.replace(scratch, data)
-        body = {"step": step, "position": position, "identity": identity, "bytes": data.stat().st_size, "sha256": digest, "meta": meta}
-        note = record.with_suffix(".json.tmp")
-        note.write_text(json.dumps(body), encoding="utf8")
-        self._flush(note)
-        os.replace(note, record)  # the state exists from here on
-        self._sync_directory()
+        written = TensorFile.write(data, tensors, durable=True, digest=True)
+        body = {"step": step, "position": position, "identity": identity, "bytes": written.size, "sha256": written.sha256, "meta": meta}
+        AtomicFile(record, durable=True).write_json(body)  # the state exists from here on
         self._prune()
         return data
 
@@ -62,9 +54,9 @@ class ResumeStore:
             try:
                 body = json.loads(record.read_text(encoding="utf8"))
                 data = record.with_suffix(".safetensors")
-                if data.stat().st_size != body["bytes"] or self._digest(data) != body["sha256"]:
+                if data.stat().st_size != body["bytes"] or Digest().add_file(data).hex() != body["sha256"]:
                     raise ValueError("size or hash differs from what was written")
-                return ResumeState(int(body["step"]), int(body["position"]), body["identity"], load_file(str(data)), body["meta"])
+                return ResumeState(int(body["step"]), int(body["position"]), body["identity"], TensorFile.read(data), body["meta"])
             except Exception as error:  # noqa: BLE001 -- any damage means: try the one before
                 say(f"resume state {record.name} is not usable ({type(error).__name__}: {error}); trying the one before it")
         return None
@@ -80,29 +72,6 @@ class ResumeStore:
             stem = path.name.split(".")[0]
             if stem not in keep:
                 path.unlink(missing_ok=True)
-
-    @staticmethod
-    def _flush(path: Path) -> None:
-        with open(path, "rb+") as handle:
-            os.fsync(handle.fileno())
-
-    def _sync_directory(self) -> None:
-        try:
-            fd = os.open(self.directory, os.O_RDONLY)
-        except OSError:
-            return  # not every platform lets a directory be opened; the files themselves were flushed
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-    @staticmethod
-    def _digest(path: Path) -> str:
-        digest = hashlib.sha256()
-        with open(path, "rb") as handle:
-            for block in iter(lambda: handle.read(1 << 22), b""):
-                digest.update(block)
-        return digest.hexdigest()
 
 
 class ResumeCheckpoint:

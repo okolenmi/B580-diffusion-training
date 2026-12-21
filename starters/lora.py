@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import asdict, dataclass
 
 from graph import GraphDoc
+from storage.digest import Digest
 
 from .builder import Builder
 
@@ -295,7 +294,7 @@ class _SdxlLora:
         if not o.resume_every:
             return
         shaping = {k: v for k, v in asdict(o).items() if k not in ("steps", "epochs", "save_every", "save_every_epoch", "resume_every", "name") and not k.startswith("samples_")}
-        identity = hashlib.sha256(json.dumps([shaping, self.model, self.dataset, settings, overrides, self.source], sort_keys=True, default=str).encode()).hexdigest()[:16]
+        identity = Digest().add_json([shaping, self.model, self.dataset, settings, overrides, self.source], default=str).hex(16)
         b.add("resume", "ResumePointNode", directory=f"{self.output}/resume", identity=identity)
         b.add("resume_saver", "ResumeSaverNode", every=o.resume_every)
         b.wires += [("trainer", "session", "resume_saver", "session"), ("resume", "point", "resume_saver", "point"),

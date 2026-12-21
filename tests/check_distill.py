@@ -88,11 +88,11 @@ def shards() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         store = ShardStore(tmp, "trajectories", {"steps": 5, "model": "a"}).open({"count": 3})
         store.write(1, {"states": torch.arange(6.0).view(2, 3)}, {"prompts": ["x", "y"]})
-        (Path(tmp) / "shard-000002.safetensors.part").write_bytes(b"half")
+        (Path(tmp) / "shard-000002.safetensors.123.0.tmp").write_bytes(b"half")
         again = ShardStore(tmp, "trajectories", {"steps": 5, "model": "a"}).open()
         tensors, record = again.read(1)
         check(again.done() == {1} and record == {"prompts": ["x", "y"]} and torch.equal(tensors["states"], torch.arange(6.0).view(2, 3)), "a shard reads back whole")
-        check(not list(Path(tmp).glob("*.part")) and again.info == {"count": 3}, "a half-written file is cleaned up and the manifest's notes are kept")
+        check(not list(Path(tmp).glob("*.tmp")) and again.info == {"count": 3}, "a half-written file is cleaned up and the manifest's notes are kept")
         raises(FolderMismatch, lambda: ShardStore(tmp, "trajectories", {"steps": 6, "model": "a"}).open(), "other settings are refused and named", "steps")
         raises(FolderMismatch, lambda: ShardStore(tmp, "hex-views", {"steps": 5, "model": "a"}).open(), "another kind of data is refused", "hex-views")
 

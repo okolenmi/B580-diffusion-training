@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import threading
 from types import TracebackType
 from typing import Literal
+
+from background.worker import PeriodicWorker
 
 from .ram_guard import HostRamGuard
 
@@ -41,23 +42,14 @@ class MemoryTelemetry:
 
     def __init__(self, device, writer, memory, backstop, cancel,
                  interval_s: float = MEMORY_TELEMETRY_INTERVAL_S, guard: HostRamGuard | None = None) -> None:
-        if interval_s <= 0:
-            raise ValueError(
-                f"interval_s must be positive, got {interval_s!r}"
-            )
         self._device = device
         self._writer = writer
         self._memory = memory
         self._backstop = backstop
         self._cancel = cancel
-        self._halt = threading.Event()  # its own: the run's `cancel` must stay a stop request, because the process may serve a next run
         self._guard = guard
-        self._interval_s = interval_s
-        self._thread = threading.Thread(
-            target=self._loop,
-            name="backend-graph-memory-telemetry",
-            daemon=True,
-        )
+        # A stop request ends the frames too (the run is winding down); the worker's own halt leaves `cancel` alone, because the process may serve a next run.
+        self._worker = PeriodicWorker(self._tick, interval_s, "backend-graph-memory-telemetry", stop_when=cancel.is_set)
 
     def _frame(self) -> None:
         stats = self._device.memory_stats()
@@ -74,28 +66,23 @@ class MemoryTelemetry:
             backstop=self._backstop,
         )
 
-    def _loop(self) -> None:
-        # wait(timeout) returns True the instant the telemetry is halted, so a
-        # stop costs no extra frame here -- stop() writes the final
-        # one itself. A stop request ends the frames too: the run is winding down.
-        while not self._halt.wait(self._interval_s) and not self._cancel.is_set():
-            # Before the device frame: a CPU run has no device frames, and the ceiling is about the host.
-            if self._guard is not None:
-                self._guard.check()
-            self._frame()
+    def _tick(self) -> None:
+        # Before the device frame: a CPU run has no device frames, and the ceiling is about the host.
+        if self._guard is not None:
+            self._guard.check()
+        self._frame()
 
     def start(self) -> None:
-        self._thread.start()
+        self._worker.start()
 
     def stop(self) -> None:
         # The final frame first: the run's last numbers, so the peak
         # the watcher files is the true high-water mark. Then cancel
         # (the loop exits at once) and join -- a daemon thread that
         # outlived the process would be a thread writing to a closed
-        # file.
+        # file. A stop costs no extra frame in the loop: this is the one.
         self._frame()
-        self._halt.set()
-        self._thread.join()
+        self._worker.stop()
 
     def __enter__(self) -> MemoryTelemetry:
         self.start()

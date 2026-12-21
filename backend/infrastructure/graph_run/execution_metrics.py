@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from pathlib import Path
 from typing import Any
+
+from storage.atomic import AtomicFile
 
 from ...application.ports.graph_task_stream import EventKind
 from .graph_event_stream import ExecutionEventTail
@@ -71,11 +72,7 @@ class FileExecutionMetrics:
         if not frames:
             return False
         try:
-            self._dir.mkdir(parents=True, exist_ok=True)
-            target = self._archive_path(execution_id)
-            partial = target.with_suffix(".tmp")
-            partial.write_text(json.dumps(frames, allow_nan=False, separators=(",", ":")), encoding="utf-8")
-            os.replace(partial, target)
+            AtomicFile(self._archive_path(execution_id)).write_json(frames, allow_nan=False, separators=(",", ":"))
         except (OSError, ValueError):
             logger.warning("could not archive metrics of execution %s", execution_id, exc_info=True)
             return False

@@ -7,7 +7,6 @@ always means ``alpha / rank`` on load.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import shutil
 from dataclasses import dataclass
@@ -15,9 +14,9 @@ from typing import Protocol
 from collections.abc import Mapping
 
 import torch
-from safetensors import safe_open
-from safetensors.torch import save_file
 from torch import Tensor
+
+from storage.tensors import TensorFile
 
 from .inject import AdaptedPart
 from .layers import AdaptedLayer
@@ -121,21 +120,16 @@ class NativeScheme:
 
 
 def save_adapter(path: str, tensors: Mapping[str, Tensor], metadata: Mapping[str, str]) -> None:
-    """Written beside the target and moved into place, so that a full disk or a crash leaves the earlier file (or none) and never half a file under the final name."""
-    scratch = f"{path}.tmp"
+    """A full disk or a crash leaves the earlier file (or none), never half a file; a failed write says how much room the disk has."""
     try:
-        save_file(dict(tensors), scratch, metadata={k: str(v) for k, v in metadata.items()})
-        os.replace(scratch, path)
+        TensorFile.write(path, tensors, {k: str(v) for k, v in metadata.items()})
     except OSError as error:
-        with contextlib.suppress(OSError):
-            os.remove(scratch)
         free = shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
         raise OSError(f"could not write {path} ({error}); {free / 2**30:.1f} GB are free on that disk") from error
 
 
 def read_adapter(path: str) -> tuple[dict[str, Tensor], dict[str, str]]:
-    with safe_open(path, framework="pt") as handle:
-        return {k: handle.get_tensor(k) for k in handle.keys()}, dict(handle.metadata() or {})
+    return TensorFile.read(path), TensorFile.metadata(path)
 
 
 def load_checked(scheme: KeyScheme, part: AdaptedPart, state: Mapping[str, Tensor]) -> LoadReport:

@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from storage.atomic import AtomicFile
+
 if TYPE_CHECKING:  # the server reaches this module through the artifact folder and has no torch
     from torch import Tensor
 
@@ -61,7 +63,7 @@ class ImageStore:
                                     f"Size: {image.recipe.width}x{image.recipe.height}, Lora strength: {image.recipe.strength}, Epsilon scale: {image.recipe.eps_scale:g}")
         PILImage.fromarray(image.pixels.permute(1, 2, 0).numpy()).save(path, pnginfo=info)
         self.entries.append({"file": path.name, **image.meta})
-        (self.directory / "index.json").write_text(json.dumps(self.entries, indent=1, sort_keys=True), encoding="utf8")
+        AtomicFile(self.directory / "index.json").write_json(self.entries, indent=1, sort_keys=True)
         return path
 
     @staticmethod

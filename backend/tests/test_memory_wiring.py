@@ -1278,7 +1278,7 @@ def test_memory_telemetry_writes_frames_on_a_schedule() -> None:
               f"every frame carries the budget (got {frame})")
         check(frame["backstop"] == "enforced",
               f"every frame carries the backstop case (got {frame})")
-    check(not telemetry._thread.is_alive(), "the thread stopped")
+    check(not telemetry._worker.alive, "the thread stopped")
 
     # A device that cannot answer is skipped, not zeroed (task rule 2).
     silent_writer = _Writer()

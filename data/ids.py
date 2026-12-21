@@ -2,24 +2,18 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 from typing import Any
 
 from families.api.header import HeaderIndex
+from storage.digest import Digest
 
-CHUNK = 1 << 20
 SAMPLE_SEP = "#"
 
 
 def hash_file(path: str | Path) -> str:
     """Sixteen hex digits of the file's sha256. Moving or renaming an image keeps its id."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        while chunk := handle.read(CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()[:16]
+    return Digest().add_file(path).hex(16)
 
 
 def sample_id(image_id: str, crop: int = 0) -> str:
@@ -60,9 +54,9 @@ def weights_identity(header: HeaderIndex, prefix: str, spec: Any, probes: int = 
     if not keys:
         raise ValueError(f"no tensors under prefix {prefix!r} in this file")
     layout = [(k[len(prefix):], list(header.entries[k].shape), header.entries[k].dtype) for k in keys]
-    digest = hashlib.sha256(json.dumps({"layout": layout, "spec": spec}, sort_keys=True).encode())
+    digest = Digest().add_json({"layout": layout, "spec": spec})
     picks = sorted({keys[i * (len(keys) - 1) // max(probes - 1, 1)] for i in range(probes)})
     with safe_open(header.path, framework="pt") as handle:
         for key in picks:
-            digest.update(handle.get_tensor(key).contiguous().view(-1).view(torch.uint8).numpy().tobytes())
-    return digest.hexdigest()[:16]
+            digest.add(handle.get_tensor(key).contiguous().view(-1).view(torch.uint8).numpy().tobytes())
+    return digest.hex(16)

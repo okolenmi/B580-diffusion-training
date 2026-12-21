@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import torch
-from safetensors import safe_open
 from torch import Tensor
 
 from families.api.adapters import TrainableSelection
@@ -26,6 +25,7 @@ from families.general.ldm_unet.fused import FusedGeglu
 from families.registry import get_family
 from families.sdxl.adapters import inject_denoiser
 from perf.markdown import table
+from storage.tensors import TensorFile
 
 from .loading import checkpoint_path, load_denoiser
 
@@ -39,9 +39,7 @@ class Probe:
 
     @staticmethod
     def read(path: str) -> Probe:
-        with safe_open(path, framework="pt") as handle:
-            raw = handle.metadata() or {}
-            tensors = {k: handle.get_tensor(k) for k in handle.keys()}  # noqa: SIM118 -- a safetensors handle, not a dict
+        tensors, raw = TensorFile.read(path), TensorFile.metadata(path)
         meta = {}
         for key, value in raw.items():
             try:
@@ -180,8 +178,7 @@ class ComfyRun:
                 raise SystemExit("the ComfyUI run failed (see its output above)")
         if not Path(self.out).exists():
             return None
-        with safe_open(self.out, framework="pt") as handle:
-            return {k: handle.get_tensor(k) for k in handle.keys()}, dict(handle.metadata() or {})  # noqa: SIM118 -- a safetensors handle, not a dict
+        return TensorFile.read(self.out), TensorFile.metadata(self.out)
 
 
 class SaveFidelity:

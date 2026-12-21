@@ -32,3 +32,17 @@
 - You can rely on user to help you with testing. Add items which need to be tested in summary.
 - (For Claude specifically) At most one sub-agent at a time. User have about 100k tokens per 5 hours. Do not burn them 
   on tests, re-reading, or long reports.
+
+## Code unification (standing owner instruction, 2026-12-21)
+- **Read `ACTIVE_TASK.md` first in every session.** It holds the region list, the plan and the progress of the current unification work.
+- **The goal is code usage and code structure, not shorter files or documents.** Size is never a success criterion.
+- **Similar objects that work in different ways are a failure.** Two or more objects with the same job must share one general class. Method: find the similar objects,
+  write down their common traits, build one general class that fits them all, decide where it belongs (move files and packages if that makes the structure cleaner),
+  and change every object to use it instead of its own implementation. Do not leave the old implementations beside the new class.
+- **Work from the deepest level of the hierarchy upwards.** Fix everything a package depends on before the packages that depend on it.
+- **Do not guess.** Collect the information first (use code-mapping tools: import graph, class hierarchy, duplicate and similarity reports), then change. If the information is too big,
+  reduce it (per package, per region) instead of reading everything.
+- **Work in regions** (small, logically connected chunks of code), one per line in `ACTIVE_TASK.md`. Log what is done and what is left while a region is in progress; when it is
+  finished delete its progress notes and mark the region completed. Task-specific notes belong in `ACTIVE_TASK.md`, durable rules here.
+- **For a long task, think of three different ways to do it first and choose the best**; it saves more time than it costs.
+- **The standard is a teacher's example**: the code should show how good code looks (one honest abstraction per job, honest names, no parallel implementations).

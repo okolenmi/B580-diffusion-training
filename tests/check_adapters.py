@@ -188,26 +188,26 @@ def sdxl_plan_and_injection():
               f"{name} file round-trips onto the same layers")
     from pathlib import Path
 
-    from families.general.adapters import schemes
+    from storage import tensors as storage_tensors
 
     with tempfile.TemporaryDirectory() as tmp:
         target = f"{tmp}/a.safetensors"
         save_adapter(target, SCHEMES["kohya"].export(part), {"step": "1"})
         before = Path(target).read_bytes()
-        real = schemes.save_file
+        real = storage_tensors.save_file
 
         def full_disk(tensors, path, metadata=None):
             Path(path).write_bytes(b"half")
             raise OSError(28, "No space left on device")
 
-        schemes.save_file = full_disk
+        storage_tensors.save_file = full_disk
         try:
             save_adapter(target, SCHEMES["kohya"].export(part), {"step": "2"})
             failed = ""
         except OSError as error:
             failed = str(error)
         finally:
-            schemes.save_file = real
+            storage_tensors.save_file = real
         check(Path(target).read_bytes() == before and sorted(os.listdir(tmp)) == ["a.safetensors"] and "GB are free" in failed and "No space" in failed,
               f"a write that fails leaves the earlier file whole, no half file, and says how much is free ({failed})")
     with torch.no_grad():

@@ -15,6 +15,7 @@ Layout and flow: `architecture.md`. What exists: `status.md`.
 
 | Package | May import | Never |
 |---|---|---|
+| `background`, `storage` | stdlib; usable by every package, the backend included (`storage.tensors` needs torch, so not the backend) | anything else in the repo |
 | `graph`, `families/api`, `families/registry` | stdlib (plus `graph` for the families) | torch, anything else in the repo |
 | `families/general`, `families/<name>` | `families/api`, `graph`, torch; a family only itself | other families, nodes, engine, backend |
 | `data`, `engine` | `graph`, `families/api`, `families/registry`; `engine` also `data` | nodes, backend, a concrete family |

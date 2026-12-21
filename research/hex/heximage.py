@@ -12,20 +12,20 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 from torch import Tensor
 
 from data.library import ImageSet
+from storage.atomic import AtomicFile
+from storage.tensors import TensorFile
 
 from .lattice import PEAK_EFFICIENCY_DENSITY, SQRT3_2, HexCells
 from .resampling import hex_to_square, radial_lowpass, square_to_hex
@@ -148,20 +148,6 @@ def preview(field: Tensor, info: Mapping[str, Any], *, stored: bool = True) -> T
     return hex_to_square(value[None], lattice.positions(0), width, height, width, height, cutoff=lattice.cutoff)[0]
 
 
-def _atomic_json(path: Path, data: dict) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf8")
-    os.replace(tmp, path)
-
-
-def _atomic_safetensors(path: Path, tensor: Tensor, metadata: dict) -> None:
-    from safetensors.torch import save_file
-
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    save_file({"hex": tensor.contiguous()}, str(tmp), metadata={"info": json.dumps(metadata, sort_keys=True)})
-    os.replace(tmp, path)
-
-
 def _png(path: Path, pixels: Tensor) -> None:
     from PIL import Image
 
@@ -227,8 +213,8 @@ class HexStore:
             self._write_index()
 
     def _write_index(self) -> None:
-        _atomic_json(self.index_path, {"format": FORMAT, "version": VERSION, "spec": asdict(self.spec),
-                                      "images": {k: v.to_dict() for k, v in sorted(self.images.items())}})
+        document = {"format": FORMAT, "version": VERSION, "spec": asdict(self.spec), "images": {k: v.to_dict() for k, v in sorted(self.images.items())}}
+        AtomicFile(self.index_path).write_json(document, indent=2, sort_keys=True)
 
     def exists(self, image_id: str) -> bool:
         info = self.images.get(image_id)
@@ -273,7 +259,7 @@ class HexStore:
                     scale=scale, psnr=numbers["psnr"], psnr_stored=numbers["psnr_stored"],
                     relative_rms=numbers["relative_rms"], file=f"{image_id}.safetensors",
                     preview=f"preview/{image_id}.png")
-                _atomic_safetensors(self.root / info.file, field[0].cpu(), info.to_dict())
+                TensorFile.write(self.root / info.file, {"hex": field[0]}, {"info": json.dumps(info.to_dict(), sort_keys=True)})
                 if make_preview:
                     _png(self.root / info.preview, numbers["preview"][0])
                 self.images[image_id] = info

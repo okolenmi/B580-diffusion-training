@@ -7,7 +7,6 @@ latent space; nothing about the student or its VAE is decided here, so the days 
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from typing import Any
@@ -17,6 +16,7 @@ import torch
 from engine.conditioner import Conditioner
 from engine.generate.denoising import Denoising
 from engine.generate.recipe import Recipe
+from storage.digest import Digest
 
 from .plan import TrajectoryPlan
 from .shards import ShardStore
@@ -27,7 +27,7 @@ KIND = "trajectories"
 def fingerprint(plan: TrajectoryPlan, template: Recipe, model: str) -> dict[str, Any]:
     """What decides every trajectory's contents: the settings, the model, which prompts in which order, the shard size. The count may grow later."""
     settings = {k: v for k, v in asdict(template).items() if k not in ("prompt", "negative", "seed", "strength")}
-    return {"settings": settings, "model": model, "seed": plan.seed, "shard": plan.shard, "prompts": hashlib.sha256("\x1f".join(plan.prompts).encode()).hexdigest()[:16]}
+    return {"settings": settings, "model": model, "seed": plan.seed, "shard": plan.shard, "prompts": Digest().add_text("\x1f".join(plan.prompts)).hex(16)}
 
 
 class TeacherPass:

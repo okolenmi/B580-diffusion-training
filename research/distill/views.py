@@ -8,7 +8,6 @@ is given, unit-sized at every noise level, where the raw state of a noisy step i
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections.abc import Callable
 from typing import Any
@@ -17,6 +16,7 @@ import torch
 from torch import Tensor
 
 from research.hex.sixview import SixViews
+from storage.digest import Digest
 
 from .shards import ShardStore
 
@@ -32,11 +32,11 @@ def fingerprint(source: ShardStore, views: SixViews, scaling: str, model: str) -
 
 def weights_digest(state: dict[str, Tensor]) -> str:
     """A short identity of a model's weights, which differs as soon as the VAE has trained on."""
-    digest = hashlib.sha256()
+    digest = Digest()
     for name in sorted(state):
-        digest.update(name.encode() + str(tuple(state[name].shape)).encode())
-        digest.update(state[name].detach().cpu().float().contiguous().numpy().tobytes())
-    return digest.hexdigest()[:16]
+        digest.add_text(name + str(tuple(state[name].shape)))
+        digest.add(state[name].detach().cpu().float().contiguous().numpy().tobytes())
+    return digest.hex(16)
 
 
 class HexViewPass:

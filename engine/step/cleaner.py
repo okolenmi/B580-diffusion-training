@@ -20,8 +20,10 @@ from dataclasses import dataclass
 from typing import Any
 
 import torch
-from safetensors.torch import load_file, save_file
 from torch import Tensor, nn
+
+from storage.atomic import AtomicFile
+from storage.tensors import TensorFile
 
 LEARNED = ("element", "component")  # gates trained with the loss
 MODES = (*LEARNED, "magnitude", "product", "singular")  # the rest need no training: the largest weights, the largest effective weights, the largest singular directions stay
@@ -357,7 +359,7 @@ class LoraCleaner:
         path = os.path.join(self.directory, "mask.safetensors")
         if not os.path.exists(path):
             raise ValueError(f"the cleaning ran in an earlier session but {path} is missing, so the kept part cannot be frozen again")
-        stored = load_file(path)
+        stored = TensorFile.read(path)
         for layer_path, layer in self.layers.items():
             self._frozen[layer_path] = {name: (stored[f"{layer_path}.{name}"].bool().to(getattr(layer, name).device), getattr(layer, name).detach().clone())
                                         for name in ("lora_A", "lora_B")}
@@ -397,10 +399,9 @@ class LoraCleaner:
         os.makedirs(self.directory, exist_ok=True)
         masks = {f"{path}.{name}": mask.to(torch.uint8).cpu().contiguous()
                  for path, layer in self.layers.items() for name, mask in self._factor_masks(path, layer.lora_A, layer.lora_B).items()}
-        save_file(masks, os.path.join(self.directory, "mask.safetensors"))
+        TensorFile.write(os.path.join(self.directory, "mask.safetensors"), masks)
         suffix = f"_step{self.at:06d}" if len(self.events) > 1 else ""
-        with open(os.path.join(self.directory, f"summary{suffix}.json"), "w", encoding="utf8") as handle:
-            json.dump(self.summary, handle, indent=1)
+        AtomicFile(os.path.join(self.directory, f"summary{suffix}.json")).write_json(self.summary, indent=1)
         if self._save is not None:
             self._save(os.path.join(self.directory, f"lora_cleaned{suffix}.safetensors"))
 

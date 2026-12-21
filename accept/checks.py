@@ -8,6 +8,8 @@ import statistics
 from dataclasses import dataclass
 from enum import Enum
 
+from storage.tensors import TensorFile
+
 from .artifacts import RunArtifacts
 
 
@@ -215,7 +217,6 @@ class AdaptersIdentical(Check):
         self.pattern = pattern
 
     def evaluate(self, runs):
-        from safetensors.torch import load_file
         files = [r.files(self.pattern) for r in runs]
         if not all(files):
             return self.result(Status.SKIP, "a run saved no adapter file")
@@ -224,7 +225,7 @@ class AdaptersIdentical(Check):
         if not names:
             return self.result(Status.FAIL, "the two runs saved no adapter file with the same name")
         for name in names:  # earliest step first: where two runs part ways says more than the last file does
-            a, b = load_file(str(by_name[0][name])), load_file(str(by_name[1][name]))
+            a, b = TensorFile.read(by_name[0][name]), TensorFile.read(by_name[1][name])
             if a.keys() != b.keys():
                 return self.result(Status.FAIL, f"{name}: the adapter files hold different keys")
             different = [k for k in a if not (a[k].shape == b[k].shape and bool((a[k] == b[k]).all()))]

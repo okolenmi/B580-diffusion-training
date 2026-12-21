@@ -13,8 +13,9 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from storage.tensors import TensorFile
+
 from ..api.parts import ModelPart, role_dtype
-from ..general.tensors import read_prefixed
 from .text import QwenConfig, QwenEncoder
 from .tokens import AnimaTokenizer, T5_END
 
@@ -208,7 +209,7 @@ def load_text_encoder(parts: Mapping[str, ModelPart], tokenizer: AnimaTokenizer 
     if layers != QwenConfig.layers or part.info.config.get("hidden", WIDTH) != WIDTH:
         raise ValueError(f"the qwen3 file has {layers} layers of width {part.info.config.get('hidden')}; Anima uses Qwen3-0.6B")
     # Qwen3 is a bfloat16 model; float16 would overflow in its residual stream.
-    state = read_prefixed(part.source.path, part.source.prefix, dtype=torch.bfloat16 if dtype == torch.float16 else dtype)
+    state = TensorFile.read(part.source.path, part.source.prefix, dtype=torch.bfloat16 if dtype == torch.float16 else dtype)
     with torch.device("meta"):
         qwen = QwenEncoder()
     qwen.model.load_state_dict(state, strict=True, assign=True)

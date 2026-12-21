@@ -11,3 +11,5 @@ ruff
 # (backend/tests/test_property_boundaries.py). Without it that file errors
 # on import; every other test file is unaffected.
 hypothesis
+grimp
+networkx

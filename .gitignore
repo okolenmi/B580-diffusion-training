@@ -245,3 +245,4 @@ config.toml
 tests/.timings.json
 .test-logs/
 *.whl
+.grimp_cache/

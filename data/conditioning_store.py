@@ -6,7 +6,6 @@ The store is bounded: past ``max_bytes`` it stops writing and says so, and the r
 
 from __future__ import annotations
 
-import hashlib
 import sqlite3
 import threading
 from pathlib import Path
@@ -14,6 +13,8 @@ from typing import Any
 
 from safetensors.torch import load as load_tensors
 from safetensors.torch import save as save_tensors
+
+from storage.digest import Digest
 
 FORMAT = 1
 
@@ -32,7 +33,7 @@ class ConditioningStore:
 
     @staticmethod
     def _key(prompt: str) -> str:
-        return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+        return Digest().add_text(prompt).hex()
 
     @property
     def nbytes(self) -> int:

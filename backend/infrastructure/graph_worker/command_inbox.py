@@ -18,11 +18,13 @@ import json
 import logging
 import os
 import re
-import threading
 import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
+
+from background.worker import PeriodicWorker
+from storage.atomic import AtomicFile
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +42,9 @@ class CommandOutbox:
 
     def submit(self, node: str, action: str) -> str:
         """Queue one command and return its id (what the answer frames carry)."""
-        self._directory.mkdir(parents=True, exist_ok=True)
         stamp, token = f"{time.time_ns():020d}", uuid.uuid4().hex[:8]
         command = {"id": f"{stamp}-{token}", "node": node, "action": action}
-        temporary = self._directory / f".{stamp}-{token}.tmp"
-        temporary.write_text(json.dumps(command), encoding="utf-8")
-        os.replace(temporary, self._directory / f"{stamp}-{token}.json")
+        AtomicFile(self._directory / f"{command['id']}.json").write_json(command)
         return command["id"]
 
 
@@ -55,17 +54,14 @@ class CommandInbox:
     def __init__(self, directory: Path, dispatch: Callable[[dict], None], interval_s: float = POLL_INTERVAL_S) -> None:
         self._directory = directory
         self._dispatch = dispatch
-        self._interval = interval_s
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, name="backend-graph-command-inbox", daemon=True)
+        self._worker = PeriodicWorker(self.poll, interval_s, "backend-graph-command-inbox", join_timeout=2)
 
     def start(self) -> None:
         self._directory.mkdir(parents=True, exist_ok=True)
-        self._thread.start()
+        self._worker.start()
 
     def stop(self) -> None:
-        self._stop.set()
-        self._thread.join(timeout=2)
+        self._worker.stop()
 
     def __enter__(self) -> CommandInbox:
         self.start()
@@ -100,7 +96,3 @@ class CommandInbox:
                     logger.exception("dispatching command %s failed", name)
                 taken += 1
         return taken
-
-    def _loop(self) -> None:
-        while not self._stop.wait(self._interval):
-            self.poll()

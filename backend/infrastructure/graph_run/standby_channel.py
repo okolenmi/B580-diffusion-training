@@ -13,10 +13,10 @@ Nothing here knows what a run is; the worker (``graph_worker``) and the pool (st
 from __future__ import annotations
 
 import json
-import os
-import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from storage.atomic import AtomicFile
 
 from ..graph_worker.job import WorkerJob
 
@@ -46,7 +46,7 @@ class StandbyChannel:
     # -- worker side -----------------------------------------------------------------------------------------------------------------
 
     def publish(self, state: HolderState) -> None:
-        self._replace(self.STATE, json.dumps(asdict(state)))
+        AtomicFile(self.folder / self.STATE).write_json(asdict(state))
 
     def take_job(self) -> WorkerJob | None:
         path = self.folder / self.JOB
@@ -66,7 +66,7 @@ class StandbyChannel:
             return None
 
     def offer(self, job: WorkerJob) -> None:
-        self._replace(self.JOB, job.to_json())
+        AtomicFile(self.folder / self.JOB).write_text(job.to_json())
 
     def withdraw(self) -> bool:
         """Take the offer back; False when the worker had already taken it."""
@@ -90,8 +90,3 @@ class StandbyChannel:
         except OSError:
             pass
 
-    def _replace(self, name: str, text: str) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        aside = self.folder / f".{name}.{os.getpid()}.{time.monotonic_ns()}"
-        aside.write_text(text, encoding="utf-8")
-        os.replace(aside, self.folder / name)

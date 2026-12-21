@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
-import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from storage.atomic import AtomicFile
 
 from .recipe import Image, ImageStore
 
@@ -73,14 +75,9 @@ class ArtifactFolder:
         place, so a page never reads half a file; if it cannot be moved (a reader holds it) this look is skipped, the next replaces it."""
         from PIL import Image as PILImage
 
-        folder = self.root / owner
-        folder.mkdir(parents=True, exist_ok=True)
-        part = folder / "live.part.jpg"
-        PILImage.fromarray(pixels.permute(1, 2, 0).numpy()).save(part, quality=80)
-        try:
-            os.replace(part, folder / LIVE_NAME)
-        except OSError:
-            part.unlink(missing_ok=True)
+        picture = PILImage.fromarray(pixels.permute(1, 2, 0).numpy())
+        with contextlib.suppress(OSError):
+            AtomicFile(self.root / owner / LIVE_NAME).write_with(lambda temporary: picture.save(temporary, format="JPEG", quality=80))
         return f"{owner}/{LIVE_NAME}"
 
     @staticmethod

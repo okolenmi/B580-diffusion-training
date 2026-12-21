@@ -7,6 +7,8 @@ mechanisms in `internals/`.
 
 | Package | Holds | Imports |
 |---|---|---|
+| `background/` | `PeriodicWorker`: the one timer thread (daemon, a failing tick is logged and the next still runs, a bounded join on stop, an optional stop-request hook); the memory sampler, the child's memory telemetry, the command inbox and the planned-runs pump use it | stdlib only (every layer, the backend too, may use it) |
+| `storage/` | how files are written and fingerprinted: `AtomicFile` (whole or absent, optional fsync), `Digest` (sha256 of bytes, text, JSON, files), `storage.tensors.TensorFile` (safetensors: atomic write, prefix-sliced read, metadata) | `storage` stdlib only (every layer, the backend too, may use it); `storage.tensors` needs torch |
 | `graph/` | the node contract (`Node`, `Port`, `Group`), the graph document, validator, runner, events, settings, addons, catalog | stdlib only; the server imports it, so no torch |
 | `families/api`, `families/registry` | model-file headers, detection, scopes (`ModelLibrary`), the `Family` interfaces; the registry is the only module that names families | stdlib only |
 | `families/general` | shared parts: CLIP, VAE, UNet, adapter layers, schedules, quantization (int8, NF4) | torch |

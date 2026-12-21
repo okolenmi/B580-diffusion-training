@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("accept", "data", "engine", "families", "graph", "lab", "nodes", "perf", "research", "starters", "tests")
+PACKAGES = ("accept", "background", "data", "engine", "families", "graph", "lab", "nodes", "perf", "research", "starters", "storage", "tests")
 MODULES = ("console", "run")
 NOT_OURS = {"backend", "frontend", "scripts", "paths"}
 #: The only files that import ComfyUI, and what they must do to keep our folders from shadowing it.
@@ -34,6 +34,9 @@ COMFY_GUARD = "os.path.dirname(here)"
 
 # layer -> (allowed internal layers, pure?)
 LAYERS: dict[str, tuple[set[str], bool]] = {
+    "background": ({"background"}, True),  # timer threads: the bottom of the tree, standard library only
+    "storage": ({"storage"}, True),  # how files are written and fingerprinted: the bottom of the tree, standard library only
+    "storage.tensors": ({"storage", "storage.tensors"}, False),
     "graph": ({"graph"}, True),
     "families.api": ({"families.api", "graph"}, True),
     "families.registry": ({"families.api", "families.registry", "graph"}, True),
@@ -48,6 +51,12 @@ LAYERS: dict[str, tuple[set[str], bool]] = {
     "starters": ({"starters", "graph"}, True),  # graphs are written with class names, so no node module is imported
     "tests": (set(), False),  # may import anything in the trainer tree
 }
+# Every layer may use the bottom packages ``storage`` and ``background``; the layers that may use torch may also use ``storage.tensors``.
+for _name, (_allowed, _pure) in LAYERS.items():
+    if _name not in {"background", "storage", "storage.tensors", "tests"}:
+        _allowed.update(("background", "storage"))
+        if not _pure:
+            _allowed.add("storage.tensors")
 
 #: Backend layer -> the backend layers it may import besides itself.
 BACKEND_LAYERS: dict[str, set[str]] = {
@@ -67,8 +76,8 @@ BACKEND_ROOT: dict[str, set[str]] = {
     "__version__": {"presentation", "wiring", "bootstrap", "cli"},
     "config": {"wiring", "bootstrap", "cli"},
 }
-#: Trainer packages the layers below ``infrastructure`` may name: the ones that import no torch.
-BACKEND_PURE_TRAINER = (("graph",), ("families", "api"), ("families", "registry"))
+#: Trainer layers that the backend layers below ``infrastructure`` may name: the ones that import no torch.
+BACKEND_PURE_TRAINER = ("graph", "families.api", "families.registry", "storage", "background")
 
 
 def layer_of_parts(parts: tuple[str, ...]) -> tuple[str, str | None] | None:
@@ -82,6 +91,8 @@ def layer_of_parts(parts: tuple[str, ...]) -> tuple[str, str | None] | None:
         if parts[1] in {"api", "general", "registry"}:
             return f"families.{parts[1]}", None
         return "families.<name>", parts[1]
+    if top == "storage":
+        return ("storage.tensors" if len(parts) > 1 and parts[1] == "tensors" else "storage"), None
     if top in LAYERS:
         return top, None
     return None
@@ -192,11 +203,12 @@ def _is_trainer(parts: tuple[str, ...]) -> bool:
 
 
 def _is_pure_trainer(parts: tuple[str, ...]) -> bool:
-    return any(parts[: len(k)] == k for k in BACKEND_PURE_TRAINER)
+    target = layer_of_parts(parts)
+    return target is not None and target[0] in BACKEND_PURE_TRAINER
 
 
 def _pure_names() -> list[str]:
-    return [".".join(k) for k in BACKEND_PURE_TRAINER]
+    return list(BACKEND_PURE_TRAINER)
 
 
 def check_comfy_guard() -> list[str]:

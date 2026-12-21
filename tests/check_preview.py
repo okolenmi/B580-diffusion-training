@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import torch
+from PIL import Image as PILImage
 
 from engine.generate.artifacts import ArtifactFolder
 
@@ -158,7 +159,9 @@ def live_file() -> None:
         folder = ArtifactFolder(raw)
         first = folder.put_live("n_aaaaaa", torch.zeros(3, 8, 8, dtype=torch.uint8))
         second = folder.put_live("n_aaaaaa", torch.full((3, 8, 8), 255, dtype=torch.uint8))
-        check(first == second and (Path(raw) / first).is_file() and not list(Path(raw).rglob("*.part.*")), "the same file is replaced and no temporary one is left")
+        live = Path(raw) / first
+        check(first == second and sorted(p.name for p in live.parent.iterdir()) == [live.name], "the same file is replaced and no temporary one is left")
+        check(live.read_bytes()[:3] == b"\xff\xd8\xff" and max(PILImage.open(live).convert("L").getdata()) > 200, "it is a JPEG holding the newest picture")
 
 
 def preview_housekeeping() -> None:

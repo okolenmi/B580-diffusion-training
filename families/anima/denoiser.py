@@ -5,8 +5,9 @@ from __future__ import annotations
 import torch
 from torch import Tensor, nn
 
+from storage.tensors import TensorFile
+
 from ..api.parts import ModelPart
-from ..general.tensors import read_prefixed
 from .dit import AnimaDiT, DiTConfig
 
 _FILE_ONLY = ("pos_embedder.",)  # buffers some files carry; the rotary angles are computed
@@ -70,7 +71,7 @@ class AnimaDenoiser:
 def load_denoiser(part: ModelPart, *, device="cpu", dtype: torch.dtype = torch.bfloat16,
                   config: DiTConfig | None = None) -> AnimaDenoiser:
     """Build the DiT (and its text adapter) from the ``denoiser`` part of a Load Model node. Missing or unexpected keys are an error."""
-    state = {k: v for k, v in read_prefixed(part.source.path, part.source.prefix, dtype=dtype).items() if not k.startswith(_FILE_ONLY)}
+    state = {k: v for k, v in TensorFile.read(part.source.path, part.source.prefix, dtype=dtype).items() if not k.startswith(_FILE_ONLY)}
     if config is None:
         info = part.info.config
         config = DiTConfig.from_shapes(info["blocks"], info["width"], state["x_embedder.proj.1.weight"].shape[1],

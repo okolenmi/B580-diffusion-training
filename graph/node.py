@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import hashlib
 import inspect
 import threading
 import time
@@ -13,6 +12,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
+
+from storage.digest import Digest
 
 from .addons import AddonSet, AddonSlot
 from .events import EventHub, EventType, Reporter
@@ -288,7 +289,7 @@ class Node(ABC):
         base = int(self.context.settings.get("seed.base"))
         if base < 0:
             return 0
-        return int.from_bytes(hashlib.sha256(f"{base}:{self.uid}".encode()).digest()[:4], "big")
+        return int.from_bytes(Digest().add_text(f"{base}:{self.uid}").raw()[:4], "big")
 
     def report_completion(self, completion: Completion) -> None:
         self.context.report_completion(completion)

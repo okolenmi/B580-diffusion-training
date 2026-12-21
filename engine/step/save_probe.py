@@ -11,7 +11,8 @@ import json
 from collections.abc import Mapping
 
 import torch
-from safetensors.torch import save_file
+
+from storage.tensors import TensorFile
 
 from ..handles import TrainableDenoiser
 
@@ -74,4 +75,4 @@ class SaveProbe:
             denoiser.train(was_training)
         metadata = {"step": step, "adapter": adapter_file, "seed": self.seed, "size": list(self.size), "cases": cases,
                     "state": "adapter as trained, taken before the file was written", **self.facts(), **dict(extra or {})}
-        save_file({k: v.contiguous() for k, v in tensors.items()}, path, metadata={k: json.dumps(v) if not isinstance(v, str) else v for k, v in metadata.items()})
+        TensorFile.write(path, tensors, {k: v if isinstance(v, str) else json.dumps(v) for k, v in metadata.items()})

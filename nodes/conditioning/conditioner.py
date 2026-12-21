@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 import torch
@@ -21,6 +20,7 @@ from graph import DynamicShape, EventIn, Group, Inputs, Port, Resolution
 from nodes.base import EngineNode
 from graph.settings import AUTO
 from graph.events import PromptsChanged
+from storage.digest import Digest
 
 DEFAULT_CACHE_MB = 4096
 
@@ -115,9 +115,9 @@ class ConditionerNode(EngineNode):
     @staticmethod
     def _identity(parts: dict[str, ModelPart], dtype: dict[str, torch.dtype], out: torch.dtype) -> str:
         """What the stored encodings depend on: the encoder weights, how they are run, and the kit that arranges them."""
-        return hashlib.sha256("".join(weights_identity(read_header(p.source.path), p.source.prefix,
-                                                       {"dtype": str(dtype[role]), "out": str(out), "role": role})
-                                      for role, p in sorted(parts.items())).encode()).hexdigest()[:16]
+        return Digest().add_text("".join(weights_identity(read_header(p.source.path), p.source.prefix,
+                                                          {"dtype": str(dtype[role]), "out": str(out), "role": role})
+                                         for role, p in sorted(parts.items()))).hex(16)
 
     def on_prompts_changed(self, event: PromptsChanged, ctx) -> None:
         if self.prompts is None:

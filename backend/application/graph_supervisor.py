@@ -20,10 +20,11 @@ watcher path funnels through ``_finish`` and ``_release``.
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from pathlib import Path
+
+from storage.atomic import AtomicFile
 
 from ..domain.graph import GraphDefinition, NodeResult
 from ..domain.value_objects import ExecutionId
@@ -108,7 +109,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         """
         paths = self._paths_for(execution_id)
         paths["events"].parent.mkdir(parents=True, exist_ok=True)
-        paths["graph"].write_text(json.dumps(graph.as_dict()), encoding="utf-8")
+        AtomicFile(paths["graph"]).write_json(graph.as_dict())
         # The event file starts empty every time, before the spawn. Records are appended, so a new run at a path that
         # still holds an old run's records would inherit them: row ids restart after a database reset, and the watcher
         # would then read more node records than the graph has nodes, which the domain refuses to load. Adoption never

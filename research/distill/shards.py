@@ -7,24 +7,19 @@ manifest holds the settings that decide the contents (``fingerprint``), so a run
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
-from safetensors.torch import load_file, save_file
 from torch import Tensor
+
+from storage.atomic import AtomicFile
+from storage.tensors import TensorFile
 
 FORMAT = "distill-shards"
 
 
 class FolderMismatch(ValueError):
     """The folder was made with other settings than the ones asked for."""
-
-
-def _atomic(path: Path, write) -> None:
-    temp = path.with_name(path.name + ".part")
-    write(temp)
-    os.replace(temp, path)
 
 
 class ShardStore:
@@ -49,7 +44,7 @@ class ShardStore:
     def open(self, info: dict[str, Any] | None = None) -> ShardStore:
         """Create the folder, or check that an existing one matches. ``info`` is merged into the manifest's free notes (counts, scales)."""
         self.directory.mkdir(parents=True, exist_ok=True)
-        for leftover in self.directory.glob("*.part"):
+        for leftover in self.directory.glob("*.tmp"):
             leftover.unlink()
         if self.manifest.exists():
             saved = json.loads(self.manifest.read_text())
@@ -60,7 +55,7 @@ class ShardStore:
                 raise FolderMismatch(f"{self.directory} was made with other settings ({', '.join(different)}); continue it with the same ones or use another folder")
             self.info = saved.get("info", {})
         self.info.update(info or {})
-        _atomic(self.manifest, lambda p: p.write_text(json.dumps({"format": FORMAT, "kind": self.kind, "fingerprint": self.fingerprint, "info": self.info}, indent=1)))
+        AtomicFile(self.manifest).write_json({"format": FORMAT, "kind": self.kind, "fingerprint": self.fingerprint, "info": self.info}, indent=1)
         return self
 
     def path(self, index: int) -> Path:
@@ -70,11 +65,8 @@ class ShardStore:
         return {int(p.stem.split("-")[1]) for p in self.directory.glob("shard-*.safetensors")}
 
     def write(self, index: int, tensors: dict[str, Tensor], record: dict[str, Any]) -> None:
-        _atomic(self.path(index), lambda p: save_file({k: v.contiguous() for k, v in tensors.items()}, str(p), metadata={"record": json.dumps(record)}))
+        TensorFile.write(self.path(index), tensors, {"record": json.dumps(record)})
 
     def read(self, index: int) -> tuple[dict[str, Tensor], dict[str, Any]]:
-        from safetensors import safe_open
-
-        with safe_open(str(self.path(index)), "pt") as handle:
-            record = json.loads((handle.metadata() or {}).get("record", "{}"))
-        return load_file(str(self.path(index))), record
+        path = self.path(index)
+        return TensorFile.read(path), json.loads(TensorFile.metadata(path).get("record", "{}"))

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import torch
 
+from storage.tensors import TensorFile
+
 from ..api.parts import ModelPart
-from ..general.tensors import read_prefixed
 from ..general.vae.codec import LatentSpec, VAECodec
 from ..general.vae.wan import WanImageVAE, to_image_state
 from .dit import DiTConfig
@@ -28,7 +29,7 @@ LATENTS = LatentSpec(channels=16, spatial_factor=8, scale=1.0, mean=MEAN, std=ST
 
 def load_vae(part: ModelPart, *, device="cpu", dtype: torch.dtype = torch.float32) -> VAECodec:
     """Build the codec from the ``vae`` part of a Load Model node (strict: a VAE that does not fit is an error)."""
-    state = to_image_state(read_prefixed(part.source.path, part.source.prefix, dtype=dtype))
+    state = to_image_state(TensorFile.read(part.source.path, part.source.prefix, dtype=dtype))
     if "encoder.conv1.weight" not in state:
         raise ValueError("the VAE file has no encoder.conv1.weight; Anima needs the Wan 2.1 / Qwen-Image autoencoder")
     with torch.device("meta"):

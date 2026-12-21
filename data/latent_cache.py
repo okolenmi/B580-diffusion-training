@@ -23,22 +23,13 @@ from safetensors import safe_open
 
 from storage.tensors import TensorFile
 
-from .cache_index import INDEX
+from .cache_index import INDEX, SCHEMA, SHARDS, next_shard_name
 from .ids import image_of, sample_id, spec_fields
 from .images import SizePolicy, load_crops
 from .library import ImageSet
 from .prefetch import Prefetch
 
 SHARD_SAMPLES = 256
-
-_SCHEMA = """
-create table if not exists meta(key text primary key, value text not null);
-create table if not exists done(image text not null, policy text not null, crops integer not null,
-    primary key(image, policy));
-create table if not exists entries(sample text not null, policy text not null, shard text not null,
-    h integer not null, w integer not null, primary key(sample, policy));
-"""
-
 
 class CacheMismatch(Exception):
     """The cache belongs to a different VAE or latent space than the one asked for."""
@@ -72,7 +63,7 @@ class LatentCache:
         self.dir = Path(root) / vae_id
         self.dir.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(self.dir / INDEX, check_same_thread=False)
-        self._db.executescript(_SCHEMA)
+        self._db.executescript(SCHEMA)
         self._lock = threading.Lock()
         self._open: dict[str, Any] = {}
         stored = dict(self._db.execute("select key, value from meta"))
@@ -113,7 +104,7 @@ class LatentCache:
         return _Encoding(self, images, policy, encoder, batch_size, recover).run(todo, progress, should_stop)
 
     def _write_shard(self, latents: dict[str, torch.Tensor], policy: SizePolicy, crops_of: dict[str, int]) -> None:
-        name = f"shard_{len(list(self.dir.glob('shard_*.safetensors'))):05d}.safetensors"
+        name = next_shard_name(self.dir)
         TensorFile.write(self.dir / name, latents)
         rows = [(s, policy.key, name, int(v.shape[-2]), int(v.shape[-1])) for s, v in latents.items()]
         by_image: dict[str, int] = {}
@@ -153,7 +144,7 @@ class LatentCache:
 
     def info(self, label: str = "") -> CacheInfo:
         count = self._db.execute("select count(*) from entries").fetchone()[0]
-        size = sum(p.stat().st_size for p in self.dir.glob("shard_*.safetensors"))
+        size = sum(p.stat().st_size for p in self.dir.glob(SHARDS))
         stored = dict(self._db.execute("select key, value from meta"))
         return CacheInfo(self.vae_id, stored.get("label", label), json.loads(stored["spec"]), count, size)
 

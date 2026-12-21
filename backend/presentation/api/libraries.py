@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
@@ -43,6 +45,15 @@ class IdsIn(BaseModel):
 class SetIn(BaseModel):
     name: str
     ids: list[str]
+
+
+class RepairIn(BaseModel):
+    """Mend problems ``/health`` reported. ``keys`` null means every problem that offers the action; ``folder`` is where "relink" looks for moved files."""
+
+    action: Literal["relink", "adopt", "remove", "clean"]
+    keys: list[str] | None = None
+    folder: str = ""
+    deep: bool = False
 
 
 class ExportIn(BaseModel):
@@ -105,6 +116,17 @@ def look_up_images(name: str, body: LookUpIn, services: ApplicationServices = De
 def library_report(name: str, channel: str = "text", services: ApplicationServices = Depends(get_services)) -> dict:
     """What is worth checking before a run: sizes, empty and repeated captions, the most used tags."""
     return services.libraries.report.execute(name, channel)
+
+
+@router.get("/{name}/health")
+def check_dataset(name: str, deep: bool = False, services: ApplicationServices = Depends(get_services)) -> dict:
+    """Broken references and leftovers: picture files, thumbnails, latent caches, hex folders. ``deep`` reads every picture file."""
+    return {"problems": services.libraries.check.execute(name, deep=deep)}
+
+
+@router.post("/{name}/health/repair")
+def repair_dataset(name: str, body: RepairIn, services: ApplicationServices = Depends(get_services)) -> dict:
+    return services.libraries.repair.execute(name, body.action, keys=body.keys, folder=body.folder, deep=body.deep)
 
 
 @router.get("/{name}/images/{image_id}/file", response_class=Response)

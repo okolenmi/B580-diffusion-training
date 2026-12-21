@@ -44,7 +44,6 @@ The region table below was made with the same file lists. What the tool showed o
 
 **Region in work: none (R01 and R01b completed; next is R02).** Notes carried to later regions:
 
-- `engine/generate/artifacts.py` still names pictures with `hashlib.md5` (changing it would rename stored previews), so it is not a `Digest` site; R12 decides.
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
 - Report writers (`perf/`, `lab/`, `accept/`: `json.dumps` into `write_text`) are outputs, not state; the lab regions R18-R20 decide whether one shared report writer replaces them.

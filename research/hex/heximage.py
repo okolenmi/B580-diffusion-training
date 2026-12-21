@@ -23,15 +23,13 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from data.hex_index import VERSION, HexIndex
 from data.library import ImageSet
-from storage.atomic import AtomicFile
 from storage.tensors import TensorFile
 
 from .lattice import PEAK_EFFICIENCY_DENSITY, SQRT3_2, HexCells
 from .resampling import hex_to_square, radial_lowpass, square_to_hex
 
-FORMAT = "hex-image"
-VERSION = 1
 PAD_LEVELS = 4  # stored sides are multiples of 16, so a VAE with up to four halvings can train on them
 UNIT = 1 << PAD_LEVELS
 
@@ -198,23 +196,20 @@ class HexStore:
     def __init__(self, root: str | Path, spec: ConvertSpec | None = None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
-        self.index_path = self.root / "index.json"
-        if self.index_path.is_file():
-            data = json.loads(self.index_path.read_text(encoding="utf8"))
-            if data.get("format") != FORMAT or int(data.get("version", 0)) != VERSION:
-                raise ValueError(f"{self.root} is not a hex picture folder (format {data.get('format')!r}, version {data.get('version')!r})")
-            self.spec = ConvertSpec.from_dict(data["spec"])
+        self.index = HexIndex(self.root)
+        if self.index.exists():
+            stored, images = self.index.read()
+            self.spec = ConvertSpec.from_dict(stored)
             if spec is not None and spec != self.spec:
                 raise ValueError(f"{self.root} was made with {self.spec}, not {spec}")
-            self.images = {k: HexInfo.from_dict(v) for k, v in data.get("images", {}).items()}
+            self.images = {k: HexInfo.from_dict(v) for k, v in images.items()}
         else:
             self.spec = spec or ConvertSpec()
             self.images = {}
             self._write_index()
 
     def _write_index(self) -> None:
-        document = {"format": FORMAT, "version": VERSION, "spec": asdict(self.spec), "images": {k: v.to_dict() for k, v in sorted(self.images.items())}}
-        AtomicFile(self.index_path).write_json(document, indent=2, sort_keys=True)
+        self.index.write(asdict(self.spec), {k: v.to_dict() for k, v in self.images.items()})
 
     def exists(self, image_id: str) -> bool:
         info = self.images.get(image_id)

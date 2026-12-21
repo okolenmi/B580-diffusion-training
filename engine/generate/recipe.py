@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from storage.atomic import AtomicFile
+from storage.digest import Digest
 
 if TYPE_CHECKING:  # the server reaches this module through the artifact folder and has no torch
     from torch import Tensor
@@ -32,7 +32,7 @@ class Recipe:
 
     @property
     def stem(self) -> str:
-        base = f"p{hashlib.md5(self.prompt.encode()).hexdigest()[:6]}_s{self.seed}_x{self.strength:g}"
+        base = f"p{Digest().add_text(self.prompt).hex(6)}_s{self.seed}_x{self.strength:g}"
         return base if self.eps_scale == 1.0 else f"{base}_e{self.eps_scale:g}"
 
 

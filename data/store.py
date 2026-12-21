@@ -7,7 +7,8 @@ import shutil
 from pathlib import Path
 
 from .cache_index import cache_label
-from .library import ImageLibrary
+from .library import DEFAULT_SET, ImageLibrary
+from .thumbnails import Thumbnails
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 
@@ -66,6 +67,20 @@ class DatasetStore:
 
     def caches(self, name: str) -> Path:
         return self._folder(name) / "caches"
+
+    def remove_images(self, name: str, image_ids: list[str], set_name: str | None = None) -> int:
+        """Out of one set, or out of the library (and with it the thumbnails) when ``set_name`` is None or the set of everything."""
+        library = self.library(name)
+        try:
+            removed = library.remove(image_ids, set_name)
+        finally:
+            library.close()
+        if set_name in (None, DEFAULT_SET):
+            self.thumbnails(name).discard(image_ids)
+        return removed
+
+    def thumbnails(self, name: str) -> Thumbnails:
+        return Thumbnails(self._folder(name) / "thumbs")
 
     def hexes(self, name: str) -> Path:
         """Where this dataset's hex pictures live, one folder per conversion spec."""

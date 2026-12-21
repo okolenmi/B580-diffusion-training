@@ -230,6 +230,39 @@ class ImageLibrary:
         return {"images": total, "ranged": len(rows),
                 "bins": [total - sum(1 for low, high in rows if not low <= c <= high) for c in centers]}
 
+    def files(self) -> list[tuple[str, str, int, int, int]]:
+        """``(id, path, width, height, bytes)`` of every image, as recorded when it was added."""
+        return self._db.execute("select id, path, width, height, bytes from images order by path, id").fetchall()
+
+    def relocate(self, image_id: str, path: str | Path) -> None:
+        """Point an image at another file holding the same content."""
+        self._db.execute("update images set path=? where id=?", (str(path), image_id))
+        self._db.commit()
+
+    def replace_content(self, image_id: str) -> str:
+        """The file at an image's path was changed: register what it holds now under its own id, with the old image's captions, noise
+        range, scores and sets (an image already known by that id keeps its own and only gains the sets). Returns the new id."""
+        from .images import image_size
+
+        path = self.path_of(image_id)
+        if path is None:
+            raise LookupError(f"no image {image_id!r}")
+        new_id = hash_file(path)
+        if new_id == image_id:
+            return new_id
+        width, height = image_size(path)
+        with self._db:
+            added = self._db.execute("insert or ignore into images select ?, path, ?, ?, ?, added from images where id=?",
+                                     (new_id, width, height, Path(path).stat().st_size, image_id)).rowcount
+            if added:
+                for table in ("captions", "ranges", "scores"):
+                    self._db.execute(f"update {table} set id=? where id=?", (new_id, image_id))
+            else:
+                self._db.execute("update images set path=? where id=?", (path, new_id))
+            self._db.execute("insert or ignore into members select set_name, ? from members where id=?", (new_id, image_id))
+            self._db.execute("delete from images where id=?", (image_id,))
+        return new_id
+
     def path_of(self, image_id: str) -> str | None:
         row = self._db.execute("select path from images where id=?", (image_id,)).fetchone()
         return row[0] if row else None

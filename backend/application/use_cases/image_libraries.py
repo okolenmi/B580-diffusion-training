@@ -52,6 +52,16 @@ class LibraryReport(_UseCase):
         return self._libraries.report(name, channel)
 
 
+class CheckLibrary(_UseCase):
+    def execute(self, name: str, *, deep: bool) -> list[dict]:
+        return self._libraries.check(name, deep=deep)
+
+
+class RepairLibrary(_UseCase):
+    def execute(self, name: str, action: str, *, keys: list[str] | None, folder: str, deep: bool) -> dict:
+        return self._libraries.repair(name, action, keys=keys, folder=folder.strip(), deep=deep)
+
+
 class ReadImage(_UseCase):
     def execute(self, name: str, image_id: str, thumb: int | None) -> tuple[bytes, str]:
         return self._libraries.image(name, image_id, thumb=thumb)

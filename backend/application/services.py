@@ -47,6 +47,7 @@ from .use_cases.make_asset_folder import MakeAssetFolder
 from .use_cases.node_diagnostics import NodeDiagnostics
 from .use_cases.image_libraries import (
     AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageShapes, ListImages, ListImports, LookUpImages,
+    CheckLibrary, RepairLibrary,
     ListLibraries, ReadImage, RemoveImages, StartImport,
 )
 from .use_cases.node_shapes import GetNodeCatalog, ListImageLibraries, ListModelFiles, ResolveNode
@@ -112,6 +113,8 @@ class LibraryServices:
     image_shapes: ListImageShapes
     image_lookup: LookUpImages
     report: LibraryReport
+    check: CheckLibrary
+    repair: RepairLibrary
     export_kohya: ExportKohya
     read_image: ReadImage
     edit_captions: EditCaptions

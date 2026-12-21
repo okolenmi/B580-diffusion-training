@@ -40,6 +40,15 @@ class ImageLibraries(ABC):
         """Problems worth seeing before a run (size spread, empty and repeated captions, tag counts) for one caption channel."""
 
     @abstractmethod
+    def check(self, name: str, *, deep: bool) -> list[dict]:
+        """What is broken: ``[{key, area, kind, detail, count, fixes}]`` (``data/health.py``). ``deep`` compares every picture file's content. Raises ``DatasetNotFoundError``."""
+
+    @abstractmethod
+    def repair(self, name: str, action: str, *, keys: list[str] | None, folder: str, deep: bool) -> dict:
+        """Apply ``action`` to the problems named (all that offer it when ``keys`` is None); ``folder`` is where "relink" searches. Returns ``{fixed, failed: [{key, why}]}``.
+        Raises ``InvalidQueryError`` while an import is running."""
+
+    @abstractmethod
     def export_kohya(self, name: str, *, set_name: str, channel: str, folder: str, dataset_name: str, repeats: int, resolution: int, link: bool) -> dict:
         """The set written as a kohya dataset under ``folder``: ``{folder, images, empty, config}``. Raises ``InvalidQueryError`` for a bad option or a folder in use."""
 

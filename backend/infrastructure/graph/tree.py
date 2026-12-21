@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from data.export import KohyaExport
+from data.health import DatasetHealth
 from data.images import to_rgb
 from data.library import report as library_report
 from data.store import DatasetStore
@@ -18,7 +19,7 @@ from graph.runtime import GraphRunner
 from engine.generate.artifacts import ArtifactFolder
 from starters import CaptionOptions, caption_dataset, AnimaImageOptions, AnimaLoraOptions, BestSoFarOptions, FixedBucketOptions, SdxlImageOptions, SdxlLoraOptions, anima_image, anima_lora, sdxl_best, sdxl_fixed, sdxl_image, sdxl_lora
 
-__all__ = ["CaptionOptions", "caption_dataset", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "ArtifactFolder", "DatasetStore", "Environment", "GraphRunner", "KohyaExport", "ModelLibrary", "NodeRegistry", "to_rgb", "SdxlImageOptions", "SdxlLoraOptions", "anima_image", "anima_lora",
+__all__ = ["CaptionOptions", "caption_dataset", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "ArtifactFolder", "DatasetHealth", "DatasetStore", "Environment", "GraphRunner", "KohyaExport", "ModelLibrary", "NodeRegistry", "to_rgb", "SdxlImageOptions", "SdxlLoraOptions", "anima_image", "anima_lora",
            "build_catalog", "comfy_folders", "diagnose_node", "library_report", "list_families", "make_runtime", "resolve_node", "sdxl_best", "sdxl_fixed", "sdxl_image", "sdxl_lora"]
 
 

@@ -6,7 +6,6 @@ share a SQLite connection. Thumbnails are made on first request and kept beside 
 
 from __future__ import annotations
 
-import io
 import threading
 import time
 import uuid
@@ -115,6 +114,20 @@ class FsImageLibraries(ImageLibraries):
         finally:
             lib.close()
 
+    def _health(self, name: str):
+        self._open(name).close()
+        return tree.DatasetHealth(self._store, name)
+
+    def check(self, name: str, *, deep: bool) -> list[dict]:
+        return [problem.as_dict() for problem in self._health(name).report(deep=deep)]
+
+    def repair(self, name: str, action: str, *, keys: list[str] | None, folder: str, deep: bool) -> dict:
+        health = self._health(name)
+        if any(job["state"] == "running" for job in self._jobs.list(name)):
+            raise InvalidQueryError(f"an import into {name!r} is running; repair it when that is done")
+        result = health.repair(action, keys=keys, search=Path(folder).expanduser() if folder else None, deep=deep)
+        return {"fixed": result.fixed, "failed": [{"key": key, "why": why} for key, why in result.failed]}
+
     def export_kohya(self, name: str, *, set_name: str, channel: str, folder: str, dataset_name: str, repeats: int, resolution: int, link: bool) -> dict:
         lib = self._open(name)
         try:
@@ -145,21 +158,7 @@ class FsImageLibraries(ImageLibraries):
             raise DatasetFileNotFoundError(f"image {image_id!r} is not readable (moved or deleted?)")
         if not thumb:
             return source.read_bytes(), _MEDIA[source.suffix.lower()]
-        cached = self._store.caches(name).parent / "thumbs" / f"{image_id}_{thumb}.webp"
-        if not cached.is_file():
-            from PIL import Image
-
-            with Image.open(source) as opened:
-                picture = tree.to_rgb(opened)
-            picture.thumbnail((thumb, thumb))
-            buffer = io.BytesIO()
-            picture.save(buffer, "WEBP", quality=80)
-            cached.parent.mkdir(parents=True, exist_ok=True)
-            # Written aside and renamed: a parallel request for the same thumbnail never reads a half-written file.
-            partial = cached.with_name(f"{cached.name}.{uuid.uuid4().hex[:6]}.part")
-            partial.write_bytes(buffer.getvalue())
-            partial.replace(cached)
-        return cached.read_bytes(), "image/webp"
+        return self._store.thumbnails(name).get(image_id, source, thumb).read_bytes(), "image/webp"
 
     def edit_captions(self, name: str, *, ids: list[str] | None, set_name: str, query: str, channel: str, mode: str, text: str, find: str) -> int:
         lib = self._open(name)
@@ -181,11 +180,8 @@ class FsImageLibraries(ImageLibraries):
             lib.close()
 
     def remove(self, name: str, ids: list[str], set_name: str | None) -> int:
-        lib = self._open(name)
-        try:
-            return lib.remove(ids, set_name)
-        finally:
-            lib.close()
+        self._open(name).close()
+        return self._store.remove_images(name, ids, set_name)
 
     def add_to_set(self, name: str, set_name: str, ids: list[str]) -> int:
         lib = self._open(name)

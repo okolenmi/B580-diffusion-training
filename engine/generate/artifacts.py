@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
-import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from storage.atomic import AtomicFile
+from storage.digest import Digest
 
 from .recipe import Image, ImageStore
 
@@ -47,9 +46,9 @@ class ArtifactFolder:
 
     @staticmethod
     def stem(image: Image) -> str:
-        made = json.dumps([asdict(image.recipe), image.meta.get("model"), image.meta.get("adapters")], sort_keys=True, default=str)
-        seen = hashlib.md5(image.pixels.contiguous().numpy().tobytes()).hexdigest()[:8]  # pictures made from one recipe (held-out crops, equal prompts without a seed) keep their own files
-        return f"{image.recipe.stem}_{hashlib.md5(made.encode()).hexdigest()[:8]}_{seen}"
+        made = Digest().add_json([asdict(image.recipe), image.meta.get("model"), image.meta.get("adapters")], default=str).hex(8)
+        seen = Digest().add(image.pixels.contiguous().numpy().tobytes()).hex(8)  # pictures made from one recipe (held-out crops, equal prompts without a seed) keep their own files
+        return f"{image.recipe.stem}_{made}_{seen}"
 
     def put_shown(self, owner: str, stem: str, pixels: Any, side: int = 512) -> Shown:
         """JPEGs of the picture (uint8 ``(3, H, W)``) kept under ``owner``: ``<stem>_<digest>.jpg`` fitted into ``side`` pixels and
@@ -59,7 +58,7 @@ class ArtifactFolder:
 
         folder = self.root / owner
         folder.mkdir(parents=True, exist_ok=True)
-        digest = hashlib.md5(pixels.contiguous().numpy().tobytes()).hexdigest()[:8]
+        digest = Digest().add(pixels.contiguous().numpy().tobytes()).hex(8)
         picture = PILImage.fromarray(pixels.permute(1, 2, 0).numpy())
         full = folder / f"{stem}_{digest}{FULL_SUFFIX}"
         picture.save(full, quality=92)

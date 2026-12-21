@@ -1,11 +1,12 @@
 /* datasets/overview_panel.js -- the inspector's "Library" tab: how complete and how varied the dataset is, how evenly its
-   noise ranges cover the noise scale, the problems worth fixing before a run (the report), its sets, and the latent caches
-   runs built for it. */
+   noise ranges cover the noise scale, the problems worth fixing before a run (the report), its sets, the latent caches
+   runs built for it, and the check for broken files and caches. */
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets, fmtBytes, plural } from "./client.js";
 import { confirmDialog } from "./dialogs.js";
+import { HealthSection } from "./health_section.js";
 import { icon } from "./icons.js";
 
 const SHAPES = [["portrait", "Portrait"], ["square", "Square"], ["landscape", "Landscape"]];
@@ -20,6 +21,7 @@ export class OverviewPanel {
     this.report = null;
     this.reportKey = "";
     this.visible = false;
+    this.health = new HealthSection(state, () => this.visible && this.draw());
     state.addEventListener("summary", () => this.visible && this.draw());
     state.addEventListener("channel", () => this.visible && this.loadReport());
   }
@@ -47,7 +49,7 @@ export class OverviewPanel {
   draw() {
     const me = this.state.summary;
     if (!me) return;
-    this.root.replaceChildren(this.facts(me), this.coverage(me), this.noise(me), this.problems(me), this.setList(me), this.cacheList(me));
+    this.root.replaceChildren(this.facts(me), this.coverage(me), this.noise(me), this.problems(me), this.setList(me), this.cacheList(me), this.section("Files and caches", ...this.health.render()));
   }
 
   /* ---- pieces ---- */

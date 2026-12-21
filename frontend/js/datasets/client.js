@@ -13,6 +13,8 @@ export const datasets = {
   images: (name, view, { offset = 0, limit = 80 } = {}) => api(`${base(name)}/images?${filters(view)}&offset=${offset}&limit=${limit}`),
   shapes: (name, view) => api(`${base(name)}/image-shapes?${filters(view)}`),
   lookup: (name, ids) => api(`${base(name)}/images/lookup`, { method: "POST", body: { ids } }).then((r) => r.items),
+  health: (name, deep) => api(`${base(name)}/health?deep=${deep}`).then((r) => r.problems),
+  repair: (name, body) => api(`${base(name)}/health/repair`, { method: "POST", body }),
   report: (name, channel) => api(`${base(name)}/report?channel=${channel}`),
   imageUrl: (name, id, thumb) => `/api/v1${base(name)}/images/${id}/file${thumb ? `?thumb=${thumb}` : ""}`,
   editCaptions: (name, body) => api(`${base(name)}/captions`, { method: "POST", body }),

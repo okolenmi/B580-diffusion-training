@@ -13,7 +13,7 @@ A new test file must be listed here; ``run_tests.py`` refuses to run while one i
 from __future__ import annotations
 
 TRAINER = {
-    "guard": ("check_graph_core", "check_addons", "check_node_surface", "check_savable", "check_storage", "check_background", "check_data", "check_memory"),
+    "guard": ("check_graph_core", "check_addons", "check_node_surface", "check_savable", "check_storage", "check_background", "check_data", "check_dataset_health", "check_memory"),
     "acceptance": ("check_engine", "check_pipeline", "check_anima_pipeline", "check_generate", "check_samples", "check_resume", "check_card"),
     "scoped": ("check_accept", "check_adapters", "check_anima", "check_detection", "check_distill", "check_families_torch", "check_hex", "check_lab", "check_optim", "check_perf", "check_preview", "check_ranges",
                "check_regions", "check_scores", "check_sdxl", "check_sheets", "check_sixbit", "check_taggers", "check_vlm"),

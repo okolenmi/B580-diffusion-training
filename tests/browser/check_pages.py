@@ -206,6 +206,28 @@ def noise_ranges(server, browser, dataset):
           "it says whether any part of the scale is thin")
 
 
+def dataset_health(server, browser):
+    """Files and caches on the Library tab: a moved picture is reported, found again in the folder typed, and the check then has nothing."""
+    name = fixtures.shaped_dataset(server.home, "health", [(90, 90)] * 4)
+    pictures = server.home / "images-health"
+    moved = server.home / "moved-health"
+    moved.mkdir()
+    (pictures / "p00002.png").rename(moved / "other-name.png")
+    page = browser.new_page()
+    page.page.set_viewport_size({"width": 1400, "height": 1000})
+    page.goto("/datasets", settle_ms=1000)
+    page.page.click(f'a.ds-card[href$="{name}"]')
+    page.page.wait_for_selector(".tile", timeout=10000)
+    page.page.click('.ins-body button:has-text("Check"):not(:has-text("thoroughly"))')
+    page.page.wait_for_selector(".ov-health", timeout=10000)
+    check("Picture files not found · 1" in page.text(".ins-body").replace("PICTURE", "Picture") and "p00002.png" in page.text(".ov-health"), "a moved picture is listed with its old path")
+    page.page.locator(".ov-health").first.scroll_into_view_if_needed()
+    page.page.screenshot(path=str(server.home / "dataset-health.png"))
+    page.page.fill(".ov-health input", str(moved))
+    page.page.click('.ov-health button:has-text("Find moved files")')
+    check(page.wait_text(".ins-body", "Nothing is broken.", 15000), "it is found in the folder typed, and the section says nothing is broken")
+
+
 def console_on_error(server, browser, dataset):
     broken = fixtures.lora_graph(server.home, dataset, out="broken")
     broken["edges"] = []
@@ -358,7 +380,7 @@ def monitor_switched_off(server, browser):
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
         DATASET.append(fixtures.toy_dataset(server.home))
-        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), datasets_balance, lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept, live_text, monitor_switched_off):
+        for part in (every_page_loads, start_page, start_page_layout, settings_page, help_page, lambda s, b: datasets_grid(s, b, DATASET[0]), datasets_balance, dataset_health, lambda s, b: noise_ranges(s, b, DATASET[0]), lambda s, b: console_on_error(s, b, DATASET[0]), console_is_kept, live_text, monitor_switched_off):
             name = getattr(part, "__name__", "part")
             print(f"\n{name if name != '<lambda>' else 'datasets_grid / noise_ranges / console_on_error'}")
             try:

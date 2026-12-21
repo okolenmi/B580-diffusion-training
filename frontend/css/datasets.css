@@ -246,6 +246,9 @@ body.ds-open .page-body { flex: 1; min-height: 0; margin-top: 14px; }
 .ov-name { flex: 0 1 auto; min-width: 0; max-width: 52%; overflow: hidden; font-size: 13px; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .ov-val { color: var(--text-dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .ov-val.ok { color: var(--green); }
+.ov-health { display: flex; flex-direction: column; gap: 4px; }
+.ov-health-line { font-size: 12px; overflow-wrap: anywhere; }
+.ov-health-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ov-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .ov-note.warn { color: var(--warn); }
 .ov-note.good { color: var(--green); }

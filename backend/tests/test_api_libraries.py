@@ -93,6 +93,16 @@ def main() -> None:
     check(call("/mine/sets/all", "DELETE")[0] == 422, "the all set cannot be deleted")
     check(call("/mine/sets/pick", "DELETE")[0] == 204, "a set can be deleted")
     check(call("/mine/images/remove", "POST", {"ids": [image_id]})[1]["removed"] == 1 and call("/mine/images")[1]["total"] == 3, "an image can be removed from the dataset")
+    check(call("/mine/health") == (200, {"problems": []}), "a dataset whose files are all there has nothing to mend")
+    (root / "moved").mkdir()
+    gone = next(i for i in call("/mine/images")[1]["items"])
+    Path(gone["path"]).rename(root / "moved" / "elsewhere.png")
+    found = call("/mine/health")[1]["problems"]
+    check([(f["area"], f["kind"], f["fixes"]) for f in found] == [("images", "missing_file", ["relink", "remove"])], f"a moved picture is reported with what can be done ({found})")
+    check(call("/mine/health/repair", "POST", {"action": "explode"})[0] == 422 and call("/ghost/health")[0] == 404, "an unknown action or dataset is refused")
+    status, done = call("/mine/health/repair", "POST", {"action": "relink", "keys": [found[0]["key"]], "folder": str(root / "moved")})
+    check(status == 200 and done == {"fixed": 1, "failed": []} and call("/mine/health?deep=true")[1]["problems"] == [], f"it is found again by its content ({done})")
+    (root / "moved" / "elsewhere.png").rename(gone["path"])
     check(call("/mine", "DELETE")[0] == 204 and call("")[1]["datasets"] == [] and (pics / "p0.png").is_file(), "deleting a dataset keeps the image files")
     finish()
 

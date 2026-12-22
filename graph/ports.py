@@ -7,9 +7,14 @@ the validator checks. Nothing in this module runs a node.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
+from storage.record import Record
+
 NUMBER_TYPES = (int, float)
+FIELD_TYPES = (bool, int, float, str, Path, list, dict, tuple)
+SLOT_PREFIX = "slot:"  # a slot's socket on its host, so a wire can fill the slot like an addon would
 
 
 #: An output is ``live`` when the node's ``build`` makes it, ``final`` when its ``run`` does: nodes wired to a final output wait for the run.
@@ -77,7 +82,7 @@ class Port:
 
 
 @dataclass(frozen=True)
-class Group:
+class Group(Record):
     """A named section of fields on a node. Ports opt in with ``Port.group``."""
 
     id: str
@@ -89,7 +94,7 @@ class Group:
 
 
 @dataclass(frozen=True)
-class DynamicShape:
+class DynamicShape(Record):
     """Marks a node whose ports depend on its params, and on what feeds the input ports named in ``wired``; ``resolve`` computes them.
 
     ``check``: the editor resolves when the person presses the node's Check button (and when the document opens), not
@@ -128,6 +133,11 @@ class EventOut:
 
 def type_name(t: Any) -> str:
     return getattr(t, "__name__", None) or str(t)
+
+
+def is_field(port: Port) -> bool:
+    """A port a person fills in rather than wires: a primitive type."""
+    return isinstance(port.type, type) and port.type in FIELD_TYPES
 
 
 def is_resource(t: Any) -> bool:

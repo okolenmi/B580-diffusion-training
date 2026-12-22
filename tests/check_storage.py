@@ -1,4 +1,4 @@
-"""The storage primitives (storage/): a file is either whole or absent, and a fingerprint equals what ``hashlib`` makes of the same bytes.
+"""The storage primitives (storage/): a file is either whole or absent, a fingerprint equals what ``hashlib`` makes of the same bytes, and a record has one plain form.
 
 The digest checks use ``hashlib`` directly as the oracle in the exact forms the project already persisted (latent cache ids, conditioning keys, app graph hashes, resume
 identities): a change here would silently orphan stored caches and published apps.
@@ -10,14 +10,24 @@ import hashlib
 import json
 import os
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
 
 from storage.atomic import AtomicFile
 from storage.digest import Digest
+from storage.record import HIDDEN, Plain, Record, short_repr
 from storage.tensors import TensorFile
 from tests.support import check, raises, run
+
+
+@dataclass(frozen=True)
+class Card(Record):
+    name: str
+    tags: tuple = ()
+    where: Path | None = None
+    secret: str = field(default="", metadata=HIDDEN)
 
 
 def files_in(folder: Path) -> list[str]:
@@ -109,6 +119,18 @@ def digest_of_files():
         check(Digest().add_file(empty).hex() == hashlib.sha256().hexdigest(), "an empty file")
 
 
+def records():
+    card = Card("a", ("x", "y"), Path("/p"), "s")
+    plain = card.as_dict()
+    check(plain == {"name": "a", "tags": ["x", "y"], "where": str(Path("/p"))}, "a record's plain form is its fields, hidden ones left out")
+    check(Card.from_dict({**plain, "added_later": 1}) == Card("a", ("x", "y"), str(Path("/p"))), "and comes back, unknown keys ignored")
+    handle = object()
+    check(Plain()(handle) is handle, "an exact converter passes an unknown value on, so that writing it fails")
+    bounded = Plain(max_depth=1, max_items=2, unknown=short_repr)
+    check(bounded(Card("a", (handle, 1, 2))) == {"name": "a", "tags": [short_repr(handle), 1]}, "the bounds and the description reach inside a record")
+    check(bounded({"a": [[0]]}) == {"a": ["[0]"]}, "what lies too deep is described")
+
+
 def tensor_files():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -135,4 +157,4 @@ def tensor_files():
 
 
 if __name__ == "__main__":
-    run(atomic_write, atomic_durable, digest_matches_hashlib, digest_of_files, tensor_files)
+    run(atomic_write, atomic_durable, digest_matches_hashlib, digest_of_files, records, tensor_files)

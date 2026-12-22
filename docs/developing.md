@@ -72,6 +72,7 @@ Rules every node follows:
 - **`MEMORY_FIELDS`** lists the inputs that change the run's memory peak (the server fingerprints a run by them); a name that is not an input fails at import.
 - Keep `make` short: parse, call the engine, return. Work with its own steps (quantizing, picking a store) is a private method of the node or an engine class.
 
+What a node and an addon share (parameters, groups, events, `make`, `error`, the declaration checks) is `graph/element.py`: a port name may not contain `.`, and more than 8 fields need `GROUPS`.
 What a node may declare (`graph/node.py`): `INPUTS`/`OUTPUTS`, `POSSIBLE_*` (shape depends on resolve), `GROUPS`, `EVENTS_IN`/`EVENTS_OUT`,
 `ADDON_SLOTS`, `MODULES` (what is worth watching), `READS_SETTINGS`, `SETTINGS`, `DYNAMIC`, `CATEGORY`. `resolve(params)` says what the node
 will have once files are read (`contracts/resolve.md`); it reads headers only, with a size cap, never the weights.

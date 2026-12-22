@@ -17,10 +17,11 @@ from engine.generate.sampling import (
     SigmaSchedule,
     initial_noise,
 )
+from storage.record import Record
 
 
 @dataclass(frozen=True)
-class Grid:
+class Grid(Record):
     """Prompts, seeds and strengths to cross, with the sampling settings they share."""
 
     prompts: tuple[str, ...]

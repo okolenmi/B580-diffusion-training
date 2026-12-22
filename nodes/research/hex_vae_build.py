@@ -39,4 +39,4 @@ class HexVAEBuilderNode(Node):
         vae = VAESpec(widths, inp.blocks, inp.latent, 3, 8 if min(widths) % 8 == 0 else 1)
         torch.manual_seed(inp.seed)
         net = vae.build(spec.build())
-        return {"model": HexVAEModel({k: v.detach().clone() for k, v in net.state_dict().items()}, 0, {}, {"grid": spec.to_dict(), "vae": vae.to_dict()})}
+        return {"model": HexVAEModel({k: v.detach().clone() for k, v in net.state_dict().items()}, 0, {}, {"grid": spec.as_dict(), "vae": vae.as_dict()})}

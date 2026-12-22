@@ -15,6 +15,8 @@ from dataclasses import dataclass
 
 from typing import TYPE_CHECKING
 
+from storage.record import Record
+
 from .ids import image_of
 
 if TYPE_CHECKING:
@@ -52,7 +54,7 @@ def median(values: Iterable[float]) -> float:
 
 
 @dataclass(frozen=True)
-class StrengthSpec:
+class StrengthSpec(Record):
     """How scores become strengths. ``middle`` is the score of what the model already does, which gets ``at_middle`` (0: the plain model); a score at ``low`` or ``high`` (or beyond) is ``limit`` away from
     it, below or above. ``None`` for a point takes it from the data: the median, the smallest, the largest. ``rank`` replaces every score by its
     place among the images (0..1) first, so a few extreme scores do not squeeze the rest and ``middle``, ``low`` and ``high`` are places."""
@@ -73,9 +75,6 @@ class StrengthSpec:
         known = [v for v in (self.low, self.middle, self.high) if v is not None]
         if known != sorted(known) or len(set(known)) != len(known):
             raise ValueError("the points must rise: low below middle below high")
-
-    def to_dict(self) -> dict:
-        return {"middle": self.middle, "low": self.low, "high": self.high, "at_middle": self.at_middle, "limit": self.limit, "normalise": self.normalise, "balance": self.balance}
 
 
 class Strengths:
@@ -160,5 +159,5 @@ class Strengths:
     def summary(self) -> dict:
         """What a saved adapter says about its strengths: the channel, the points on the score's own scale and the range of strengths."""
         strengths = self._by_image.values()
-        return {"channel": self.channel, **self.spec.to_dict(), "low": self.low, "middle": self.middle, "high": self.high,
+        return {"channel": self.channel, **self.spec.as_dict(), "low": self.low, "middle": self.middle, "high": self.high,
                 "strength_min": round(min(strengths), 4), "strength_max": round(max(strengths), 4), "images": len(self._by_image)}

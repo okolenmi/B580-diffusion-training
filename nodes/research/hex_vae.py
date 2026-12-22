@@ -140,7 +140,7 @@ class HexVAETrainerNode(EngineNode):
                 inp.scales.bind(net, device)
             except ValueError as error:
                 raise self.error(str(error)) from error
-        extra = {"grid": spec.to_dict(), "vae": vae_spec.to_dict()}
+        extra = {"grid": spec.as_dict(), "vae": vae_spec.as_dict()}
         autocast = self.context.settings.get("precision.autocast")
         feed = CropsAhead(train, inp.batch_size)
         trainer_cls = FrameTrainer if frame else VAETrainer

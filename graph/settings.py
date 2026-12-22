@@ -12,12 +12,14 @@ from dataclasses import dataclass
 from typing import Any
 from collections.abc import Iterable, Mapping
 
+from storage.record import Record
+
 TYPES = ("bool", "int", "float", "str", "choice")
 AUTO = "auto"
 
 
 @dataclass(frozen=True)
-class SettingSpec:
+class SettingSpec(Record):
     key: str
     label: str
     type: str
@@ -70,15 +72,6 @@ class SettingSpec:
         if self.type == "choice" and value not in (self.choices or ()):
             return f"not one of {list(self.choices or ())}"
         return None
-
-    def as_dict(self) -> dict:
-        return {
-            "key": self.key, "label": self.label, "doc": self.doc, "type": self.type,
-            "default": self.default, "choices": list(self.choices) if self.choices else None,
-            "unit": self.unit, "minimum": self.minimum, "maximum": self.maximum, "step": self.step,
-            "group": self.group, "advanced": self.advanced, "allow_auto": self.allow_auto,
-            "contributed_by": self.contributed_by,
-        }
 
 
 _PRECISIONS = ("auto", "bf16", "fp16", "fp32")

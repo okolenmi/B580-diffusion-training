@@ -37,7 +37,7 @@ def available(doc: GraphDoc, registry: NodeRegistry, ref: str) -> list[dict]:
     host = host_of(doc, ref)
     cls, label = _class_and_label(doc, registry, host)
     slots = {s.name for s in slots_of(cls)}
-    return [{"kind": kind, "slot": a.SLOT, "name": a.DISPLAY_NAME or kind}
+    return [{"kind": kind, "slot": a.SLOT, "name": a.title()}
             for kind, a in sorted(registry.addons().items()) if a.SLOT in slots and (not a.FITS or label in a.FITS)]
 
 

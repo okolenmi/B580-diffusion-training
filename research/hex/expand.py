@@ -82,7 +82,7 @@ class VAEExpander:
                 generations[name][corner] = before
         if set(trained_state) - used:
             raise ValueError(f"these widths would drop trained weights ({sorted(set(model.state) - used)[0]}): keep levels that differ in width differing")
-        extra = {**model.extra, "vae": new.to_dict()}
+        extra = {**model.extra, "vae": new.as_dict()}
         return HexVAEModel(state, model.step, model.config, extra), WeightOrigin(generations)
 
     @staticmethod

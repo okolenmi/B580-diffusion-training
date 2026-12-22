@@ -14,6 +14,8 @@ from dataclasses import dataclass, fields, is_dataclass
 from typing import Any, Protocol
 from collections.abc import Callable
 
+from storage.record import Plain, short_repr
+
 MAX_DEPTH = 8
 GRAPH = "graph"  # the graph as a host and the outermost event scope; node and addon addresses are ``uid`` and ``uid.id``
 
@@ -38,16 +40,8 @@ class EventThreadError(EventError):
     pass
 
 
-def _json_safe(value: Any, depth: int = 0) -> Any:
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    if depth > 2:
-        return repr(value)[:80]
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(v, depth + 1) for v in list(value)[:20]]
-    if isinstance(value, dict):
-        return {str(k): _json_safe(v, depth + 1) for k, v in list(value.items())[:200 if depth == 0 else 20]}  # a step's metrics are a long flat dict
-    return repr(value)[:80]
+# An event's summary goes to pages and logs: large values are cut short. The outermost limit is higher because a step's metrics are a long flat dict.
+_json_safe = Plain(max_depth=2, max_items=20, max_top_items=200, unknown=short_repr)
 
 
 @dataclass(frozen=True)

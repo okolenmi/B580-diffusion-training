@@ -7,10 +7,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .addons import ADDON_ID, GRAPH, SLOT_PREFIX, end_of, slot_sockets, slots_of, split_port
+from storage.record import Record
+
+from .addons import ADDON_ID, GRAPH, end_of, slot_sockets, slots_of, split_port
 from .document import UID_PATTERN, Edge, GraphDoc
 from .node import Environment, Node, Resolution
-from .ports import type_name, types_compatible
+from .ports import SLOT_PREFIX, type_name, types_compatible
 from .registry import NodeRegistry
 from .schedule import BUILD, Schedule, Step
 from .settings import SettingsRegistry
@@ -22,7 +24,7 @@ _JSON_TYPES = (bool, int, float, str, list, dict, tuple)
 
 
 @dataclass(frozen=True)
-class Issue:
+class Issue(Record):
     severity: str
     code: str
     message: str
@@ -30,10 +32,6 @@ class Issue:
     port: str | None = None
     edge_index: int | None = None
     plane: str = "data"
-
-    def as_dict(self) -> dict:
-        return {"severity": self.severity, "code": self.code, "message": self.message, "uid": self.uid,
-                "port": self.port, "edge_index": self.edge_index, "plane": self.plane}
 
 
 @dataclass

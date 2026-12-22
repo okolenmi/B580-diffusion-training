@@ -8,12 +8,13 @@ from .addons import EVENTS_SLOT, Addon, AddonError, AddonSet, AddonSlot, AddonSp
 from .commands import ActionDispatcher
 from .catalog import CATALOG_FORMAT, build_catalog, node_info
 from .document import FORMAT, Edge, GraphDoc, GraphFormatError, NodeSpec, new_uid, parse
+from .element import GraphElement
 from .events import (CheckpointDue, EpochEnding, EpochStarted, EventContext, EventHub, EventType, MemoryPressure,
                      PromptsChanged, RunOpening, RunStarted, RunStopped, SaveRequested, StepFinished, StopRequested)
 from .modules import ActionModule, DisplayModule, Series
 from .inputs import Inputs
-from .node import COMPLETE, Completion, Environment, ExecutionContext, Node, Resolution, is_field
-from .ports import DynamicShape, EventIn, EventOut, Group, Port
+from .node import COMPLETE, Completion, Environment, ExecutionContext, Node, Resolution
+from .ports import DynamicShape, EventIn, EventOut, Group, Port, is_field
 from .registry import NodeRegistry
 from .resolve import diagnose_node, resolve_node
 from .runtime import GraphRunner, NodeResult, RunOutcome

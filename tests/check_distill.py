@@ -139,7 +139,7 @@ def _model(levels: int = 3) -> HexVAEModel:
     grid = GridSpec("hex", rows=32, columns=48, density=1.0, levels=levels, tight=True)
     spec = VAESpec((8,) + (16,) * levels, 1, 4, 3, 4)
     torch.manual_seed(0)
-    return HexVAEModel(dict(spec.build(grid.build()).state_dict()), 0, {}, {"grid": grid.to_dict(), "vae": spec.to_dict(), "latent_scale": 1.5})
+    return HexVAEModel(dict(spec.build(grid.build()).state_dict()), 0, {}, {"grid": grid.as_dict(), "vae": spec.as_dict(), "latent_scale": 1.5})
 
 
 def turns() -> None:
@@ -168,7 +168,7 @@ def six_views() -> None:
         check(latents.shape == (2, *views.latent_shape) and latents.shape[1] == 6, f"{height}x{width}: six latents per picture, {tuple(latents.shape[1:])}")
         check(views.decode(latents).shape == pictures.shape, f"{height}x{width}: and six decodes make a picture of the same size")
         check(not torch.allclose(latents[:, 0], latents[:, 1]), f"{height}x{width}: the turns differ")
-    raises(ValueError, lambda: SixViews(HexVAEModel({}, 0, {}, {"grid": GridSpec("square", 32, 32, 1.0, 2).to_dict(), "vae": {}}), 64, 64, "cpu"), "a square-grid VAE is refused", "hex")
+    raises(ValueError, lambda: SixViews(HexVAEModel({}, 0, {}, {"grid": GridSpec("square", 32, 32, 1.0, 2).as_dict(), "vae": {}}), 64, 64, "cpu"), "a square-grid VAE is refused", "hex")
 
 
 def hex_pass() -> None:

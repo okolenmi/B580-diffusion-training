@@ -92,7 +92,7 @@ class HexTrainerNode(EngineNode):
         torch.manual_seed(inp.seed)
         net_spec = NetSpec(int(inp.latents.spec["channels"]), widths, inp.blocks, numbers(inp.attention_levels), groups=32 if min(widths) % 32 == 0 else 8)
         net = net_spec.build(grid, inp.checkpointing)
-        extra = {"grid": spec.to_dict(), "net": net_spec.to_dict(), "latent": [height, width]}
+        extra = {"grid": spec.as_dict(), "net": net_spec.as_dict(), "latent": [height, width]}
         config = TrainConfig(inp.steps, inp.batch_size, inp.learning_rate, 0.01, inp.warmup, inp.ema, inp.caption_dropout, inp.shift, inp.seed, inp.guidance, inp.sample_steps)
         autocast = self.context.settings.get("precision.autocast")
         trainer = HexTrainer(net, grid, data, lambda sample, epoch: inp.prompts.prompt_at(sample, epoch), self._text(inp.conditioner), config, device,

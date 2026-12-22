@@ -86,7 +86,7 @@ class NodeRegistry:
                             continue
                         self.classes[obj.__name__] = obj
                     elif (issubclass(obj, Addon) and obj is not Addon and obj.__module__ == module.__name__
-                            and not inspect.isabstract(obj) and not obj.__name__.startswith("_")):
+                            and not obj.is_base() and not obj.__name__.startswith("_")):
                         known = self.addon_classes.get(obj.__name__)
                         if (known is not None and known is not obj) or obj.__name__ in self.classes:
                             self.errors.append({"module": module.__name__,

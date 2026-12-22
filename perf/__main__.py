@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         print(Comparison(load(args.baseline), load(args.other), args.baseline, args.other).markdown())
         return 0
     if args.command == "ceilings":
-        print(json.dumps(load_or_measure(args.cache, args.device, args.quick).to_json(), indent=1))
+        print(json.dumps(load_or_measure(args.cache, args.device, args.quick).as_dict(), indent=1))
         return 0
     folder = Path(args.folder)
     data = json.loads((folder / "report.json").read_text())

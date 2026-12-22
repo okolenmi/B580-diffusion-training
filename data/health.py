@@ -18,6 +18,8 @@ from pathlib import Path
 
 from families.api.header import ModelFileError, read_header
 
+from storage.record import HIDDEN, Record
+
 from .cache_index import SHARDS, CacheIndex
 from .hex_index import HexIndex
 from .ids import hash_file, image_of
@@ -37,12 +39,12 @@ class RepairError(Exception):
 
 
 @dataclass(frozen=True)
-class Problem:
+class Problem(Record):
     area: str  # "images" | "thumbnails" | "latents" | "hex"
     kind: str
-    subject: str  # unique within the area and kind
+    subject: str = field(metadata=HIDDEN)  # unique within the area and kind
     detail: str
-    remedies: Mapping[str, Remedy] = field(default_factory=dict, compare=False, repr=False)
+    remedies: Mapping[str, Remedy] = field(default_factory=dict, compare=False, repr=False, metadata=HIDDEN)
     count: int = 1
 
     @property
@@ -50,7 +52,7 @@ class Problem:
         return f"{self.area}:{self.kind}:{self.subject}"
 
     def as_dict(self) -> dict:
-        return {"key": self.key, "area": self.area, "kind": self.kind, "detail": self.detail, "count": self.count, "fixes": sorted(self.remedies)}
+        return {**super().as_dict(), "key": self.key, "fixes": sorted(self.remedies)}
 
 
 @dataclass(frozen=True)

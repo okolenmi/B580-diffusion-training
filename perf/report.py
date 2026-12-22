@@ -39,7 +39,7 @@ class ReportBuilder:
         prov = trace.provenance
         modules = self._modules(records, len(eager), prov)
         groups = self._groups(modules)
-        report = {"meta": {"device": self.device, "ceilings": self.ceilings.to_json(), "steps_in_window": len(steps),
+        report = {"meta": {"device": self.device, "ceilings": self.ceilings.as_dict(), "steps_in_window": len(steps),
                            "eager_steps": len(eager), "replayed_steps": len(steps) - len(eager),
                            "device_time_is_host_time": trace.device_is_host, "profile_error": trace.error, "module_times": "device" if prov and prov.modules else "span",
                            "provenance_coverage": prov.coverage if prov else None, "profiler_event_kinds": prov.kinds if prov else None, "report_seconds": {k: round(v, 2) for k, v in (seconds or {}).items()}, **self.meta},

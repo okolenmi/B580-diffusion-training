@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import json
 
-from graph import (Addon, AddonError, AddonSlot, AddonSpec, Edge, GraphDoc, GraphRunner, Node, NodeRegistry, NodeSpec,
-                     Port, apply_set, available, configure, disable, enable, parse, remove)
+from graph import (Addon, AddonError, AddonSlot, AddonSpec, Edge, EventOut, GraphDoc, GraphRunner, Group, Node, NodeRegistry,
+                     NodeSpec, Port, apply_set, available, configure, disable, enable, parse, remove)
 from graph.addon_edit import host_of
 from . import toy_addons
 from .support import check, raises, run
@@ -41,6 +41,9 @@ def declarations():
         return type("Bad", (Addon,), attrs)
     raises(TypeError, lambda: define(), "an addon names its slot", "SLOT")
     raises(TypeError, lambda: define(SLOT="x", INPUTS={"a.b": Port("a.b", int)}), "a parameter name has no dot", "may not contain")
+    hidden = Group("g", "G", visible_when=("nope", True))
+    raises(TypeError, lambda: define(SLOT="x", GROUPS=(hidden,)), "an addon's groups are checked like a node's", "unknown port")
+    raises(TypeError, lambda: define(SLOT="x", EVENTS_OUT={"e": EventOut(int)}), "and so are its events", "EventType payload")
     raises(TypeError, lambda: type("BadHost", (Node,), {"OUTPUTS": {"o": Port("o", int)}, "make": lambda s, i: {},
                                                         "ADDON_SLOTS": (AddonSlot("a", object), AddonSlot("a", object))}),
            "a host's slots are unique", "unique")

@@ -183,7 +183,7 @@ def experiment_run() -> None:
             save_file({"x": torch.zeros(1)}, str(path), metadata={"step": "10", "rank": "4", "alpha": "4", "scheme": "kohya"})
             (folder / "train.log").write_text("log")
             result = Training(str(path), 10, 1.0, [1.0, 0.5], [{"step": 10, "low": 0.9, "mid": 1.0, "high": 1.1, "worst": 1.1}], 0)
-            (folder / "train.json").write_text(json.dumps(result.to_dict()))
+            (folder / "train.json").write_text(json.dumps(result.as_dict()))
             return result
 
         said: list[str] = []

@@ -10,11 +10,14 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from collections.abc import Callable
 
+from storage.record import Plain
+
 from .commands import ActionDispatcher
-from .addons import GRAPH, SLOT_PREFIX, Addon, AddonBuilder, HostContext, end_of, split_port
+from .addons import GRAPH, Addon, AddonBuilder, HostContext, end_of, split_port
 from .document import GraphDoc
 from .events import EventError, EventHub, RunStopped, Reporter, Wire
 from .node import COMPLETE, Completion, Environment, ExecutionContext, Node
+from .ports import SLOT_PREFIX
 from .registry import NodeRegistry
 from .settings import SettingsRegistry
 from .schedule import BUILD
@@ -23,6 +26,10 @@ from .validate import Validation, validate
 logger = logging.getLogger(__name__)
 
 RUN_STREAM = "graph:run"
+
+
+# The JSON-safe view of an output; the real object only ever feeds the next node.
+describe = Plain(max_depth=2, max_items=20, unknown=lambda value: {"_type": type(value).__name__, "_repr": repr(value)[:200]})
 
 
 @dataclass(frozen=True)
@@ -50,17 +57,6 @@ class RunObserver(Protocol):
     def node_state(self, uid: str, state: str, detail: dict) -> None: ...
     def node_done(self, result: NodeResult) -> None: ...
     def run(self, state: str, error: str | None) -> None: ...
-
-
-def describe(value: Any, depth: int = 0) -> Any:
-    """JSON-safe view of an output. The real object only ever feeds the next node."""
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    if depth < 3 and isinstance(value, (list, tuple)):
-        return [describe(v, depth + 1) for v in list(value)[:20]]
-    if depth < 3 and isinstance(value, dict):
-        return {str(k): describe(v, depth + 1) for k, v in list(value.items())[:20]}
-    return {"_type": type(value).__name__, "_repr": repr(value)[:200]}
 
 
 def _default_releaser() -> None:

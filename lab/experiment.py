@@ -8,11 +8,13 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from storage.record import Record
+
 from .render import Grid
 
 
 @dataclass(frozen=True)
-class Arm:
+class Arm(Record):
     """One variant: a name and the extra training arguments that make it differ from the others."""
 
     name: str
@@ -118,11 +120,10 @@ class Experiment:
     def load(path: str | Path) -> Experiment:
         return Experiment.from_dict(json.loads(Path(path).read_text(encoding="utf8")))
 
-    def to_dict(self) -> dict:
+    def as_dict(self) -> dict:
         """What was run, for the report (the arms are already expanded)."""
         return {"name": self.name, "checkpoint": self.checkpoint, "dataset": self.dataset, "train_args": list(self.train_args), "device": self.device,
-                "arms": [{"name": a.name, "args": list(a.args), "note": a.note, "eps_scale": a.eps_scale, "reuse": a.reuse, "lora": a.lora, "ema": a.ema} for a in self.arms],
-                "grid": {k: list(v) if isinstance(v, tuple) else v for k, v in self.grid.__dict__.items()}, "resume_every": self.resume_every, "note": self.note}
+                "arms": [a.as_dict() for a in self.arms], "grid": self.grid.as_dict(), "resume_every": self.resume_every, "note": self.note}
 
     def train_command(self, arm: Arm, folder: Path, python: str) -> list[str]:
         return [python, "-m", "run", "sdxl-lora", "--models", self.models, "--datasets", self.datasets, "--file", self.checkpoint, "--dataset", self.dataset,

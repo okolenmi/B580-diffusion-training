@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterable
 
+from storage.record import Record
+
 from .addons import AddonSpec
 
 FORMAT = 3
@@ -28,7 +30,7 @@ def new_uid(existing: Iterable[str] = ()) -> str:
 
 
 @dataclass(frozen=True)
-class NodeSpec:
+class NodeSpec(Record):
     uid: str
     class_name: str
     params: dict = field(default_factory=dict)
@@ -37,23 +39,18 @@ class NodeSpec:
     addons: tuple[AddonSpec, ...] = ()
 
     def as_dict(self) -> dict:
-        out = {"uid": self.uid, "title": self.title, "class_name": self.class_name,
-               "params": self.params, "layout": self.layout}
-        if self.addons:
-            out["addons"] = [a.as_dict() for a in self.addons]
+        out = super().as_dict()
+        if not self.addons:
+            del out["addons"]
         return out
 
 
 @dataclass(frozen=True)
-class Edge:
+class Edge(Record):
     from_node: str
     from_port: str
     to_node: str
     to_port: str
-
-    def as_dict(self) -> dict:
-        return {"from_node": self.from_node, "from_port": self.from_port,
-                "to_node": self.to_node, "to_port": self.to_port}
 
 
 @dataclass(frozen=True)

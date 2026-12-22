@@ -15,7 +15,7 @@ import math
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ from torch import Tensor
 from data.hex_index import VERSION, HexIndex
 from data.library import ImageSet
 from storage.tensors import TensorFile
+from storage.record import Record
 
 from .lattice import PEAK_EFFICIENCY_DENSITY, SQRT3_2, HexCells
 from .resampling import hex_to_square, radial_lowpass, square_to_hex
@@ -35,7 +36,7 @@ UNIT = 1 << PAD_LEVELS
 
 
 @dataclass(frozen=True)
-class ConvertSpec:
+class ConvertSpec(Record):
     """What a hex picture folder was made with.
 
     ``base`` caps the shorter side in pixels; ``max_aspect`` caps the longer side as a multiple of it,
@@ -155,7 +156,7 @@ def _png(path: Path, pixels: Tensor) -> None:
 
 
 @dataclass(frozen=True)
-class HexInfo:
+class HexInfo(Record):
     id: str
     source: str
     source_width: int
@@ -172,13 +173,6 @@ class HexInfo:
     relative_rms: float
     file: str
     preview: str
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> HexInfo:
-        return cls(**{f: data[f] for f in cls.__dataclass_fields__ if f in data})
-
-    def to_dict(self) -> dict:
-        return asdict(self)
 
 
 @dataclass
@@ -209,7 +203,7 @@ class HexStore:
             self._write_index()
 
     def _write_index(self) -> None:
-        self.index.write(asdict(self.spec), {k: v.to_dict() for k, v in self.images.items()})
+        self.index.write(self.spec.as_dict(), {k: v.as_dict() for k, v in self.images.items()})
 
     def exists(self, image_id: str) -> bool:
         info = self.images.get(image_id)
@@ -254,7 +248,7 @@ class HexStore:
                     scale=scale, psnr=numbers["psnr"], psnr_stored=numbers["psnr_stored"],
                     relative_rms=numbers["relative_rms"], file=f"{image_id}.safetensors",
                     preview=f"preview/{image_id}.png")
-                TensorFile.write(self.root / info.file, {"hex": field[0]}, {"info": json.dumps(info.to_dict(), sort_keys=True)})
+                TensorFile.write(self.root / info.file, {"hex": field[0]}, {"info": json.dumps(info.as_dict(), sort_keys=True)})
                 if make_preview:
                     _png(self.root / info.preview, numbers["preview"][0])
                 self.images[image_id] = info
@@ -327,7 +321,7 @@ class HexSet:
 
     def preview(self, image_id: str, device: str | torch.device = "cpu") -> Tensor:
         field = self.load(image_id, device).float() / 127.5 - 1.0
-        return preview(field, self.entries[image_id].to_dict(), stored=False)
+        return preview(field, self.entries[image_id].as_dict(), stored=False)
 
     def subset(self, ids: Sequence[str]) -> HexSet:
         return HexSet(self.root, self.images, self.spec, {i: self.entries[i] for i in ids})

@@ -6,18 +6,18 @@ never imports an addon: it asks ``self.addons`` and gets objects that satisfy th
 
 from __future__ import annotations
 
-import inspect
 import re
-from abc import ABC
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from .events import GRAPH, EventType
+from storage.record import HIDDEN, Record
+
+from .element import GraphElement
+from .events import GRAPH
 from .inputs import Inputs
-from .ports import EventIn, EventOut, Group, Port
+from .ports import SLOT_PREFIX, Port
 
 ADDON_ID = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
-SLOT_PREFIX = "slot:"  # a slot's socket on its host, so a wire can fill the slot like an addon would
 
 
 class AddonError(ValueError):
@@ -25,17 +25,20 @@ class AddonError(ValueError):
 
 
 @dataclass(frozen=True)
-class AddonSlot:
+class AddonSlot(Record):
     """A place in a host where addons of one interface fit. ``many`` slots hold an ordered list."""
 
     name: str
-    interface: Any
+    interface: Any = field(metadata=HIDDEN)
     many: bool = False
     doc: str = ""
 
     @property
     def socket(self) -> str:
         return SLOT_PREFIX + self.name
+
+    def as_dict(self) -> dict:
+        return {**super().as_dict(), "socket": self.socket}
 
     def port(self) -> Port:
         return Port(self.socket, self.interface, required=False, multi=self.many, doc=self.doc, group="addons")
@@ -46,16 +49,13 @@ EVENTS_SLOT = AddonSlot("events", object, many=True, doc="Addons that act on eve
 
 
 @dataclass(frozen=True)
-class AddonSpec:
+class AddonSpec(Record):
     """One addon on a host as saved in the graph file. ``id`` is stable inside the host, not an index."""
 
     id: str
     kind: str
     enabled: bool = True
     params: dict = field(default_factory=dict)
-
-    def as_dict(self) -> dict:
-        return {"id": self.id, "kind": self.kind, "enabled": self.enabled, "params": self.params}
 
 
 @dataclass(frozen=True)
@@ -67,65 +67,34 @@ class HostContext:
     class_name: str = ""
 
 
-class Addon(ABC):
-    """Declare parameters as class data, like a node; ``build`` returns the object that fills the slot."""
+class Addon(GraphElement, base=True):
+    """Declare parameters as class data, like a node; ``make`` returns the object that fills the slot."""
 
     SLOT: ClassVar[str]
-    DISPLAY_NAME: ClassVar[str | None] = None
-    INPUTS: ClassVar[dict[str, Port]] = {}
-    GROUPS: ClassVar[tuple[Group, ...]] = ()
-    EVENTS_IN: ClassVar[dict[str, EventIn]] = {}
-    EVENTS_OUT: ClassVar[dict[str, EventOut]] = {}
     REQUIRES: ClassVar[tuple[str, ...]] = ()   # addon kinds that must be on the same host
     CONFLICTS: ClassVar[tuple[str, ...]] = ()  # addon kinds that may not be
     FITS: ClassVar[tuple[str, ...]] = ()       # host class names this addon is offered on; empty = every host with the slot
 
     def __init__(self, host: HostContext, addon_id: str):
         self.host, self.id = host, addon_id
-        self.address = f"{host.address}.{addon_id}"
 
-    def build(self, **given) -> Any:
-        """What the builder calls: checks and completes the inputs against the declaration, then ``make``s."""
-        return self.make(Inputs(type(self).__name__, self.INPUTS, given))
+    @property
+    def address(self) -> str:
+        return f"{self.host.address}.{self.id}"
+
+    @property
+    def hub(self) -> Any:
+        return self.host.context.events
 
     def make(self, inp: Inputs) -> Any:
         """The collaborator for the slot. Event-only addons are their own collaborator."""
         return self
 
-    def emit(self, port: str, event: EventType) -> None:
-        if port not in self.EVENTS_OUT:
-            raise KeyError(f"{type(self).__name__} declares no event output {port!r}")
-        hub = self.host.context.events
-        if hub is not None:
-            hub.emit(self.address, port, event)
-
-    def close(self) -> None:
-        """Called once when the run ends."""
-
-    def __init_subclass__(cls, **kwargs):
-        super().__init_subclass__(**kwargs)
-        if inspect.isabstract(cls) or cls.__name__.startswith("_"):
-            return
-        _check(cls)
-
-
-def _check(cls: type[Addon]) -> None:
-    name = cls.__name__
-    if not isinstance(getattr(cls, "SLOT", None), str):
-        raise TypeError(f"{name} must name the slot it fills in SLOT")
-    for key, port in cls.INPUTS.items():
-        if not isinstance(port, Port) or port.name != key:
-            raise TypeError(f"{name}.INPUTS[{key!r}] must be a Port named {key!r}")
-        if "." in key or key.startswith(SLOT_PREFIX):
-            raise TypeError(f"{name}.INPUTS[{key!r}]: a parameter name may not contain '.' or start with {SLOT_PREFIX!r}")
-        if port.group and port.group not in {g.id for g in cls.GROUPS}:
-            raise TypeError(f"{name}.INPUTS[{key!r}] is in unknown group {port.group!r}")
-    for key, ev in cls.EVENTS_IN.items():
-        if not isinstance(ev, EventIn) or not callable(getattr(cls, ev.handler, None)):
-            raise TypeError(f"{name}.EVENTS_IN[{key!r}] needs an EventIn whose handler is a method")
-    for key, ev in cls.EVENTS_OUT.items():
-        if not isinstance(ev, EventOut):
-            raise TypeError(f"{name}.EVENTS_OUT[{key!r}] needs an EventOut")
+    @classmethod
+    def _check_declaration(cls) -> None:
+        super()._check_declaration()
+        if not isinstance(getattr(cls, "SLOT", None), str):
+            raise TypeError(f"{cls.__name__} must name the slot it fills in SLOT")
 
 
 class AddonSet:

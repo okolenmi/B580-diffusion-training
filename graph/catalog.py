@@ -2,30 +2,22 @@
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
 from typing import Any
 from collections.abc import Iterable
 
+from storage.record import Plain, short_repr
+
 from .addons import Addon, slots_of
-from .node import Node, is_field
-from .ports import EventIn, EventOut, Port, is_resource, type_mro_names, type_name
+from .element import GraphElement
+from .node import Node
+from .ports import EventIn, EventOut, Port, is_field, is_resource, type_mro_names, type_name
 from .registry import NodeRegistry
 from .settings import SettingsRegistry
 
 CATALOG_FORMAT = 1
 
 
-def _json_value(value: Any) -> Any:
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, (list, tuple)):
-        return [_json_value(v) for v in value]
-    if isinstance(value, dict):
-        return {str(k): _json_value(v) for k, v in value.items()}
-    return repr(value)[:80]
+_json_value = Plain(unknown=short_repr)
 
 
 def _label(name: str) -> str:
@@ -51,41 +43,38 @@ def event_port_info(name: str, port: EventIn | EventOut) -> dict:
             "scoped": bool(getattr(port, "scoped", False))}
 
 
-def _auto_display_name(class_name: str) -> str:
-    base = class_name[:-4] if class_name.endswith("Node") else class_name
-    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", base)
-
-
 def has_diagnostics(cls: type[Node]) -> bool:
     return cls.diagnostics is not Node.diagnostics
+
+
+def _element_info(cls: type[GraphElement]) -> dict:
+    return {
+        "doc": cls.summary(),
+        "inputs": [port_info(p) for p in cls.INPUTS.values()],
+        "groups": [_json_value(g) for g in cls.GROUPS],
+        "events_in": [event_port_info(n, p) for n, p in cls.EVENTS_IN.items()],
+        "events_out": [event_port_info(n, p) for n, p in cls.EVENTS_OUT.items()],
+    }
 
 
 def node_info(cls: type[Node]) -> dict:
     return {
         "class_name": cls.__name__,
-        "display_name": cls.DISPLAY_NAME or _auto_display_name(cls.__name__),
+        "display_name": cls.title(),
         "category": cls.CATEGORY,
         "research": cls.RESEARCH,
-        "doc": (cls.__doc__ or "").strip().split("\n\n")[0],
-        "inputs": [port_info(p) for p in cls.INPUTS.values()],
+        **_element_info(cls),
         "outputs": [port_info(p) for p in cls.OUTPUTS.values()],
         "possible_inputs": [port_info(p) for p in cls.POSSIBLE_INPUTS.values()],
         "possible_outputs": [port_info(p) for p in cls.POSSIBLE_OUTPUTS.values()],
-        "groups": [{"id": g.id, "label": g.label, "collapsed": g.collapsed, "advanced": g.advanced,
-                    "visible_when": [g.visible_when[0], _json_value(g.visible_when[1])] if g.visible_when else None,
-                    "doc": g.doc} for g in cls.GROUPS],
-        "events_in": [event_port_info(n, p) for n, p in cls.EVENTS_IN.items()],
-        "events_out": [event_port_info(n, p) for n, p in cls.EVENTS_OUT.items()],
         "default_addons": list(cls.DEFAULT_ADDONS),
         "live_frames": list(cls.LIVE_FRAMES),
-        "addon_slots": [{"name": s.name, "socket": s.socket, "many": s.many, "doc": s.doc} for s in slots_of(cls)],
+        "addon_slots": [_json_value(s) for s in slots_of(cls)],
         "modules": [m.as_dict() for m in cls.MODULES],
         "actions": [a.as_dict() for a in cls.ACTIONS],
         "reads_settings": list(cls.READS_SETTINGS),
         "settings": [s.as_dict() for s in cls.SETTINGS],
-        "dynamic": ({"depends_on": list(cls.DYNAMIC.depends_on), "debounce_ms": cls.DYNAMIC.debounce_ms, "wired": list(cls.DYNAMIC.wired),
-                     "check": cls.DYNAMIC.check}
-                    if cls.DYNAMIC else None),
+        "dynamic": _json_value(cls.DYNAMIC),
         "has_diagnostics": has_diagnostics(cls),
         "accepts_unfinished": cls.ACCEPTS_UNFINISHED,
     }
@@ -106,15 +95,9 @@ def handle_types(classes: Iterable[type[Node]]) -> dict[str, list[str]]:
 
 def addon_info(kind: str, cls: type[Addon]) -> dict:
     return {
-        "kind": kind, "name": cls.DISPLAY_NAME or _auto_display_name(kind), "slot": cls.SLOT,
-        "doc": (cls.__doc__ or "").strip().split("\n\n")[0],
+        "kind": kind, "name": cls.title(), "slot": cls.SLOT,
         "fits": list(cls.FITS), "requires": list(cls.REQUIRES), "conflicts": list(cls.CONFLICTS),
-        "inputs": [port_info(p) for p in cls.INPUTS.values()],
-        "groups": [{"id": g.id, "label": g.label, "collapsed": g.collapsed, "advanced": g.advanced,
-                    "visible_when": [g.visible_when[0], _json_value(g.visible_when[1])] if g.visible_when else None,
-                    "doc": g.doc} for g in cls.GROUPS],
-        "events_in": [event_port_info(n, p) for n, p in cls.EVENTS_IN.items()],
-        "events_out": [event_port_info(n, p) for n, p in cls.EVENTS_OUT.items()],
+        **_element_info(cls),
     }
 
 

@@ -16,6 +16,8 @@ from pathlib import Path
 import torch
 from torch.nn import functional as F
 
+from storage.record import Record
+
 from .ceilings import Ceilings, load_or_measure
 from .clock import DeviceClock
 from .cost import Cost
@@ -24,7 +26,7 @@ from .rating import Rating
 
 
 @dataclass
-class Row:
+class Row(Record):
     group: str
     name: str
     shape: str
@@ -328,13 +330,10 @@ SUITES: dict[str, type[Bench]] = {"gemm": GemmBench, "conv": ConvBench, "norm": 
 
 
 @dataclass
-class BenchReport:
+class BenchReport(Record):
     meta: dict
     rows: list[Row] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)
-
-    def to_json(self) -> dict:
-        return {"meta": self.meta, "rows": [vars(r) for r in self.rows], "errors": self.errors}
 
     def markdown(self) -> str:
         m = self.meta
@@ -365,7 +364,7 @@ class BenchRunner:
 
     def run(self) -> BenchReport:
         ctx = self.ctx
-        report = BenchReport({"device": ctx.device, "batch": ctx.batch, "size": ctx.size, "quick": ctx.quick, "torch": torch.__version__, "ceilings": ctx.ceilings.to_json()})
+        report = BenchReport({"device": ctx.device, "batch": ctx.batch, "size": ctx.size, "quick": ctx.quick, "torch": torch.__version__, "ceilings": ctx.ceilings.as_dict()})
         for name in self.names:
             self.say(f"bench: {name}")
             try:
@@ -377,7 +376,7 @@ class BenchRunner:
     def write(self, report: BenchReport, folder: str | Path) -> Path:
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "bench.json").write_text(json.dumps(report.to_json(), indent=1, default=str))
+        (folder / "bench.json").write_text(json.dumps(report.as_dict(), indent=1, default=str))
         (folder / "bench.md").write_text(report.markdown())
         return folder / "bench.md"
 

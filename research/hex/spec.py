@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import dataclass
+
+from storage.record import Record
 
 from .grid import Grid, HexGrid, SquareGrid
 from .lattice import PEAK_EFFICIENCY_DENSITY, HexCells, HexLattice
@@ -10,18 +12,8 @@ from .unet import GridUNet
 from .vae import GridVAE
 
 
-class Spec:
-    def to_dict(self) -> dict:
-        return {k: list(v) if isinstance(v, tuple) else v for k, v in asdict(self).items()}
-
-    @classmethod
-    def from_dict(cls, data: dict):
-        known = {f.name for f in fields(cls)}
-        return cls(**{k: tuple(v) if isinstance(v, list) else v for k, v in data.items() if k in known})
-
-
 @dataclass(frozen=True)
-class GridSpec(Spec):
+class GridSpec(Record):
     kind: str  # "hex" or "square"
     height: int = 0
     width: int = 0
@@ -42,7 +34,7 @@ class GridSpec(Spec):
 
 
 @dataclass(frozen=True)
-class NetSpec(Spec):
+class NetSpec(Record):
     in_channels: int = 4
     widths: tuple = (128, 256, 512)
     blocks: int = 2
@@ -57,7 +49,7 @@ class NetSpec(Spec):
 
 
 @dataclass(frozen=True)
-class VAESpec(Spec):
+class VAESpec(Record):
     widths: tuple = (32, 64, 128, 128)
     blocks: int = 1
     latent: int = 4

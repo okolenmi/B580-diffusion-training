@@ -12,6 +12,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from storage.record import Record
+
 
 #: Sentinel for "use everything that is free".
 AUTO = "auto"
@@ -55,7 +57,7 @@ def _budget(name: str, value, *, allow_auto: bool, zero_ok: bool) -> None:
 
 
 @dataclass(frozen=True, slots=True)
-class MemorySettings:
+class MemorySettings(Record):
     """Per-graph memory configuration.
 
     `vram_min_mb` is the least the graph can run in (refuse to start below
@@ -127,16 +129,6 @@ class MemorySettings:
             "device.default": self.device,
         }
 
-    def as_dict(self) -> dict:
-        return {
-            "vram_min_mb": self.vram_min_mb,
-            "vram_max_mb": self.vram_max_mb,
-            "strict": self.strict,
-            "policy": self.policy,
-            "ram_max_mb": self.ram_max_mb,
-            "device": self.device,
-        }
-
     @classmethod
     def from_dict(cls, raw: dict | None) -> MemorySettings:
         """Parse from a stored dict. Missing keys get defaults; present
@@ -157,7 +149,7 @@ class MemorySettings:
 
 
 @dataclass(frozen=True, slots=True)
-class EffectiveMemory:
+class EffectiveMemory(Record):
     """The effective memory settings for one execution.
 
     Computed by `effective_memory()` -- the one place defaults are
@@ -185,19 +177,6 @@ class EffectiveMemory:
     #: admission -- the watcher then records nothing, which is the same
     #: unknown admission already decided on, never a zero peak.
     fingerprint_key: str | None
-
-    def as_dict(self) -> dict:
-        """Storage shape -- the execution row's ``memory_json`` column."""
-        return {
-            "vram_min_mb": self.vram_min_mb,
-            "vram_max_mb": self.vram_max_mb,
-            "strict": self.strict,
-            "policy": self.policy,
-            "ram_max_mb": self.ram_max_mb,
-            "demand_mb": self.demand_mb,
-            "demand_source": self.demand_source,
-            "fingerprint_key": self.fingerprint_key,
-        }
 
     @classmethod
     def from_dict(cls, raw: dict) -> EffectiveMemory:

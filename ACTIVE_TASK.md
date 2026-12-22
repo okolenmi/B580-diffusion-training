@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01 and R01b completed; next is R02).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02 completed; next is R03).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -55,7 +55,7 @@ The region table below was made with the same file lists. What the tool showed o
 |---|---|---|---|---|---|---|
 | R01 | storage primitives (new, pure): `AtomicFile`, `Digest`, `TensorFile` | `storage/` | 186 | 4 | COMPLETED | notes under Current work |
 | R01b | background threads (new, pure): `PeriodicWorker` | `background/` | 54 | 2 | COMPLETED | `data/prefetch.py` is a producer thread, not a timer: left. |
-| R02 | graph core (pure) | `graph/` | 2557 | 18 | PENDING | `as_dict` in document/modules/settings (and `backend.domain.memory_settings`): one serialisation trait? Check ports/inputs/commands/node declarations for parallel shapes. |
+| R02 | graph core (pure) | `graph/` | 2557 | 18 | COMPLETED | `GraphElement`, `Record`, `Plain` (`docs/status.md`). |
 | R03 | families api + registry (pure) | `families/api/, families/registry.py, families/__init__.py` | 669 | 10 | PENDING | `Conditioning`, `ConditioningKit`, `Objective` are interfaces with two implementations each (R07); SDXL/Anima Conditioning share blend/index/map/nbytes/segments/stack/tensors/to (Jaccard 0.89). Decide the shared base here. |
 | R04 | families general: quantize | `families/general/quantize/` | 669 | 10 | PENDING | int8 / nf4 / sixbit each own a Linear + Backend + Quantizer + ops; `Nf4Backend`, `SixbitBackend`, `XpuKernelsSixbitBackend` share dequant/quantize/linear/problem. Import cycle inside the package (sub-package level). |
 | R05 | families general: adapters | `families/general/adapters/, families/general/fingerprint.py` | 528 | 8 | PENDING | `KeyScheme` / `NativeScheme` / `KohyaScheme` (load/export/can_write); import cycle inside `families.general.adapters`; layers vs `engine.adapter_*` (R13). |

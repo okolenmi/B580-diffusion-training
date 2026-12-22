@@ -28,6 +28,8 @@ from engine.devices import Accelerator
 from engine.generate.recipe import ImageStore
 from families.general.adapters.schemes import read_adapter
 
+from storage.record import Record
+
 from .experiment import Arm, Experiment
 from .render import Renderer
 
@@ -68,7 +70,7 @@ class LossWindows:
 
 
 @dataclass
-class Training:
+class Training(Record):
     lora: str
     steps: int
     seconds: float
@@ -76,9 +78,6 @@ class Training:
     probes: list[dict]
     returncode: int
     recent: dict | None = None  # mean loss over the last WINDOW steps, overall and by third of the range
-
-    def to_dict(self) -> dict:
-        return self.__dict__.copy()
 
 
 def newest_adapter(folder: Path) -> Path | None:
@@ -128,7 +127,7 @@ class ArmTraining:
         lora = newest_adapter(output)
         seconds = sum(ms for _, _, ms in steps.values()) / 1000 if resumed else time.monotonic() - started  # a resumed arm's wall time includes the gaps
         result = Training(str(lora) if lora else "", max(steps, default=0), seconds, windows.all, [probes[k] for k in sorted(probes)], process.returncode, windows.last())
-        (self.folder / "train.json").write_text(json.dumps({"command": command, **result.to_dict(), "resumed": resumed}, indent=1), encoding="utf8")
+        (self.folder / "train.json").write_text(json.dumps({"command": command, **result.as_dict(), "resumed": resumed}, indent=1), encoding="utf8")
         if process.returncode == 0 and lora:
             shutil.rmtree(output / "resume", ignore_errors=True)  # the result is safe; the states were only for a cut
         return result
@@ -183,7 +182,7 @@ class Lab:
         self._train = trainer or (lambda exp, arm, folder: ArmTraining(exp, arm, folder).run(self.say))
         self.root = experiment.root
         self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / "experiment.json").write_text(json.dumps(experiment.to_dict(), indent=1), encoding="utf8")
+        (self.root / "experiment.json").write_text(json.dumps(experiment.as_dict(), indent=1), encoding="utf8")
         for warning in self.warnings():
             self.say(warning)
 

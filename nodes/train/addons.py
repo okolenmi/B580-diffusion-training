@@ -15,7 +15,7 @@ from engine.step.regional import RegionalUpdate
 from engine.step.restart import WarmupRestart
 from engine.step.warmup import Warmup
 from engine.step.trend import MODES, TrendTracker
-from graph import Addon, Inputs, Port
+from graph import Addon, Group, Inputs, Port
 
 
 class ModelBound(ABC):
@@ -122,33 +122,34 @@ def _events(text: str) -> tuple[Event, ...]:
 class CleanerAddon(Addon):
     DISPLAY_NAME = "LoRA cleaner"
     SLOT = "cleaner"
+    GROUPS = (Group("cut", "What is cut"), Group("when", "When"), Group("gates", "Gate training"), Group("after", "Afterwards"))
     INPUTS = {
-        "keep": Port("keep", float, default=0.15, minimum=0.001, maximum=0.999,
+        "keep": Port("keep", float, group="cut", default=0.15, minimum=0.001, maximum=0.999,
                      doc="The share of the adapter that stays. Every weight (element) or every rank direction (component) gets a gate; the adapter is frozen and only the gates "
                          "train for `steps` steps with the training loss (and the anchor loss when it is on). The highest gates stay, the rest are removed."),
-        "at": Port("at", int, required=False, default=0, minimum=0, unit="step", doc="The step the cleaning happens before: 0 for an adapter given with --init-adapter, later for one trained in this run."),
-        "steps": Port("steps", int, required=False, default=200, minimum=1, doc="Steps of gate training (one batch each)."),
-        "mode": Port("mode", str, required=False, default="element", choices=CLEAN_MODES,
+        "at": Port("at", int, group="when", required=False, default=0, minimum=0, unit="step", doc="The step the cleaning happens before: 0 for an adapter given with --init-adapter, later for one trained in this run."),
+        "steps": Port("steps", int, group="gates", required=False, default=200, minimum=1, doc="Steps of gate training (one batch each)."),
+        "mode": Port("mode", str, group="cut", required=False, default="element", choices=CLEAN_MODES,
                      doc="element: a gate per weight of A and of B. component: each layer is first rewritten into its singular directions (the same adapter), then one gate per direction. "
                          "Without training (steps are ignored): magnitude keeps the largest weights; product the weights that contribute most to the change (|weight| times the size of the "
                          "factor row or column it multiplies); singular the largest singular directions of each layer's change."),
-        "events": Port("events", str, required=False, default="", advanced=True,
+        "events": Port("events", str, group="when", required=False, default="", advanced=True,
                        doc="Several cleanings in one run, comma-separated `step:keep:mode` (for example `600:0.08:magnitude,1000:0.15:magnitude`); empty uses `at`, `keep` and `mode` as one cleaning. "
                            "After the first, `keep` is the share of the whole adapter that is frozen in total: what is frozen stays, and the largest weights trained since fill the share up. "
                            "A cleaning at step N, the number of steps, runs at the end of the run."),
-        "scope": Port("scope", str, required=False, default="global", choices=CLEAN_SCOPES,
+        "scope": Port("scope", str, group="cut", required=False, default="global", choices=CLEAN_SCOPES,
                       doc="What `keep` is counted over: the whole adapter (layers with larger weights keep more), each layer (every layer keeps the same share), or each kind of layer (attn1, attn2, ff, ...)."),
-        "drop": Port("drop", str, required=False, default="",
+        "drop": Port("drop", str, group="cut", required=False, default="",
                      doc="Comma-separated parts or regions that are removed completely (attn1, attn2, ff, proj_in, proj_out, emb_layers, in_layers, out_layers, skip, input_blocks, middle_block, output_blocks); "
                          "`keep` is counted over the rest."),
-        "rescale": Port("rescale", bool, required=False, default=False,
+        "rescale": Port("rescale", bool, group="cut", required=False, default=False,
                         doc="After the cut, scale each layer's up-projection so that the size of its change (Frobenius norm of B A) is what it was before, up to 20 times."),
-        "lr": Port("lr", float, required=False, default=0.1, minimum=0.0, doc="Learning rate of the gate logits (they start at 3, a gate of 0.95)."),
-        "sparsity": Port("sparsity", float, required=False, default=0.0, minimum=0.0, advanced=True,
+        "lr": Port("lr", float, group="gates", required=False, default=0.1, minimum=0.0, doc="Learning rate of the gate logits (they start at 3, a gate of 0.95)."),
+        "sparsity": Port("sparsity", float, group="gates", required=False, default=0.0, minimum=0.0, advanced=True,
                          doc="A pull toward closed gates, in units of the typical gradient of the gate tensor. 0: only the loss moves the gates; the kept share is set by `keep` anyway."),
-        "freeze": Port("freeze", bool, required=False, default=True,
+        "freeze": Port("freeze", bool, group="after", required=False, default=True,
                        doc="Keep what was kept fixed for the rest of the run; the removed part starts from zero (a removed direction from a fresh row) and trains. Off: everything trains on."),
-        "directory": Port("directory", str, required=False, default="", doc="Where the cleaned adapter (`lora_cleaned.safetensors`), the kept mask and a summary are written; the mask is needed to resume."),
+        "directory": Port("directory", str, group="after", required=False, default="", doc="Where the cleaned adapter (`lora_cleaned.safetensors`), the kept mask and a summary are written; the mask is needed to resume."),
     }
 
     def make(self, inp: Inputs) -> ModelBound:

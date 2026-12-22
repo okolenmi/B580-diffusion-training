@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
 
+from storage.record import Record
+
 
 @dataclass
-class Ceilings:
+class Ceilings(Record):
     device: str = "cpu"
     torch_version: str = ""
     gemm_tflops: float = 0.0   # large bf16 matmul (fp32 on a CPU)
@@ -19,13 +21,6 @@ class Ceilings:
     copy_gbps: float = 0.0     # device-to-device copy, bytes read plus written
     dispatch_us: float = 0.0   # host time to issue one small op
     launch_us: float = 0.0     # time per small op when the queue is kept full (steady throughput)
-
-    def to_json(self) -> dict:
-        return asdict(self)
-
-    @classmethod
-    def from_json(cls, data: dict) -> Ceilings:
-        return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
 
 
 class CeilingProbe:
@@ -98,9 +93,9 @@ def load_or_measure(path: str | Path, device: str = "cpu", quick: bool = False) 
     cache = json.loads(path.read_text()) if path.exists() else {}
     key = f"{device}|{torch.__version__}|{'quick' if quick else 'full'}"
     if key in cache:
-        return Ceilings.from_json(cache[key])
+        return Ceilings.from_dict(cache[key])
     measured = CeilingProbe(device, quick).run()
-    cache[key] = measured.to_json()
+    cache[key] = measured.as_dict()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(cache, indent=1))
     return measured

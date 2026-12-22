@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from storage.record import HIDDEN, Record
+
 VALUE_KEY_HOLDS = {"line": "the sentence", "image": "the list of pictures", "compare": "the grid of pictures"}
 KINDS = ("chart", "scalar", "bars", "text", "progress", "image", "compare", "line", "result")
 CADENCES = ("step", "run")
@@ -19,7 +21,7 @@ GROUPS = ("overview", "loss", "speed", "memory", "pictures", "files")
 
 
 @dataclass(frozen=True)
-class Series:
+class Series(Record):
     key: str
     label: str = ""
     color: str | None = None
@@ -30,11 +32,11 @@ class Series:
             raise ValueError("Series.key must not be empty")
 
     def as_dict(self) -> dict:
-        return {"key": self.key, "label": self.label or self.key, "color": self.color, "unit": self.unit}
+        return {**super().as_dict(), "label": self.label or self.key}
 
 
 @dataclass(frozen=True)
-class ActionModule:
+class ActionModule(Record):
     """A button a page may put on a running node: "save now". The node that owns the state declares it.
 
     ``event`` is a key of the node's ``EVENTS_IN``; pressing the button delivers that event, built here from ``defaults`` and never
@@ -48,7 +50,7 @@ class ActionModule:
     event: str
     doc: str = ""
     confirm: str | None = None
-    defaults: dict = field(default_factory=dict)
+    defaults: dict = field(default_factory=dict, metadata=HIDDEN)  # a page never sees or sends them
     needs: type | None = None
     needs_label: str = ""
 
@@ -60,15 +62,9 @@ class ActionModule:
         if self.needs is not None and not self.needs_label:
             raise ValueError(f"ActionModule {self.name!r}: `needs` also needs a `needs_label` that names what to add")
 
-    def as_dict(self) -> dict:
-        return {
-            "name": self.name, "label": self.label, "event": self.event, "doc": self.doc, "confirm": self.confirm,
-            "needs": self.needs.__name__ if self.needs is not None else None, "needs_label": self.needs_label,
-        }
-
 
 @dataclass(frozen=True)
-class DisplayModule:
+class DisplayModule(Record):
     name: str
     kind: str
     title: str
@@ -114,13 +110,3 @@ class DisplayModule:
         holds = VALUE_KEY_HOLDS.get(self.kind)
         if holds and not self.value_key:
             raise ValueError(f"DisplayModule {self.name!r}: {self.kind} needs value_key, the report key that holds {holds}")
-
-    def as_dict(self) -> dict:
-        return {
-            "name": self.name, "kind": self.kind, "title": self.title,
-            "series": [s.as_dict() for s in self.series], "pattern": self.pattern,
-            "exclude": list(self.exclude), "cadence": self.cadence, "x": self.x,
-            "scale": self.scale, "value_key": self.value_key, "total_key": self.total_key,
-            "reference_key": self.reference_key, "doc": self.doc, "size": list(self.size) if self.size else None,
-            "group": self.group, "on_by_default": self.on_by_default,
-        }

@@ -573,7 +573,7 @@ def expansion() -> None:
         net = vae.build(grid_spec.build())
         for p in net.parameters():
             p.data.normal_(0, 0.2)
-        model = HexVAEModel({k: v.detach().clone() for k, v in net.state_dict().items()}, 5, {}, {"grid": grid_spec.to_dict(), "vae": vae.to_dict()})
+        model = HexVAEModel({k: v.detach().clone() for k, v in net.state_dict().items()}, 5, {}, {"grid": grid_spec.as_dict(), "vae": vae.as_dict()})
         x = torch.randn(2, 3, 32, 32).clamp(-1, 1)
         small_grid, small = model.network()
 

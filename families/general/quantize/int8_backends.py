@@ -10,16 +10,20 @@ from __future__ import annotations
 
 import importlib
 import math
+from collections.abc import Sequence
 
 import torch
 from torch import Tensor
+
+from .kernels import KernelBackend, choose_backend
 
 GROUP = 256  # input features must be a multiple of this; the rotation works on blocks of it
 MIN_VERSION = (0, 3)  # xpu-kernels with the fused weight dequantizer
 ROW_MULTIPLE = 16  # output features must be a multiple of this (the dequant epilogue reads 16 columns at a time)
 
 
-def shape_problem(out_features: int, in_features: int) -> str | None:
+def shape_problem(weight_shape: Sequence[int]) -> str | None:
+    out_features, in_features = weight_shape
     if in_features % GROUP:
         return f"{in_features} input features is not a multiple of {GROUP}"
     if out_features % ROW_MULTIPLE:
@@ -27,14 +31,8 @@ def shape_problem(out_features: int, in_features: int) -> str | None:
     return None
 
 
-class Int8Backend:
+class Int8Backend(KernelBackend):
     """Prepares weights and runs the quantized linear. ``prepare`` and ``dequant`` are inverse up to int8 rounding."""
-
-    name = "?"
-
-    def problem(self) -> str | None:
-        """Why this backend cannot run in this process, or None."""
-        return None
 
     def call_problem(self, x: Tensor, w8: Tensor) -> str | None:
         """Why this one call needs the dense path (shape, device), or None."""
@@ -157,19 +155,5 @@ class XpuKernelsBackend(Int8Backend):
         return self._kernels().linear_dx_int8(dy.to(torch.bfloat16), w8, scale)
 
 
-BACKENDS = ("auto", "xpu_kernels", "torch")
-
-
-def make_backend(choice: str, device: torch.device | str) -> Int8Backend:
-    """``auto`` takes the kernels on an XPU when they load and the torch reference otherwise; naming a backend that cannot run raises."""
-    if choice not in BACKENDS:
-        raise ValueError(f"unknown int8 backend {choice!r}; choose from {BACKENDS}")
-    if choice == "torch":
-        return TorchBackend()
-    kernels = XpuKernelsBackend()
-    problem = kernels.problem() if (choice == "xpu_kernels" or torch.device(device).type == "xpu") else "not an XPU"
-    if problem is None:
-        return kernels
-    if choice == "xpu_kernels":
-        raise RuntimeError(f"int8 backend xpu_kernels: {problem}")
-    return TorchBackend()
+def make_int8_backend(choice: str, device: torch.device | str) -> Int8Backend:
+    return choose_backend("int8", choice, device, reference=TorchBackend, kernels=XpuKernelsBackend)

@@ -258,8 +258,10 @@ def int8_base_weights():
     import warnings
     from types import SimpleNamespace
 
-    from families.general.quantize.backends import TorchBackend, XpuKernelsBackend, make_backend, shape_problem
-    from families.general.quantize.int8 import Int8Linear, Int8Quantizer, quantize_frozen
+    from families.general.quantize.frozen import FrozenQuantizer
+    from families.general.quantize.int8 import Int8Format, quantize_frozen
+    from families.general.quantize.int8_backends import TorchBackend, XpuKernelsBackend, make_int8_backend, shape_problem
+    from families.general.quantize.weight import FrozenLinear
 
     torch.manual_seed(0)
     backend = TorchBackend()
@@ -271,19 +273,19 @@ def int8_base_weights():
     x = torch.randn(40, 512)
     check(rel(backend.linear(x, w8, scale, None), x @ dense.T) < 0.02 and rel(backend.linear(x, w8, scale, None), x @ weight.T) < 0.03,
           "the int8 linear matches the dense product of the dequantized weight")
-    check(shape_problem(64, 512) is None and "256" in shape_problem(64, 300) and "16" in shape_problem(70, 512), "layer shapes the rotation cannot take are named")
+    check(shape_problem((64, 512)) is None and "256" in shape_problem((64, 300)) and "16" in shape_problem((70, 512)), "layer shapes the rotation cannot take are named")
 
     net = nn.Sequential(nn.Linear(512, 64), nn.Linear(100, 64), nn.Linear(512, 64))
     wrapped = make("lora", net[0])
     net[0] = wrapped
     net[2] = make("dora", net[2])
-    report = Int8Quantizer(backend, min_params=0).run(net)
-    check(wrapped.is_int8 and wrapped.base_weight.dtype == torch.int8 and report.layers == 1 and report.saved_mb > 0
-          and len(report.skipped) == 2 and not net[2].is_int8,
+    report = FrozenQuantizer(Int8Format(backend), min_params=0).run(net)
+    check(wrapped.is_quantized and wrapped.base_weight.dtype == torch.int8 and report.layers == 1 and report.saved_mb > 0
+          and len(report.skipped) == 2 and not net[2].is_quantized,
           "a LoRA layer converts; DoRA and a shape the rotation cannot take stay as they were")
     plain = nn.Sequential(nn.Linear(512, 64))
     quantize_frozen(plain, backend="torch", min_params=0)
-    check(isinstance(plain[0], Int8Linear), "an unadapted linear becomes an int8 linear")
+    check(isinstance(plain[0], FrozenLinear) and plain[0].store.label == "int8", "an unadapted linear becomes an int8 linear")
     check(quantize_frozen(nn.Sequential(nn.Linear(512, 64)), backend="torch").layers == 0, "small layers are left alone by default")
 
     x = torch.randn(40, 512, requires_grad=True)
@@ -293,15 +295,15 @@ def int8_base_weights():
           "gradients reach the input and the adapter factors but not the frozen weight")
     x2 = x.detach().clone().requires_grad_(True)
     dy = torch.randn(40, 64)
-    base = Int8Linear(nn.Linear(512, 64), backend)
+    base = FrozenLinear(nn.Linear(512, 64), Int8Format(backend))
     base(x2).backward(dy)
     expected = dy @ backend.dequant(base.weight_int8, base.weight_scale).float()
     check(rel(x2.grad, expected) < 1e-2, "the input gradient is dy times the dequantized weight")
     x3 = x.detach().clone().requires_grad_(True)
-    base.quantized.grad = "int8"
+    base.store.grad = "int8"
     base(x3).backward(dy)
     check(rel(x3.grad, expected) < 3e-2 and x3.grad is not None, "the int8 gradient path stays close to the exact one without a dense weight")
-    raises(ValueError, lambda: Int8Linear(nn.Linear(512, 64), backend, "nope"), "an unknown gradient path is refused", "nope")
+    raises(ValueError, lambda: Int8Format(backend, "nope"), "an unknown gradient path is refused", "nope")
     raises(NotImplementedError, wrapped.merge, "merging into int8 weights is refused", "quantized")
 
     calls = []
@@ -313,21 +315,22 @@ def int8_base_weights():
           "an xpu-kernels older than the fused weight dequantizer is refused")
     check(kernels.problem() is None and kernels.call_problem(torch.zeros(40, 512), w8) is not None,
           "the kernels backend runs only on an XPU tensor and says why otherwise")
-    layer = Int8Linear(nn.Linear(512, 64), kernels)
+    layer = FrozenLinear(nn.Linear(512, 64), Int8Format(kernels))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = layer(torch.randn(40, 512))
     check(result.shape == (40, 64) and not calls and any("dense weight" in str(w.message) for w in caught),
           "a call the kernels cannot take falls back to the dense weight and warns once")
-    check(isinstance(make_backend("auto", "cpu"), TorchBackend) and isinstance(make_backend("torch", "xpu"), TorchBackend),
+    check(isinstance(make_int8_backend("auto", "cpu"), TorchBackend) and isinstance(make_int8_backend("torch", "xpu"), TorchBackend),
           "auto on a CPU uses the torch version")
-    raises(ValueError, lambda: make_backend("nope", "cpu"), "an unknown backend is refused", "nope")
+    raises(ValueError, lambda: make_int8_backend("nope", "cpu"), "an unknown backend is refused", "nope")
 
 
 def staged_conversion():
     """A base waiting on the host reaches the card one layer at a time: converted layers move just before they convert, the rest stays."""
-    from families.general.quantize.backends import TorchBackend
-    from families.general.quantize.int8 import Int8Quantizer
+    from families.general.quantize.frozen import FrozenQuantizer
+    from families.general.quantize.int8 import Int8Format
+    from families.general.quantize.int8_backends import TorchBackend
 
     log: list[str] = []
     net = nn.Sequential(nn.Linear(512, 64), nn.Linear(100, 64), nn.Linear(512, 64))
@@ -336,10 +339,10 @@ def staged_conversion():
     for i, layer in enumerate(net):
         real = layer.to
         layer.to = lambda *a, _i=i, _real=real, **k: (log.append(f"to {_i}"), _real(*a, **k))[1]
-    report = Int8Quantizer(TorchBackend(), min_params=0).run(net, move_to="cpu")
+    report = FrozenQuantizer(Int8Format(TorchBackend()), min_params=0).run(net, move_to="cpu")
     check(log == ["to 0", "to 2"] and report.layers == 2, f"only the layers that convert are moved, each before its conversion ({log})")
     log.clear()
-    Int8Quantizer(TorchBackend(), min_params=0).run(nn.Sequential(make("lora", nn.Linear(512, 64))))
+    FrozenQuantizer(Int8Format(TorchBackend()), min_params=0).run(nn.Sequential(make("lora", nn.Linear(512, 64))))
     check(log == [], "without a target device nothing is moved")
     torch.manual_seed(3)
     there = AdaptedLinear(nn.Linear(16, 8), kind="lora", rank=4, factor_device="cpu")
@@ -351,7 +354,9 @@ def staged_conversion():
 def nf4_base_weights():
     from types import SimpleNamespace
 
-    from families.general.quantize.nf4 import Nf4Linear, Nf4Quantizer, quantize_frozen
+    from families.general.quantize.frozen import FrozenQuantizer
+    from families.general.quantize.nf4 import Nf4Format, quantize_frozen
+    from families.general.quantize.weight import FrozenLinear
     from families.general.quantize.nf4_backends import (BLOCK, DQ_BLOCK, TorchNf4Backend, XpuKernelsNf4Backend, codebook, make_nf4_backend,
                                                           shape_problem)
 
@@ -383,20 +388,20 @@ def nf4_base_weights():
     wrapped = make("lora", net[0])
     net[0] = wrapped
     net[2] = make("dora", net[2])
-    report = Nf4Quantizer(backend, min_params=0).run(net)
-    check(wrapped.is_nf4 and wrapped.is_quantized and not wrapped.is_int8 and wrapped.base_weight.dtype == torch.uint8 and report.layers == 1
+    report = FrozenQuantizer(Nf4Format(backend), min_params=0).run(net)
+    check(wrapped.is_quantized and wrapped.store.label == "nf4" and wrapped.base_weight.dtype == torch.uint8 and report.layers == 1
           and len(report.skipped) == 2 and not net[2].is_quantized and report.summary().startswith("nf4 base weights"),
           "a LoRA layer converts; DoRA and a shape that is not a whole number of blocks stay as they were")
     plain = nn.Sequential(nn.Linear(512, 64))
     quantize_frozen(plain, backend="torch", min_params=0)
-    check(isinstance(plain[0], Nf4Linear), "an unadapted linear becomes an NF4 linear")
+    check(isinstance(plain[0], FrozenLinear) and plain[0].store.label == "nf4", "an unadapted linear becomes an NF4 linear")
     check(quantize_frozen(nn.Sequential(nn.Linear(512, 64)), backend="torch").layers == 0, "small layers are left alone by default")
     raises(ValueError, lambda: quantize_frozen(nn.Sequential(nn.Linear(512, 64)), backend="nope"), "an unknown backend is refused", "nope")
 
     x = torch.randn(40, 512, requires_grad=True)
     wrapped(x).float().square().sum().backward()
     check(x.grad is not None and wrapped.lora_B.grad is not None and wrapped.base_weight.grad is None, "gradients reach the input and the factors, not the frozen weight")
-    layer = Nf4Linear(nn.Linear(512, 64), backend)
+    layer = FrozenLinear(nn.Linear(512, 64), Nf4Format(backend))
     x2, dy = torch.randn(40, 512, requires_grad=True), torch.randn(40, 64)
     layer(x2).backward(dy)
     stored = backend.dequant(layer.weight_nf4, layer.weight_absmax, None, None, (64, 512), torch.float32)

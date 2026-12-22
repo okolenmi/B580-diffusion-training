@@ -8,7 +8,7 @@ import torch
 from PIL import Image
 
 from data.vlm import PromptStyles, VlmCaptioner, LlavaLoader
-from families.general.quantize.sixbit import SixbitLinear
+from families.general.quantize.weight import FrozenLinear
 from .support import check, raises, run
 
 IMAGE_TOKEN, PAD, BOS, EOS, VOCAB, PATCHES = 5, 0, 1, 2, 64, 4
@@ -68,9 +68,9 @@ def converted_model_stays_close():
     """6-bit language layers change the logits little, the vision tower stays as it was, the head is converted only when asked."""
     dense, sixbit = tiny_model(), tiny_model()
     LlavaLoader("cpu", "6bit", 32, False, torch.float32, min_params=0).place(sixbit)
-    layers = [m for m in sixbit.model.language_model.modules() if isinstance(m, SixbitLinear)]
+    layers = [m for m in sixbit.model.language_model.modules() if isinstance(m, FrozenLinear)]
     check(len(layers) == 2 * 7, f"every attention and MLP linear of both layers is 6-bit ({len(layers)})")
-    check(not any(isinstance(m, SixbitLinear) for m in sixbit.model.vision_tower.modules()) and not isinstance(sixbit.lm_head, SixbitLinear),
+    check(not any(isinstance(m, FrozenLinear) for m in sixbit.model.vision_tower.modules()) and not isinstance(sixbit.lm_head, FrozenLinear),
           "the vision tower and the head stay dense by default")
     ids = torch.tensor([[BOS, IMAGE_TOKEN, IMAGE_TOKEN, IMAGE_TOKEN, IMAGE_TOKEN, 11, 12, 13]])
     pixels = torch.randn(1, 3, 28, 28)
@@ -80,10 +80,10 @@ def converted_model_stays_close():
     check(error < 0.1, f"logits of the 6-bit model are close to the dense model's ({error:.4f})")
     both = tiny_model()
     LlavaLoader("cpu", "6bit", 32, True, torch.float32, min_params=0).place(both)
-    check(isinstance(both.lm_head, SixbitLinear), "the output head is converted on request")
+    check(isinstance(both.lm_head, FrozenLinear), "the output head is converted on request")
     plain = tiny_model()
     LlavaLoader("cpu", "none", 32, False, torch.float32).place(plain)
-    check(not any(isinstance(m, SixbitLinear) for m in plain.modules()), "'none' leaves the model dense")
+    check(not any(isinstance(m, FrozenLinear) for m in plain.modules()), "'none' leaves the model dense")
     raises(ValueError, lambda: LlavaLoader("cpu", "int4"), "an unknown storage is refused", "int4")
 
 

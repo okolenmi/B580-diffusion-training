@@ -19,8 +19,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from families.general.quantize.backends import make_backend, shape_problem  # noqa: E402
-from families.general.quantize.ops import Int8LinearFn  # noqa: E402
+from families.general.quantize.int8 import Int8LinearFn  # noqa: E402
+from families.general.quantize.int8_backends import make_int8_backend, shape_problem  # noqa: E402
 
 # (name, tokens at 1/8 latent scale divided by this per side, in features, out features, layers like it in the UNet)
 LAYERS = (
@@ -56,15 +56,15 @@ def main() -> None:
     parser.add_argument("--iters", type=int, default=20)
     args = parser.parse_args()
     device = torch.device(args.device)
-    backend = make_backend(args.backend, device)
+    backend = make_int8_backend(args.backend, device)
     print(f"backend {backend.name}, batch {args.batch}, {args.size}px\n")
     head = (f"{'layer':<34}{'rows':>7}{'fwd nat':>9}{'fwd int8':>10}{'f+b nat':>9}{'f+b dense':>10}{'f+b int8g':>10}"
             f"{'dequant':>9}{'dx dense':>9}{'dx int8':>8}{'x count':>8}")
     print(head)
     totals = {"nat": 0.0, "int8": 0.0}
     for name, divide, k, n, count in LAYERS:
-        if shape_problem(n, k):
-            print(f"{name:<34}stays native: {shape_problem(n, k)}")
+        if shape_problem((n, k)):
+            print(f"{name:<34}stays native: {shape_problem((n, k))}")
             continue
         side = args.size // 8 // divide
         rows = args.batch * side * side

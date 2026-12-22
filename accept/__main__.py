@@ -15,9 +15,10 @@ from pathlib import Path
 import torch
 
 from engine.devices import resolve_device
-from families.general.quantize.backends import make_backend
-from families.general.quantize.int8 import Int8Quantizer
-from families.general.quantize.nf4 import Nf4Quantizer
+from families.general.quantize.frozen import FrozenQuantizer
+from families.general.quantize.int8 import Int8Format
+from families.general.quantize.int8_backends import make_int8_backend
+from families.general.quantize.nf4 import Nf4Format
 from families.general.quantize.nf4_backends import make_nf4_backend
 from perf.hwcheck import TrainArguments
 
@@ -31,8 +32,10 @@ from .verdict import Judge, write_verdict
 
 def quantizer_for(args, device):
     if args.precision_now == "int8":
-        return Int8Quantizer(make_backend(args.backend, device), args.min_params, args.int8_grad)
-    return Nf4Quantizer(make_nf4_backend(args.backend, device), args.min_params, args.double_quant)
+        store = Int8Format(make_int8_backend(args.backend, device), args.int8_grad)
+    else:
+        store = Nf4Format(make_nf4_backend(args.backend, device), args.double_quant)
+    return FrozenQuantizer(store, args.min_params)
 
 
 def quant_probe(args) -> int:

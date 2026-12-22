@@ -23,9 +23,10 @@ from accept.quantization import QuantizationProbe, relative_error
 from accept.recorder import BlockRecorder
 from accept.regions import Region, Regions
 from families.general.ldm_unet.unet import UNetModel
-from families.general.quantize.backends import TorchBackend
-from families.general.quantize.int8 import Int8Quantizer
-from families.general.quantize.nf4 import Nf4Quantizer
+from families.general.quantize.frozen import FrozenQuantizer
+from families.general.quantize.int8 import Int8Format
+from families.general.quantize.int8_backends import TorchBackend
+from families.general.quantize.nf4 import Nf4Format
 from families.general.quantize.nf4_backends import TorchNf4Backend
 from families.sdxl.denoiser import SDXLDenoiser
 from perf.matrix import Outcome, Scenario, SubprocessRunner
@@ -73,7 +74,7 @@ def recorder():
 
 def nf4_probe():
     den, inputs = tiny_denoiser(), tiny_inputs()
-    quantizer = Nf4Quantizer(TorchNf4Backend(), min_params=0)
+    quantizer = FrozenQuantizer(Nf4Format(TorchNf4Backend()), min_params=0)
     probe = QuantizationProbe()
     clean = probe.run(den.module(), quantizer, lambda _: inputs.run(den), precision="nf4")
     check(clean.report.layers > 0 and clean.weights and all(0 < e < 0.2 for e in clean.weights.values()), "every converted layer has a plausible weight error")
@@ -92,7 +93,7 @@ def nf4_probe():
         return report
 
     den2 = tiny_denoiser()
-    planted = probe.run(den2.module(), Nf4Quantizer(TorchNf4Backend(), min_params=0), lambda _: inputs.run(den2), precision="nf4", convert=plant)
+    planted = probe.run(den2.module(), FrozenQuantizer(Nf4Format(TorchNf4Backend()), min_params=0), lambda _: inputs.run(den2), precision="nf4", convert=plant)
     before = [p for p in clean.modules if p.startswith(("input_blocks.1", "input_blocks.2", "input_blocks.3", "input_blocks.4"))]
     check(before and all(abs(planted.modules[p]["output"] - clean.modules[p]["output"]) < 1e-7 for p in before), "blocks upstream of the fault are unaffected in the forward pass")
     hit = "input_blocks.5.1"
@@ -121,7 +122,7 @@ def int8_probe():
         out.backward(dy)
         return out, inp.grad
 
-    result = QuantizationProbe(select=lambda m: isinstance(m, Block)).run(model, Int8Quantizer(TorchBackend(), min_params=0), run_model, precision="int8")
+    result = QuantizationProbe(select=lambda m: isinstance(m, Block)).run(model, FrozenQuantizer(Int8Format(TorchBackend()), min_params=0), run_model, precision="int8")
     check(result.report.layers == 4 and set(result.modules) == {"0", "1"} and all(0 < e < 0.05 for e in result.weights.values()), "int8 layers convert and are measured")
     check(0 < result.final["output"] < 0.1 and relative_error(torch.ones(3), torch.ones(3)) == 0 and relative_error(torch.zeros(2), torch.zeros(2)) != relative_error(torch.zeros(2), torch.zeros(2)),
           "relative error is zero for equal tensors and undefined against a zero reference")

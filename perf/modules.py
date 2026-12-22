@@ -13,7 +13,7 @@ from .clock import DeviceClock
 from .cost import Cost, CostModel, element_bytes
 from .events import ANNOTATION
 
-KINDS = {"Linear": "linear", "AdaptedLinear": "linear", "Int8Linear": "linear", "Conv2d": "conv", "AdaptedConv2d": "conv",
+KINDS = {"Linear": "linear", "AdaptedLinear": "linear", "FrozenLinear": "linear", "Conv2d": "conv", "AdaptedConv2d": "conv",
          "GroupNorm": "norm", "LayerNorm": "norm", "CrossAttention": "attention", "FeedForward": "feedforward",
          "BasicTransformerBlock": "block", "SpatialTransformer": "block", "ResBlock": "block"}
 
@@ -79,7 +79,8 @@ class ModuleTimer:
             if kind is None:
                 continue
             paths[path] = kind
-            record = self._records[path] = ModuleRecord(path, kind, int8=bool(getattr(module, "is_int8", False)) or hasattr(module, "weight_int8"))
+            store = getattr(module, "store", None)
+            record = self._records[path] = ModuleRecord(path, kind, int8=store is not None and store.label == "int8")
             self._handles.append(module.register_forward_pre_hook(self._forward_start(record)))
             self._handles.append(module.register_forward_hook(self._forward_end(record, module)))
             try:

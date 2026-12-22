@@ -15,6 +15,8 @@ import importlib
 import torch
 from torch import Tensor
 
+from .kernels import KernelBackend, choose_backend
+
 BLOCK = 64  # weights per absmax; the fused kernel's block size
 DQ_BLOCK = 256  # absmaxes per second-level scale
 TINY = torch.finfo(torch.float32).tiny
@@ -78,12 +80,7 @@ class Nf4Codec:
         return (codes * absmax[: codes.shape[0]].unsqueeze(1)).to(dtype).view(shape)
 
 
-class Nf4Backend:
-    name = "?"
-
-    def problem(self) -> str | None:
-        return None
-
+class Nf4Backend(KernelBackend):
     def quantize(self, weight: Tensor, double_quant: bool):
         return self.codec.quantize(weight, double_quant)
 
@@ -127,12 +124,4 @@ class XpuKernelsNf4Backend(TorchNf4Backend):
 
 
 def make_nf4_backend(choice: str, device) -> Nf4Backend:
-    """``auto`` is the fused kernel on an XPU when the package loads, otherwise torch; ``xpu_kernels`` insists on it."""
-    if choice not in ("auto", "xpu_kernels", "torch"):
-        raise ValueError(f"unknown NF4 backend {choice!r}; choose auto, xpu_kernels or torch")
-    if choice == "torch" or (choice == "auto" and torch.device(device).type != "xpu"):
-        return TorchNf4Backend()
-    backend = XpuKernelsNf4Backend()
-    if choice == "auto" and backend.problem() is not None:
-        return TorchNf4Backend()
-    return backend
+    return choose_backend("NF4", choice, device, reference=TorchNf4Backend, kernels=XpuKernelsNf4Backend)

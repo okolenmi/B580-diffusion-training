@@ -1,62 +1,64 @@
-"""Frozen weights stored as NF4: the module for plain linears and the pass that converts a network."""
+"""Frozen weights stored as NF4: the autograd op and the format (the arithmetic is in ``nf4_backends``)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import torch
+import torch.nn.functional as F
 from torch import Tensor, nn
 
-from ..adapters.layers import AdaptedLinear
-from .frozen import FrozenQuantizer
+from .frozen import FrozenQuantizer, QuantizeReport
 from .nf4_backends import Nf4Backend, make_nf4_backend, shape_problem
-from .nf4_ops import Nf4Weight
+from .weight import FrozenWeight
 
 
-class Nf4Linear(nn.Module):
-    """A frozen ``nn.Linear`` that keeps its weight as NF4."""
+class Nf4LinearFn(torch.autograd.Function):
+    """``x @ W.T + bias`` against an NF4 weight, rebuilt (dequantized) for the call and dropped again; backward rebuilds it once more.
 
-    def __init__(self, original: nn.Linear, backend: Nf4Backend, double_quant: bool = False):
-        super().__init__()
-        self.in_features, self.out_features = original.in_features, original.out_features
-        self.quantized = Nf4Weight(backend, original.weight.shape, double_quant)
-        packed, absmax, scale, offset = self.quantized.quantize(original.weight)
-        self.register_buffer("weight_nf4", packed)
-        self.register_buffer("weight_absmax", absmax)
-        self.register_buffer("weight_scale", scale)
-        self.register_buffer("weight_offset", offset)
-        self.register_buffer("bias", original.bias.detach() if original.bias is not None else None)
+    Only the quantized tensors are kept for backward, so the memory the format saves stays saved. The weight is frozen: only ``dL/dx`` returns.
+    """
 
-    @property
-    def stored_bytes(self) -> int:
-        return Nf4Weight.stored_bytes(self.weight_nf4, self.weight_absmax, self.weight_scale, self.weight_offset)
+    @staticmethod
+    def forward(ctx, x: Tensor, packed: Tensor, absmax: Tensor, scale: Tensor | None, offset: Tensor | None, bias: Tensor | None,
+                backend: Nf4Backend, shape: tuple[int, ...]) -> Tensor:
+        ctx.backend, ctx.shape, ctx.dtype = backend, shape, x.dtype
+        ctx.save_for_backward(packed, absmax, scale, offset)
+        weight = backend.dequant(packed, absmax, scale, offset, shape, x.dtype)
+        return F.linear(x, weight, None if bias is None else bias.to(x.dtype))
 
-    def forward(self, x: Tensor) -> Tensor:
-        return self.quantized.apply(x, self.weight_nf4, self.weight_absmax, self.weight_scale, self.weight_offset, self.bias)
+    @staticmethod
+    def backward(ctx, grad: Tensor):
+        packed, absmax, scale, offset = ctx.saved_tensors
+        weight = ctx.backend.dequant(packed, absmax, scale, offset, ctx.shape, grad.dtype)
+        return (grad @ weight).to(ctx.dtype), None, None, None, None, None, None, None
 
 
-class Nf4Quantizer(FrozenQuantizer):
+class Nf4Format(FrozenWeight):
     label = "nf4"
+    NAMES = ("weight_nf4", "weight_absmax", "weight_scale", "weight_offset")
 
-    def __init__(self, backend: Nf4Backend, min_params: int = 1 << 20, double_quant: bool = False):
-        super().__init__(backend, min_params)
+    def __init__(self, backend: Nf4Backend, double_quant: bool = False):
+        super().__init__(backend)
         self.double_quant = double_quant
 
-    def shape_problem(self, weight_shape) -> str | None:
-        return shape_problem(weight_shape)
+    def shape_problem(self, shape: Sequence[int]) -> str | None:
+        return shape_problem(shape)
 
-    def weight_error(self, weight) -> float:
-        tensors = self.backend.quantize(weight, self.double_quant)
-        dense = self.backend.dequant(*tensors, weight.shape, torch.float32)
-        return ((dense - weight.float()).norm() / weight.float().norm()).item()
+    def quantize(self, weight: Tensor) -> tuple[Tensor, Tensor, Tensor | None, Tensor | None]:
+        return self.backend.quantize(weight, self.double_quant)
 
-    def convert_adapted(self, layer: AdaptedLinear) -> int:
-        layer.use_nf4(self.backend, self.double_quant)
-        return Nf4Weight.stored_bytes(layer.base_weight, layer.base_scale, layer.base_scale2, layer.base_offset)
+    def dense(self, tensors, shape, dtype: torch.dtype = torch.bfloat16) -> Tensor:
+        return self.backend.dequant(*tensors, tuple(shape), dtype)
 
-    def replacement(self, layer: nn.Linear) -> tuple[nn.Module, int]:
-        module = Nf4Linear(layer, self.backend, self.double_quant)
-        return module, module.stored_bytes
+    def linear(self, x: Tensor, tensors, bias: Tensor | None, shape) -> Tensor:
+        return Nf4LinearFn.apply(x, *tensors, bias, self.backend, tuple(shape))
+
+    def read_bytes(self, element_bytes: int) -> float:
+        return 0.5625 + 2 * element_bytes  # the packed weight read, then the rebuilt one written and read
 
 
-def quantize_frozen(module: nn.Module, *, backend: str = "auto", device="cpu", min_params: int = 1 << 20, double_quant: bool = False, move_to=None):
+def quantize_frozen(module: nn.Module, *, backend: str = "auto", device="cpu", min_params: int = 1 << 20, double_quant: bool = False,
+                    move_to=None) -> QuantizeReport:
     """Convert the eligible linear layers of ``module`` to NF4 frozen weights. ``device`` is where it computes (decides ``auto``)."""
-    return Nf4Quantizer(make_nf4_backend(backend, device), min_params, double_quant).run(module, move_to)
+    return FrozenQuantizer(Nf4Format(make_nf4_backend(backend, device), double_quant), min_params).run(module, move_to)

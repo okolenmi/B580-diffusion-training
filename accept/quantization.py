@@ -84,7 +84,7 @@ class QuantizationProbe:
         """Per eligible layer, without changing it: quantize the weight, rebuild it, compare."""
         errors = {}
         for path, module in model.named_modules():
-            if isinstance(module, (nn.Linear, AdaptedLinear)) and quantizer._why_not(module) is None:
+            if isinstance(module, (nn.Linear, AdaptedLinear)) and quantizer.why_not(module) is None:
                 weight = module.base_weight if isinstance(module, AdaptedLinear) else module.weight
                 errors[path] = quantizer.weight_error(weight.detach())
         return errors

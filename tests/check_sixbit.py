@@ -14,9 +14,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from families.general.adapters.layers import AdaptedLinear
-from families.general.quantize.sixbit import SixbitLinear, SixbitQuantizer, quantize_frozen
+from families.general.quantize.frozen import FrozenQuantizer
+from families.general.quantize.sixbit import SixbitFormat, quantize_frozen
 from families.general.quantize.sixbit_backends import (GROUPS, SMALL_ROWS, SixbitCodec, TorchSixbitBackend, XpuKernelsSixbitBackend,
                                                        make_sixbit_backend)
+from families.general.quantize.weight import FrozenLinear
 from .support import check, raises, run
 
 VECTOR = Path(__file__).parent / "fixtures" / "sixbit_vector.json"
@@ -59,7 +61,7 @@ def module_and_pass():
     torch.manual_seed(1)
     layer = nn.Linear(256, 64)
     backend = TorchSixbitBackend()
-    six = SixbitLinear(layer, backend, 32)
+    six = FrozenLinear(layer, SixbitFormat(backend, 32))
     x = torch.randn(5, 256)
     dense = SixbitCodec.dequant(six.weight_lo, six.weight_hi, six.weight_scale, 32, torch.float32)
     check(torch.equal(six(x), F.linear(x, dense, layer.bias)), "the forward is the linear of the rebuilt weight, bias included")
@@ -71,16 +73,16 @@ def module_and_pass():
 
     adapted = AdaptedLinear(nn.Linear(256, 64), kind="lora", rank=4, alpha=4.0)
     net = nn.Sequential(nn.Linear(256, 64), nn.Linear(100, 32), nn.Linear(256, 2), nn.ReLU(), adapted)
-    report = SixbitQuantizer(backend, min_params=1000).run(net)
-    check(isinstance(net[0], SixbitLinear) and report.layers == 1 and report.summary().startswith("6-bit base weights"), "an eligible linear is converted and reported")
-    check(not isinstance(net[1], SixbitLinear) and not isinstance(net[2], SixbitLinear), "a width off the group and a layer under min_params stay as they were")
+    report = FrozenQuantizer(SixbitFormat(backend), min_params=1000).run(net)
+    check(isinstance(net[0], FrozenLinear) and report.layers == 1 and report.summary().startswith("6-bit base weights"), "an eligible linear is converted and reported")
+    check(not isinstance(net[1], FrozenLinear) and not isinstance(net[2], FrozenLinear), "a width off the group and a layer under min_params stay as they were")
     check(net[4] is adapted and any("adapted layer" in why for why in report.skipped), "an adapted layer is left alone and says why")
     check(any("multiple of 32" in why for why in report.skipped) and any("parameters" in why for why in report.skipped), f"the reasons are named ({report.skipped})")
     check(report.bytes_after < report.bytes_before / 2, f"it saves memory ({report.bytes_before} -> {report.bytes_after})")
-    check(SixbitQuantizer(backend, 0).weight_error(layer.weight) < 0.03, "weight_error reports the relative error of one weight")
+    check(FrozenQuantizer(SixbitFormat(backend), 0).weight_error(layer.weight) < 0.03, "weight_error reports the relative error of one weight")
     again = quantize_frozen(net, backend="torch", min_params=1000)
     check(again.layers == 0, "a converted layer is not converted twice")
-    raises(ValueError, lambda: SixbitQuantizer(backend, group=48), "an unsupported group is refused at construction", "48")
+    raises(ValueError, lambda: SixbitFormat(backend, group=48), "an unsupported group is refused at construction", "48")
 
 
 def memory_bounds():
@@ -94,14 +96,14 @@ def memory_bounds():
         sliced = SixbitCodec.quantize(weight, 32)
     check(all(torch.equal(a, b) for a, b in zip(whole, sliced, strict=True)), "slices of rows give the same planes and scales as the whole weight")
     layer = nn.Linear(64, 64)
-    staged = SixbitQuantizer._staged(layer, "cpu")
+    staged = FrozenQuantizer._staged(layer, "cpu")
     check(staged is not layer and torch.equal(staged.weight, layer.weight), "a layer moved to the device is a copy of its own, not the network's layer")
-    SixbitQuantizer._free_dense(staged, SixbitLinear(staged, TorchSixbitBackend()))
+    FrozenQuantizer._free_dense(staged, FrozenLinear(staged, SixbitFormat(TorchSixbitBackend())))
     check(staged.weight.numel() == 0 and layer.weight.numel() == 64 * 64, "after conversion the staged dense weight is emptied and the network's own weight is untouched")
-    check(SixbitQuantizer._staged(layer, None) is layer, "without a device nothing is copied")
+    check(FrozenQuantizer._staged(layer, None) is layer, "without a device nothing is copied")
     calls = []
     net = nn.Sequential(*[nn.Linear(64, 64) for _ in range(20)])
-    SixbitQuantizer(TorchSixbitBackend(), min_params=0).run(net, release=lambda layers: calls.append(layers))
+    FrozenQuantizer(SixbitFormat(TorchSixbitBackend()), min_params=0).run(net, release=lambda layers: calls.append(layers))
     check(calls == [8, 16, 20], f"release is called every few layers and once at the end, with the count done ({calls})")
 
 

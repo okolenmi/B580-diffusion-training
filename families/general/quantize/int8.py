@@ -1,54 +1,80 @@
-"""Frozen weights stored in int8: the autograd op, the module for plain linears, and the pass that converts a network."""
+"""Frozen weights stored in int8: the autograd op and the format (the arithmetic is in ``int8_backends``)."""
 
 from __future__ import annotations
 
+import warnings
+from collections.abc import Sequence
+
+import torch
+import torch.nn.functional as F
 from torch import Tensor, nn
 
-from ..adapters.layers import AdaptedLinear
-from .backends import Int8Backend, make_backend, shape_problem
 from .frozen import FrozenQuantizer, QuantizeReport
-from .ops import Int8Weight
+from .int8_backends import Int8Backend, make_int8_backend, shape_problem
+from .weight import FrozenWeight
 
 
-class Int8Linear(nn.Module):
-    """A frozen ``nn.Linear`` that keeps its weight in int8."""
+class Int8LinearFn(torch.autograd.Function):
+    """``x @ W.T + bias`` against an int8 weight. The weight is frozen, so backward only returns ``dL/dx``.
 
-    def __init__(self, original: nn.Linear, backend: Int8Backend, grad: str = "dense"):
-        super().__init__()
-        self.in_features, self.out_features = original.in_features, original.out_features
-        self.quantized = Int8Weight(backend, grad)
-        w8, scale = backend.prepare(original.weight.detach())
-        self.register_buffer("weight_int8", w8)
-        self.register_buffer("weight_scale", scale)
-        self.register_buffer("bias", original.bias.detach() if original.bias is not None else None)
+    ``dL/dx = dL/dy @ W``. ``dense`` rebuilds this one layer's bf16 weight and drops it again, so the memory the
+    quantization saved stays saved, and gives the exact gradient of the int8 network. ``int8`` keeps the weight in int8
+    and quantizes ``dL/dy`` instead: no dense weight at all, a little more gradient error.
+    """
 
-    def forward(self, x: Tensor) -> Tensor:
-        return self.quantized.apply(x, self.weight_int8, self.weight_scale, self.bias)
+    @staticmethod
+    def forward(ctx, x: Tensor, w8: Tensor, scale: Tensor, bias: Tensor | None, backend: Int8Backend, grad: str) -> Tensor:
+        ctx.backend, ctx.dtype, ctx.grad = backend, x.dtype, grad
+        ctx.save_for_backward(w8, scale)
+        return backend.linear(x, w8, scale, bias)
+
+    @staticmethod
+    def backward(ctx, grad: Tensor):
+        w8, scale = ctx.saved_tensors
+        if ctx.grad == "int8":
+            dx = ctx.backend.dx_int8(grad, w8, scale)
+        else:
+            dense = ctx.backend.dequant(w8, scale)
+            dx = grad.to(dense.dtype) @ dense
+        return dx.to(ctx.dtype), None, None, None, None, None
 
 
-class Int8Quantizer(FrozenQuantizer):
+class Int8Format(FrozenWeight):
     label = "int8"
+    NAMES = ("weight_int8", "weight_scale")
+    low_precision = True
+    GRADS = ("dense", "int8")
 
-    def __init__(self, backend: Int8Backend, min_params: int = 1 << 20, grad: str = "dense"):
-        super().__init__(backend, min_params)
+    def __init__(self, backend: Int8Backend, grad: str = "dense"):
+        if grad not in self.GRADS:
+            raise ValueError(f"unknown int8 gradient path {grad!r}; choose from {self.GRADS}")
+        super().__init__(backend)
         self.grad = grad
+        self._warned = False
 
-    def shape_problem(self, weight_shape) -> str | None:
-        return shape_problem(*weight_shape)
+    def shape_problem(self, shape: Sequence[int]) -> str | None:
+        return shape_problem(shape)
 
-    def weight_error(self, weight) -> float:
-        w8, scale = self.backend.prepare(weight)
-        return ((self.backend.dequant(w8, scale).float() - weight.float()).norm() / weight.float().norm()).item()
+    def quantize(self, weight: Tensor) -> tuple[Tensor, Tensor]:
+        return self.backend.prepare(weight)
 
-    def convert_adapted(self, layer: AdaptedLinear) -> int:
-        layer.use_int8(self.backend, self.grad)
-        return layer.base_weight.numel() + layer.base_scale.numel() * 4
+    def dense(self, tensors, shape, dtype: torch.dtype = torch.bfloat16) -> Tensor:
+        return self.backend.dequant(*tensors).to(dtype)
 
-    def replacement(self, layer: nn.Linear) -> tuple[nn.Module, int]:
-        module = Int8Linear(layer, self.backend, self.grad)
-        return module, module.weight_int8.numel() + module.weight_scale.numel() * 4
+    def linear(self, x: Tensor, tensors, bias: Tensor | None, shape) -> Tensor:
+        w8, scale = tensors
+        problem = self.backend.call_problem(x, w8)
+        if problem is None:
+            return Int8LinearFn.apply(x, w8, scale, bias, self.backend, self.grad)
+        if not self._warned:
+            self._warned = True
+            warnings.warn(f"int8 linear falls back to the dense weight: {problem}", stacklevel=3)
+        return F.linear(x, self.dense(tensors, shape, x.dtype), None if bias is None else bias.to(x.dtype))
+
+    def read_bytes(self, element_bytes: int) -> float:
+        return 1.0
 
 
 def quantize_frozen(module: nn.Module, *, backend: str = "auto", device="cpu", min_params: int = 1 << 20, grad: str = "dense", move_to=None) -> QuantizeReport:
     """Convert the eligible linear layers of ``module`` to int8 frozen weights. ``device`` is where it computes (decides ``auto``)."""
-    return Int8Quantizer(make_backend(backend, device), min_params, grad).run(module, move_to)
+    return FrozenQuantizer(Int8Format(make_int8_backend(backend, device), grad), min_params).run(module, move_to)

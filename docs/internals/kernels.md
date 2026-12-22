@@ -15,13 +15,16 @@ rms+rope and rms+adaLN (Anima, phase 8). Measured on the B580 with the trainer's
   one environment switch per kernel. The trainer's three eager warm-up steps per shape cover that before any capture.
 
 ## What the trainer does with them (`families/general/quantize/`)
-- `backends.py`: one `Int8Backend` interface (`prepare`, `linear`, `dequant`, `dx_int8`); `XpuKernelsBackend` (checks the version, falls back per
+- One seam for every stored format: `weight.py` has `FrozenWeight` (shape rule, `quantize`, `dense`, `linear`, cost per weight) and `FrozenLinear`, the layer
+  that computes with it; `frozen.py` has `FrozenQuantizer` (one layer at a time, so the peak is one dense weight) and its report; `kernels.py` has the backend
+  base and the one rule for `auto`/`xpu_kernels`/`torch`. int8, NF4 and 6-bit are each a format, a module of kernels and a `quantize_frozen`.
+- `int8_backends.py`: one `Int8Backend` interface (`prepare`, `linear`, `dequant`, `dx_int8`); `XpuKernelsBackend` (checks the version, falls back per
   call to the dense weight for shapes it cannot take, with a warning) and `TorchBackend` (exact, slow, the reference the checks run and the
-  fallback off an XPU). `make_backend("auto"|"xpu_kernels"|"torch", device)`.
-- `ops.py`: `Int8LinearFn` (autograd; frozen weight, so only `dL/dx` comes back) and `Int8Weight` (`grad="dense"|"int8"`).
-- `int8.py`: `Int8Linear` for plain frozen linears, `Int8Quantizer` (one layer at a time, so the peak is one dense weight), `quantize_frozen`.
-- `AdaptedLinear.use_int8`: the base weight buffer becomes int8 plus `base_scale`; `frozen_weight` rebuilds the dense weight (merge and DoRA need
-  it and refuse). Inject Adapter ports: `base_precision`, `int8_backend`, `int8_grad`, `int8_min_params`; the family exposes `quantize_frozen`.
+  fallback off an XPU). `make_int8_backend(choice, device)`.
+- `int8.py`: `Int8LinearFn` (autograd; frozen weight, so only `dL/dx` comes back) and `Int8Format` (`grad="dense"|"int8"`).
+- `AdaptedLinear.keep_frozen(format)`: the base weight buffers become the format's tensors (`base_weight`, `base_scale`, `base_scale2`, `base_offset`);
+  `frozen_weight` rebuilds the dense weight (merge and DoRA need it and refuse). Inject Adapter ports: `base_precision`, `int8_backend`, `int8_grad`,
+  `int8_min_params`; the family exposes `quantize_frozen`.
 - The trainer warns when an int8 base runs without graph replay.
 
 ## Measured on the card
@@ -62,7 +65,7 @@ rms+rope and rms+adaLN (Anima, phase 8). Measured on the B580 with the trainer's
 - The old tree's `nf4_weight_store` dequantizes through a torch chain (about 40 bytes and 16 bytes of scratch per parameter, about 200 ms per step,
   and a peak that can exceed the bf16 weight's). The kernel above replaces it: output is the only allocation, safe inside a capture.
 - Missing library side: double-quantization of the absmax stays on the trainer's side for now; a packer for the one-time conversion is optional.
-- Trainer side when it is built: the same seam (`AdaptedLinear.use_int8` generalised to a weight store, `Int8Weight` next to an `Nf4Weight`);
+- Trainer side: built on the same seam as int8 (`FrozenWeight`);
   layers chosen by the same eligibility rule; the narrow linears and 3x3 convs stay bf16. A hybrid (store NF4, re-quantize to int8 per step) is not
   worth it.
 
@@ -87,10 +90,10 @@ rms+rope and rms+adaLN (Anima, phase 8). Measured on the B580 with the trainer's
 
 ### NF4 as built
 `families/general/quantize/`: `nf4_backends.py` (codebook identical to bitsandbytes' to 1e-7, `Nf4Codec` quantize and the torch dequantize chain, `TorchNf4Backend`,
-`XpuKernelsNf4Backend` using `xpu_kernels.triton.nf4.dequant_nf4` whenever its gate says the tensor is usable and the torch chain otherwise), `nf4_ops.py`
-(`Nf4LinearFn`: forward and backward rebuild the weight and drop it, only the quantized tensors are saved; `Nf4Weight`), `nf4.py` (`Nf4Linear`, `Nf4Quantizer`),
-`frozen.py` (the walk and the report both quantizers share; `weight_error` per layer). The adapted layer keeps the packed weight in `base_weight`, the absmax in
-`base_scale` and, with double quantization, the second-level scales in `base_scale2` and the mean in `base_offset`, so all of it moves with the module.
+`XpuKernelsNf4Backend` using `xpu_kernels.triton.nf4.dequant_nf4` whenever its gate says the tensor is usable and the torch chain otherwise), `nf4.py`
+(`Nf4LinearFn`: forward and backward rebuild the weight and drop it, only the quantized tensors are saved; `Nf4Format`). An adapted layer keeps the packed weight
+in `base_weight`, the absmax in `base_scale` and, with double quantization, the second-level scales in `base_scale2` and the mean in `base_offset`, so all of it
+moves with the module.
 Double quantization is off by default: it saves about 0.05 byte per weight (about 100 MB on the UNet) and costs two kernels per layer call in a launch-bound step.
 The trainer's first eager steps verify the fused kernel (it synchronises, so never inside a capture), as for int8. Open: a measured loss comparison against native and int8
 (`python -m accept quant-probe` gives the per-region error first; TESTING 29).

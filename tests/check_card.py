@@ -24,8 +24,9 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
-from families.general.quantize.sixbit import SixbitLinear
+from families.general.quantize.sixbit import SixbitFormat
 from families.general.quantize.sixbit_backends import make_sixbit_backend
+from families.general.quantize.weight import FrozenLinear
 from graph.events import StepFinished
 from perf.session import PerfSession
 from .check_engine import rig
@@ -160,12 +161,12 @@ def sixbit_dequantization(kernel, torch_backend):
 
 
 def sixbit_module(kernel, torch_backend):
-    """``SixbitLinear`` with the kernel against the same module with the chain, 64 rows."""
+    """A 6-bit linear with the kernel against the same module with the chain, 64 rows."""
     original = seeded_linear(4096, 1024)
     x = torch.randn(ROWS, 4096, device=DEVICE).to(torch.bfloat16)
-    fused = SixbitLinear(original, kernel)
-    eager = SixbitLinear(original, torch_backend)
-    check(torch.equal(fused(x), eager(x)), f"SixbitLinear over {ROWS} activation rows equals the torch backend")
+    fused = FrozenLinear(original, SixbitFormat(kernel))
+    eager = FrozenLinear(original, SixbitFormat(torch_backend))
+    check(torch.equal(fused(x), eager(x)), f"a 6-bit linear over {ROWS} activation rows equals the torch backend")
 
 
 def sixbit_head(kernel, torch_backend):

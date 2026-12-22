@@ -263,10 +263,10 @@ class LayerBench(Bench):
     LAYERS = (("attention projection", 1, 1), ("feed-forward in", 1, 8), ("feed-forward out", 4, 1), ("cross k/v", 0, 1))  # name, in and out features as multiples of the level width
 
     def rows(self, ctx):
-        from families.general.quantize.backends import make_backend, shape_problem
-        from families.general.quantize.ops import Int8LinearFn
+        from families.general.quantize.int8 import Int8LinearFn
+        from families.general.quantize.int8_backends import make_int8_backend, shape_problem
         try:
-            backend = make_backend(ctx.backend_choice, torch.device(ctx.device))
+            backend = make_int8_backend(ctx.backend_choice, torch.device(ctx.device))
         except Exception as error:  # noqa: BLE001
             return [Row(self.group, "int8 backend", "", None, note=f"unavailable: {type(error).__name__}: {error}")]
         out = []
@@ -285,7 +285,7 @@ class LayerBench(Bench):
                 e = x.element_size()
                 native = ctx.time_ms(lambda: F.linear(x, weight).backward(dy))
                 out.append(ctx.rated(self.group, f"{name} {label} native forward+dx", shape, native, Cost(2 * flops, 2 * (tokens * (k + n) + n * k) * e)))
-                problem = shape_problem(n, k)
+                problem = shape_problem((n, k))
                 if problem:
                     out.append(Row(self.group, f"{name} {label} int8", shape, None, note=f"stays native: {problem}"))
                     continue

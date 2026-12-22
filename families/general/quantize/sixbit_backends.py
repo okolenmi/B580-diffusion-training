@@ -21,6 +21,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from .kernels import KernelBackend, choose_backend
+
 GROUPS = (32, 64, 128)  # the group sizes a fused kernel is built for
 CHUNK_ELEMENTS = 1 << 24  # weights quantized per pass: 64 MB of float32 temporaries each
 SMALL_ROWS = 16  # at most this many activation rows may take the kernel's fused linear (decoding); more run as dequantize + matmul
@@ -77,12 +79,8 @@ class SixbitCodec:
         return (codes * scale.float().repeat_interleave(group, dim=1)).to(dtype)
 
 
-class SixbitBackend:
-    name = "?"
+class SixbitBackend(KernelBackend):
     codec = SixbitCodec
-
-    def problem(self) -> str | None:
-        return None
 
     def quantize(self, weight: Tensor, group: int) -> tuple[Tensor, Tensor, Tensor]:
         return self.codec.quantize(weight, group)
@@ -138,15 +136,4 @@ class XpuKernelsSixbitBackend(TorchSixbitBackend):
 
 
 def make_sixbit_backend(choice: str, device) -> SixbitBackend:
-    """``auto`` is the fused kernels on an XPU when the package loads, otherwise torch; ``xpu_kernels`` insists on them."""
-    if choice not in ("auto", "xpu_kernels", "torch"):
-        raise ValueError(f"unknown 6-bit backend {choice!r}; choose auto, xpu_kernels or torch")
-    if choice == "torch" or (choice == "auto" and torch.device(device).type != "xpu"):
-        return TorchSixbitBackend()
-    backend = XpuKernelsSixbitBackend()
-    problem = backend.problem()
-    if problem is not None:
-        if choice == "xpu_kernels":
-            raise RuntimeError(f"6-bit backend xpu_kernels: {problem}")
-        return TorchSixbitBackend()
-    return backend
+    return choose_backend("6-bit", choice, device, reference=TorchSixbitBackend, kernels=XpuKernelsSixbitBackend)

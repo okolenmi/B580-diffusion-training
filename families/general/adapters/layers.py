@@ -8,8 +8,8 @@ base result:
 * DoRA: the update is rescaled so the weight's per-output-row norm follows a learned magnitude vector; the norm is
   detached (section 4.3 of the DoRA paper).
 
-``training_weight`` multiplies ``scaling`` (per-region weighting). A quantized family of layers would subclass these
-and override ``frozen_weight``.
+``training_weight`` multiplies ``scaling`` (per-region weighting). The base weight of a linear layer may be kept in a
+smaller format (``..quantize.weight.FrozenWeight``).
 """
 
 from __future__ import annotations
@@ -21,14 +21,12 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from ..quantize.backends import shape_problem
-from ..quantize.nf4_backends import shape_problem as nf4_shape_problem
-from ..quantize.nf4_ops import Nf4Weight
-from ..quantize.ops import Int8Weight
+from ..quantize.weight import FrozenWeight
 from .gate import TimestepGate
 from .scaling import scaling_factor
 
 KINDS = ("lora", "dora")
+BASE_TENSORS = ("base_weight", "base_scale", "base_scale2", "base_offset")  # the buffers a frozen format's tensors go in, in its order
 
 
 class AdaptedLayer(nn.Module):
@@ -48,11 +46,9 @@ class AdaptedLayer(nn.Module):
         self.gate = gate
         self.register_buffer("base_weight", original.weight.detach())
         self.register_buffer("base_bias", original.bias.detach() if original.bias is not None else None)
-        self.register_buffer("base_scale", None)  # set when the weight is stored in int8 (its row scales) or NF4 (its absmax)
-        self.register_buffer("base_scale2", None)  # NF4 with double quantization: the scale of every 256 absmax values
-        self.register_buffer("base_offset", None)  # NF4 with double quantization: the mean the absmax values are stored around
-        self._int8 = None
-        self._nf4 = None
+        for name in BASE_TENSORS[1:]:
+            self.register_buffer(name, None)
+        self.store: FrozenWeight | None = None  # the format the base weight is kept in, when it is not dense
         self.in_activation = False
         self.dropout = nn.Dropout(dropout) if dropout > 0 else nn.Identity()
 
@@ -61,25 +57,18 @@ class AdaptedLayer(nn.Module):
         return scaling_factor(self.policy, self.alpha, self.rank) * self.training_weight
 
     @property
-    def is_int8(self) -> bool:
-        return self._int8 is not None
-
-    @property
-    def is_nf4(self) -> bool:
-        return self._nf4 is not None
-
-    @property
     def is_quantized(self) -> bool:
-        return self._int8 is not None or self._nf4 is not None
+        return self.store is not None
+
+    def frozen_tensors(self) -> list[Tensor | None]:
+        return [getattr(self, name) for name in BASE_TENSORS[:len(self.store.NAMES)]]
 
     @property
     def frozen_weight(self) -> Tensor:
         """The weight as a dense tensor; for a quantized layer this rebuilds it, so hot paths must not call it."""
-        if self._int8 is not None:
-            return self._int8.backend.dequant(self.base_weight, self.base_scale)
-        if self._nf4 is not None:
-            return self._nf4.dense(self.base_weight, self.base_scale, self.base_scale2, self.base_offset)
-        return self.base_weight
+        if self.store is None:
+            return self.base_weight
+        return self.store.dense(self.frozen_tensors(), (self.out_features, self.in_features))
 
     def _init_factors(self, a_shape: tuple[int, ...], b_shape: tuple[int, ...], device: str | torch.device | None = None) -> None:
         device = device or self.base_weight.device
@@ -157,30 +146,22 @@ class AdaptedLinear(AdaptedLayer):
         merged = self.frozen_weight.to(self.lora_A.dtype) + self.scaling * (self.lora_B @ self.lora_A)
         return torch.linalg.norm(merged, dim=1)
 
-    def use_int8(self, backend, grad: str = "dense") -> None:
-        """Keep the base weight as int8 from now on (LoRA only: DoRA needs the dense weight in every forward)."""
-        problem = shape_problem(self.out_features, self.in_features)
-        if self.kind != "lora" or problem is not None:
-            raise ValueError(problem or "only LoRA layers can keep their base weight in int8")
-        w8, scale = backend.prepare(self.base_weight)
-        self.base_weight, self.base_scale = w8, scale
-        self._int8 = Int8Weight(backend, grad)
-
-    def use_nf4(self, backend, double_quant: bool = False) -> None:
-        """Keep the base weight as NF4 from now on (LoRA only, like int8)."""
-        problem = nf4_shape_problem(self.base_weight.shape)
-        if self.kind != "lora" or problem is not None:
-            raise ValueError(problem or "only LoRA layers can keep their base weight in NF4")
-        store = Nf4Weight(backend, self.base_weight.shape, double_quant)
-        self.base_weight, self.base_scale, self.base_scale2, self.base_offset = store.quantize(self.base_weight)
-        self._nf4 = store
+    def keep_frozen(self, store: FrozenWeight) -> None:
+        """Keep the base weight in ``store``'s format from now on (LoRA only: DoRA needs the dense weight in every forward)."""
+        if self.kind != "lora" or not store.for_adapters:
+            raise ValueError(f"only LoRA layers can keep their base weight in {store.label}" if self.kind != "lora"
+                             else f"{store.label} base weights cannot be trained against")
+        problem = store.shape_problem(self.base_weight.shape)
+        if problem is not None:
+            raise ValueError(problem)
+        for name, tensor in zip(BASE_TENSORS, store.quantize(self.base_weight)):
+            setattr(self, name, tensor)
+        self.store = store
 
     def _base(self, x: Tensor) -> Tensor:
-        if self._nf4 is not None:
-            return self._nf4.apply(x, self.base_weight, self.base_scale, self.base_scale2, self.base_offset, self.base_bias)
-        if self._int8 is not None:
-            return self._int8.apply(x, self.base_weight, self.base_scale, self.base_bias)
-        return F.linear(x, self.base_weight, self.base_bias)
+        if self.store is None:
+            return F.linear(x, self.base_weight, self.base_bias)
+        return self.store.linear(x, self.frozen_tensors(), self.base_bias, (self.out_features, self.in_features))
 
     def _lora_in_activation(self, x: Tensor, base: Tensor) -> Tensor:
         dtype = x.dtype

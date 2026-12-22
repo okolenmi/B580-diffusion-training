@@ -51,7 +51,7 @@ every run on the owner's card must return everything needed to understand it, in
 | `DeviceClock` | Synchronised wall time, and device events where the backend has them |
 | `Categorizer` | Kernel name to category by an ordered rule table (one place to teach it a new kernel); unknown names are listed, never dropped |
 | `KernelTrace` | Wraps the profiler for a step window; returns kernel rows (name, device time, calls, start/end), host op counts; degrades to host events on a CPU |
-| `CostModel` | FLOPs and bytes per module kind from the shapes seen (Linear, Conv2d, attention, norms, Int8Linear) |
+| `CostModel` | FLOPs and bytes per module kind from the shapes seen (Linear, Conv2d, attention, norms, FrozenLinear) |
 | `ModuleTimer` | Forward and backward hooks with device events around chosen modules; attaches only inside the window; records the shapes for the cost model |
 | `StepBudget` | Combines the phase times, trace and counts into the budget above |
 | `Rating` | Ideal time from the ceilings and the cost model; recoverable time; ranking |

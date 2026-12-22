@@ -13,6 +13,7 @@ from typing import Protocol
 import torch
 from torch import Tensor
 
+from diffusion.flow import shift_sigma
 from .recipe import Recipe
 from .sampling import SAMPLERS, Euler, GuidedDenoiser, Network, NoiseTable, Observed, Peek, SigmaSchedule, Trace, initial_noise
 
@@ -88,7 +89,7 @@ class FlowScheme:
 
     def sigmas(self, steps: int) -> Tensor:
         u = torch.linspace(1.0, 0.0, steps + 1, dtype=torch.float64)
-        return (self.shift * u / (1.0 + (self.shift - 1.0) * u)).float()
+        return shift_sigma(u, self.shift).float()
 
     def sample(self, recipes, shape, network, cfg, device, peek=None, trace=None):
         sigmas = self.sigmas(recipes[0].steps)

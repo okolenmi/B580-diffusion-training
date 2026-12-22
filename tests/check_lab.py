@@ -129,7 +129,7 @@ def detail_metrics() -> None:
 
 
 def timestep_loss() -> None:
-    from families.general.schedules.ddpm import DiscreteSchedule
+    from diffusion.ddpm import DiscreteSchedule
     from lab.timestep_loss import TimestepLoss
 
     class Backend(ToyBackend):

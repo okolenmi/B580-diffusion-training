@@ -7,6 +7,7 @@ import torch
 from storage.tensors import TensorFile
 
 from ..api.parts import ModelPart
+from ..general.loading import load_weights
 from ..general.vae.codec import LatentSpec, VAECodec
 from ..general.vae.wan import WanImageVAE, to_image_state
 from .dit import DiTConfig
@@ -34,8 +35,5 @@ def load_vae(part: ModelPart, *, device="cpu", dtype: torch.dtype = torch.float3
         raise ValueError("the VAE file has no encoder.conv1.weight; Anima needs the Wan 2.1 / Qwen-Image autoencoder")
     with torch.device("meta"):
         model = WanImageVAE(dim=state["encoder.conv1.weight"].shape[0], z_dim=state["conv2.weight"].shape[0])
-    result = model.load_state_dict(state, strict=False, assign=True)
-    if result.missing_keys or result.unexpected_keys:
-        raise ValueError(f"VAE weights do not fit: {len(result.missing_keys)} missing (e.g. {result.missing_keys[:2]}), "
-                         f"{len(result.unexpected_keys)} unexpected (e.g. {result.unexpected_keys[:2]})")
+    load_weights(model, state, "VAE")
     return VAECodec(model, LATENTS, device, dtype)

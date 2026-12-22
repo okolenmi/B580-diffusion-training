@@ -3,8 +3,8 @@
 The squared error on the noise treats every position and every kind of mistake alike. Here the model's prediction is turned
 into an image estimate, both that estimate and the true image are noised again at a fresh timestep, and the frozen network
 (the same weights with the adapter switched off) compares the two by its middle-block features. Mistakes that change what the
-network recognises count; ones it does not care about count little. Only eps prediction is supported: the estimate is
-``x0 = x - sigma * eps`` in the sampler's convention."""
+network recognises count; ones it does not care about count little. Only eps prediction is supported: the noise the estimate is
+noised again with is the prediction itself."""
 
 from __future__ import annotations
 
@@ -31,15 +31,14 @@ class SelfPerceptual:
         noisy end would decide the whole term."""
         i = state.inputs
         sigma = i.sigma.float().view(-1, *([1] * (i.x_t.ndim - 1)))
-        x = i.x_t.float() * (sigma ** 2 + 1.0).sqrt()
         eps, eps_hat = i.target.float(), state.prediction.float()
         if i.mask is not None:
             eps_hat = torch.where(i.mask.bool().expand_as(eps_hat), eps_hat, eps)
-        x0, x0_hat = x - sigma * eps, x - sigma * eps_hat
-        t = self._objective.sample_t(x.shape[0], "uniform", *self._objective.t_range, self._generator).to(x.device)
+        x0, x0_hat = (self._objective.to_x0(noise, i.x_t.float(), sigma) for noise in (eps, eps_hat))
+        t = self._objective.sample_t(x0.shape[0], "uniform", *self._objective.t_range, self._generator).to(x0.device)
         true_input = self._objective.noisy(x0, eps, t)[0]
         pred_input = self._objective.noisy(x0_hat, eps_hat, t)[0]
-        with self._gate.override(torch.zeros(1, device=x.device)):
+        with self._gate.override(torch.zeros(1, device=x0.device)):
             with torch.no_grad():
                 real = self._denoiser.mid_features(true_input, t, state.conditioning).float()
             pred = self._denoiser.mid_features(pred_input, t, state.conditioning).float()

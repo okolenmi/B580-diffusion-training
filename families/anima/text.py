@@ -12,6 +12,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
+from ..general.attention import join_heads, sdpa, split_heads
+
 
 @dataclass(frozen=True)
 class QwenConfig:
@@ -45,17 +47,15 @@ class _Attention(nn.Module):
 
     def forward(self, x: Tensor, cos: Tensor, sin: Tensor, mask: Tensor) -> Tensor:
         cfg = self.cfg
-        b, n, _ = x.shape
-        q = self.q_norm(self.q_proj(x).view(b, n, cfg.heads, cfg.head_dim)).transpose(1, 2)
-        k = self.k_norm(self.k_proj(x).view(b, n, cfg.kv_heads, cfg.head_dim)).transpose(1, 2)
-        v = self.v_proj(x).view(b, n, cfg.kv_heads, cfg.head_dim).transpose(1, 2)
+        q = self.q_norm(split_heads(self.q_proj(x), cfg.heads))
+        k = self.k_norm(split_heads(self.k_proj(x), cfg.kv_heads))
+        v = split_heads(self.v_proj(x), cfg.kv_heads)
         q = q * cos + _rotate_half(q) * sin
         k = k * cos + _rotate_half(k) * sin
         # Explicit repeat: the fused grouped-query path is not available on every backend.
         group = cfg.heads // cfg.kv_heads
         k, v = k.repeat_interleave(group, dim=1), v.repeat_interleave(group, dim=1)
-        out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
-        return self.o_proj(out.transpose(1, 2).reshape(b, n, -1))
+        return self.o_proj(join_heads(sdpa(q, k, v, mask=mask)))
 
 
 class _Mlp(nn.Module):

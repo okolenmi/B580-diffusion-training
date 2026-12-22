@@ -18,6 +18,7 @@ from storage.tensors import TensorFile
 
 from ..api.parts import ModelPart, role_dtype
 from ..general.conditioning import CachedTextKit, TensorConditioning, TensorGroup, TextEncoder, fixed
+from ..general.loading import load_weights
 from .text import QwenConfig, QwenEncoder
 from .tokens import AnimaTokenizer, T5_END
 
@@ -146,5 +147,5 @@ def load_text_encoder(parts: Mapping[str, ModelPart], tokenizer: AnimaTokenizer 
     state = TensorFile.read(part.source.path, part.source.prefix, dtype=torch.bfloat16 if dtype == torch.float16 else dtype)
     with torch.device("meta"):
         qwen = QwenEncoder()
-    qwen.model.load_state_dict(state, strict=True, assign=True)
+    load_weights(qwen.model, state, "Qwen text encoder")
     return AnimaTextEncoder(qwen, tokenizer or AnimaTokenizer(near=part.source.path), device, out_dtype)

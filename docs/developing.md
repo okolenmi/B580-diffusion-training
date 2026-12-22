@@ -17,8 +17,9 @@ Layout and flow: `architecture.md`. What exists: `status.md`.
 |---|---|---|
 | `background`, `storage` | stdlib; usable by every package, the backend included (`storage.tensors` needs torch, so not the backend) | anything else in the repo |
 | `graph`, `families/api`, `families/registry` | stdlib (plus `graph` for the families) | torch, anything else in the repo |
-| `families/general`, `families/<name>` | `families/api`, `graph`, torch; a family only itself | other families, nodes, engine, backend |
-| `data`, `engine` | `graph`, `families/api`, `families/registry`; `engine` also `data` | nodes, backend, a concrete family |
+| `diffusion` | torch | anything else in the repo |
+| `families/general`, `families/<name>` | `families/api`, `graph`, `diffusion`, torch; a family only itself | other families, nodes, engine, backend |
+| `data`, `engine` | `graph`, `families/api`, `families/registry`; `engine` also `data` and `diffusion` | nodes, backend, a concrete family |
 | `nodes` | `graph`, `data`, `engine`, `families/api`, `families/registry`, `perf` | a concrete family, backend |
 | `backend` | its own layers (`domain` ← `application` ← `infrastructure`, `presentation`; `bootstrap` and `wiring` build the concrete objects and may import all of them; a route reaches an adapter only through a use case); `graph`, `families/api` | torch at import time |
 | `frontend` | itself; talks to `/api/v1` | anything Python by name |
@@ -29,7 +30,7 @@ Inside a package imports are relative, between packages absolute. ComfyUI is nev
 Where does this logic go? The first yes wins:
 
 1. True only because the model is SDXL or Anima → `families/<name>/`.
-2. True of several models but needs torch → `families/general/`.
+2. True of several models but needs torch → `families/general/`; the mathematics of a diffusion process, which sampling needs too → `diffusion/`.
 3. The server needs it without torch (listing, detecting, validating) → `families/api` or a `fingerprint.py` beside the family.
 4. About running a graph (order, events, completion) → `graph/`, never a node.
 5. About drawing or editing a node → catalog metadata (`Group`, `Port`, `MODULES`) plus the generic editor code; never a node-specific branch in the frontend.

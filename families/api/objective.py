@@ -7,6 +7,7 @@ from typing import Any, Protocol
 
 class Objective(Protocol):
     timestep_modes: tuple[str, ...]
+    prediction: str  # what the network predicts: "eps", "v" or "velocity"
 
     @property
     def t_range(self) -> tuple[Any, Any]:
@@ -17,3 +18,6 @@ class Objective(Protocol):
 
     def noisy(self, x0: Any, noise: Any, t: Any) -> tuple[Any, Any, Any]:
         """(network input, regression target, sigma) for latents ``x0`` and timesteps ``t``."""
+
+    def to_x0(self, prediction: Any, x_in: Any, sigma: Any) -> Any:
+        """The clean latent a network output means, for the input and sigma ``noisy`` gave."""

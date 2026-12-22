@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("accept", "background", "data", "engine", "families", "graph", "lab", "nodes", "perf", "research", "starters", "storage", "tests")
+PACKAGES = ("accept", "background", "data", "diffusion", "engine", "families", "graph", "lab", "nodes", "perf", "research", "starters", "storage", "tests")
 MODULES = ("console", "run")
 NOT_OURS = {"backend", "frontend", "scripts", "paths"}
 #: The only files that import ComfyUI, and what they must do to keep our folders from shadowing it.
@@ -37,15 +37,16 @@ LAYERS: dict[str, tuple[set[str], bool]] = {
     "background": ({"background"}, True),  # timer threads: the bottom of the tree, standard library only
     "storage": ({"storage"}, True),  # how files are written and fingerprinted: the bottom of the tree, standard library only
     "storage.tensors": ({"storage", "storage.tensors"}, False),
+    "diffusion": ({"diffusion"}, False),  # schedules and objectives: the mathematics training and sampling share
     "graph": ({"graph"}, True),
     "families.api": ({"families.api", "graph"}, True),
     "families.registry": ({"families.api", "families.registry", "graph"}, True),
-    "families.general": ({"families.api", "families.general", "graph"}, False),
-    "families.<name>": ({"families.api", "families.general", "families.<own>", "graph"}, False),
+    "families.general": ({"families.api", "families.general", "graph", "diffusion"}, False),
+    "families.<name>": ({"families.api", "families.general", "families.<own>", "graph", "diffusion"}, False),
     "data": ({"data", "graph", "families.api", "families.registry"}, False),
-    "engine": ({"engine", "graph", "families.api", "families.registry", "data"}, False),
-    "perf": ({"perf", "graph", "families.api", "families.registry", "families.general", "data", "engine"}, False),
-    "accept": ({"accept", "perf", "graph", "families.<name>", "families.api", "families.registry", "families.general", "data", "engine"}, False),
+    "engine": ({"engine", "graph", "families.api", "families.registry", "data", "diffusion"}, False),
+    "perf": ({"perf", "graph", "diffusion", "families.api", "families.registry", "families.general", "data", "engine"}, False),
+    "accept": ({"accept", "perf", "graph", "diffusion", "families.<name>", "families.api", "families.registry", "families.general", "data", "engine"}, False),
     "research": ({"research", "graph", "families.api", "families.registry", "data", "engine"}, False),  # experiments: the product does not depend on them, except through nodes/research
     "nodes": ({"nodes", "perf", "research", "graph", "families.api", "families.registry", "data", "engine"}, False),
     "starters": ({"starters", "graph"}, True),  # graphs are written with class names, so no node module is imported

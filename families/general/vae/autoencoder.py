@@ -15,14 +15,13 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from ..attention import attend_pixels
+from ..norms import group_norm
+
 SDXL_DDCONFIG = {
     "double_z": True, "z_channels": 4, "resolution": 256, "in_channels": 3, "out_ch": 3, "ch": 128,
     "ch_mult": (1, 2, 4, 4), "num_res_blocks": 2, "attn_resolutions": (), "dropout": 0.0,
 }
-
-
-def group_norm(channels: int) -> nn.GroupNorm:
-    return nn.GroupNorm(num_groups=32, num_channels=channels, eps=1e-6, affine=True)
 
 
 class Upsample(nn.Module):
@@ -89,10 +88,7 @@ class AttnBlock(nn.Module):
 
     def forward(self, x):
         h = self.norm(x)
-        shape = x.shape
-        q, k, v = (t(h).view(shape[0], 1, shape[1], -1).transpose(2, 3).contiguous() for t in (self.q, self.k, self.v))
-        out = F.scaled_dot_product_attention(q, k, v)
-        return x + self.proj_out(out.transpose(2, 3).reshape(shape))
+        return x + self.proj_out(attend_pixels(self.q(h), self.k(h), self.v(h)))
 
 
 def _mid(channels: int, dropout: float) -> nn.Module:

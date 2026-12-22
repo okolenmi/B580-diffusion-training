@@ -7,8 +7,9 @@ T5 tokens for queries, of the Qwen3 tokens for keys). Layout follows ``net.llm_a
 from __future__ import annotations
 
 import torch
-import torch.nn.functional as F
 from torch import Tensor, nn
+
+from ..general.attention import join_heads, sdpa, split_heads
 
 T5_VOCAB = 32128
 
@@ -42,14 +43,12 @@ class _Attention(nn.Module):
         self.o_proj = nn.Linear(query_dim, query_dim, bias=False)
 
     def forward(self, x: Tensor, context: Tensor, rope_q, rope_k, mask: Tensor | None) -> Tensor:
-        b, n, _ = x.shape
-        q = self.q_norm(self.q_proj(x).view(b, n, self.heads, self.head_dim)).transpose(1, 2)
-        k = self.k_norm(self.k_proj(context).view(b, context.shape[1], self.heads, self.head_dim)).transpose(1, 2)
-        v = self.v_proj(context).view(b, context.shape[1], self.heads, self.head_dim).transpose(1, 2)
+        q = self.q_norm(split_heads(self.q_proj(x), self.heads))
+        k = self.k_norm(split_heads(self.k_proj(context), self.heads))
+        v = split_heads(self.v_proj(context), self.heads)
         q = q * rope_q[0][:, None] + _rotate_half(q) * rope_q[1][:, None]
         k = k * rope_k[0][:, None] + _rotate_half(k) * rope_k[1][:, None]
-        out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
-        return self.o_proj(out.transpose(1, 2).reshape(b, n, -1))
+        return self.o_proj(join_heads(sdpa(q, k, v, mask=mask)))
 
 
 class _Block(nn.Module):

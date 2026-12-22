@@ -14,14 +14,15 @@ from typing import Protocol
 import torch
 from torch import Tensor
 
+from diffusion.ddpm import DiscreteSchedule
+
 
 class NoiseTable:
     """The model's sigma at each of its integer timesteps, and the conversions between the two."""
 
     def __init__(self, steps: int = 1000, beta_start: float = 0.00085, beta_end: float = 0.012):
-        betas = torch.linspace(beta_start ** 0.5, beta_end ** 0.5, steps, dtype=torch.float64) ** 2  # float64 as the model's published tables are
-        alphas_cumprod = torch.cumprod(1.0 - betas, dim=0)
-        self.sigmas = (((1 - alphas_cumprod) / alphas_cumprod) ** 0.5).float()
+        schedule = DiscreteSchedule(steps, beta_start, beta_end, precision=torch.float64)  # float64 as the model's published tables are
+        self.sigmas = schedule.sigmas.float()
         self.log_sigmas = self.sigmas.log()
         self.sigma_min, self.sigma_max = float(self.sigmas[0]), float(self.sigmas[-1])
 

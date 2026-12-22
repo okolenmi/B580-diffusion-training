@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import torch
 
-from families.sdxl.objective import SDXLObjective
+from diffusion.ddpm import DDPMObjective
 
 
 class DenoiserInputs:
@@ -16,7 +16,7 @@ class DenoiserInputs:
         batch, latent = len(timesteps), resolution // 8
         x0 = torch.randn(batch, 4, latent, latent, generator=gen)
         t = torch.tensor(timesteps)
-        x_t, _, _ = SDXLObjective().noisy(x0, torch.randn(x0.shape, generator=gen), t)
+        x_t, _, _ = DDPMObjective().noisy(x0, torch.randn(x0.shape, generator=gen), t)
         self.x = x_t.to(device, dtype)
         self.t = t.to(device)
         self.context = torch.randn(batch, tokens, context_dim, generator=gen).to(device, dtype)

@@ -16,6 +16,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
+from ..general.attention import join_heads, sdpa
 from .adapter import LLMAdapter
 
 Checkpointer = Callable[[Callable[..., Any], tuple, Iterable[nn.Parameter]], Any]
@@ -99,8 +100,7 @@ class Attention(nn.Module):
         v = self.v_proj(context).view(b, context.shape[1], self.heads, self.head_dim)
         if angles is not None:
             q, k = rotate_split_half(q, angles), rotate_split_half(k, angles)
-        out = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2))
-        return self.output_proj(out.transpose(1, 2).reshape(b, n, -1))
+        return self.output_proj(join_heads(sdpa(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2))))
 
 
 class Modulation(nn.Sequential):

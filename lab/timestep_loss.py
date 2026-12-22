@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
-from families.sdxl.objective import SDXLObjective
+from diffusion.ddpm import DDPMObjective
 
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp"}
 DEFAULT_T = (25, 75, 150, 250, 350, 450, 550, 650, 750, 850, 950)
@@ -42,7 +42,7 @@ class TimestepLoss:
 
     def __init__(self, backend, timesteps: Sequence[int] = DEFAULT_T, draws: int = 2, seed: int = 0):
         self.backend, self.timesteps, self.draws, self.seed = backend, tuple(timesteps), draws, seed
-        self.objective = SDXLObjective()
+        self.objective = DDPMObjective()
 
     def latents(self, images: Sequence[Tensor]) -> list[Tensor]:
         self.backend.stage("decode")  # the autoencoder's stage

@@ -873,7 +873,7 @@ def measured_checkpointing_in_trainer():
 def tuned_checkpointing():
     from engine.runtime.checkpointing import ActivationCheckpointer
     from engine.runtime.density import CheckpointDensity
-    from families.general.ldm_unet.attention import BasicTransformerBlock
+    from families.general.ldm_unet.transformer import BasicTransformerBlock
 
     class Handle:
         checkpoint_share = 1.0

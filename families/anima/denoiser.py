@@ -8,6 +8,7 @@ from torch import Tensor, nn
 from storage.tensors import TensorFile
 
 from ..api.parts import ModelPart
+from ..general.loading import load_weights
 from .dit import AnimaDiT, DiTConfig
 
 _FILE_ONLY = ("pos_embedder.",)  # buffers some files carry; the rotary angles are computed
@@ -78,8 +79,5 @@ def load_denoiser(part: ModelPart, *, device="cpu", dtype: torch.dtype = torch.b
                                        info.get("adapter_blocks") or 6)
     with torch.device("meta"):
         model = AnimaDiT(config)
-    result = model.load_state_dict(state, strict=False, assign=True)
-    if result.missing_keys or result.unexpected_keys:
-        raise ValueError(f"DiT weights do not fit: {len(result.missing_keys)} missing (e.g. {result.missing_keys[:2]}), "
-                         f"{len(result.unexpected_keys)} unexpected (e.g. {result.unexpected_keys[:2]})")
+    load_weights(model, state, "DiT")
     return AnimaDenoiser(model, device, dtype)

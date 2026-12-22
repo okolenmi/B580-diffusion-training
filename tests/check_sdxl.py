@@ -18,8 +18,9 @@ from families.general.clip.model import CLIPConfig, CLIPTextTower
 from families.general.embeddings import timestep_embedding
 from families.sdxl.conditioning import (SDXLConditioning, SDXLConditioningKit, SDXLTextEncoder, load_text_encoder,
                                           size_embedding)
-from families.general.ldm_unet import attention as attention_module
-from families.general.ldm_unet import attention_modes
+from families.general import attention as attention_module
+from families.general import attention_modes
+from families.general.ldm_unet import transformer
 from families.general.ldm_unet.fused import FusedGeglu
 from families.general.ldm_unet.unet import UNetModel
 from families.sdxl.denoiser import SDXLDenoiser, load_denoiser
@@ -259,7 +260,7 @@ def attention_modes_cases():
 
 def fused_geglu_cases():
     """The feed-forward routes through a fused function when one is set, and staying off reports a reason."""
-    layer = attention_module.GEGLU(8, 16)
+    layer = transformer.GEGLU(8, 16)
     x = torch.randn(2, 3, 8)
     eager = layer(x)
     calls = []
@@ -269,15 +270,15 @@ def fused_geglu_cases():
         return h[..., :16] * torch.nn.functional.gelu(h[..., 16:])
 
     try:
-        attention_module.GEGLU.fused = fused
+        transformer.GEGLU.fused = fused
         routed = layer(x)
     finally:
         FusedGeglu.disable()
     check("the fused function receives the projection", calls == [(2, 3, 32)])
     check("and gives the eager result", torch.equal(routed, eager))
-    check("disabled again afterwards", attention_module.GEGLU.fused is None)
+    check("disabled again afterwards", transformer.GEGLU.fused is None)
     reason = FusedGeglu.enable(torch.device("cpu"))
-    check("without a device the fused kernel stays off and says why", bool(reason) and attention_module.GEGLU.fused is None)
+    check("without a device the fused kernel stays off and says why", bool(reason) and transformer.GEGLU.fused is None)
 
 
 def fixed_preset_cases():

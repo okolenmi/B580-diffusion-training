@@ -15,6 +15,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
+from ..attention import attend_pixels
+
 
 class _Norm(nn.Module):
     """RMS over channels, then a per-channel gain."""
@@ -49,10 +51,7 @@ class _Attention(nn.Module):
         self.proj = nn.Conv2d(dim, dim, 1)
 
     def forward(self, x: Tensor) -> Tensor:
-        b, c, h, w = x.shape
-        q, k, v = self.to_qkv(self.norm(x)).reshape(b, 3, 1, c, h * w).transpose(-1, -2).unbind(1)
-        out = F.scaled_dot_product_attention(q, k, v).transpose(-1, -2).reshape(b, c, h, w)
-        return x + self.proj(out)
+        return x + self.proj(attend_pixels(*self.to_qkv(self.norm(x)).chunk(3, dim=1)))
 
 
 class _Down(nn.Module):

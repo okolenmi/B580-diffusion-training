@@ -41,7 +41,7 @@ from families.sdxl.conditioning import SDXLConditioning, TextEncoding
 from families.sdxl.denoiser import SDXLDenoiser
 from families.sdxl.family import FAMILY
 from families.sdxl.latents import LATENTS
-from families.sdxl.objective import SDXLObjective
+from diffusion.ddpm import DDPMObjective
 from graph.events import StepFinished
 from .check_data import FakeEncoder, make_images
 from .check_sdxl import TINY_UNET
@@ -92,7 +92,7 @@ def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3
     cache = LatentCache(tmp / "caches", "v", LATENTS)
     policy = SizePolicy(base=128, mode="center_crop", multiple=8)
     cache.build(images, policy, FakeEncoder(), batch_size=2)
-    batcher = Batcher(cache.view(images, policy), PromptTable.from_images(images), Noiser(SDXLObjective()),
+    batcher = Batcher(cache.view(images, policy), PromptTable.from_images(images), Noiser(DDPMObjective()),
                       batch_size=2, keep_incomplete=True, seed=7)
     torch.manual_seed(0)
     denoiser = SDXLDenoiser(UNetModel(**TINY_UNET), device=device, dtype=torch.float32)
@@ -434,7 +434,7 @@ def time_balance():
     biased = feed(TimeBalance("off", warmup_reports=2, sample_bias=1.0), [(0.2, 0.1, 0.1)] * 2 + [(0.4, 0.1, 0.1)] * 80)
     probs = biased.third_probabilities()
     check(probs is not None and abs(sum(probs) - 1) < 1e-9 and probs[0] > probs[1] == probs[2], "sampling leans towards the third that is behind")
-    noiser = Noiser(SDXLObjective(), balance=biased)
+    noiser = Noiser(DDPMObjective(), balance=biased)
     drawn = noiser(torch.zeros(4000, 4, 4, 4), torch.Generator().manual_seed(1))["t_frac"]
     share = [(drawn < 1 / 3).float().mean().item(), ((drawn >= 1 / 3) & (drawn < 2 / 3)).float().mean().item()]
     check(abs(share[0] - probs[0]) < 0.04 and abs(share[1] - probs[1]) < 0.04, f"the Noiser draws thirds with those chances ({share})")

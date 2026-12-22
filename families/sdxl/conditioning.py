@@ -23,6 +23,7 @@ from ..general.clip.model import CLIP_G, CLIP_L, CLIPConfig, CLIPTextTower
 from ..general.clip.tokenizer import CLIPTokenizer
 from ..general.conditioning import CachedTextKit, TensorConditioning, TensorGroup, TextEncoder, fixed
 from ..general.embeddings import timestep_embedding
+from ..general.loading import load_weights
 
 L_WIDTH, G_WIDTH, SIZE_WIDTH = 768, 1280, 256
 
@@ -176,7 +177,7 @@ def _tower_from_part(part: ModelPart, config: CLIPConfig, dtype: torch.dtype) ->
     state = to_tower_state(state, part.info.config.get("layout", "hf"), config.layers)
     with torch.device("meta"):
         tower = CLIPTextTower(config)
-    tower.load_state_dict(state, strict=True, assign=True)
+    load_weights(tower, state, "CLIP")
     return tower
 
 

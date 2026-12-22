@@ -10,7 +10,7 @@ import importlib
 
 import torch
 
-from .attention import GEGLU
+from .transformer import GEGLU
 
 
 class FusedGeglu:

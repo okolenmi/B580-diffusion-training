@@ -10,6 +10,7 @@ from collections.abc import Mapping
 import torch
 from torch import Tensor, nn
 
+from ..loading import load_weights
 from .autoencoder import AutoencoderKL
 
 
@@ -49,11 +50,7 @@ class VAECodec:
                            device="cpu", dtype: torch.dtype = torch.float32) -> VAECodec:
         """Build the KL autoencoder and load ``state`` strictly: a VAE that does not fit is an error."""
         model = AutoencoderKL(embed_dim, ddconfig)
-        result = model.load_state_dict(state, strict=False)
-        if result.missing_keys or result.unexpected_keys:
-            raise ValueError(f"VAE weights do not fit: {len(result.missing_keys)} missing "
-                             f"(e.g. {result.missing_keys[:2]}), {len(result.unexpected_keys)} unexpected "
-                             f"(e.g. {result.unexpected_keys[:2]})")
+        load_weights(model, state, "VAE", assign=False)
         return cls(model, spec, device, dtype)
 
     @staticmethod

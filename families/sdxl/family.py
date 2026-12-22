@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from diffusion.ddpm import DDPMObjective
+
 from ..general.family import ModelFamily
-from . import adapters, conditioning, denoiser, latents, objective
+from . import adapters, conditioning, denoiser, latents
 from .fingerprint import FAMILY_ID, LABEL
 
 
@@ -13,7 +15,7 @@ class SDXLFamily(ModelFamily):
     layout = adapters.LAYOUT
     latent_spec = latents.LATENTS
     generation = "eps"
-    objective = objective.SDXLObjective
+    objective = DDPMObjective
     load_text_encoder = staticmethod(conditioning.load_text_encoder)
     conditioning_kit = conditioning.SDXLConditioningKit
     load_denoiser = staticmethod(denoiser.load_denoiser)

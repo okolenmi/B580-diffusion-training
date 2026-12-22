@@ -8,28 +8,33 @@ and the network sees ``x_t / sqrt(sigma^2 + 1)``. ``alpha`` is sqrt(alphas_cumpr
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-
 import torch
 from torch import Tensor
+
+from .timesteps import MODES as TIMESTEP_MODES, sample_timesteps
 
 
 class DiscreteSchedule:
     """Scaled-linear betas. Tables are built once on CPU and mirrored per device on first use."""
 
-    def __init__(self, steps: int = 1000, beta_start: float = 0.00085, beta_end: float = 0.012):
+    def __init__(self, steps: int = 1000, beta_start: float = 0.00085, beta_end: float = 0.012, precision: torch.dtype = torch.float32):
         self.steps = steps
-        self._alpha_cpu, self._sigma_cpu = self._tables(steps, beta_start, beta_end)
+        self._alpha_cpu, self._sigma_cpu = self._tables(steps, beta_start, beta_end, precision)
         self._mirrors: dict[str, tuple[Tensor, Tensor]] = {}
 
+    @property
+    def sigmas(self) -> Tensor:
+        """Sigma at every timestep, on the CPU."""
+        return self._sigma_cpu
+
     @staticmethod
-    def _alphas_cumprod(steps: int, beta_start: float, beta_end: float) -> Tensor:
-        betas = torch.linspace(beta_start ** 0.5, beta_end ** 0.5, steps, dtype=torch.float32) ** 2
+    def _alphas_cumprod(steps: int, beta_start: float, beta_end: float, precision: torch.dtype) -> Tensor:
+        betas = torch.linspace(beta_start ** 0.5, beta_end ** 0.5, steps, dtype=precision) ** 2
         return torch.cumprod(1.0 - betas, dim=0)
 
     @classmethod
-    def _tables(cls, steps: int, beta_start: float, beta_end: float) -> tuple[Tensor, Tensor]:
-        acp = cls._alphas_cumprod(steps, beta_start, beta_end)
+    def _tables(cls, steps: int, beta_start: float, beta_end: float, precision: torch.dtype) -> tuple[Tensor, Tensor]:
+        acp = cls._alphas_cumprod(steps, beta_start, beta_end, precision)
         return acp.sqrt(), ((1 - acp) / acp).sqrt()
 
     def alpha_sigma(self, t) -> tuple[Tensor, Tensor]:
@@ -48,8 +53,8 @@ class ZeroTerminalSNRSchedule(DiscreteSchedule):
     the last step by construction, so this pairs only with v-prediction."""
 
     @classmethod
-    def _tables(cls, steps: int, beta_start: float, beta_end: float) -> tuple[Tensor, Tensor]:
-        sqrt_acp = cls._alphas_cumprod(steps, beta_start, beta_end).sqrt()
+    def _tables(cls, steps: int, beta_start: float, beta_end: float, precision: torch.dtype) -> tuple[Tensor, Tensor]:
+        sqrt_acp = cls._alphas_cumprod(steps, beta_start, beta_end, precision).sqrt()
         last, first = sqrt_acp[-1].clone(), sqrt_acp[0].clone()
         sqrt_acp = (sqrt_acp - last) * (first / (first - last))
         acp = sqrt_acp ** 2
@@ -57,7 +62,7 @@ class ZeroTerminalSNRSchedule(DiscreteSchedule):
 
 
 class Parameterization:
-    """What the raw network output means. ``target`` is what to regress; ``to_x0`` inverts it."""
+    """What the raw network output means. ``target`` is what to regress; ``to_x0`` inverts it (``x_t`` before the input scaling)."""
 
     name = ""
 
@@ -66,9 +71,6 @@ class Parameterization:
 
     def to_x0(self, raw: Tensor, x_t: Tensor, sigma: Tensor) -> Tensor:
         raise NotImplementedError
-
-    def to_eps(self, raw: Tensor, x_t: Tensor, sigma: Tensor) -> Tensor:
-        return (x_t - self.to_x0(raw, x_t, sigma)) / sigma
 
 
 class EpsParameterization(Parameterization):
@@ -80,9 +82,6 @@ class EpsParameterization(Parameterization):
     def to_x0(self, raw, x_t, sigma):
         return x_t - sigma * raw
 
-    def to_eps(self, raw, x_t, sigma):
-        return raw
-
 
 class VPredParameterization(Parameterization):
     name = "v"
@@ -93,10 +92,6 @@ class VPredParameterization(Parameterization):
     def to_x0(self, raw, x_t, sigma):
         denom = sigma ** 2 + 1.0
         return x_t / denom - raw * sigma / torch.sqrt(denom)
-
-    def to_eps(self, raw, x_t, sigma):
-        denom = sigma ** 2 + 1.0
-        return x_t * sigma / denom + raw / torch.sqrt(denom)
 
 
 PARAMETERIZATIONS = {"eps": EpsParameterization, "v": VPredParameterization}
@@ -113,19 +108,40 @@ def scale_input(x_t: Tensor, sigma, dtype: torch.dtype | None = None) -> Tensor:
     return out if dtype is None else out.to(dtype)
 
 
-@dataclass(frozen=True)
-class DiffusionProcess:
-    """A schedule and a parameterization that must travel together."""
+class DDPMObjective:
+    """The training objective of a discrete-time model: a scaled-linear schedule with eps or v prediction;
+    ``zero_terminal_snr`` rescales the schedule (v only). The network sees ``x_t / sqrt(sigma^2 + 1)``."""
 
-    schedule: DiscreteSchedule
-    parameterization: Parameterization
+    OPTIONS = ("parameterization", "zero_terminal_snr")
+    parameterizations = tuple(PARAMETERIZATIONS)
+    timestep_modes = TIMESTEP_MODES
+    steps = 1000
 
-    def __post_init__(self) -> None:
-        if isinstance(self.schedule, ZeroTerminalSNRSchedule) and isinstance(self.parameterization, EpsParameterization):
+    def __init__(self, parameterization: str = "eps", zero_terminal_snr: bool = False):
+        if parameterization not in PARAMETERIZATIONS:
+            raise ValueError(f"unknown parameterization {parameterization!r}; choose from {self.parameterizations}")
+        if zero_terminal_snr and parameterization == "eps":
             raise ValueError("a zero-terminal-SNR schedule needs v-prediction: eps cannot recover x0 where sigma is infinite")
+        self.schedule = ZeroTerminalSNRSchedule(self.steps) if zero_terminal_snr else DiscreteSchedule(self.steps)
+        self.parameterization = PARAMETERIZATIONS[parameterization]()
+
+    @property
+    def prediction(self) -> str:
+        return self.parameterization.name
+
+    @property
+    def t_range(self) -> tuple[int, int]:
+        return 0, self.steps - 1
+
+    def sample_t(self, n: int, mode: str, low: int, high: int, generator: torch.Generator | None = None) -> Tensor:
+        return sample_timesteps(n, mode, low, high, generator)
 
     def noisy(self, x0: Tensor, noise: Tensor, t: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """(x_t, target, sigma) for a batch of integer timesteps."""
+        """(network input, regression target, sigma) for integer timesteps ``t``."""
         _, sigma = self.schedule.alpha_sigma(t)
         sigma = sigma.to(x0.dtype).view(-1, *([1] * (x0.ndim - 1)))
-        return x0 + sigma * noise, self.parameterization.target(x0, noise, sigma), sigma
+        return scale_input(x0 + sigma * noise, sigma.flatten()), self.parameterization.target(x0, noise, sigma), sigma
+
+    def to_x0(self, prediction: Tensor, x_in: Tensor, sigma: Tensor) -> Tensor:
+        """The clean latent that ``prediction`` means for the network input ``x_in``; ``sigma`` as ``noisy`` returned it."""
+        return self.parameterization.to_x0(prediction, x_in * (sigma ** 2 + 1.0).sqrt(), sigma)

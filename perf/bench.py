@@ -181,13 +181,13 @@ class AttentionBench(Bench):
     def scopes() -> list[tuple[str, Callable | None]]:
         from torch.nn.attention import SDPBackend, sdpa_kernel
 
-        from families.general.ldm_unet.attention_modes import MODES
+        from families.general.attention_modes import MODES
         stock = [(label, (lambda b=backend: sdpa_kernel(b))) for label, backend in
                  (("math", SDPBackend.MATH), ("flash", SDPBackend.FLASH_ATTENTION), ("efficient", SDPBackend.EFFICIENT_ATTENTION))]
         return [("default", None), *stock, *[(name, factory) for name, factory in MODES.items() if name != "math"]]
 
     def rows(self, ctx):
-        from families.general.ldm_unet.attention import sdpa
+        from families.general.attention import sdpa
         out = []
         dim = 64 if not ctx.quick else 16
         for name, channels, side in ctx.levels()[1:]:

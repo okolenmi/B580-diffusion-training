@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from ..embeddings import timestep_embedding
-from .attention import BasicTransformerBlock, SpatialTransformer
+from .transformer import BasicTransformerBlock, SpatialTransformer
 
 Checkpointer = Callable[[Callable[..., Any], tuple, Iterable[nn.Parameter]], Any]
 

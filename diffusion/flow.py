@@ -13,7 +13,6 @@ import torch
 from torch import Tensor
 
 SAMPLERS = ("uniform", "sigmoid", "logit_normal", "cosmap")
-WEIGHTINGS = ("uniform", "sigma_sqrt", "cosmap")
 
 
 def shift_sigma(s: Tensor, shift: float) -> Tensor:
@@ -62,22 +61,40 @@ def sample_sigma(n: int, mode: str = "sigmoid", *, shift: float = 1.0, scale: fl
     return s.clamp(max(low, 1e-5), min(high, 1.0 - 1e-5))
 
 
-def noisy(x0: Tensor, noise: Tensor, s: Tensor) -> tuple[Tensor, Tensor]:
-    """(x_s, velocity target) for flow positions ``s`` of shape (B,)."""
-    s = s.to(x0.dtype).view(-1, *([1] * (x0.ndim - 1)))
-    return (1.0 - s) * x0 + s * noise, noise - x0
+class FlowObjective:
+    """The training objective of a rectified-flow model: the target is ``noise - x0``.
 
+    ``shift`` pushes the drawn positions toward noise, ``scale`` is the spread of the sigmoid / logit-normal samplers. The
+    ``sigma`` a sample reports is the noise-to-signal ratio ``s / (1 - s)``, the scale loss weightings are written for.
+    """
 
-def to_x0(velocity: Tensor, x_s: Tensor, s: Tensor) -> Tensor:
-    s = s.to(x_s.dtype).view(-1, *([1] * (x_s.ndim - 1)))
-    return x_s - s * velocity
+    OPTIONS = ("shift", "scale")
+    SHIFT = 1.0  # used when none is given; a family states the one its model is sampled with
+    prediction = "velocity"
+    timestep_modes = SAMPLERS
+    steps = 1000
 
+    def __init__(self, shift: float | None = None, scale: float | None = None):
+        self.shift = self.SHIFT if shift is None else float(shift)
+        self.scale = 1.0 if scale is None else float(scale)
+        if self.shift <= 0 or self.scale <= 0:
+            raise ValueError("shift and scale must be positive")
 
-def loss_weight(s: Tensor, name: str = "uniform") -> Tensor:
-    if name == "uniform":
-        return torch.ones_like(s)
-    if name == "sigma_sqrt":
-        return 1.0 / (s ** 2)
-    if name == "cosmap":
-        return 2.0 / (math.pi * (1.0 - 2.0 * s + 2.0 * s ** 2))
-    raise ValueError(f"unknown flow weighting {name!r}; choose from {WEIGHTINGS}")
+    @property
+    def t_range(self) -> tuple[float, float]:
+        return 0.0, 1.0
+
+    def sample_t(self, n: int, mode: str, low: float, high: float, generator: torch.Generator | None = None) -> Tensor:
+        """Flow positions after the shift, cut to ``[low, high]``."""
+        return sample_sigma(n, mode, shift=self.shift, scale=self.scale, generator=generator, low=low, high=high)
+
+    def noisy(self, x0: Tensor, noise: Tensor, t: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """(network input, velocity target, noise-to-signal ratio) for flow positions ``t``."""
+        s = t.float().clamp(0.0, 1.0 - 1e-5)
+        at = s.to(x0.dtype).view(-1, *([1] * (x0.ndim - 1)))
+        return (1.0 - at) * x0 + at * noise, noise - x0, s / (1.0 - s)
+
+    def to_x0(self, prediction: Tensor, x_in: Tensor, sigma: Tensor) -> Tensor:
+        """The clean latent that ``prediction`` means for the network input ``x_in``; ``sigma`` as ``noisy`` returned it."""
+        s = (sigma / (1.0 + sigma)).to(x_in.dtype).view(-1, *([1] * (x_in.ndim - 1)))
+        return x_in - s * prediction

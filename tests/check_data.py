@@ -23,7 +23,7 @@ from data.noise import Noiser
 from data.prompts import CaptionDropout, PromptTable, TagShuffle, TagSwap
 from families.api.header import read_header
 from families.sdxl.latents import LATENTS
-from families.sdxl.objective import SDXLObjective
+from diffusion.ddpm import DDPMObjective
 from graph.events import EpochEnding, PromptsChanged
 from .support import check, raises, run
 
@@ -61,7 +61,7 @@ def build(tmp: Path, **batcher_kwargs):
     prompts.listener = events.append
     kwargs = dict(batch_size=2, shuffle=True, keep_incomplete=True, seed=5)
     kwargs.update(batcher_kwargs)
-    batcher = Batcher(latents, prompts, Noiser(SDXLObjective()), emit=events.append, **kwargs)
+    batcher = Batcher(latents, prompts, Noiser(DDPMObjective()), emit=events.append, **kwargs)
     return library, images, cache, latents, prompts, batcher, events, result, stats
 
 
@@ -125,7 +125,7 @@ def main() -> None:
         padded2 = list(padded)
         shapes = {tuple(b["x_t"].shape[-2:]) for b in padded2}
         check(shapes == {(16, 16)} and all("valid_mask" in b for b in padded2), "mixed latent shapes bucket to one 16x16 shape with a valid mask")
-        raises(ValueError, lambda: Batcher(latents2, PromptTable({}), Noiser(SDXLObjective())),
+        raises(ValueError, lambda: Batcher(latents2, PromptTable({}), Noiser(DDPMObjective())),
                "latents without prompts are refused at construction", "no prompt entry")
 
         print("nodes")

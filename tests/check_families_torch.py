@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import random
 
 import torch
 
@@ -15,9 +14,8 @@ import tempfile
 from families.general.clip import tokenizer as tok
 from families.general.clip.checkpoint import to_tower_state
 from families.general.clip.model import CLIPConfig, CLIPTextTower
-from families.general.schedules import flow, timesteps
-from families.general.schedules.ddpm import (DiffusionProcess, DiscreteSchedule, EpsParameterization,
-                                               VPredParameterization, ZeroTerminalSNRSchedule, scale_input)
+from diffusion import flow, timesteps
+from diffusion.ddpm import DDPMObjective, DiscreteSchedule, ZeroTerminalSNRSchedule, scale_input
 from families.general.vae.autoencoder import SDXL_DDCONFIG, AutoencoderKL
 from families.general.vae.codec import LatentSpec, VAECodec
 from .support import check, raises, run
@@ -31,12 +29,13 @@ def schedules():
     zt = ZeroTerminalSNRSchedule()
     a_last, s_last = zt.alpha_sigma(999)
     check(a_last.item() == 0.0 and torch.isinf(s_last), "zero terminal SNR ends at pure noise")
-    raises(ValueError, lambda: DiffusionProcess(zt, EpsParameterization()), "eps with zero-terminal-SNR is refused", "v-prediction")
+    raises(ValueError, lambda: DDPMObjective("eps", zero_terminal_snr=True), "eps with zero-terminal-SNR is refused", "v-prediction")
     x0, noise, t = torch.randn(3, 4, 8, 8), torch.randn(3, 4, 8, 8), torch.tensor([10, 500, 990])
-    for param in (EpsParameterization(), VPredParameterization()):
-        xt, target, sig = DiffusionProcess(s, param).noisy(x0, noise, t)
-        check((param.to_x0(target, xt, sig) - x0).abs().max() < 1e-4, f"{param.name}: target inverts to x0")
-        check((param.to_eps(target, xt, sig) - noise).abs().max() < 1e-4, f"{param.name}: target inverts to eps")
+    for prediction in ("eps", "v"):
+        objective = DDPMObjective(prediction)
+        x_in, target, sig = objective.noisy(x0, noise, t)
+        check((objective.to_x0(target, x_in, sig) - x0).abs().max() < 1e-4, f"{prediction}: target inverts to x0")
+    xt = x0 + sig * noise
     scaled = scale_input(xt, sig.flatten())
     check(scaled.shape == xt.shape and scale_input(xt, 2.0, torch.bfloat16).dtype == torch.bfloat16, "input scaling shapes and dtype")
 
@@ -44,20 +43,18 @@ def schedules():
 def flow_and_timesteps():
     x0, noise = torch.randn(2, 16, 1, 4, 4), torch.randn(2, 16, 1, 4, 4)
     s = torch.tensor([0.25, 0.75])
-    xs, v = flow.noisy(x0, noise, s)
-    check((flow.to_x0(v, xs, s) - x0).abs().max() < 1e-5 and torch.equal(v, noise - x0), "flow velocity inverts to x0 (5-D latents)")
+    xs, v, ratio = flow.FlowObjective().noisy(x0, noise, s)
+    check((flow.FlowObjective().to_x0(v, xs, ratio) - x0).abs().max() < 1e-5 and torch.equal(v, noise - x0), "flow velocity inverts to x0 (5-D latents)")
     g = torch.Generator().manual_seed(0)
     draws = flow.sample_sigma(2000, "sigmoid", shift=3.0, generator=g)
     check(draws.min() > 0 and draws.max() < 1 and draws.mean() > 0.5, "shifted sigmoid sampling favours noise")
     check(all(flow.sample_sigma(50, m).min() > 0 for m in flow.SAMPLERS), "every flow sampler stays in (0,1)")
     check(flow.shift_sigma(torch.tensor(0.5), 1.0).item() == 0.5, "shift 1 is the identity")
-    check(all(torch.isfinite(flow.loss_weight(torch.tensor([0.1, 0.9]), w)).all() for w in flow.WEIGHTINGS), "flow weightings are finite")
     raises(ValueError, lambda: flow.sample_sigma(2, "nope"), "unknown flow sampler", "nope")
-    rng = random.Random(0)
-    check(all(0 <= timesteps.sample_timestep(rng, m, 0, 999) <= 999 for m in timesteps.MODES for _ in range(50)), "scalar timesteps stay in range")
+    check(all(0 <= t <= 999 for m in timesteps.MODES for t in timesteps.sample_timesteps(50, m, 0, 999).tolist()), "timesteps stay in range")
     batch = timesteps.sample_timesteps(500, "low", 0, 999, torch.Generator().manual_seed(1))
     check(batch.dtype == torch.long and batch.float().mean() < 400, "low mode is biased toward small t")
-    raises(ValueError, lambda: timesteps.sample_timestep(rng, "adaptive", 0, 9), "train-time modes are not static modes", "adaptive")
+    raises(ValueError, lambda: timesteps.sample_timesteps(1, "adaptive", 0, 9), "train-time modes are not static modes", "adaptive")
 
 
 def vae():

@@ -42,7 +42,7 @@ def anima_run():
         check(len(losses) == 4 and all(torch.isfinite(torch.tensor(losses))), f"four finite losses ({losses})")
         saved = sorted(p.name for p in (tmp / "out").glob("*.safetensors"))
         check(saved == ["toy_step000002.safetensors", "toy_step000004.safetensors"], f"a file every 2 steps ({saved})")
-        state, meta = TinyAnimaFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
+        state = TinyAnimaFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors")).state
         names = [k for k in state if k.endswith(".lora_down.weight")]
         check(names and all(k.startswith("lora_unet_blocks_") for k in names) and not any("llm_adapter" in k for k in state),
               f"a kohya LoRA over the blocks, none over the text adapter ({len(names)} layers)")

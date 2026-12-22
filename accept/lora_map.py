@@ -10,7 +10,8 @@ import torch
 from safetensors import safe_open
 from torch import Tensor
 
-from families.general.adapters.schemes import read_adapter
+from families.general.adapters.layers import FACTORS
+from families.general.adapters.schemes import ALPHA, SCHEMES, KeyScheme, read_adapter
 from perf.markdown import table
 
 _REGION = re.compile(r"(input_blocks|middle_block|output_blocks)(?:[._](\d+))?")
@@ -57,24 +58,23 @@ class Update:
         return float(self.scale * other.scale * ((self.up.T @ other.up) * (self.down @ other.down.T)).sum())
 
 
+# what diffusers' PEFT writes, read here so that a file from another trainer can be compared with ours
+_PEFT = KeyScheme("peft", {"lora_A": ".lora_A.weight", "lora_B": ".lora_B.weight", ALPHA: ".alpha"})
+
+
 def read_updates(path: str) -> dict[str, Update]:
-    state, _ = read_adapter(path)
+    state = read_adapter(path).state
     out: dict[str, Update] = {}
-    for key, tensor in state.items():
-        match = re.fullmatch(r"(.+)\.(lora_down\.weight|lora_A(?:\.weight)?)", key)
-        if not match:
-            continue
-        base = match.group(1)
-        up = next((state[k] for k in (f"{base}.lora_up.weight", f"{base}.lora_B", f"{base}.lora_B.weight") if k in state), None)
-        if up is None:
-            continue
-        down = tensor.double().reshape(tensor.shape[0], -1)
-        up = up.double().reshape(up.shape[0], -1)
-        alpha = state.get(f"{base}.alpha")
-        scale = float(alpha.reshape(-1)[0]) / down.shape[0] if alpha is not None else 1.0
-        out[base] = Update(base, up, down, scale)
+    for scheme in (*SCHEMES.values(), _PEFT):
+        for base, tensors in scheme.layers(state).items():
+            if any(name not in tensors for name in FACTORS["lora"]):
+                continue
+            down, up = (tensors[name].double().reshape(tensors[name].shape[0], -1) for name in FACTORS["lora"])
+            alpha = tensors.get(ALPHA)
+            scale = float(alpha.reshape(-1)[0]) / down.shape[0] if alpha is not None else 1.0
+            out[base] = Update(base, up, down, scale)
     if not out:
-        raise ValueError(f"{path}: no LoRA factors found (expected kohya or native keys)")
+        raise ValueError(f"{path}: no LoRA factors found (expected kohya, native or PEFT keys)")
     return out
 
 

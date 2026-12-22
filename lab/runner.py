@@ -169,7 +169,7 @@ def adapter_facts(path: str) -> dict:
     with open(path, "rb") as handle:
         for block in iter(lambda: handle.read(1 << 22), b""):
             digest.update(block)
-    _, header = read_adapter(path)
+    header = read_adapter(path).header
     return {"file": Path(path).name, "mb": round(Path(path).stat().st_size / 1e6, 1), "sha1": digest.hexdigest(), **{k: header.get(k) for k in ("step", "rank", "alpha", "scheme")}}
 
 

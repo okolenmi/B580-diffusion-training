@@ -10,7 +10,9 @@ Bumped the graph format to 2; format 1 loads with defaults.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from storage.record import Record
 
@@ -130,7 +132,7 @@ class MemorySettings(Record):
         }
 
     @classmethod
-    def from_dict(cls, raw: dict | None) -> MemorySettings:
+    def from_dict(cls, raw: Mapping[str, Any] | None) -> MemorySettings:
         """Parse from a stored dict. Missing keys get defaults; present
         keys must be numbers that mean something -- ``__post_init__``
         refuses the bad ones by name rather than coercing them.
@@ -179,7 +181,7 @@ class EffectiveMemory(Record):
     fingerprint_key: str | None
 
     @classmethod
-    def from_dict(cls, raw: dict) -> EffectiveMemory:
+    def from_dict(cls, raw: Mapping[str, Any]) -> EffectiveMemory:
         """Parse a stored ``memory_json`` payload back, round-tripping
         `as_dict` exactly -- including a null demand.
 

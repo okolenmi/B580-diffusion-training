@@ -13,7 +13,6 @@ from families.api.adapters import TrainableSelection
 from families.general.adapters.layers import AdaptedConv2d, AdaptedLinear
 from families.general.ldm_unet.unet import UNetModel
 from families.registry import get_family
-from families.sdxl.adapters import inject_denoiser
 from families.sdxl.denoiser import SDXLDenoiser
 
 from ..fixtures import DenoiserInputs
@@ -84,8 +83,8 @@ class Subject:
             self.denoiser = load_denoiser(ctx.models, ctx.file, str(ctx.device))
             self.dims = {}
             self.resolution, rank = ctx.resolution, self.RANK
-        self.adapted = inject_denoiser(self.denoiser, TrainableSelection(), rank=rank, alpha=float(rank))
-        self.family = None if ctx.tiny else get_family("sdxl")
+        self.family = get_family("sdxl")
+        self.adapted = self.family.inject_denoiser(self.denoiser, TrainableSelection(), rank=rank, alpha=float(rank))
         self._factors()
         self.checkpointer = ActivationCheckpointer(preserve_rng=False)
         self.loaded_lora = False
@@ -99,9 +98,7 @@ class Subject:
                 layer.lora_B.copy_(torch.randn(layer.lora_B.shape, generator=gen) * 0.02)
 
     def _load_lora(self, path: str) -> None:
-        state, meta = self.family.read_adapter(path)
-        scheme = self.family.schemes.get(meta.get("scheme") or "kohya")
-        report = self.family.load_checked(scheme, self.adapted, state)
+        report = self.family.load_adapter(self.adapted, self.family.read_adapter(path))
         self.loaded_lora = True
         print(f"  adapter {path}: {report.matched} layers matched, {len(report.missing)} missing, {len(report.unexpected)} unexpected keys", flush=True)
 

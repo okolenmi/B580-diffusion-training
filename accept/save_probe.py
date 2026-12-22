@@ -19,11 +19,10 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from families.api.adapters import TrainableSelection
+from families.general.adapters.layers import FACTORS
 from families.general.adapters.schemes import read_adapter
 from families.general.ldm_unet.fused import FusedGeglu
 from families.registry import get_family
-from families.sdxl.adapters import inject_denoiser
 from families.sdxl.conditioning import SDXLConditioning
 from perf.markdown import table
 from storage.tensors import TensorFile
@@ -121,13 +120,11 @@ class OurReload:
 
     def run(self) -> dict[str, Tensor]:
         meta, family = self.probe.meta, get_family("sdxl")
-        state, header = read_adapter(self.adapter)
+        weights = read_adapter(self.adapter)
         denoiser = load_denoiser(self.models, self.file, self.device)
         compute = meta.get("compute", "activation")
-        adapted = inject_denoiser(denoiser, TrainableSelection(), rank=int(header.get("rank") or meta["rank"]), alpha=float(header.get("alpha") or meta["rank"]),
-                                  kind=header.get("kind") or meta.get("kind", "lora"), compute="float32" if compute == "float32" else "activation")
-        scheme = family.schemes.get(header.get("scheme") or "kohya")
-        loaded = family.load_checked(scheme, adapted, state)
+        adapted, loaded = family.attach_adapter(denoiser, weights, rank=meta["rank"], kind=meta.get("kind", "lora"),
+                                                compute="float32" if compute == "float32" else "activation")
         self.report = {"layers in the model": len(adapted.layers), "layers loaded from the file": loaded.matched, "model layers the file lacks": len(loaded.missing),
                        "file keys no layer used": len(loaded.unexpected), "fused GEGLU (as in training)": bool(meta.get("fused_geglu"))}
         FusedGeglu.disable()
@@ -185,10 +182,12 @@ class SaveFidelity:
         self.comfy = ComfyRun(probe_path, self.adapter, checkpoint_path(models, file), self.comfy_out, comfy, comfy_python or sys.executable, comfy_dtype, comfy_device)
 
     def file_section(self, probe: Probe) -> str:
-        state, header = read_adapter(self.adapter)
-        factors = [t for k, t in state.items() if k.endswith((".lora_down.weight", ".lora_up.weight", "lora_A", "lora_B"))]
+        weights = read_adapter(self.adapter)
+        state, header = weights.state, weights.header
+        layers = get_family("sdxl").scheme(weights.scheme).layers(state)
+        factors = [layer[name] for layer in layers.values() for name in FACTORS["lora"] if name in layer]
         bad = sum(1 for t in factors if not torch.isfinite(t.float()).all())
-        zero_up = sum(1 for k, t in state.items() if k.endswith(".lora_up.weight") and not t.any())
+        zero_up = sum(1 for layer in layers.values() if "lora_B" in layer and not layer["lora_B"].any())
         dtypes = sorted({str(t.dtype).replace("torch.", "") for t in factors})
         size = lambda path: f"{Path(path).stat().st_size / 1e6:.1f} MB"  # noqa: E731
         rows = [("adapter file read", f"{Path(self.adapter).resolve()} ({size(self.adapter)}, {time.strftime('%Y-%m-%d %H:%M', time.localtime(Path(self.adapter).stat().st_mtime))})"),

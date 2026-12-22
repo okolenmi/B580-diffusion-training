@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -53,14 +54,14 @@ class TrainableDenoiser(DeviceResident):
     def param_groups(self) -> list[ParamGroup]:
         return [ParamGroup(g["params"], g["lr_mult"], g["name"]) for g in self.adapted.param_groups()]
 
-    def adapter_weights(self, step: int) -> AdapterWeights:
-        """The adapter as it is now, copied to the host: the kohya naming where it can hold this kind, the native one otherwise."""
-        scheme = self.family.schemes["kohya"]
-        if not scheme.can_write(self.kind):
-            scheme = self.family.schemes["native"]
-        state = {key: tensor.detach().to("cpu", copy=True) for key, tensor in scheme.export(self.adapted).items()}
-        return AdapterWeights(state, {"family": self.family.id, "kind": self.kind, "rank": str(self.rank), "alpha": str(self.alpha), "step": str(step),
-                                      "scheme": scheme.name, "base": os.path.basename(self.part.source.path), "stages": self.part.history()})
+    def adapter_weights(self, step: int, format: str = "auto", **notes: str) -> AdapterWeights:
+        """The adapter as it is now, copied to the host, in the naming ``format`` (auto: the family's choice for this kind). ``notes``
+        go into the header beside what identifies the run."""
+        strength = (self.info or {}).get("strength")
+        header = {"family": self.family.id, "kind": self.kind, "rank": self.rank, "alpha": self.alpha, "step": step,
+                  "base": os.path.basename(self.part.source.path), "stages": self.part.history(),
+                  **({"strength": json.dumps(strength, sort_keys=True)} if strength else {}), **notes}
+        return self.family.writing_scheme(self.kind, format).weights(self.adapted, header)
 
     def stage_after(self, step: int) -> tuple[Any, AdapterWeights]:
         """The denoiser part this model started from with what was trained added as one more change, and the trained adapter alone."""

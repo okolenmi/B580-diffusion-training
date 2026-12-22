@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Protocol
 from collections.abc import Iterable, Mapping, Sequence
 
 CUSTOM_GROUP = "custom"
@@ -110,12 +109,15 @@ class AdapterPlan:
                 "groups": self.by_group(), "warnings": list(self.warnings)}
 
 
-class AdapterLayout(Protocol):
-    """A family's answers about where adapters can go."""
+@dataclass(frozen=True)
+class AdapterLayout:
+    """Where adapters may go in a family's network: the kinds of layer it has, and ``rules`` that say which kind a module path is."""
 
-    def groups(self) -> tuple[ModuleGroup, ...]: ...
+    groups: tuple[ModuleGroup, ...]
+    rules: tuple[tuple[re.Pattern[str], str], ...]  # (pattern a module path fully matches, group); the first match decides
 
-    def classify(self, path: str, kind: str) -> str | None: ...
+    def classify(self, path: str) -> str | None:
+        return next((group for pattern, group in self.rules if pattern.fullmatch(path)), None)
 
 
 def region_matches(path: str, prefix: str) -> bool:
@@ -131,7 +133,7 @@ def _factor_params(m: ModuleDescriptor, rank: int) -> int:
 def plan_adapter(layout: AdapterLayout, modules: Iterable[ModuleDescriptor], selection: TrainableSelection,
                  rank: int, alpha: float) -> AdapterPlan:
     """The modules a selection trains, with per-module rank, alpha, region weight and learning-rate multiplier."""
-    known = {g.name: g for g in layout.groups()}
+    known = {g.name: g for g in layout.groups}
     chosen = set(selection.groups) if selection.groups is not None else {n for n, g in known.items() if g.default_on}
     if any(v <= 0 for v in selection.lr_regions.values()):
         raise ValueError("a learning-rate region needs a multiplier above 0 (to leave a region out, switch it off in regions)")
@@ -142,7 +144,7 @@ def plan_adapter(layout: AdapterLayout, modules: Iterable[ModuleDescriptor], sel
     exclude = [re.compile(p) for p in selection.exclude]
     planned: list[PlannedModule] = []
     for m in modules:
-        group = layout.classify(m.path, m.kind)
+        group = layout.classify(m.path)
         added = any(p.fullmatch(m.path) for p in include)
         if group is None:
             if not added:

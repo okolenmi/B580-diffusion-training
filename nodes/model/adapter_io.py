@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import replace
 from typing import Any
@@ -47,15 +46,11 @@ class SaveAdapterNode(Node):
     def make(self, inp: Inputs) -> dict[str, Any]:
         self.session: TrainingSession = inp.session
         self.model = self.session.trainee
-        requested = inp.format
-        if requested == "auto":
-            requested = "kohya" if self.model.family.schemes["kohya"].can_write(self.model.kind) else "native"
-        scheme = self.model.family.schemes.get(requested)
-        if scheme is None:
-            raise self.error(f"{self.model.family.id} has no {requested!r} format; choose from {sorted(self.model.family.schemes)}")
-        if not scheme.can_write(self.model.kind):
-            raise self.error(f"the {scheme.name} format cannot hold {self.model.kind} weights; pick another format")
-        self.scheme, self.directory, self.stem, self.written = scheme, inp.directory, inp.name, []
+        try:
+            scheme = self.model.family.writing_scheme(self.model.kind, inp.format)
+        except ValueError as error:
+            raise self.error(str(error)) from error
+        self.format, self.directory, self.stem, self.written = scheme.name, inp.directory, inp.name, []
         self.probe = None
         if inp.probe:
             if inp.conditioner is None:
@@ -78,11 +73,7 @@ class SaveAdapterNode(Node):
         return path
 
     def _export(self, path: str, step: int) -> None:
-        model = self.model
-        model.family.save_adapter(path, self.scheme.export(model.adapted), {
-            "family": model.family.id, "kind": model.kind, "rank": model.rank, "alpha": model.alpha, "step": step,
-            "scheme": self.scheme.name, "base": os.path.basename(model.part.source.path), "stages": model.part.history(),
-            **({"strength": json.dumps(model.info["strength"], sort_keys=True)} if (model.info or {}).get("strength") else {})})
+        self.model.family.save_adapter(path, self.model.adapter_weights(step, self.format))
         self.written.append(path)
 
     def on_checkpoint(self, event: CheckpointDue, ctx) -> None:
@@ -115,10 +106,10 @@ class MergeAdapterNode(Node):
     CATEGORY = "Model"
     INPUTS = {
         "denoiser": Port("denoiser", DenoiserPart),
-        "file": Port("file", str, picker="model_file", ui={"picker_scope": "loras"}, doc="A kohya-format adapter under the loras folder."),
+        "file": Port("file", str, picker="model_file", ui={"picker_scope": "loras"}, doc="A LoRA under the loras folder, named as `format` says."),
         "strength": Port("strength", float, required=False, default=1.0, step=0.05,
                          doc="Multiplies the adapter's own scaling; 1 merges it as saved, negative removes its effect."),
-        "format": Port("format", str, required=False, default="kohya", advanced=True),
+        "format": Port("format", str, required=False, default="kohya", advanced=True, doc="The file's naming: kohya or native. DoRA weights cannot be merged."),
     }
     OUTPUTS = {"denoiser": Port("denoiser", DenoiserPart, doc="The same denoiser; the adapter is baked in when Inject Adapter loads it. "
                                                               "Chain several nodes to merge several adapters, in order.")}

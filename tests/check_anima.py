@@ -23,6 +23,7 @@ from families.anima import adapters as anima_adapters
 from families.anima.conditioning import AnimaConditioningKit, AnimaTextEncoder
 from families.anima.dit import AnimaDiT, DiTConfig, RotaryEmbedding3D, rotate_split_half
 from families.anima.denoiser import load_denoiser
+from families.anima.family import FAMILY
 from families.anima.latents import LATENTS
 from families.anima.objective import AnimaObjective
 from families.anima.text import QwenConfig, QwenEncoder
@@ -224,7 +225,7 @@ def adapter_plan_and_loading():
     by_path = lambda plan: sorted(plan.modules, key=lambda m: m.path)  # noqa: E731  (a file lists its keys alphabetically)
     check(by_path(from_file) == by_path(from_model) and len(from_model.modules) == 280, f"default plan: 280 modules in 28 blocks ({len(from_model.modules)})")
     check(not any(m.path.startswith("llm_adapter") for m in from_model.modules), "the text adapter stays untrained by default")
-    everything = plan_adapter(layout, descriptors_from_model(full), TrainableSelection(groups=tuple(g.name for g in layout.groups())), 16, 16)
+    everything = plan_adapter(layout, descriptors_from_model(full), TrainableSelection(groups=tuple(g.name for g in layout.groups)), 16, 16)
     check(len(everything.modules) > len(from_model.modules) + 6 * 10, "every group can be chosen")
 
     torch.manual_seed(0)
@@ -242,8 +243,8 @@ def adapter_plan_and_loading():
     with torch.no_grad():
         check(torch.allclose(denoiser.predict(x, t, cond), source(x, t, source.encode_text(cond.hidden, cond.ids, cond.hidden_mask, cond.ids_mask)), atol=1e-6),
               "a loaded DiT predicts like the one it was saved from")
-    part_ = anima_adapters.inject_denoiser(denoiser, TrainableSelection(), rank=4, alpha=4)
-    keys = set(anima_adapters.SCHEMES["kohya"].export(part_))
+    part_ = FAMILY.inject_denoiser(denoiser, TrainableSelection(), rank=4, alpha=4)
+    keys = set(FAMILY.schemes["kohya"].export(part_))
     check("lora_unet_blocks_0_self_attn_q_proj.lora_down.weight" in keys and "lora_unet_blocks_1_mlp_layer2.alpha" in keys,
           "LoRA keys are lora_unet_<path with underscores>")
     check(not any("llm_adapter" in k for k in keys), "nothing of the text adapter is written")

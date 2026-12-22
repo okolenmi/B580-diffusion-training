@@ -138,12 +138,13 @@ class AdapterFile(NumericCheck):
             with torch.no_grad():
                 layer.lora_B.zero_()
         family = get_family("sdxl")
-        scheme = family.schemes["kohya"]
-        exported = scheme.export(source.adapted)
+        scheme = family.scheme("kohya")
+        saved = scheme.weights(source.adapted, {})
+        exported = saved.state
         with tempfile.TemporaryDirectory() as raw:
             path = str(Path(raw) / "check.safetensors")
-            save_adapter(path, exported, {"scheme": "kohya"})
-            state, _ = read_adapter(path)
+            save_adapter(path, saved)
+            state = read_adapter(path).state
         file_bad = sum(differing(exported[k], state[k]) for k in exported)
         dtypes = sorted({str(t.dtype).split(".")[-1] for t in state.values()})
         report = scheme.load(target.adapted, state)
@@ -157,7 +158,8 @@ class AdapterFile(NumericCheck):
                 self.exact("model output with the loaded adapter against the original", differing(out_a, out_b), out_a.numel())]
 
     def _inspect(self, path: str) -> list[Finding]:
-        state, meta = read_adapter(path)
+        weights = read_adapter(path)
+        state, meta = weights.state, weights.header
         dtypes: dict[str, int] = {}
         bad = []
         peaks: dict[str, float] = {}

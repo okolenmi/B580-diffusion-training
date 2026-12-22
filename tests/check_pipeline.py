@@ -99,7 +99,8 @@ def full_run():
               f"the trainer reports one flat frame per step on its own stream, the shape the monitor boards read ({len(flat)} frames)")
         saved = sorted(p.name for p in (tmp / "out").glob("*.safetensors"))
         check(saved == ["toy_step000002.safetensors", "toy_step000004.safetensors"], f"a file every 2 steps, the last one at the end ({saved})")
-        state, meta = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
+        written = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
+        state, meta = written.state, written.header
         check(len(state) > 0 and meta.get("step") in (4, "4") and meta.get("rank") in (4, "4"),
               f"the saved file holds adapter tensors and its metadata ({len(state)} tensors, {meta})")
         check(trace.steps() == 4, f"one step event per optimizer step ({trace.steps()})")
@@ -137,8 +138,8 @@ def full_run():
         shutil.rmtree(tmp / "out")
         _, averaged, _ = execute(store, graph(tmp, steps=4, ema="0.1"))
         saved = sorted(p.name for p in (tmp / "out").glob("*.safetensors"))
-        plain, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
-        mean, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004_ema0.1.safetensors"))
+        plain = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors")).state
+        mean = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004_ema0.1.safetensors")).state
         check(averaged.ok and saved == ["toy_step000002.safetensors", "toy_step000002_ema0.1.safetensors", "toy_step000004.safetensors", "toy_step000004_ema0.1.safetensors"]
               and plain.keys() == mean.keys() and any(not torch.equal(plain[k], mean[k]) for k in plain),
               f"Adapter EMA writes an averaged file beside each saved one, different from the trained weights ({averaged.error}, {saved})")
@@ -146,7 +147,7 @@ def full_run():
         staged = dict(stages=("2:0.3", "2@1e-3:0.5", "2@5e-4"), stage_warmup=0, resume_every=2)
         shutil.rmtree(tmp / "out")
         _, whole, _ = execute(store, graph(tmp, steps=6, **staged))
-        straight, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000006.safetensors"))
+        straight = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000006.safetensors")).state
         shutil.rmtree(tmp / "out" / "resume")
         shutil.move(str(tmp / "out"), str(tmp / "straight_staged"))
         shutil.rmtree(tmp / "straight_staged")
@@ -154,7 +155,7 @@ def full_run():
         for lora in (tmp / "out").glob("toy_step*.safetensors"):
             lora.unlink()
         _, rest, trace = execute(store, graph(tmp, steps=6, **staged))
-        resumed, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000006.safetensors"))
+        resumed = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000006.safetensors")).state
         check(whole.ok and first_part.stopped and rest.ok and 0 < trace.steps() < 6 and all(torch.allclose(resumed[k], straight[k], atol=1e-6) for k in straight),
               f"a staged run stopped after its second cleaning and resumed ends with the adapter of the uninterrupted run, frozen weights included ({first_part.error}, {rest.error}, {trace.steps()} steps)")
         _, other, _ = execute(store, graph(tmp, steps=6, resume_every=2, lr=2e-3))
@@ -182,7 +183,7 @@ def muon_run() -> None:
             check(validation.ok and outcome.ok, f"a run with MuonNode{' fused' if fused else ''} finishes ({outcome.error})")
             losses = [f["loss"] for st, f in trace.frames if st.startswith("node:") and "loss" in f and "kind" not in f]
             check(len(losses) == 6 and all(math.isfinite(x) for x in losses), f"its losses are finite ({losses[:3]})")
-            state, _ = TinyFamily().read_adapter(str(next(out.glob("*.safetensors"))))
+            state = TinyFamily().read_adapter(str(next(out.glob("*.safetensors")))).state
             ups = [t for k, t in state.items() if "lora_up" in k or "lora_B" in k]
             check(ups and all(torch.isfinite(t).all() for t in state.values()) and any(t.abs().sum() > 0 for t in ups),
                   "the adapter it saved is finite and its up factors have moved off zero")
@@ -208,17 +209,17 @@ def trainer_stages() -> None:
         check(outcome.ok and adapter.step == 4 and adapter.header["kind"] == "lora" and adapter.header["rank"] == "4", f"the trainer hands out the adapter it trained ({outcome.error})")
         check(len(stage.merges) == 1 and stage.merges[0].weights is adapter and seen["adapters"] == list(stage.merges),
               "the stage after training is the part it started from with the trained adapter as one more change")
-        saved, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
+        saved = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors")).state
         check(saved.keys() == adapter.state.keys() and all(torch.equal(saved[key], adapter.state[key]) for key in saved), "the adapter handed out is what the saver wrote at the same step")
 
         from unittest import mock
 
         from engine.adapter_merge import apply_merges
-        family = mock.Mock(schemes={"kohya": mock.Mock(key=lambda path: path)})
+        family = mock.Mock()
         family.merge_adapter.return_value = mock.Mock(merged=3)
         models = mock.Mock()
         apply_merges(family, mock.Mock(), stage.merges, models)
-        check(family.merge_adapter.call_args.args[2] is adapter.state and not models.called, "a stage's own adapter is merged from memory, no file is looked for")
+        check(family.merge_adapter.call_args.args[1] is adapter and not models.called, "a stage's own adapter is merged from memory, no file is looked for")
 
 
 def sessions_from_one_plan() -> None:

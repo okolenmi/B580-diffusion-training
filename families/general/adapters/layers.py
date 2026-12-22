@@ -25,7 +25,8 @@ from ..quantize.weight import FrozenWeight
 from .gate import TimestepGate
 from .scaling import scaling_factor
 
-KINDS = ("lora", "dora")
+FACTORS = {"lora": ("lora_A", "lora_B"), "dora": ("lora_A", "lora_B", "magnitude")}  # the trained tensors of each kind of adapter
+KINDS = tuple(FACTORS)
 BASE_TENSORS = ("base_weight", "base_scale", "base_scale2", "base_offset")  # the buffers a frozen format's tensors go in, in its order
 
 
@@ -81,13 +82,10 @@ class AdaptedLayer(nn.Module):
             self.magnitude = nn.Parameter(norm.to(torch.float32))
 
     def adapter_state(self) -> dict[str, Tensor]:
-        state = {"lora_A": self.lora_A, "lora_B": self.lora_B}
-        if self.kind == "dora":
-            state["magnitude"] = self.magnitude
-        return state
+        return {name: getattr(self, name) for name in FACTORS[self.kind]}
 
     def load_adapter_state(self, state: Mapping[str, Tensor]) -> None:
-        for name in ("lora_A", "lora_B"):
+        for name in FACTORS["lora"]:
             param = getattr(self, name)
             if state[name].shape != param.shape:
                 raise ValueError(f"{name} shape {tuple(state[name].shape)} does not fit {tuple(param.shape)}")

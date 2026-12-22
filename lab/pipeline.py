@@ -10,9 +10,7 @@ from torch import Tensor
 from accept.loading import load_parts
 from engine.generate.tiling import TiledDecoder
 from engine.runtime.memory import is_out_of_memory
-from families.api.adapters import TrainableSelection
 from families.general.adapters.schemes import read_adapter
-from families.sdxl.adapters import inject_denoiser
 from families.sdxl.conditioning import SDXLConditioning
 
 
@@ -28,12 +26,7 @@ class SDXLBackend:
         self.vae = family.load_vae(parts["vae"], device="cpu", dtype=decode_dtype)
 
     def _adapt(self, path: str):
-        state, header = read_adapter(path)
-        rank = int(header["rank"])
-        adapted = inject_denoiser(self.denoiser, TrainableSelection(), rank=rank, alpha=float(header.get("alpha") or rank),
-                                  kind=header.get("kind") or "lora", compute="activation")
-        scheme = self.family.schemes.get(header.get("scheme") or "kohya")
-        report = self.family.load_checked(scheme, adapted, state)
+        adapted, report = self.family.attach_adapter(self.denoiser, read_adapter(path), compute="activation")
         if report.missing or report.unexpected:
             raise ValueError(f"{path}: {len(report.missing)} adapter layers missing, {len(report.unexpected)} file keys unused")
         return adapted

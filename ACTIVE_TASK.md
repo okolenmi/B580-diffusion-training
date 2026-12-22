@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04 completed; next is R05).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05 completed; next is R06).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -58,9 +58,9 @@ The region table below was made with the same file lists. What the tool showed o
 | R02 | graph core (pure) | `graph/` | 2557 | 18 | COMPLETED | `GraphElement`, `Record`, `Plain` (`docs/status.md`). |
 | R03 | families api + registry (pure) | `families/api/, families/registry.py, families/__init__.py` | 669 | 10 | COMPLETED | Shared base: `families/general/conditioning.py`; `families/api` stays pure declarations. |
 | R04 | families general: quantize | `families/general/quantize/` | 669 | 10 | COMPLETED | `FrozenWeight` seam (`docs/status.md`); card check is `TESTING.md` 137. |
-| R05 | families general: adapters | `families/general/adapters/, families/general/fingerprint.py` | 528 | 8 | PENDING | `KeyScheme` / `NativeScheme` / `KohyaScheme` (load/export/can_write); import cycle inside `families.general.adapters`; layers vs `engine.adapter_*` (R13). |
+| R05 | families general: adapters | `families/general/adapters/, families/general/fingerprint.py` | 528 | 8 | COMPLETED | `KeyScheme`, `ModelFamily`, `AdapterLayout` (`docs/status.md`). `backend/.../resource_inspection` counts LoRA keys by itself (R22). |
 | R06 | families general: nets, clip, vae, schedules | `families/general/` | 1395 | 20 | PENDING | No leads yet. Check clip/vae/ldm_unet/autoencoder/codec for repeated block/attention code. |
-| R07 | families models: sdxl + anima | `families/sdxl/, families/anima/` | 1374 | 20 | PENDING | Conditioning done (R03). Left: denoiser (`to`, `__init__`, `parameters`, `module`, `state_dict` identical after renaming), adapters (`inject_denoiser`, `plan_from_header` identical), adapter layout (`classify`, `groups`, `regions`), objective (`noisy`, `sample_t`, `t_range`, `to_x0`: the maths differs), the two `*Family` classes (same members), `fingerprint` and `family` each declare `LABEL`. |
+| R07 | families models: sdxl + anima | `families/sdxl/, families/anima/` | 1374 | 20 | PENDING | Conditioning (R03), family base, adapter layout and part summaries (R05) done. Left: denoiser (`to`, `__init__`, `parameters`, `module`, `state_dict` identical after renaming), objective (`noisy`, `sample_t`, `t_range`, `to_x0`: the maths differs), `load_checked`-style part loading. |
 | R08 | data | `data/` | 2829 | 26 | PENDING | Caching layers (latent_cache, conditioning_cache/store, cache_index) each with own file+digest handling; `summary` in captioning/concepts/scores; `data/prefetch` thread; `library.snapshot/remove`; tag/score sources. `tests/check_scores.py` crashes in `node_checks` (Score Strength: "the points of 'c' must rise", middle equals high); it did so before this work (commit 21f2f83). |
 | R09 | engine: runtime + devices | `engine/runtime/, engine/xpu_env.py, engine/driver_memory.py, engine/devices.py` | 1219 | 19 | PENDING | `claim/release/restore/describe` shapes in memory/placement/encoders; `engine/runtime/sampler` thread; `choose` in density/placement. |
 | R10 | engine: optim | `engine/optim/` | 576 | 5 | PENDING | AdamW/Adafactor/CAME/Muon: shared state and update structure? `handle.py` describe/step/hook. |

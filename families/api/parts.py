@@ -52,6 +52,11 @@ class AdapterWeights:
     def step(self) -> int:
         return int(self.header.get("step", 0))
 
+    @property
+    def scheme(self) -> str:
+        """The naming of ``state``; a header that states none is taken to be kohya, what other tools write."""
+        return self.header.get("scheme") or "kohya"
+
 
 @dataclass(frozen=True)
 class AdapterMerge:

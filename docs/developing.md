@@ -85,8 +85,9 @@ will have once files are read (`contracts/resolve.md`); it reads headers only, w
 - Memory: anything that holds more than a few MB on the device is accounted through the engine's residency manager so admission sees it.
   Never call `empty_cache` or `synchronize` from a node; `engine/runtime` owns them.
 - Cancel-aware: check `context.should_cancel()` in long loops.
-- Adding a family: a `families/<name>/` with `fingerprint.py` (decisive header keys), parts, conditioning, latents, objective, adapters, and its id in
-  `families/registry.py`; cover detection and a toy pipeline in `tests/`.
+- Adding a family: a `families/<name>/` with `fingerprint.py` (decisive header keys), parts, conditioning, latents, objective, adapters (the module
+  groups and their path patterns) and `family.py` (a `ModelFamily` subclass), and its id in `families/registry.py`; cover detection and a toy pipeline
+  in `tests/`.
 
 ## Errors and logging
 

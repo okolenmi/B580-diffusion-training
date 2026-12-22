@@ -60,7 +60,7 @@ def launch(tmp: Path, recipe: str, steps: int, out: Path) -> dict:
 def final(out: Path, step: int):
     from .pipeline_nodes import TinyFamily
 
-    return TinyFamily().read_adapter(str(out / f"toy_step{step:06d}.safetensors"))[0]
+    return TinyFamily().read_adapter(str(out / f"toy_step{step:06d}.safetensors")).state
 
 
 def one_recipe(base: Path, recipe: str) -> tuple[str, dict, dict, dict, float, float]:

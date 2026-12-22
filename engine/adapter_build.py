@@ -54,24 +54,23 @@ class AdapterBuilder:
         """Loads what the run continues from into the fresh adapter; the layers must match exactly."""
         family = self.family
         if init.weights is not None:
-            state, header, name = init.weights.state, init.weights.header, "the adapter handed in"
+            weights, name = init.weights, "the adapter handed in"
         else:
             path = Path(init.file) if Path(init.file).is_absolute() else self.models().resolve("loras", init.file)
             if not path.is_file():
                 raise self.fail(f"the adapter to continue from does not exist: {path}")
-            state, header = family.read_adapter(str(path))
-            name = path.name
-        named = init.format if init.format != "auto" else (header or {}).get("scheme") or "kohya"
-        scheme = family.schemes.get(named)
-        if scheme is None:
-            raise self.fail(f"{family.id} has no {named!r} format")
+            weights, name = family.read_adapter(str(path)), path.name
         try:
-            report = family.load_checked(scheme, adapted, state)
+            scheme = family.scheme(weights.scheme if init.format == "auto" else init.format)
+        except ValueError as error:
+            raise self.fail(str(error)) from error
+        try:
+            report = scheme.load_checked(adapted, weights.state)
         except (RuntimeError, ValueError) as error:
             raise self.fail(f"{name} does not fit this adapter ({error}); was it trained with the same rank, targets and kind?") from error
         if report.missing:
             raise self.fail(f"{name} has no weights for {len(report.missing)} of this adapter's layers (first: {report.missing[0]}); it was trained on other targets")
-        return {"file": init.file or name, "step": (header or {}).get("step"), "matched": report.matched, "unexpected": len(report.unexpected)}
+        return {"file": init.file or name, "step": weights.header.get("step"), "matched": report.matched, "unexpected": len(report.unexpected)}
 
     def _quantize(self, denoiser: Any, plan: AdapterPlan, staged: bool) -> None:
         """Converts the frozen weights in place; ``staged`` bases arrive on the host and move to the card as they are converted."""

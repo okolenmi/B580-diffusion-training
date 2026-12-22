@@ -103,11 +103,9 @@ class _Clean(ModelBound):
 
     def attach(self, model: TrainableDenoiser, batches: Any) -> LoraCleaner:
         family, at = model.family, self.options["at"]
-        scheme = family.schemes["kohya"] if family.schemes["kohya"].can_write(model.kind) else family.schemes["native"]
 
         def save(path: str) -> None:
-            family.save_adapter(path, scheme.export(model.adapted), {"family": family.id, "kind": model.kind, "rank": model.rank, "alpha": model.alpha,
-                                                                     "step": at, "scheme": scheme.name, "cleaned": "1"})
+            family.save_adapter(path, model.adapter_weights(at, cleaned="1"))
 
         return LoraCleaner(model.adapted.layers, save=save, **self.options)
 

@@ -1,14 +1,10 @@
-"""Where adapters go in Anima's transformer, and how they are saved (ComfyUI reads the kohya ``lora_unet_`` names)."""
+"""Where adapters go in Anima's transformer."""
 
 from __future__ import annotations
 
 import re
 
-from ..api.adapters import AdapterPlan, ModuleGroup, TrainableSelection, descriptors_from_shapes, plan_adapter
-from ..api.header import HeaderIndex
-from ..general.adapters.inject import AdaptedPart, descriptors_from_model, inject
-from ..general.adapters.schemes import KohyaScheme, NativeScheme
-from .denoiser import AnimaDenoiser
+from ..api.adapters import AdapterLayout, ModuleGroup
 
 GROUPS = (
     ModuleGroup("attn_self", "Self attention", True, "self_attn q/k/v/output of every block"),
@@ -30,36 +26,4 @@ _RULES = (
      "llm_adapter"),
 )
 
-SCHEMES = {"kohya": KohyaScheme("lora_unet_"), "native": NativeScheme()}
-
-
-class AnimaAdapterLayout:
-    def groups(self) -> tuple[ModuleGroup, ...]:
-        return GROUPS
-
-    def classify(self, path: str, kind: str) -> str | None:
-        for pattern, group in _RULES:
-            if pattern.fullmatch(path):
-                return group
-        return None
-
-    def regions(self, paths) -> tuple[str, ...]:
-        """Block prefixes present in ``paths``: ``blocks.N``."""
-        found = {".".join(p.split(".")[:2]) for p in paths if p.startswith("blocks.") and p.count(".") >= 1}
-        return tuple(sorted(found, key=lambda r: int(r.split(".")[1])))
-
-
-LAYOUT = AnimaAdapterLayout()
-
-
-def plan_from_header(index: HeaderIndex, prefix: str, selection: TrainableSelection, rank: int, alpha: float) -> AdapterPlan:
-    """The plan for a DiT file, from key names and shapes alone."""
-    shapes = {k: e.shape for k, e in index.entries.items()}
-    return plan_adapter(LAYOUT, descriptors_from_shapes(shapes, prefix), selection, rank, alpha)
-
-
-def inject_denoiser(denoiser: AnimaDenoiser, selection: TrainableSelection, *, rank: int, alpha: float, kind: str = "lora",
-                    policy: str = "classic", dropout: float = 0.0, compute: str = "float32",
-                    factor_device: str | None = None) -> AdaptedPart:
-    plan = plan_adapter(LAYOUT, descriptors_from_model(denoiser.model), selection, rank, alpha)
-    return inject(denoiser.model, plan, kind=kind, policy=policy, dropout=dropout, compute=compute, factor_device=factor_device)
+LAYOUT = AdapterLayout(GROUPS, _RULES)

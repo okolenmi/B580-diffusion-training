@@ -95,9 +95,9 @@ class Report:
         found = [(name, path) for name, path in found if path]
         if len(found) < 2:
             return []
-        first, rows = read_adapter(str(found[0][1]))[0], []
+        first, rows = read_adapter(str(found[0][1])).state, []
         for name, path in found[1:]:
-            other = read_adapter(str(path))[0]
+            other = read_adapter(str(path)).state
             if other.keys() != first.keys():
                 rows.append([name, "different layers", "-", "no"])
                 continue

@@ -17,9 +17,10 @@ import tempfile
 
 from families.api.adapters import GroupOverride, TrainableSelection, plan_adapter
 from families.general.adapters.inject import descriptors_from_model
-from families.general.adapters.schemes import load_checked, read_adapter, save_adapter
+from families.general.adapters.schemes import SCHEMES, read_adapter, save_adapter
 from families.general.ldm_unet.unet import UNetModel
-from families.sdxl.adapters import LAYOUT, SCHEMES, inject_denoiser
+from families.sdxl.adapters import LAYOUT
+from families.sdxl.family import FAMILY
 from families.sdxl.denoiser import SDXLDenoiser, build_unet
 from .check_sdxl import TINY_UNET
 from .support import check, raises, run
@@ -107,7 +108,7 @@ def merging_into_weights():
     original = UNetModel(**TINY_UNET)
     merged_net, pristine = copy.deepcopy(original), copy.deepcopy(original)
     den = SDXLDenoiser(original, dtype=torch.float32)
-    part = inject_denoiser(den, TrainableSelection(), rank=4, alpha=2.0)
+    part = FAMILY.inject_denoiser(den, TrainableSelection(), rank=4, alpha=2.0)
     for layer in part.layers.values():
         torch.nn.init.normal_(layer.lora_B, std=0.05)
     state = SCHEMES["kohya"].export(part)
@@ -123,6 +124,11 @@ def merging_into_weights():
         merge_adapter(pristine, SCHEMES["kohya"], state, 0.0)
         check(torch.allclose(SDXLDenoiser(pristine, dtype=torch.float32)(x, t, c, y), before, atol=1e-6), "strength 0 leaves the weights as they were")
         check(merge_adapter(pristine, SCHEMES["kohya"], {}).merged == 0, "a file that matches nothing merges nothing")
+        by_native = copy.deepcopy(pristine)
+        check(merge_adapter(by_native, SCHEMES["native"], SCHEMES["native"].export(part)).merged == len(part.plan.modules)
+              and torch.equal(SDXLDenoiser(by_native, dtype=torch.float32)(x, t, c, y), plain(x, t, c, y)), "a native LoRA file merges to the same network")
+        raises(ValueError, lambda: merge_adapter(by_native, SCHEMES["native"], {f"{next(iter(part.layers))}.{n}": torch.zeros(4, 4) for n in ("lora_A", "lora_B", "magnitude")}),
+               "DoRA weights are not merged", "DoRA")
 
 
 def sdxl_plan_and_injection():
@@ -131,7 +137,7 @@ def sdxl_plan_and_injection():
     count = lambda sel: len(plan_adapter(LAYOUT, descriptors, sel, 8, 8).modules)  # noqa: E731
     check(count(TrainableSelection()) == 722, f"default selection is the 722 modules of the old kohya default ({count(TrainableSelection())})")
     check(count(TrainableSelection(groups=("attn_self", "attn_cross", "ff", "transformer_proj", "label_emb"))) == 724, "plus label_emb is 724")
-    check(count(TrainableSelection(groups=tuple(g.name for g in LAYOUT.groups()))) == 726, "plus time_embed is 726")
+    check(count(TrainableSelection(groups=tuple(g.name for g in LAYOUT.groups))) == 726, "plus time_embed is 726")
     shapes = {"model.diffusion_model." + k: tuple(v.shape) for k, v in meta.state_dict().items()}
     from families.api.adapters import descriptors_from_shapes
     from_header = plan_adapter(LAYOUT, descriptors_from_shapes(shapes, "model.diffusion_model."), TrainableSelection(), 8, 8)
@@ -159,7 +165,7 @@ def sdxl_plan_and_injection():
     x, t, c, y = torch.randn(2, 4, 16, 16), torch.tensor([10.0, 500.0]), torch.randn(2, 5, 48), torch.randn(2, 40)
     with torch.no_grad():
         before = den(x, t, c, y)
-    part = inject_denoiser(den, TrainableSelection(per_group={"ff": GroupOverride(lr_mult=0.1)}), rank=4, alpha=4.0)
+    part = FAMILY.inject_denoiser(den, TrainableSelection(per_group={"ff": GroupOverride(lr_mult=0.1)}), rank=4, alpha=4.0)
     with torch.no_grad():
         check(torch.allclose(den(x, t, c, y), before, atol=1e-5), "a fresh adapter leaves the model's output unchanged")
     trainable = {id(p) for p in part.trainable_parameters()}
@@ -181,10 +187,10 @@ def sdxl_plan_and_injection():
         trained = den(x, t, c, y)
     for name, scheme in SCHEMES.items():
         with tempfile.TemporaryDirectory() as tmp:
-            save_adapter(f"{tmp}/a.safetensors", scheme.export(part), {"family": "sdxl", "scheme": name})
-            tensors, meta_out = read_adapter(f"{tmp}/a.safetensors")
-        report = load_checked(scheme, part, tensors)
-        check(report.matched == len(part.layers) and not report.missing and not report.unexpected and meta_out["scheme"] == name,
+            save_adapter(f"{tmp}/a.safetensors", scheme.weights(part, {"family": "sdxl"}))
+            saved = read_adapter(f"{tmp}/a.safetensors")
+        report = scheme.load_checked(part, saved.state)
+        check(report.matched == len(part.layers) and not report.missing and not report.unexpected and saved.scheme == name,
               f"{name} file round-trips onto the same layers")
     from pathlib import Path
 
@@ -192,7 +198,7 @@ def sdxl_plan_and_injection():
 
     with tempfile.TemporaryDirectory() as tmp:
         target = f"{tmp}/a.safetensors"
-        save_adapter(target, SCHEMES["kohya"].export(part), {"step": "1"})
+        save_adapter(target, SCHEMES["kohya"].weights(part, {"step": 1}))
         before = Path(target).read_bytes()
         real = storage_tensors.save_file
 
@@ -202,7 +208,7 @@ def sdxl_plan_and_injection():
 
         storage_tensors.save_file = full_disk
         try:
-            save_adapter(target, SCHEMES["kohya"].export(part), {"step": "2"})
+            save_adapter(target, SCHEMES["kohya"].weights(part, {"step": 2}))
             failed = ""
         except OSError as error:
             failed = str(error)
@@ -212,10 +218,10 @@ def sdxl_plan_and_injection():
               f"a write that fails leaves the earlier file whole, no half file, and says how much is free ({failed})")
     with torch.no_grad():
         check(torch.allclose(den(x, t, c, y), trained, atol=1e-5), "loading an exported file restores the trained output")
-    dora = inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=2, alpha=2.0, kind="dora")
+    dora = FAMILY.inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=2, alpha=2.0, kind="dora")
     raises(ValueError, lambda: SCHEMES["kohya"].export(dora), "kohya refuses DoRA instead of writing a wrong file", "native")
     check(any(k.endswith(".magnitude") for k in SCHEMES["native"].export(dora)), "native holds DoRA magnitudes")
-    raises(ValueError, lambda: load_checked(SCHEMES["kohya"], part, {"other.weight": torch.zeros(1)}), "a file matching nothing is refused", "no layer matched")
+    raises(ValueError, lambda: SCHEMES["kohya"].load_checked(part, {"other.weight": torch.zeros(1)}), "a file matching nothing is refused", "no layer matched")
 
 
 def aligned_start():
@@ -468,34 +474,31 @@ def stored_bytes(*tensors):
 
 def continue_from_file():
     """An adapter plan that starts from a file loads it into the fresh adapter (same output as the saved one) and refuses files that do not fit or do not exist."""
-    from types import SimpleNamespace
-
     from engine.adapter_build import AdapterBuilder
     from engine.adapter_plan import AdapterInit
 
     torch.manual_seed(0)
     x, t, c, y = torch.randn(2, 4, 16, 16), torch.tensor([10.0, 500.0]), torch.randn(2, 5, 48), torch.randn(2, 40)
-    family = SimpleNamespace(id="sdxl", read_adapter=read_adapter, schemes=SCHEMES, load_checked=load_checked)
-    builder = AdapterBuilder(family, "cpu", torch.float32, lambda: None, None, None, ValueError)
+    builder = AdapterBuilder(FAMILY, "cpu", torch.float32, lambda: None, None, None, ValueError)
     import copy
 
     base = UNetModel(**TINY_UNET)
     first = SDXLDenoiser(copy.deepcopy(base), dtype=torch.float32)
-    part = inject_denoiser(first, TrainableSelection(), rank=4, alpha=4.0)
+    part = FAMILY.inject_denoiser(first, TrainableSelection(), rank=4, alpha=4.0)
     with torch.no_grad():
         for layer in part.layers.values():
             layer.lora_B.normal_(std=0.1)
         trained = first(x, t, c, y)
     with tempfile.TemporaryDirectory() as tmp:
         path = f"{tmp}/a.safetensors"
-        save_adapter(path, SCHEMES["kohya"].export(part), {"family": "sdxl", "scheme": "kohya", "step": "600"})
+        save_adapter(path, SCHEMES["kohya"].weights(part, {"family": "sdxl", "step": 600}))
         second = SDXLDenoiser(copy.deepcopy(base), dtype=torch.float32)
-        fresh = inject_denoiser(second, TrainableSelection(), rank=4, alpha=4.0)
+        fresh = FAMILY.inject_denoiser(second, TrainableSelection(), rank=4, alpha=4.0)
         info = builder._start_from(fresh, AdapterInit(path))
         with torch.no_grad():
             check(info["step"] == "600" and info["matched"] == len(fresh.layers) and torch.allclose(second(x, t, c, y), trained, atol=1e-5),
                   "a fresh adapter that starts from a file gives the saved output")
-        other = inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=2, alpha=2.0)
+        other = FAMILY.inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=2, alpha=2.0)
         raises(ValueError, lambda: builder._start_from(other, AdapterInit(path)), "a file of another rank is refused with a hint", "same rank")
         raises(ValueError, lambda: builder._start_from(fresh, AdapterInit(f"{tmp}/gone.safetensors")), "a missing file is refused", "does not exist")
 
@@ -513,7 +516,7 @@ def lora_cleaner():
     torch.manual_seed(0)
     x, t, c, y = torch.randn(2, 4, 16, 16), torch.tensor([10.0, 500.0]), torch.randn(2, 5, 48), torch.randn(2, 40)
     den = SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32)
-    part = inject_denoiser(den, TrainableSelection(), rank=4, alpha=4.0)
+    part = FAMILY.inject_denoiser(den, TrainableSelection(), rank=4, alpha=4.0)
     with torch.no_grad():
         for layer in part.layers.values():
             layer.lora_B.normal_(std=0.1)
@@ -581,7 +584,7 @@ def lora_cleaner():
         same = [torch.equal(torch.where(m, l.lora_A, before_update[p][0]), before_update[p][0])
                 for p, l in layers.items() for m in [cleaner._frozen[p]["lora_A"][0]]]
         check(all(same) and any(not torch.equal(l.lora_A, before_update[p][0]) for p, l in layers.items()), f"{mode}: after an update the kept weights are put back and the others stay free")
-    fresh = inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0).layers
+    fresh = FAMILY.inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0).layers
     with torch.no_grad():
         for layer in fresh.values():
             layer.lora_B.normal_(std=0.1)
@@ -592,7 +595,7 @@ def lora_cleaner():
     check(summary["steps"] == 0 and abs(float((survivors > 0).float().mean()) - 0.3) < 0.02 and float(survivors.max()) == biggest,
           "the magnitude control keeps the largest weights without any gate steps")
     for mode in ("product", "singular"):
-        fresh2 = inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0)
+        fresh2 = FAMILY.inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0)
         with torch.no_grad():
             for layer in fresh2.layers.values():
                 layer.lora_B.normal_(std=0.1)
@@ -600,7 +603,7 @@ def lora_cleaner():
         summary = cleaner.run(None, lambda: {}, lambda batch: 0.0, lambda: None)
         shares = {k: sum(int(cleaner._kept[p][k].sum()) for p in fresh2.layers) / sum(cleaner._kept[p][k].numel() for p in fresh2.layers) for k in cleaner._kept[next(iter(fresh2.layers))]}
         check(summary["steps"] == 0 and all(abs(v - 0.25) < 0.03 for v in shares.values()), f"{mode}: the asked share is kept without any training ({shares})")
-    plain = inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0)
+    plain = FAMILY.inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0)
     with torch.no_grad():
         for layer in plain.layers.values():
             layer.lora_B.normal_(std=0.1)
@@ -608,7 +611,7 @@ def lora_cleaner():
     LoraCleaner(plain.layers, keep=0.2, mode="magnitude", scope="layer", rescale=True, freeze=False).run(None, lambda: {}, lambda batch: 0.0, lambda: None)
     check(all(abs(_change(l) - originals[p]) / originals[p] < 1e-4 for p, l in plain.layers.items()), "rescale keeps each layer's change at its size")
     part = next(p for p in plain.layers if "ff" in p)
-    victim = inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0).layers
+    victim = FAMILY.inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0).layers
     with torch.no_grad():
         for layer in victim.values():
             layer.lora_B.normal_(std=0.1)
@@ -617,7 +620,7 @@ def lora_cleaner():
     ff = [l for p, l in victim.items() if ".ff" in p or p.endswith("ff")]
     others = [l for p, l in victim.items() if not ("ff" in p)]
     check(ff and all(float(l.lora_B.abs().sum()) == 0.0 for l in ff) and any(float(l.lora_B.abs().sum()) > 0.0 for l in others), "a dropped part is removed completely and the rest stays")
-    staged = inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0).layers
+    staged = FAMILY.inject_denoiser(SDXLDenoiser(UNetModel(**TINY_UNET), dtype=torch.float32), TrainableSelection(), rank=4, alpha=4.0).layers
     with torch.no_grad():
         for layer in staged.values():
             layer.lora_B.normal_(std=0.1)

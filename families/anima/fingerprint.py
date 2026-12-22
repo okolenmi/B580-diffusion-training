@@ -11,7 +11,7 @@ from __future__ import annotations
 from ..api.detection import Match, Rejected
 from ..api.header import HeaderIndex
 from ..api.parts import PartInfo, PartKind
-from ..general.fingerprint import first_prefix, indexed_count, qwen3_text, vae_autoencoder
+from ..general.fingerprint import first_prefix, indexed_count, part_info, qwen3_text, vae_autoencoder
 
 FAMILY_ID = "anima"
 LABEL = "Anima"
@@ -19,12 +19,6 @@ LABEL = "Anima"
 _DIT_PREFIXES = ("net.", "model.diffusion_model.", "")
 _ADAPTER_PROBE = "llm_adapter.blocks.0.cross_attn.q_proj.weight"
 _Z = 16
-
-
-def _info(index: HeaderIndex, kind: PartKind, role: str, prefix: str, config: dict, exclude=()) -> PartInfo:
-    keys = [k for k in index.keys_with(prefix) if not any(k.startswith(prefix + e) for e in exclude)]
-    return PartInfo(kind, role, prefix, len(keys), index.dominant_dtype(prefix),
-                    sum(index.entries[k].nbytes for k in keys), config)
 
 
 def _dit(index: HeaderIndex) -> list[PartInfo]:
@@ -37,8 +31,8 @@ def _dit(index: HeaderIndex) -> list[PartInfo]:
     config = {"blocks": indexed_count(index, f"{prefix}blocks."), "width": embed[0] if embed else None,
               "adapter_blocks": indexed_count(index, f"{prefix}llm_adapter.blocks.")}
     return [
-        _info(index, PartKind.DENOISER, "denoiser", prefix, config, exclude=("llm_adapter.",)),
-        _info(index, PartKind.ADAPTER, "adapter", f"{prefix}llm_adapter.", {"blocks": config["adapter_blocks"]}),
+        part_info(index, PartKind.DENOISER, "denoiser", prefix, config, exclude=("llm_adapter.",)),
+        part_info(index, PartKind.ADAPTER, "adapter", f"{prefix}llm_adapter.", {"blocks": config["adapter_blocks"]}),
     ]
 
 
@@ -47,12 +41,12 @@ def match(index: HeaderIndex) -> Match | None:
     for base in ("model.", ""):
         found = qwen3_text(index, base)
         if found:
-            parts.append(_info(index, PartKind.TEXT_ENCODER, "qwen3", base, {**found.config, "layout": found.layout}))
+            parts.append(part_info(index, PartKind.TEXT_ENCODER, "qwen3", base, {**found.config, "layout": found.layout}))
             break
     for base in ("", "vae."):
         found = vae_autoencoder(index, base)
         if found and found.config.get("z_channels") == _Z:
-            parts.append(_info(index, PartKind.VAE, "vae", base, {**found.config, "layout": found.layout}))
+            parts.append(part_info(index, PartKind.VAE, "vae", base, {**found.config, "layout": found.layout}))
             break
     if not parts:
         return None

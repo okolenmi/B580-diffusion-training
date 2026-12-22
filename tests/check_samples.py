@@ -82,10 +82,10 @@ def files_and_frames() -> None:
 def training_unchanged() -> None:
     with workspace() as (tmp, store, art):
         plain = execute(store, art, graph(tmp, 4))[1]
-        unwatched, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
+        unwatched = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors")).state
         shutil.rmtree(tmp / "out", ignore_errors=True)
         execute(store, art, sampled(tmp))
-        watched, _ = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors"))
+        watched = TinyFamily().read_adapter(str(tmp / "out" / "toy_step000004.safetensors")).state
         check(plain.ok and unwatched.keys() == watched.keys() and all(torch.equal(unwatched[k], watched[k]) for k in unwatched),
               "drawing samples leaves training exactly as it was: the same adapter comes out")
 

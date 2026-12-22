@@ -58,7 +58,7 @@ class AdapterStackNode(Node):
                          ui={"widget": "adapter_list", "picker_scope": "loras"},
                          doc="The adapters to bake in, chosen from the loras folder with Add; each has a strength and can be switched off "
                              "without losing its place. Applied in order."),
-        "format": Port("format", str, required=False, default="kohya", advanced=True, doc="The file format of every adapter listed."),
+        "format": Port("format", str, required=False, default="kohya", advanced=True, doc="The naming of every file listed: kohya or native. DoRA weights cannot be merged."),
     }
     OUTPUTS = {"denoiser": Port("denoiser", DenoiserPart, doc="The same denoiser with every listed adapter baked in when a generation node loads it "
                                                               "(Sampler), or when Inject Adapter loads it for training.")}

@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..api.header import HeaderIndex
+from ..api.parts import PartInfo, PartKind
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,12 @@ class Found:
     prefix: str
     layout: str
     config: dict
+
+
+def part_info(index: HeaderIndex, kind: PartKind, role: str, prefix: str, config: dict, exclude: tuple[str, ...] = ()) -> PartInfo:
+    """The summary of the part whose keys start with ``prefix``, without those that continue with one of ``exclude``."""
+    keys = [k for k in index.keys_with(prefix) if not any(k.startswith(prefix + e) for e in exclude)]
+    return PartInfo(kind, role, prefix, len(keys), index.dominant_dtype(prefix), sum(index.entries[k].nbytes for k in keys), config)
 
 
 def first_prefix(index: HeaderIndex, candidates: tuple[str, ...], probe: str) -> str | None:

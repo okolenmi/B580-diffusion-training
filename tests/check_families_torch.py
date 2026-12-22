@@ -62,7 +62,9 @@ def vae():
     model = AutoencoderKL(4, cfg)
     spec = LatentSpec(4, 4, 0.13025)
     check(spec.noise_shape(64, 96, 2) == (2, 4, 16, 24), "latent spec gives the noise shape")
-    codec = VAECodec.kl_from_state_dict(model.state_dict(), cfg, 4, spec)
+    with torch.device("meta"):
+        empty = AutoencoderKL(4, cfg)
+    codec = VAECodec.load(empty, model.state_dict(), spec)
     images = torch.rand(2, 3, 32, 32)
     z = codec.encode(images)
     check(z.shape == (2, 4, 8, 8), f"encode downsamples by the family's factor ({tuple(z.shape)})")
@@ -73,7 +75,9 @@ def vae():
     check(not any(p.requires_grad for p in codec.model.parameters()), "the codec freezes its model")
     broken = dict(model.state_dict())
     broken.pop("quant_conv.weight")
-    raises(ValueError, lambda: VAECodec.kl_from_state_dict(broken, cfg, 4, spec), "weights that do not fit are refused", "missing")
+    with torch.device("meta"):
+        refused = AutoencoderKL(4, cfg)
+    raises(ValueError, lambda: VAECodec.load(refused, broken, spec), "weights that do not fit are refused", "missing")
 
 
 def to_openclip(state: dict, layers: int) -> dict:

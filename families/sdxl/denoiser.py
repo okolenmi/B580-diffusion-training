@@ -8,9 +8,9 @@ from torch import Tensor, nn
 from storage.tensors import TensorFile
 
 from ..api.parts import ModelPart
-from ..general.attention_modes import MODES as ATTENTION_MODES, fused_attention_status
+from ..general.denoiser import Denoiser
 from ..general.ldm_unet.fused import FusedGeglu
-from ..general.ldm_unet.unet import Checkpointer, UNetModel
+from ..general.ldm_unet.unet import UNetModel
 from ..general.loading import load_weights
 
 SDXL_UNET_CONFIG = {
@@ -22,19 +22,14 @@ SDXL_UNET_CONFIG = {
 }
 
 
-class SDXLDenoiser:
+class SDXLDenoiser(Denoiser):
     """Wraps the UNet so callers pass latents, a float timestep, ``ctx`` and ``y`` in any dtype."""
-
-    def __init__(self, model: UNetModel, device="cpu", dtype: torch.dtype = torch.bfloat16):
-        self.model, self.device, self.dtype = model, torch.device(device), dtype
-        self.model.to(device=self.device, dtype=dtype)
 
     def __call__(self, x_t: Tensor, timestep: Tensor, context: Tensor, y: Tensor) -> Tensor:
         x = x_t.to(self.dtype)
         return self.model(x, timestep.to(torch.float32), context.to(self.dtype), y.to(self.dtype))
 
     def predict(self, x_t: Tensor, timestep: Tensor, conditioning) -> Tensor:
-        """The family-neutral entry point: noisy input, timesteps and an SDXL conditioning in, prediction out."""
         return self(x_t, timestep, conditioning.ctx, conditioning.y)
 
     def mid_features(self, x_t: Tensor, timestep: Tensor, conditioning) -> Tensor:
@@ -42,54 +37,11 @@ class SDXLDenoiser:
         x = x_t.to(self.dtype)
         return self.model.encode(x, timestep.to(torch.float32), conditioning.ctx.to(self.dtype), conditioning.y.to(self.dtype))
 
-    def parameters(self):
-        return self.model.parameters()
-
-    def module(self) -> nn.Module:
-        return self.model
-
-    def state_dict(self):
-        return self.model.state_dict()
-
-    def train(self, mode: bool = True) -> SDXLDenoiser:
-        self.model.train(mode)
-        return self
-
-    def eval(self) -> SDXLDenoiser:
-        return self.train(False)
-
-    def to(self, device=None, dtype: torch.dtype | None = None) -> SDXLDenoiser:
-        self.model.to(device=device, dtype=dtype)
-        if device is not None:
-            self.device = torch.device(device)
-        if dtype is not None:
-            self.dtype = dtype
-        return self
-
-    def attention_scopes(self) -> dict:
-        """Named ways to run attention inside a captured graph: name -> a function returning a context manager."""
-        return dict(ATTENTION_MODES)
-
-    def attention_status(self, mode: str, device) -> str:
-        """Empty when ``mode`` runs as named on ``device``, otherwise why something else runs in its place."""
-        return fused_attention_status(device) if mode == "triton" else ""
-
     def enable_fused_geglu(self, device) -> str:
-        """Run the feed-forward activation as one fused kernel. Returns "" when on, otherwise why it stays off."""
         return FusedGeglu.enable(device)
 
     def runtime_facts(self) -> dict:
-        """Switches outside the weights that change the numbers a forward produces."""
         return {"fused_geglu": FusedGeglu.active()}
-
-    def set_checkpointer(self, checkpointer: Checkpointer | None, attention_fraction: float = 1.0) -> None:
-        self.model.set_checkpointer(checkpointer, attention_fraction)
-
-    def checkpoint_blocks(self) -> list[tuple[str, nn.Module]]:
-        return self.model.checkpoint_blocks()
-
-    def set_checkpointed(self, checkpointer: Checkpointer | None, flags) -> None:
-        self.model.set_checkpointed(checkpointer, flags)
 
 
 def build_unet(config: dict | None = None) -> UNetModel:

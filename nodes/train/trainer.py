@@ -287,7 +287,7 @@ class DiffusionTrainerNode(EngineNode):
         """Deterministic kernels leave the stock attention for one that materialises the whole score matrix, which does not
         fit at large sizes; blockwise attention is deterministic and keeps the memory low. A graph run picks its own."""
         determinism = getattr(self.context.runtime, "determinism", None)
-        scopes = getattr(model.denoiser, "attention_scopes", lambda: {})()
+        scopes = model.denoiser.attention_scopes()
         if not (getattr(determinism, "enabled", False) and not inp.graph and "chunked_bf16" in scopes):
             return contextlib.nullcontext()
         self._warn("deterministic mode: attention runs blockwise with bf16 scores (the stock kernel's deterministic form needs far more memory)")
@@ -304,8 +304,7 @@ class DiffusionTrainerNode(EngineNode):
     def _enable_speed_options(self, model: TrainableDenoiser, inp: Inputs) -> None:
         """Switch on what the model family offers for speed; an option the family lacks stays off, with a warning."""
         if inp.fused_geglu:
-            enable = getattr(model.denoiser, "enable_fused_geglu", None)
-            reason = enable(model.device) if enable else "this model family has no fused GEGLU"
+            reason = model.denoiser.enable_fused_geglu(model.device)
             if reason:
                 self._warn(f"fused_geglu stays off: {reason}")
 
@@ -375,12 +374,12 @@ class DiffusionTrainerNode(EngineNode):
 
         # The default kernel (flash) uses work-group scratch memory, which graph capture does not support; the memory-efficient
         # backend is not implemented on XPU and would only warn and fall back to this one.
-        scopes = getattr(model.denoiser, "attention_scopes", lambda: {})()
+        scopes = model.denoiser.attention_scopes()
         mode = inp.graph_attention
         if mode != "math" and mode not in scopes:
             raise self.error(f"this model has no graph attention mode {mode!r}")
         if mode == "triton":
-            why = getattr(model.denoiser, "attention_status", lambda *_: "")(mode, accelerator.device)
+            why = model.denoiser.attention_status(mode, accelerator.device)
             self.context.report("graph", {"node": self.uid, "message": "graph attention: the fused kernel" if not why else f"graph attention: chunked_bf16 instead of the fused kernel, because {why}"})
         attentions = [scopes.get(mode) or (lambda: sdpa_kernel(SDPBackend.MATH))]
         limit = inp.graph_shapes

@@ -11,7 +11,6 @@ import torch
 from torch import Tensor, nn
 
 from ..loading import load_weights
-from .autoencoder import AutoencoderKL
 
 
 @dataclass(frozen=True)
@@ -46,11 +45,9 @@ class VAECodec:
         self.model.to(device=self.device, dtype=dtype)
 
     @classmethod
-    def kl_from_state_dict(cls, state: Mapping[str, Tensor], ddconfig: dict, embed_dim: int, spec: LatentSpec,
-                           device="cpu", dtype: torch.dtype = torch.float32) -> VAECodec:
-        """Build the KL autoencoder and load ``state`` strictly: a VAE that does not fit is an error."""
-        model = AutoencoderKL(embed_dim, ddconfig)
-        load_weights(model, state, "VAE", assign=False)
+    def load(cls, model: nn.Module, state: Mapping[str, Tensor], spec: LatentSpec, device="cpu", dtype: torch.dtype = torch.float32) -> VAECodec:
+        """The codec around ``model`` (built on the meta device) holding ``state``; a VAE that does not fit is an error."""
+        load_weights(model, state, "VAE")
         return cls(model, spec, device, dtype)
 
     @staticmethod

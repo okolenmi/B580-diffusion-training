@@ -40,7 +40,7 @@ class SaveProbe:
         """What the live computation depended on besides the weights."""
         layers = list(self.model.adapted.layers.values())
         flags = {bool(getattr(layer, "in_activation", False)) for layer in layers}
-        denoiser_facts = getattr(self.model.denoiser, "runtime_facts", dict)()
+        denoiser_facts = self.model.denoiser.runtime_facts()
         return {"compute": "mixed" if len(flags) > 1 else ("activation" if flags == {True} else "float32"),
                 "base_precision": str((self.model.info or {}).get("base_precision", "native")), "kind": self.model.kind,
                 "rank": str(self.model.rank), "layers": str(len(layers)), **{k: str(v) for k, v in denoiser_facts.items()}}

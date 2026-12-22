@@ -1,7 +1,7 @@
 """Ways to compute attention that can run inside a captured device graph, chosen by name.
 
 The stock kernel on XPU (flash) cannot be captured, so a captured step runs the math backend, which converts bf16 inputs to fp32 first.
-The modes here trade that for bf16 matrix products. Both round the attention scores to bf16 before the softmax (the stock math backend does not),
+The modes here trade that for bf16 matrix products. ``math_bf16`` and ``chunked_bf16`` round the attention scores to bf16 before the softmax (the stock math backend does not),
 which is what most bf16 attention outside flash does; the softmax itself runs in fp32.
 """
 
@@ -123,9 +123,16 @@ def fused_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.
     return chunked_attention(q, k, v)
 
 
+@contextlib.contextmanager
+def _replaced(function):
+    """``function`` for the calls it can take and the math backend for the masked and causal ones, so that every call can be captured."""
+    with sdpa_kernel(SDPBackend.MATH), replace_sdpa(function):
+        yield
+
+
 MODES: dict[str, Callable[[], AbstractContextManager]] = {
     "math": lambda: sdpa_kernel(SDPBackend.MATH),
     "math_bf16": _math_with_bf16_products,
-    "chunked_bf16": lambda: replace_sdpa(chunked_attention),
-    "triton": lambda: replace_sdpa(fused_attention),
+    "chunked_bf16": functools.partial(_replaced, chunked_attention),
+    "triton": functools.partial(_replaced, fused_attention),
 }

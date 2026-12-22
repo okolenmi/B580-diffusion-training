@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06 completed; next is R07).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07 completed; next is R08).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -60,7 +60,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R04 | families general: quantize | `families/general/quantize/` | 669 | 10 | COMPLETED | `FrozenWeight` seam (`docs/status.md`); card check is `TESTING.md` 137. |
 | R05 | families general: adapters | `families/general/adapters/, families/general/fingerprint.py` | 528 | 8 | COMPLETED | `KeyScheme`, `ModelFamily`, `AdapterLayout` (`docs/status.md`). `backend/.../resource_inspection` counts LoRA keys by itself (R22). |
 | R06 | families general: nets, and `diffusion/` | `families/general/` | 1395 | 20 | COMPLETED | `attention.py`, `norms.py`, `loading.py`, package `diffusion/` (`docs/status.md`). Left apart on purpose: the Upsample/Downsample/ResBlock of UNet and KL VAE (different padding, shortcuts and key names). |
-| R07 | families models: sdxl + anima | `families/sdxl/, families/anima/` | 1374 | 20 | PENDING | Conditioning (R03), family base, adapter layout and part summaries (R05), weight loading and objectives (R06) done. Left: denoiser (`to`, `__init__`, `parameters`, `module`, `state_dict` identical after renaming). Anima offers no graph attention modes, so graph capture with the default `triton` refuses an Anima model, though its DiT now runs the replaceable kernel. |
+| R07 | families models: sdxl + anima | `families/sdxl/, families/anima/` | 1374 | 20 | COMPLETED | notes under Current work |
 | R08 | data | `data/` | 2829 | 26 | PENDING | Caching layers (latent_cache, conditioning_cache/store, cache_index) each with own file+digest handling; `summary` in captioning/concepts/scores; `data/prefetch` thread; `library.snapshot/remove`; tag/score sources. `tests/check_scores.py` crashes in `node_checks` (Score Strength: "the points of 'c' must rise", middle equals high); it did so before this work (commit 21f2f83). The low/mid/high timestep draws use torch's global RNG, not the passed generator. |
 | R09 | engine: runtime + devices | `engine/runtime/, engine/xpu_env.py, engine/driver_memory.py, engine/devices.py` | 1219 | 19 | PENDING | `claim/release/restore/describe` shapes in memory/placement/encoders; `engine/runtime/sampler` thread; `choose` in density/placement. Loss Weighting asks for eps/v although the Noiser's objective states it (`prediction`). |
 | R10 | engine: optim | `engine/optim/` | 576 | 5 | PENDING | AdamW/Adafactor/CAME/Muon: shared state and update structure? `handle.py` describe/step/hook. |

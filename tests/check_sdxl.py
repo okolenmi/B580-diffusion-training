@@ -107,7 +107,7 @@ def encoder_cases():
               "sizes change only the size half of y")
         text = kit.encode_text(["cat"])[0]
         placed = kit.assemble(text, (832, 1216, 64, 32, 1024, 1280))
-        check(torch.allclose(placed.y[:, 1280:], enc.assemble(text, (832, 1216), (64, 32), (1024, 1280)).y[:, 1280:])
+        check(torch.allclose(placed.y[:, 1280:], SDXLConditioning.of(text, (832, 1216), (64, 32), (1024, 1280)).y[:, 1280:])
               and not torch.equal(placed.y, kit.assemble(text, (832, 1216)).y) and kit.encode(["cat"], [(832, 1216, 64, 32, 1024, 1280)])[0].y.equal(placed.y),
               "assemble reports crop and canvas for a placed sample (the cache path calls it, not encode)")
         check(kit.cache_key("cat") != kit.cache_key("dog") and torch.equal(kit.assemble(kit.encode_text(["cat"])[0]).y, kit.encode(["cat"])[0].y),

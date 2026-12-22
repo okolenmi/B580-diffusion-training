@@ -64,7 +64,7 @@ class SDXLBackend:
 
     def condition(self, prompt: str, size: tuple[int, int]) -> SDXLConditioning:
         text = self.encoder.encode_text([prompt])[0]
-        return self.encoder.assemble(text, size).to(self.device)
+        return SDXLConditioning.of(text, size).to(self.device)
 
     def predict(self, x_in: Tensor, t: Tensor, conditioning: SDXLConditioning, strength: float) -> Tensor:
         x_in, t = x_in.to(self.device), t.to(self.device)

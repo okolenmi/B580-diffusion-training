@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02 completed; next is R03).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03 completed; next is R04).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -56,11 +56,11 @@ The region table below was made with the same file lists. What the tool showed o
 | R01 | storage primitives (new, pure): `AtomicFile`, `Digest`, `TensorFile` | `storage/` | 186 | 4 | COMPLETED | notes under Current work |
 | R01b | background threads (new, pure): `PeriodicWorker` | `background/` | 54 | 2 | COMPLETED | `data/prefetch.py` is a producer thread, not a timer: left. |
 | R02 | graph core (pure) | `graph/` | 2557 | 18 | COMPLETED | `GraphElement`, `Record`, `Plain` (`docs/status.md`). |
-| R03 | families api + registry (pure) | `families/api/, families/registry.py, families/__init__.py` | 669 | 10 | PENDING | `Conditioning`, `ConditioningKit`, `Objective` are interfaces with two implementations each (R07); SDXL/Anima Conditioning share blend/index/map/nbytes/segments/stack/tensors/to (Jaccard 0.89). Decide the shared base here. |
+| R03 | families api + registry (pure) | `families/api/, families/registry.py, families/__init__.py` | 669 | 10 | COMPLETED | Shared base: `families/general/conditioning.py`; `families/api` stays pure declarations. |
 | R04 | families general: quantize | `families/general/quantize/` | 669 | 10 | PENDING | int8 / nf4 / sixbit each own a Linear + Backend + Quantizer + ops; `Nf4Backend`, `SixbitBackend`, `XpuKernelsSixbitBackend` share dequant/quantize/linear/problem. Import cycle inside the package (sub-package level). |
 | R05 | families general: adapters | `families/general/adapters/, families/general/fingerprint.py` | 528 | 8 | PENDING | `KeyScheme` / `NativeScheme` / `KohyaScheme` (load/export/can_write); import cycle inside `families.general.adapters`; layers vs `engine.adapter_*` (R13). |
 | R06 | families general: nets, clip, vae, schedules | `families/general/` | 1395 | 20 | PENDING | No leads yet. Check clip/vae/ldm_unet/autoencoder/codec for repeated block/attention code. |
-| R07 | families models: sdxl + anima | `families/sdxl/, families/anima/` | 1374 | 20 | PENDING | Mirror files: denoiser (`to`, `__init__`, `parameters`, `module`, `state_dict` identical after renaming), adapters (`inject_denoiser`, `plan_from_header` identical), conditioning (0.89), objective (`noisy`, `sample_t`, `t_range`, `to_x0`), adapter layout (`classify`, `groups`, `regions`), kits. One shared base per concept, family classes keep only what differs. |
+| R07 | families models: sdxl + anima | `families/sdxl/, families/anima/` | 1374 | 20 | PENDING | Conditioning done (R03). Left: denoiser (`to`, `__init__`, `parameters`, `module`, `state_dict` identical after renaming), adapters (`inject_denoiser`, `plan_from_header` identical), adapter layout (`classify`, `groups`, `regions`), objective (`noisy`, `sample_t`, `t_range`, `to_x0`: the maths differs), the two `*Family` classes (same members), `fingerprint` and `family` each declare `LABEL`. |
 | R08 | data | `data/` | 2829 | 26 | PENDING | Caching layers (latent_cache, conditioning_cache/store, cache_index) each with own file+digest handling; `summary` in captioning/concepts/scores; `data/prefetch` thread; `library.snapshot/remove`; tag/score sources. |
 | R09 | engine: runtime + devices | `engine/runtime/, engine/xpu_env.py, engine/driver_memory.py, engine/devices.py` | 1219 | 19 | PENDING | `claim/release/restore/describe` shapes in memory/placement/encoders; `engine/runtime/sampler` thread; `choose` in density/placement. |
 | R10 | engine: optim | `engine/optim/` | 576 | 5 | PENDING | AdamW/Adafactor/CAME/Muon: shared state and update structure? `handle.py` describe/step/hook. |

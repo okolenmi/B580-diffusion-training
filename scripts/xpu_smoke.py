@@ -319,8 +319,10 @@ def main() -> int:
         images = test_images(args.images, 2, args.resolution)
         codec = vae(parts, images, dev, args.resolution)
         if encoded:
+            from families.sdxl.conditioning import SDXLConditioning
+
             half, per_prompt = encoded
-            cond = half.assemble(per_prompt[0], (args.resolution, args.resolution))
+            cond = SDXLConditioning.of(per_prompt[0], (args.resolution, args.resolution))
             del half
             dev.free()
             unet(parts, cond, dev, args.resolution, args.rank, args.checkpoint, args.batch)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
+from typing import ClassVar
 
 import torch
 from torch import Tensor
@@ -20,91 +21,18 @@ from ..api.parts import ModelPart, role_dtype
 from ..general.clip.checkpoint import to_tower_state
 from ..general.clip.model import CLIP_G, CLIP_L, CLIPConfig, CLIPTextTower
 from ..general.clip.tokenizer import CLIPTokenizer
+from ..general.conditioning import CachedTextKit, TensorConditioning, TensorGroup, TextEncoder, fixed
 from ..general.embeddings import timestep_embedding
 
 L_WIDTH, G_WIDTH, SIZE_WIDTH = 768, 1280, 256
-SEGMENT_NAMES = ("clip_l", "clip_g", "pooled", "size")
 
 
 @dataclass(frozen=True)
-class SDXLConditioning:
-    ctx: Tensor
-    y: Tensor
-
-    @staticmethod
-    def stack(items: Sequence[SDXLConditioning]) -> SDXLConditioning:
-        # Prompts past one 77-token section carry longer contexts; pad shorter ones with zero tokens so a
-        # batch can mix section counts (the padded tokens are attended with zero values).
-        longest = max(c.ctx.shape[1] for c in items)
-        ctxs = [c.ctx if c.ctx.shape[1] == longest else torch.nn.functional.pad(c.ctx, (0, 0, 0, longest - c.ctx.shape[1]))
-                for c in items]
-        return SDXLConditioning(torch.cat(ctxs), torch.cat([c.y for c in items]))
-
-    def to(self, device=None, dtype=None) -> SDXLConditioning:
-        return SDXLConditioning(self.ctx.to(device=device, dtype=dtype), self.y.to(device=device))
-
-    def tensors(self) -> list[Tensor]:
-        return [self.ctx, self.y]
-
-    def map(self, fn) -> SDXLConditioning:
-        return SDXLConditioning(fn(self.ctx), fn(self.y))
-
-    def index(self, i) -> SDXLConditioning:
-        if isinstance(i, int):
-            i = slice(i, i + 1)
-        return SDXLConditioning(self.ctx[i], self.y[i])
-
-    def segments(self) -> dict[str, Tensor]:
-        return {"clip_l": self.ctx[..., :L_WIDTH], "clip_g": self.ctx[..., L_WIDTH:],
-                "pooled": self.y[:, :G_WIDTH], "size": self.y[:, G_WIDTH:]}
-
-    def blend(self, other: SDXLConditioning, p, segments: Sequence[str] | None = None) -> SDXLConditioning:
-        """``self * (1 - p) + other * p`` on the chosen segments (all by default); the rest stay as in ``self``.
-
-        ``p`` is a float or a per-sample tensor of shape (B,).
-        """
-        names = set(segments) if segments is not None else set(SEGMENT_NAMES)
-        unknown = names - set(SEGMENT_NAMES)
-        if unknown:
-            raise ValueError(f"unknown segment(s) {sorted(unknown)}; choose from {SEGMENT_NAMES}")
-        if self.ctx.shape[0] != other.ctx.shape[0] or self.ctx.shape[2:] != other.ctx.shape[2:]:
-            raise ValueError(f"cannot blend contexts of shape {tuple(self.ctx.shape)} and {tuple(other.ctx.shape)}")
-        if self.ctx.shape[1] != other.ctx.shape[1]:  # different section counts: zero-pad the shorter context
-            longest = max(self.ctx.shape[1], other.ctx.shape[1])
-            self_pad = torch.nn.functional.pad(self.ctx, (0, 0, 0, longest - self.ctx.shape[1]))
-            other_pad = torch.nn.functional.pad(other.ctx, (0, 0, 0, longest - other.ctx.shape[1]))
-            other = SDXLConditioning(other_pad, other.y)
-            ctx_self = self_pad
-        else:
-            ctx_self = self.ctx
-        weight = torch.as_tensor(p, dtype=torch.float32, device=self.ctx.device)
-        weight = weight.view(-1, 1) if weight.ndim else weight.view(1, 1)
-        ctx_w = torch.zeros(self.ctx.shape[-1], device=self.ctx.device)
-        ctx_w[:L_WIDTH] = "clip_l" in names
-        ctx_w[L_WIDTH:] = "clip_g" in names
-        y_w = torch.zeros(self.y.shape[-1], device=self.y.device)
-        y_w[:G_WIDTH] = "pooled" in names
-        y_w[G_WIDTH:] = "size" in names
-        ctx_mix = (ctx_self.float() * (1 - weight[:, :, None] * ctx_w) + other.ctx.float() * (weight[:, :, None] * ctx_w))
-        y_mix = self.y * (1 - weight * y_w) + other.y.to(self.y.dtype) * (weight * y_w)
-        return SDXLConditioning(ctx_mix.to(self.ctx.dtype), y_mix)
-
-    def nbytes(self) -> int:
-        return self.ctx.numel() * self.ctx.element_size() + self.y.numel() * self.y.element_size()
-
-
-@dataclass(frozen=True)
-class TextEncoding:
+class TextEncoding(TensorGroup):
     """The size-independent half: what the towers produce from a prompt."""
 
     ctx: Tensor
     pooled: Tensor
-
-    def to(self, device=None, dtype=None) -> TextEncoding:
-        return TextEncoding(self.ctx.to(device=device, dtype=dtype), self.pooled.to(device=device, dtype=dtype))
-
-    def nbytes(self) -> int:
-        return self.ctx.numel() * self.ctx.element_size() + self.pooled.numel() * self.pooled.element_size()
 
 
 def size_embedding(height: int, width: int, crop: tuple[int, int] = (0, 0),
@@ -115,38 +43,65 @@ def size_embedding(height: int, width: int, crop: tuple[int, int] = (0, 0),
     return timestep_embedding(values, SIZE_WIDTH).reshape(1, -1)
 
 
-class SDXLTextEncoder:
+def _pad_sections(ctx: Tensor, length: int) -> Tensor:
+    return ctx if ctx.shape[1] == length else torch.nn.functional.pad(ctx, (0, 0, 0, length - ctx.shape[1]))
+
+
+@dataclass(frozen=True)
+class SDXLConditioning(TensorConditioning):
+    ctx: Tensor
+    y: Tensor = fixed()
+
+    SEGMENTS: ClassVar[tuple[str, ...]] = ("clip_l", "clip_g", "pooled", "size")
+
+    @staticmethod
+    def of(text: TextEncoding, size: Sequence[int], crop: tuple[int, int] = (0, 0),
+           target: tuple[int, int] | None = None) -> SDXLConditioning:
+        """Cached text with the size embeddings of one image (``size`` is height, width)."""
+        emb = size_embedding(size[0], size[1], crop, target, device=text.pooled.device)
+        return SDXLConditioning(text.ctx, torch.cat([text.pooled, emb], dim=-1))
+
+    @classmethod
+    def _aligned(cls, items: Sequence[SDXLConditioning]) -> list[SDXLConditioning]:
+        # Prompts past one 77-token section carry longer contexts; pad shorter ones with zero tokens so a
+        # batch can mix section counts (the padded tokens are attended with zero values).
+        longest = max(c.ctx.shape[1] for c in items)
+        return [cls(_pad_sections(c.ctx, longest), c.y) for c in items]
+
+    def segments(self) -> dict[str, Tensor]:
+        return {"clip_l": self.ctx[..., :L_WIDTH], "clip_g": self.ctx[..., L_WIDTH:],
+                "pooled": self.y[:, :G_WIDTH], "size": self.y[:, G_WIDTH:]}
+
+    def _mix(self, other: SDXLConditioning, weight: Tensor, names: set[str]) -> SDXLConditioning:
+        if self.ctx.shape[0] != other.ctx.shape[0] or self.ctx.shape[2:] != other.ctx.shape[2:]:
+            raise ValueError(f"cannot blend contexts of shape {tuple(self.ctx.shape)} and {tuple(other.ctx.shape)}")
+        a, b = self._aligned([self, other])
+        weight = weight.view(-1, 1)
+        ctx_w = torch.zeros(a.ctx.shape[-1], device=a.ctx.device)
+        ctx_w[:L_WIDTH] = "clip_l" in names
+        ctx_w[L_WIDTH:] = "clip_g" in names
+        y_w = torch.zeros(a.y.shape[-1], device=a.y.device)
+        y_w[:G_WIDTH] = "pooled" in names
+        y_w[G_WIDTH:] = "size" in names
+        ctx_mix = a.ctx.float() * (1 - weight[:, :, None] * ctx_w) + b.ctx.float() * (weight[:, :, None] * ctx_w)
+        y_mix = a.y * (1 - weight * y_w) + b.y.to(a.y.dtype) * (weight * y_w)
+        return SDXLConditioning(ctx_mix.to(a.ctx.dtype), y_mix)
+
+
+class SDXLTextEncoder(TextEncoder):
     """Both towers plus the tokenizer. Prompts longer than one 77-token section become several sections whose
     hidden states are joined along the sequence axis; the pooled vector comes from the first section."""
 
     def __init__(self, clip_l: CLIPTextTower, clip_g: CLIPTextTower, tokenizer, device="cpu",
                  out_dtype: torch.dtype = torch.bfloat16, batch_size: int = 64):
-        self.clip_l, self.clip_g, self.tokenizer = clip_l, clip_g, tokenizer
-        self.device, self.out_dtype, self.batch_size = torch.device(device), out_dtype, batch_size
-        for tower in (clip_l, clip_g):
-            tower.eval().requires_grad_(False)
-            tower.to(self.device)
-
-    def to(self, device) -> None:
-        """Move both towers (to ``"cpu"`` to free the accelerator once everything is cached)."""
-        self.device = torch.device(device)
-        for tower in (self.clip_l, self.clip_g):
-            tower.to(self.device)
-
-    def modules(self) -> tuple[torch.nn.Module, torch.nn.Module]:
-        return self.clip_l, self.clip_g
+        super().__init__((clip_l, clip_g), tokenizer, device, out_dtype, batch_size)
+        self.clip_l, self.clip_g = clip_l, clip_g
 
     @property
-    def tower_dtype(self) -> torch.dtype:
+    def encoder_dtype(self) -> torch.dtype:
         return self.clip_g.text_model.final_layer_norm.weight.dtype
 
-    def batching_available(self) -> bool:
-        """Batched towers agree with one-at-a-time encoding only in float32 (see docs/lessons)."""
-        return self.tower_dtype == torch.float32
-
-    def encode_text(self, prompts: Sequence[str]) -> list[TextEncoding]:
-        if not prompts:
-            return []
+    def _encode(self, prompts: Sequence[str]) -> list[TextEncoding]:
         rows_l, rows_g, owner = [], [], []
         for index, prompt in enumerate(prompts):
             sec_ls, sec_gs = self._sections(prompt)
@@ -154,16 +109,15 @@ class SDXLTextEncoder:
                 rows_l.append(sec_l)
                 rows_g.append(sec_g)
                 owner.append(index)
-        step = self.batch_size if self.batching_available() else 1
+        step = self.rows_per_batch
         hidden, pooled_all = [], []
-        with torch.no_grad():
-            for start in range(0, len(rows_l), step):
-                tok_l = torch.tensor(rows_l[start:start + step], dtype=torch.long, device=self.device)
-                tok_g = torch.tensor(rows_g[start:start + step], dtype=torch.long, device=self.device)
-                h_l, _ = self.clip_l(tok_l)
-                h_g, pooled = self.clip_g(tok_g)
-                hidden.append(torch.cat([h_l, h_g], dim=-1))
-                pooled_all.append(pooled)
+        for start in range(0, len(rows_l), step):
+            tok_l = torch.tensor(rows_l[start:start + step], dtype=torch.long, device=self.device)
+            tok_g = torch.tensor(rows_g[start:start + step], dtype=torch.long, device=self.device)
+            h_l, _ = self.clip_l(tok_l)
+            h_g, pooled = self.clip_g(tok_g)
+            hidden.append(torch.cat([h_l, h_g], dim=-1))
+            pooled_all.append(pooled)
         hidden, pooled_all = torch.cat(hidden), torch.cat(pooled_all)
         out: list[TextEncoding] = []
         for index in range(len(prompts)):
@@ -187,54 +141,27 @@ class SDXLTextEncoder:
             sec_g = sec_g + blank["g"]
         return sec_l, sec_g
 
-    def assemble(self, text: TextEncoding, size: tuple[int, int], crop: tuple[int, int] = (0, 0),
-                 target: tuple[int, int] | None = None) -> SDXLConditioning:
-        """Join cached text with the size embeddings of one image (``size`` is height, width)."""
-        emb = size_embedding(size[0], size[1], crop, target, device=text.pooled.device)
-        return SDXLConditioning(text.ctx, torch.cat([text.pooled, emb], dim=-1))
 
-
-class SDXLConditioningKit:
-    """The family-facing surface of the encoder (see api.conditioning)."""
+class SDXLConditioningKit(CachedTextKit):
+    FAMILY = "sdxl"
+    ENCODING = TextEncoding
+    CONDITIONING = SDXLConditioning
 
     split_roles = ("l", "g")  # the towers that may read different texts (``SplitPrompt``)
     split_parts = {"clip_l": "l", "clip_g": "g"}  # which encoder part feeds which tower
 
     def __init__(self, encoder: SDXLTextEncoder, default_size: tuple[int, int] = (1024, 1024)):
-        self.encoder, self.default_size = encoder, default_size
-
-    def cache_key(self, prompt: str) -> tuple:
-        return ("sdxl", prompt)
-
-    def encode_text(self, prompts: Sequence[str]) -> list[TextEncoding]:
-        """The size-independent part, the thing worth caching."""
-        return self.encoder.encode_text(prompts)
+        super().__init__(encoder)
+        self.default_size = default_size
 
     def assemble(self, text: TextEncoding, size: Sequence[int] | None = None) -> SDXLConditioning:
-        """Join cached text with the size embedding of one image. ``size`` is (height, width), or for a sample placed in a
-        padded canvas (height, width, crop top, crop left, canvas height, canvas width), all in pixels."""
+        """``size`` is (height, width), or for a sample placed in a padded canvas (height, width, crop top, crop left, canvas
+        height, canvas width), all in pixels."""
         if size is None:
             size = self.default_size
         if len(size) == 6:
-            return self.encoder.assemble(text, tuple(size[:2]), tuple(size[2:4]), tuple(size[4:]))
-        return self.encoder.assemble(text, tuple(size))
-
-    def encode(self, prompts: Sequence[str], sizes: Sequence | None = None) -> list[SDXLConditioning]:
-        texts = self.encode_text(prompts)
-        return [self.assemble(t, s) for t, s in zip(texts, sizes or [None] * len(prompts), strict=True)]
-
-    @staticmethod
-    def stack(items: Sequence[SDXLConditioning]) -> SDXLConditioning:
-        return SDXLConditioning.stack(items)
-
-    def blank(self, size=None) -> SDXLConditioning:
-        return self.encode([""], [size])[0]
-
-    def dump_text(self, text: TextEncoding) -> dict[str, Tensor]:
-        return {"ctx": text.ctx, "pooled": text.pooled}
-
-    def load_text(self, tensors: dict[str, Tensor]) -> TextEncoding:
-        return TextEncoding(tensors["ctx"], tensors["pooled"])
+            return SDXLConditioning.of(text, tuple(size[:2]), tuple(size[2:4]), tuple(size[4:]))
+        return SDXLConditioning.of(text, tuple(size))
 
     def bytes_per_prompt(self, sections: int = 1) -> int:
         itemsize = torch.empty((), dtype=self.encoder.out_dtype).element_size()

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import ClassVar
 
 import torch
 from torch import Tensor
@@ -16,12 +17,12 @@ from torch import Tensor
 from storage.tensors import TensorFile
 
 from ..api.parts import ModelPart, role_dtype
+from ..general.conditioning import CachedTextKit, TensorConditioning, TensorGroup, TextEncoder, fixed
 from .text import QwenConfig, QwenEncoder
 from .tokens import AnimaTokenizer, T5_END
 
 TOKENS = 512
 WIDTH = QwenConfig.width
-SEGMENT_NAMES = ("qwen", "t5")
 
 
 def _pad(rows: Sequence[Tensor], length: int, fill=0) -> tuple[Tensor, Tensor]:
@@ -35,25 +36,21 @@ def _pad(rows: Sequence[Tensor], length: int, fill=0) -> tuple[Tensor, Tensor]:
 
 
 @dataclass(frozen=True)
-class TextEncoding:
+class TextEncoding(TensorGroup):
     """One prompt: ``hidden`` (1, n, 1024) from Qwen3, ``ids`` (1, m) from T5's tokenizer."""
 
     hidden: Tensor
-    ids: Tensor
-
-    def to(self, device=None, dtype=None) -> TextEncoding:
-        return TextEncoding(self.hidden.to(device=device, dtype=dtype), self.ids.to(device=device))
-
-    def nbytes(self) -> int:
-        return self.hidden.numel() * self.hidden.element_size() + self.ids.numel() * self.ids.element_size()
+    ids: Tensor = fixed()
 
 
 @dataclass(frozen=True)
-class AnimaConditioning:
-    hidden: Tensor        # (B, tokens, 1024), zero where not real
-    ids: Tensor           # (B, tokens), 0 where not real
-    hidden_mask: Tensor   # (B, tokens) bool
-    ids_mask: Tensor      # (B, tokens) bool
+class AnimaConditioning(TensorConditioning):
+    hidden: Tensor                # (B, tokens, 1024), zero where not real
+    ids: Tensor = fixed()         # (B, tokens), 0 where not real
+    hidden_mask: Tensor = fixed() # (B, tokens) bool
+    ids_mask: Tensor = fixed()    # (B, tokens) bool
+
+    SEGMENTS: ClassVar[tuple[str, ...]] = ("qwen", "t5")
 
     @staticmethod
     def of(text: TextEncoding, tokens: int = TOKENS) -> AnimaConditioning:
@@ -61,37 +58,11 @@ class AnimaConditioning:
         ids, ids_mask = _pad([text.ids], tokens)
         return AnimaConditioning(hidden, ids, hidden_mask, ids_mask)
 
-    @staticmethod
-    def stack(items: Sequence[AnimaConditioning]) -> AnimaConditioning:
-        return AnimaConditioning(*(torch.cat(parts) for parts in zip(*(i.tensors() for i in items))))
-
-    def to(self, device=None, dtype=None) -> AnimaConditioning:
-        return AnimaConditioning(self.hidden.to(device=device, dtype=dtype), *(t.to(device=device) for t in self.tensors()[1:]))
-
-    def tensors(self) -> list[Tensor]:
-        return [self.hidden, self.ids, self.hidden_mask, self.ids_mask]
-
-    def map(self, fn) -> AnimaConditioning:
-        return AnimaConditioning(*(fn(t) for t in self.tensors()))
-
-    def index(self, i) -> AnimaConditioning:
-        if isinstance(i, int):
-            i = slice(i, i + 1)
-        return AnimaConditioning(*(t[i] for t in self.tensors()))
-
     def segments(self) -> dict[str, Tensor]:
         return {"qwen": self.hidden, "t5": self.ids}
 
-    def blend(self, other: AnimaConditioning, p, segments: Sequence[str] | None = None) -> AnimaConditioning:
-        """``self * (1 - p) + other * p`` on Qwen's hidden states. T5 ids cannot be mixed: a sample takes ``other``'s ids
-        once ``p`` reaches 0.5. ``p`` is a float or a per-sample tensor (B,)."""
-        names = set(segments) if segments is not None else set(SEGMENT_NAMES)
-        unknown = names - set(SEGMENT_NAMES)
-        if unknown:
-            raise ValueError(f"unknown segment(s) {sorted(unknown)}; choose from {SEGMENT_NAMES}")
-        weight = torch.as_tensor(p, dtype=torch.float32, device=self.hidden.device).reshape(-1)
-        if weight.numel() == 1:
-            weight = weight.expand(self.hidden.shape[0])
+    def _mix(self, other: AnimaConditioning, weight: Tensor, names: set[str]) -> AnimaConditioning:
+        """Qwen's hidden states are mixed. T5 ids cannot be: a sample takes ``other``'s ids once its weight reaches 0.5."""
         hidden, hidden_mask = self.hidden, self.hidden_mask
         if "qwen" in names:
             w = weight[:, None, None]
@@ -104,36 +75,19 @@ class AnimaConditioning:
             ids, ids_mask = torch.where(take, other.ids, self.ids), torch.where(take, other.ids_mask, self.ids_mask)
         return AnimaConditioning(hidden, ids, hidden_mask, ids_mask)
 
-    def nbytes(self) -> int:
-        return sum(t.numel() * t.element_size() for t in self.tensors())
 
-
-class AnimaTextEncoder:
+class AnimaTextEncoder(TextEncoder):
     """The Qwen3 encoder plus both tokenizers. Prompts longer than ``tokens`` are cut (the DiT's context has that many
     positions); T5's ids keep their closing ``</s>``."""
 
     def __init__(self, qwen: QwenEncoder, tokenizer: AnimaTokenizer, device="cpu", out_dtype: torch.dtype = torch.bfloat16,
                  tokens: int = TOKENS, batch_size: int = 16):
-        self.qwen, self.tokenizer, self.tokens = qwen, tokenizer, tokens
-        self.device, self.out_dtype, self.batch_size = torch.device(device), out_dtype, batch_size
-        qwen.eval().requires_grad_(False)
-        qwen.to(self.device)
-
-    def to(self, device) -> None:
-        self.device = torch.device(device)
-        self.qwen.to(self.device)
-
-    def modules(self) -> tuple[torch.nn.Module]:
-        return (self.qwen,)
+        super().__init__((qwen,), tokenizer, device, out_dtype, batch_size)
+        self.qwen, self.tokens = qwen, tokens
 
     @property
     def encoder_dtype(self) -> torch.dtype:
         return self.qwen.model.norm.weight.dtype
-
-    def batching_available(self) -> bool:
-        """Batched and one-at-a-time encodings agree to the last bit only in float32; a cached prompt must not depend on
-        which prompts were encoded beside it."""
-        return self.encoder_dtype == torch.float32
 
     def _ids(self, text: str) -> tuple[list[int], list[int]]:
         qwen_ids, t5_ids = self.tokenizer.tokenize(text)
@@ -141,57 +95,37 @@ class AnimaTextEncoder:
             t5_ids = t5_ids[: self.tokens - 1] + [T5_END]
         return qwen_ids[: self.tokens], t5_ids
 
-    def encode_text(self, prompts: Sequence[str]) -> list[TextEncoding]:
-        if not prompts:
-            return []
+    def _encode(self, prompts: Sequence[str]) -> list[TextEncoding]:
         rows = [self._ids(p) for p in prompts]
-        step = self.batch_size if self.batching_available() else 1
+        step = self.rows_per_batch
         out: list[TextEncoding] = []
-        with torch.no_grad():
-            for start in range(0, len(rows), step):
-                chunk = rows[start:start + step]
-                longest = max(len(q) for q, _ in chunk)
-                ids = torch.zeros(len(chunk), longest, dtype=torch.long)
-                mask = torch.zeros(len(chunk), longest, dtype=torch.long)
-                for i, (q, _) in enumerate(chunk):
-                    ids[i, : len(q)] = torch.tensor(q)
-                    mask[i, : len(q)] = 1
-                hidden = self.qwen(ids.to(self.device), mask.to(self.device) if len(chunk) > 1 else None)
-                for i, (q, t) in enumerate(chunk):
-                    out.append(TextEncoding(hidden[i:i + 1, : len(q)].to(self.out_dtype), torch.tensor([t], dtype=torch.long, device=self.device)))
+        for start in range(0, len(rows), step):
+            chunk = rows[start:start + step]
+            longest = max(len(q) for q, _ in chunk)
+            ids = torch.zeros(len(chunk), longest, dtype=torch.long)
+            mask = torch.zeros(len(chunk), longest, dtype=torch.long)
+            for i, (q, _) in enumerate(chunk):
+                ids[i, : len(q)] = torch.tensor(q)
+                mask[i, : len(q)] = 1
+            hidden = self.qwen(ids.to(self.device), mask.to(self.device) if len(chunk) > 1 else None)
+            for i, (q, t) in enumerate(chunk):
+                out.append(TextEncoding(hidden[i:i + 1, : len(q)].to(self.out_dtype), torch.tensor([t], dtype=torch.long, device=self.device)))
         return out
 
 
-class AnimaConditioningKit:
-    """The family-facing surface of the encoder (see api.conditioning). Anima has no size conditioning."""
+class AnimaConditioningKit(CachedTextKit):
+    """Anima has no size conditioning."""
+
+    FAMILY = "anima"
+    ENCODING = TextEncoding
+    CONDITIONING = AnimaConditioning
 
     def __init__(self, encoder: AnimaTextEncoder, typical_tokens: int = 128):
-        self.encoder, self.typical_tokens = encoder, typical_tokens
-
-    def cache_key(self, prompt: str) -> tuple:
-        return ("anima", prompt)
-
-    def encode_text(self, prompts: Sequence[str]) -> list[TextEncoding]:
-        return self.encoder.encode_text(prompts)
+        super().__init__(encoder)
+        self.typical_tokens = typical_tokens
 
     def assemble(self, text: TextEncoding, size=None) -> AnimaConditioning:
         return AnimaConditioning.of(text, self.encoder.tokens)
-
-    def encode(self, prompts: Sequence[str], sizes=None) -> list[AnimaConditioning]:
-        return [self.assemble(t) for t in self.encode_text(prompts)]
-
-    @staticmethod
-    def stack(items: Sequence[AnimaConditioning]) -> AnimaConditioning:
-        return AnimaConditioning.stack(items)
-
-    def blank(self, size=None) -> AnimaConditioning:
-        return self.encode([""])[0]
-
-    def dump_text(self, text: TextEncoding) -> dict[str, Tensor]:
-        return {"hidden": text.hidden, "ids": text.ids}
-
-    def load_text(self, tensors: dict[str, Tensor]) -> TextEncoding:
-        return TextEncoding(tensors["hidden"], tensors["ids"])
 
     def bytes_per_prompt(self) -> int:
         itemsize = torch.empty((), dtype=self.encoder.out_dtype).element_size()

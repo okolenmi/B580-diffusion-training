@@ -24,6 +24,7 @@ from families.general.adapters.schemes import read_adapter
 from families.general.ldm_unet.fused import FusedGeglu
 from families.registry import get_family
 from families.sdxl.adapters import inject_denoiser
+from families.sdxl.conditioning import SDXLConditioning
 from perf.markdown import table
 from storage.tensors import TensorFile
 
@@ -137,7 +138,7 @@ class OurReload:
         denoiser.eval()
         with torch.no_grad():
             for n in range(len(self.probe.cases)):
-                args = (t["x"].to(self.device), t[f"t{n}"].to(self.device), _Conditioning(t[f"ctx{n}"].to(self.device), t[f"y{n}"].to(self.device)))
+                args = (t["x"].to(self.device), t[f"t{n}"].to(self.device), SDXLConditioning(t[f"ctx{n}"].to(self.device), t[f"y{n}"].to(self.device)))
                 with adapted.gate.override(None):
                     out[f"live{n}"] = denoiser.predict(*args).float().cpu()
                 with adapted.gate.override(torch.zeros(1, device=self.device)):
@@ -153,12 +154,6 @@ def _relative(a: Tensor, b: Tensor) -> float:
 def _facts(heading: str, pairs) -> str:
     """A section of name/value lines."""
     return "\n".join([heading, "", *table(["", ""], pairs)])
-
-
-@dataclass
-class _Conditioning:
-    ctx: Tensor
-    y: Tensor
 
 
 class ComfyRun:

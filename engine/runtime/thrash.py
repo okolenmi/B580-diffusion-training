@@ -11,7 +11,7 @@ from __future__ import annotations
 import statistics
 from collections.abc import Hashable
 
-from ..xpu_env import CACHE_VAR
+from hardware.env import CACHE_VAR
 
 
 class PrimitiveCacheMonitor:

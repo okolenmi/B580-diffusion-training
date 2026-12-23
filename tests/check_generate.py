@@ -16,7 +16,7 @@ import torch
 
 import starters
 from console import NodeTrace
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from engine.generate.artifacts import ArtifactFolder
 from engine.generate.recipe import ImageStore
 from engine.runtime.factory import make_runtime

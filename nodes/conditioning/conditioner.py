@@ -11,7 +11,7 @@ from data.conditioning_store import ConditioningStore
 from data.ids import weights_identity
 from data.prompts import PromptTable, SplitTable
 from engine.conditioner import Conditioner
-from engine.devices import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, resolve_dtype
 from engine.runtime.encoders import OnDemandKit
 from engine.runtime.residents import ModulesResident
 from families.api.header import read_header

@@ -13,7 +13,9 @@ import torch
 
 from graph.events import StepFinished
 from ..optim.handle import FusedOptimizer, Optimizer
-from ..runtime.memory import MemoryBudgetExceeded, is_out_of_memory
+from hardware.errors import is_out_of_memory
+
+from ..runtime.memory import MemoryBudgetExceeded
 from ..runtime.planner import chunk_sizes
 from ..runtime.thrash import PrimitiveCacheMonitor
 from .memory_probe import MemoryProbe
@@ -56,7 +58,7 @@ class Trainer:
                  weighting: LossWeighting, steps: int, accumulation: int = 1, device="cpu", gate=None,
                  gate_window=None, strengths=None, emit: Callable[[StepFinished], None] | None = None,
                  should_stop: Callable[[], bool] | None = None, synchronize: Callable[[], None] | None = None,
-                 timed: bool = False, residency=None, density=None, placement=None, balance=None, probe=None, task: Callable[[str], AbstractContextManager] | None = None,
+                 timed: bool = False, residency=None, checkpointing=None, balance=None, probe=None, task: Callable[[str], AbstractContextManager] | None = None,
                  graph: Callable[[list[StepPhase]], StepPhase] | None = None,
                  warn: Callable[[str], None] | None = None, plan_chunks: bool = True, perf=None, regional: RegionalUpdate | None = None,
                  perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, warmup: Warmup | None = None, say=None,
@@ -107,7 +109,7 @@ class Trainer:
             fetch = Timed(fetch, synchronize or (lambda: None))
         self._fetch_phase = fetch
         self.pipeline = Pipeline(phases)
-        self._memory_probe = MemoryProbe(residency, optimizer, self.pipeline, batches, self._fetch, device, self._task, density, placement, splits=plan_chunks, per_region=regional is not None)
+        self._memory_probe = MemoryProbe(residency, optimizer, self.pipeline, batches, self._fetch, device, self._task, checkpointing, splits=plan_chunks, per_region=regional is not None)
 
     def run(self, start: int = 0) -> RunResult:
         if self._opening is not None:

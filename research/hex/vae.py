@@ -13,6 +13,7 @@ from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
 
 from engine.savable import Savable
+from hardware.errors import is_out_of_memory
 
 from .grid import Grid
 from .scales import UpdateScales
@@ -235,9 +236,9 @@ class VAETrainer:
         elif self._compiled is not None:
             try:
                 parts = self._forward_backward(self._compiled, target, self.grid)
-            except torch.OutOfMemoryError:
-                raise
             except Exception as error:  # noqa: BLE001  (the compiler is a request to the card's backend, not part of the model: if it cannot run, the model still does)
+                if is_out_of_memory(error):
+                    raise
                 self.compile_error = f"{type(error).__name__}: {error}"
                 self._compiled = None
         if sibling is None and self._compiled is None:

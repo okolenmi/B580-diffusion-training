@@ -6,7 +6,7 @@ from typing import Any
 
 import torch
 
-from engine.devices import part_dtype, resolve_device
+from hardware.accelerator import part_dtype, resolve_device
 from graph import ExecutionContext, Node
 from .family_lookup import family_of
 

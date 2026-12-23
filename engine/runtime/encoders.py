@@ -6,7 +6,8 @@ from contextlib import contextmanager
 from typing import Any
 from collections.abc import Iterator
 
-from ..devices import Accelerator
+from hardware.accelerator import Accelerator
+from hardware.errors import is_out_of_memory
 from .memory import ResidencyManager
 from .residents import ModulesResident
 
@@ -78,6 +79,6 @@ class OnDemandKit:
             try:
                 return self._kit.encode_text(prompts)
             except Exception as err:
-                if self._residency is not None and "out of memory" in str(err).lower():
+                if self._residency is not None and is_out_of_memory(err):
                     self._residency.note_failure("encode prompts", err)
                 raise

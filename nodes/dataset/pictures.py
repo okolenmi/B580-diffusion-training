@@ -11,7 +11,7 @@ from typing import Any
 import torch
 
 from data.batcher import Batcher, Example
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from engine.generate.decoding import LatentDecoder
 from engine.generate.recipe import Image, ImageStore, Recipe
 from families.api.parts import VAEPart

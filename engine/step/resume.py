@@ -16,7 +16,7 @@ from pathlib import Path
 
 from torch import Tensor
 
-from storage.atomic import AtomicFile
+from storage.atomic import AtomicFile, unfinished
 from storage.digest import Digest
 from storage.tensors import TensorFile
 
@@ -68,9 +68,9 @@ class ResumeStore:
     def _prune(self) -> None:
         complete = sorted(p.stem for p in self.directory.glob("resume_*.json"))
         keep = set(complete[-self.KEEP:])
+        half_written = set(unfinished(self.directory))  # a save is over when this runs, so any temporary is a killed one's
         for path in self.directory.glob("resume_*"):
-            stem = path.name.split(".")[0]
-            if stem not in keep:
+            if path.name.split(".")[0] not in keep or path in half_written:
                 path.unlink(missing_ok=True)
 
 

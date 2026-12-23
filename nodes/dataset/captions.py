@@ -11,7 +11,7 @@ import data.taggers  # noqa: F401  (registers the tagger backend)
 from data.tag_scorers import RUNTIMES
 from data.vlm import PromptStyles  # also registers the joycaption backend
 from data.library import CHANNELS
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from graph import Group, Inputs, Port
 from nodes.base import EngineNode
 from .handles import ImageSet

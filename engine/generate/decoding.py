@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from torch import Tensor
 
-from ..runtime.memory import is_out_of_memory
+from hardware.errors import is_out_of_memory
 from .tiling import TiledDecoder
 
 

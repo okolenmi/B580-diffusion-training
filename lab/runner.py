@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from engine.generate.recipe import ImageStore
 from families.general.adapters.schemes import read_adapter
 

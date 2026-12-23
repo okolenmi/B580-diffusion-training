@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from abc import ABC, abstractmethod
 
 import torch
@@ -42,9 +43,13 @@ def extra_weights(inputs, balance=None) -> Tensor | None:
 
 
 class LossWeighting(ABC):
+    def for_prediction(self, prediction: str) -> LossWeighting:
+        """The weighting for a network that predicts ``prediction`` (an objective's name for it); ``ValueError`` when it has none."""
+        return self
+
     @abstractmethod
     def weight(self, sigma: Tensor) -> Tensor:
-        """One weight per sample from its noise level (k-diffusion sigma, so SNR is ``1 / sigma**2``)."""
+        """One weight per sample from its noise level."""
 
     def apply(self, per_sample: Tensor, sigma: Tensor, extra: Tensor | None = None) -> Tensor:
         """Mean of the weighted losses; ``extra`` is one more per-sample multiplier (the time balance's)."""
@@ -57,26 +62,43 @@ class Uniform(LossWeighting):
         return torch.ones_like(sigma)
 
 
-class MinSNR(LossWeighting):
+class SnrWeighting(LossWeighting):
+    """A weighting by signal-to-noise ratio, which is ``1 / sigma**2`` for the k-diffusion sigma of the eps and v objectives.
+    A flow objective's sigma is its position between picture and noise, so these formulas do not mean anything there."""
+
+    PREDICTIONS = ("eps", "v")
+    prediction = "eps"
+
+    def for_prediction(self, prediction: str) -> LossWeighting:
+        if prediction not in self.PREDICTIONS:
+            raise ValueError(f"{type(self).__name__} weighting is defined for networks that predict eps or v, not {prediction}; use uniform")
+        bound = copy.copy(self)
+        bound.prediction = prediction
+        return bound
+
+    @staticmethod
+    def snr(sigma: Tensor) -> Tensor:
+        return 1.0 / (sigma ** 2 + 1e-8)
+
+
+class MinSNR(SnrWeighting):
     """``min(snr, gamma) / snr`` for eps prediction, ``min(snr, gamma) / (snr + 1)`` for v prediction."""
 
-    def __init__(self, gamma: float = 5.0, parameterization: str = "eps"):
-        if parameterization not in ("eps", "v"):
-            raise ValueError(f"Min-SNR is defined for 'eps' and 'v', got {parameterization!r}")
-        self.gamma, self.parameterization = gamma, parameterization
+    def __init__(self, gamma: float = 5.0):
+        self.gamma = gamma
 
     def weight(self, sigma):
-        snr = 1.0 / (sigma ** 2 + 1e-8)
+        snr = self.snr(sigma)
         clipped = torch.clamp(snr, max=self.gamma)
-        return clipped / (snr + 1.0) if self.parameterization == "v" else clipped / snr
+        return clipped / (snr + 1.0) if self.prediction == "v" else clipped / snr
 
 
-class P2(LossWeighting):
+class P2(SnrWeighting):
     def __init__(self, k: float = 1.0, gamma: float = 1.0):
         self.k, self.gamma = k, gamma
 
     def weight(self, sigma):
-        return 1.0 / (self.k + 1.0 / (sigma ** 2 + 1e-8)) ** self.gamma
+        return 1.0 / (self.k + self.snr(sigma)) ** self.gamma
 
 
 WEIGHTINGS: dict[str, type[LossWeighting]] = {"uniform": Uniform, "min_snr": MinSNR, "p2": P2}

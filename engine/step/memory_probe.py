@@ -8,26 +8,28 @@ from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from typing import Any
 
-from ..runtime.memory import ResidencyManager, is_out_of_memory
+from hardware.errors import is_out_of_memory
+
+from ..runtime.checkpoint_choice import CheckpointChoice
+from ..runtime.memory import ResidencyManager
 from .phases import FetchBatch, Pipeline
 from .state import StepState
 
 
 class MemoryProbe:
     """A sample and a few samples of the largest shape go through forward and backward with nothing changed, so the
-    planner knows what a pixel costs; with a checkpointing chooser (``density`` or the measured ``placement``, which wins)
-    each candidate is measured the same way and the cheapest that fits stays."""
+    planner knows what a pixel costs; with a ``checkpointing`` choice each candidate is measured the same way and the
+    cheapest that fits stays."""
 
     SAMPLES = 3  # samples in the larger probe batch
 
     def __init__(self, residency: ResidencyManager | None, optimizer, pipeline: Pipeline, batches: Iterable[dict],
                  fetch: FetchBatch, device, task: Callable[[str], AbstractContextManager],
-                 density: tuple | None = None, placement: tuple | None = None, splits: bool = True, per_region: bool = False) -> None:
+                 checkpointing: CheckpointChoice | None = None, splits: bool = True, per_region: bool = False) -> None:
         self.residency, self.optimizer, self.pipeline = residency, optimizer, pipeline
         self.batches, self.fetch, self.device, self.task = batches, fetch, device, task
         self._copies = 1 if per_region else None  # regions that go through the network on their own never share a batch
-        self.density = density  # (CheckpointDensity, TrainableDenoiser) or None
-        self.placement = placement  # (BlockPlacement, TrainableDenoiser) or None
+        self.checkpointing = checkpointing
         self.splits = splits  # whether a step too big for the budget can run as chunks
 
     def run(self) -> None:
@@ -49,21 +51,13 @@ class MemoryProbe:
         probes = [make(like, count) for count in sizes]  # two sizes of the same shape: the slope is what a sample costs, the rest is fixed
         units = probes[-1]["x_t"].shape[0] * probes[-1]["x_t"].shape[-2] * probes[-1]["x_t"].shape[-1]
         budget = self.residency.budget_mb()
-        if budget is None or (self.density is None and self.placement is None):
+        if budget is None or self.checkpointing is None:
             self._measure(probes, largest)
             return
         floor = self.residency.accelerator.memory().get("allocated", 0.0)
-        if self.placement is not None:
-            chooser, model = self.placement
-            flags = chooser.choose(lambda flags: self._measure(probes, largest, lambda: model.set_checkpoint_flags(flags), tolerate=not all(flags)),
-                                   floor, largest, units, budget)
-            self.residency.note("checkpoint_plan", checkpointed=sum(flags), of=len(flags), kept=chooser.describe(flags))
-            return
-        tuner, model = self.density
-        starting = model.checkpoint_share
-        chosen = tuner.choose(lambda share: self._measure(probes, largest, lambda: model.set_checkpoint_share(share), tolerate=share != starting),
-                              starting, floor, largest, budget)
-        self.residency.note("checkpoint_share", share=chosen, of_blocks="transformer")
+        chosen = self.checkpointing.choose(lambda apply, tolerate: self._measure(probes, largest, apply, tolerate),
+                                           floor, largest, units, budget)
+        self.residency.note(self.checkpointing.EVENT, **self.checkpointing.described(chosen))
 
     def _measure(self, probes: list[dict], largest: Any, apply: Callable[[], None] | None = None, tolerate: bool = False) -> float:
         """``apply`` changes the checkpointing first; a candidate that cannot fit says so by costing more than any budget."""

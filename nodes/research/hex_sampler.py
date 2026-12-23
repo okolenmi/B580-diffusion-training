@@ -8,7 +8,7 @@ from typing import Any
 import torch
 
 from engine.conditioner import Conditioner
-from engine.devices import resolve_dtype
+from hardware.accelerator import resolve_dtype
 from families.api.parts import VAEPart
 from graph import DisplayModule, Inputs, Port
 from nodes.base import EngineNode

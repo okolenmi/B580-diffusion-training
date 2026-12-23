@@ -8,7 +8,7 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from ..runtime.memory import is_out_of_memory
+from hardware.errors import is_out_of_memory
 from .loss import T_THIRDS, thirds_of_range
 from .regional import RegionalUpdate, RegionGradients, RegionStream
 from .state import split_batch

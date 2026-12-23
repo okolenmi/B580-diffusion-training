@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from engine.xpu_env import set_perf_env  # noqa: E402
+from hardware.env import set_perf_env  # noqa: E402
 
 set_perf_env()
 
@@ -63,7 +63,7 @@ def step(name):
 
 class Device:
     def __init__(self, name: str):
-        from engine.devices import Accelerator
+        from hardware.accelerator import Accelerator
 
         self.name = name
         self.module = getattr(torch, name, None) if name != "cpu" else None

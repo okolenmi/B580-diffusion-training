@@ -8,7 +8,8 @@ from typing import Any
 
 import torch
 
-from engine.devices import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, resolve_dtype
+from hardware.errors import is_out_of_memory
 from engine.generate.recipe import Image, ImageStore, Recipe
 from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
@@ -181,7 +182,9 @@ class HexVAETrainerNode(EngineNode):
                     break
                 try:
                     loss = trainer.step()
-                except torch.OutOfMemoryError as error:
+                except Exception as error:  # noqa: BLE001 - only an out-of-memory is explained
+                    if not is_out_of_memory(error):
+                        raise
                     raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, checkpointing "
                                        f"{'on' if inp.checkpointing else 'off'}): lower batch_size or the crop patch, or turn checkpointing on; "
                                        f"the card said: {error}") from error

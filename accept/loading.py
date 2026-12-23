@@ -6,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from engine.xpu_env import set_perf_env
+from hardware.env import set_perf_env
 from families.api.library import ModelLibrary, comfy_folders
 from families.api.parts import make_part
 from families.registry import detect_file, get_family

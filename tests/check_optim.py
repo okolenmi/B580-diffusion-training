@@ -29,7 +29,7 @@ from .support import check, raises, run
 def main() -> None:
     print("loss, schedules, optimizer state")
     sigma = torch.tensor([0.1, 1.0, 10.0])
-    check(bool((MinSNR(5.0).weight(sigma) <= 1.0).all()) and bool((MinSNR(5.0, "v").weight(sigma) <= 1.0).all()), "Min-SNR weights stay at or below one")
+    check(bool((MinSNR(5.0).weight(sigma) <= 1.0).all()) and bool((MinSNR(5.0).for_prediction("v").weight(sigma) <= 1.0).all()), "Min-SNR weights stay at or below one")
     pred, target = torch.zeros(2, 1, 2, 2), torch.ones(2, 1, 2, 2)
     mask = torch.tensor([[[[1.0, 1.0], [0.0, 0.0]]], [[[1.0, 1.0], [1.0, 1.0]]]])
     check(torch.allclose(per_sample_mse(pred, target, mask), torch.ones(2)), "masked MSE averages over valid positions only")

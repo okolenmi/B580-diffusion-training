@@ -11,7 +11,7 @@ from torch import nn
 
 from .adapter_merge import apply_merges
 from .adapter_plan import AdapterInit, AdapterPlan
-from .devices import Accelerator
+from hardware.accelerator import Accelerator
 from .handles import TrainableDenoiser
 from .runtime.checkpointing import ActivationCheckpointer
 

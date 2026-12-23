@@ -8,23 +8,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..devices import Accelerator
+from hardware.accelerator import Accelerator
 from . import card
 from .cap import AllocatorCap
 from .planner import StepPlanner
 from .policy import MemoryBudgetExceeded, MemoryPolicy
 from .residents import Claim, DeviceResident
 
-__all__ = ["MemoryBudgetExceeded", "MemoryPolicy", "ResidencyManager", "is_out_of_memory"]
-
-OOM_MARKERS = ("out of memory", "out_of_resources", "out_of_device_memory", "out of device memory")
-
-
-def is_out_of_memory(error: BaseException) -> bool:
-    """True for the allocator's error and for the driver's own refusals, which arrive as plain runtime errors."""
-    return isinstance(error, MemoryError) or type(error).__name__ == "OutOfMemoryError" or \
-        (isinstance(error, RuntimeError) and any(marker in str(error).lower() for marker in OOM_MARKERS))
-
+__all__ = ["MemoryBudgetExceeded", "MemoryPolicy", "ResidencyManager"]
 
 @dataclass
 class ResidencyManager:

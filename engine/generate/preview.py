@@ -16,7 +16,7 @@ import torch
 import torch.nn.functional as functional
 from torch import Tensor
 
-from ..runtime.memory import is_out_of_memory
+from hardware.errors import is_out_of_memory
 
 
 class PreviewUnavailable(Exception):

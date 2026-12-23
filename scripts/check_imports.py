@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("accept", "background", "data", "diffusion", "engine", "families", "graph", "lab", "nodes", "perf", "research", "starters", "storage", "tests")
+PACKAGES = ("accept", "background", "data", "diffusion", "engine", "families", "graph", "hardware", "lab", "nodes", "perf", "research", "starters", "storage", "tests")
 MODULES = ("console", "run")
 NOT_OURS = {"backend", "frontend", "scripts", "paths"}
 #: The only files that import ComfyUI, and what they must do to keep our folders from shadowing it.
@@ -37,6 +37,7 @@ LAYERS: dict[str, tuple[set[str], bool]] = {
     "background": ({"background"}, True),  # timer threads: the bottom of the tree, standard library only
     "storage": ({"storage"}, True),  # how files are written and fingerprinted: the bottom of the tree, standard library only
     "storage.tensors": ({"storage", "storage.tensors"}, False),
+    "hardware": ({"hardware"}, False),  # the card and its environment: the bottom of the tree for everything that touches a device
     "diffusion": ({"diffusion"}, False),  # schedules and objectives: the mathematics training and sampling share
     "graph": ({"graph"}, True),
     "families.api": ({"families.api", "graph"}, True),
@@ -57,7 +58,7 @@ for _name, (_allowed, _pure) in LAYERS.items():
     if _name not in {"background", "storage", "storage.tensors", "tests"}:
         _allowed.update(("background", "storage"))
         if not _pure:
-            _allowed.add("storage.tensors")
+            _allowed.update(("storage.tensors", "hardware"))
 
 #: Backend layer -> the backend layers it may import besides itself.
 BACKEND_LAYERS: dict[str, set[str]] = {

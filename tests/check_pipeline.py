@@ -19,7 +19,7 @@ from pathlib import Path
 
 import starters
 from data.store import DatasetStore
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from engine.runtime.factory import make_runtime
 from console import NodeTrace
 from dataclasses import replace

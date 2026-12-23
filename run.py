@@ -25,8 +25,8 @@ from starters import AnimaLoraOptions, SdxlLoraOptions
 from console import Console, NodeTrace
 from data.padding import FILLS
 from data.store import DatasetStore
-from engine.devices import Accelerator, resolve_device
-from engine.xpu_env import set_perf_env
+from hardware.accelerator import Accelerator, resolve_device
+from hardware.env import set_perf_env
 from graph.settings import SettingsRegistry
 from engine.runtime.factory import make_runtime
 from engine.runtime.sampler import MemorySampler

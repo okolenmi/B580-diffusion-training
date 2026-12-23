@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ..devices import Accelerator, resolve_device
+from hardware.accelerator import Accelerator, resolve_device
 from .determinism import Determinism
 from .memory import ResidencyManager
 from .policy import MemoryPolicy

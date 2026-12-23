@@ -9,8 +9,8 @@ import torch
 from data.ids import vae_identity
 from data.images import CROP_MODES, SizePolicy
 from data.latent_cache import LatentCache
-from engine.devices import Accelerator
-from engine.xpu_env import size_cache_for_shapes
+from hardware.accelerator import Accelerator
+from hardware.env import size_cache_for_shapes
 from families.api.header import read_header
 from families.api.parts import VAEPart
 from graph import Group, Inputs, Port

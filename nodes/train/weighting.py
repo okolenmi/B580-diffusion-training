@@ -14,8 +14,6 @@ class LossWeightingNode(Node):
     CATEGORY = "Training"
     INPUTS = {
         "kind": Port("kind", str, required=False, default="uniform", choices=tuple(WEIGHTINGS)),
-        "parameterization": Port("parameterization", str, required=False, default="eps", choices=("eps", "v"),
-                                 visible_when=("kind", "min_snr"), doc="What the network predicts; Min-SNR differs for v."),
         "gamma": Port("gamma", float, required=False, default=5.0, minimum=0.0, visible_when=("kind", "min_snr")),
         "k": Port("k", float, required=False, default=1.0, visible_when=("kind", "p2")),
         "p2_gamma": Port("p2_gamma", float, required=False, default=1.0, visible_when=("kind", "p2")),
@@ -25,7 +23,7 @@ class LossWeightingNode(Node):
     def make(self, inp: Inputs) -> dict[str, Any]:
         cls = WEIGHTINGS[inp.kind]
         if inp.kind == "min_snr":
-            return {"weighting": cls(inp.gamma, inp.parameterization)}
+            return {"weighting": cls(inp.gamma)}
         if inp.kind == "p2":
             return {"weighting": cls(inp.k, inp.p2_gamma)}
         return {"weighting": cls()}

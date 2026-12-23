@@ -14,7 +14,7 @@ from engine.generate.recipe import Recipe
 from engine.generate.round_files import RoundFiles
 from engine.generate.spec import SamplingSpec
 from engine.handles import PromptEncoding, TrainableDenoiser
-from engine.runtime.memory import is_out_of_memory
+from hardware.errors import is_out_of_memory
 from engine.session import TrainingSession
 from families.api.parts import VAEPart
 from graph import DisplayModule, EventIn, Inputs, Port

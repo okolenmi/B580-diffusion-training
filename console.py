@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 
-from engine.devices import Accelerator, high_water_mb
+from hardware.accelerator import Accelerator, high_water_mb
 from engine.runtime.sampler import MemorySampler
 
 

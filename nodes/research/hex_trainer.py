@@ -12,7 +12,8 @@ import torch
 from data.latent_cache import LatentSet
 from data.prompts import PromptTable
 from engine.conditioner import Conditioner
-from engine.devices import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, resolve_dtype
+from hardware.errors import is_out_of_memory
 from engine.savable import write
 from families.api.parts import VAEPart
 from graph import DisplayModule, Group, Inputs, Port
@@ -111,7 +112,9 @@ class HexTrainerNode(EngineNode):
                     break
                 try:
                     losses.append(trainer.step())
-                except torch.OutOfMemoryError as error:
+                except Exception as error:  # noqa: BLE001 - only an out-of-memory is explained
+                    if not is_out_of_memory(error):
+                        raise
                     raise RuntimeError(f"out of memory in step {n + 1} (batch {inp.batch_size}, latent {height}x{width}, {inp.grid}, density {inp.density}, checkpointing "
                                        f"{'on' if inp.checkpointing else 'off'}): lower batch_size, attention_levels or widths, or density; the card said: {error}") from error
                 task.update(n + 1)

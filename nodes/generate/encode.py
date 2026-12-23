@@ -6,7 +6,7 @@ from typing import Any
 
 import torch
 
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from engine.handles import PromptEncoding
 from families.api.parts import ModelPart
 from graph import Inputs, Port

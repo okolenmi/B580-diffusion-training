@@ -18,12 +18,13 @@ from engine.optim.handle import Optimizer, ParamGroup
 from engine.runtime.planner import StepPlanner, chunk_sizes
 from engine.runtime import card
 from engine.runtime.card import MB
-from engine.runtime.memory import MemoryBudgetExceeded, MemoryPolicy, ResidencyManager, is_out_of_memory
+from engine.runtime.memory import MemoryBudgetExceeded, MemoryPolicy, ResidencyManager
+from hardware.errors import is_out_of_memory
 from engine.runtime.encoders import OnDemandKit
 from engine.runtime.residents import DeviceResident, ModulesResident
 from types import SimpleNamespace
 
-from engine.runtime.placement import BlockPlacement
+from engine.runtime.checkpoint_choice import BlockPlacement, CheckpointShare
 from engine.runtime.profiler import BlockProfiler
 from .check_engine import rig
 from .support import check, raises, run
@@ -406,7 +407,7 @@ def claims_and_ledger():
 
 
 def attribution():
-    from engine.driver_memory import DriverMemory, parse_fdinfo
+    from hardware.driver_memory import DriverMemory, parse_fdinfo
 
     device = FakeDevice(ours=5000, foreign=1300)
     device.reports_process, device.releasing = True, True
@@ -438,16 +439,15 @@ def attribution():
 
 
 def checkpoint_density():
-    from engine.runtime.density import CheckpointDensity
-
     def run_with(budget, cost=lambda share: 0.2 + 0.4 * (1 - share)):
-        tuner, seen = CheckpointDensity(StepPlanner()), []
+        model, seen = SimpleNamespace(checkpoint_share=1.0), []
+        model.set_checkpoint_share = seen.append
 
-        def measure(share):
-            seen.append(share)
-            return cost(share)
+        def measure(apply, tolerate):
+            apply()
+            return cost(seen[-1])
 
-        return tuner.choose(measure, 1.0, 5000, 1000, budget), seen
+        return CheckpointShare(StepPlanner(), model).choose(measure, 5000, 1000, 100, budget), seen
 
     chosen, seen = run_with(budget=20000)
     check(chosen == 0.0 and seen[-1] == 0.0, f"with room for everything no block is checkpointed, and the model is left at that share ({seen})")
@@ -569,7 +569,7 @@ def xpu_environment():
     import os
     from unittest import mock
 
-    from engine import xpu_env
+    from hardware import env as xpu_env
 
     check(xpu_env.capacity_for_shapes(20) == 4096 and xpu_env.capacity_for_shapes(100) == 14000
           and xpu_env.capacity_for_shapes(None) is None and xpu_env.capacity_for_shapes(0) is None,
@@ -806,10 +806,13 @@ def measured_placement():
     blocks = [(name, FakeBlock(memory, *size)) for name, size in sizes.items()]
     checkpointer = SimpleNamespace(observer=None)
     profiler = BlockProfiler(checkpointer, blocks, lambda: memory[0])
-    placement = BlockPlacement(StepPlanner(), profiler)
+    applied: list = []
+    placement = BlockPlacement(StepPlanner(), SimpleNamespace(set_checkpoint_flags=applied.append), profiler)
 
     def scripted(extra=0.0, seen=None):
-        def measure(flags):
+        def measure(apply, tolerate):
+            apply()
+            flags = applied[-1]
             if seen is not None:
                 seen.append(list(flags))
             if all(flags):  # the backward of the first run: every block recomputes under the observer
@@ -826,7 +829,7 @@ def measured_placement():
     flags = placement.choose(scripted(), 1000, 100, 10, budget)
     check(flags == [True, False, True, False, True], f"the blocks that save the most time per megabyte are kept while they fit, the rest recompute ({flags})")
     check(not checkpointer.observer, "the profiler lets go of the checkpointer")
-    check([e["block"] for e in placement.describe(flags)] == ["b", "d"], "the kept blocks are described with its measured cost")
+    check([e["block"] for e in placement.described(flags)["kept"]] == ["b", "d"], "the kept blocks are described with its measured cost")
 
     seen: list = []
     flags = placement.choose(scripted(extra=float("inf"), seen=seen), 1000, 100, 10, budget)
@@ -835,7 +838,7 @@ def measured_placement():
 
     check(all(placement.choose(scripted(), 1000, 100, 10, StepPlanner.RESERVE_MB + 1000 + 100 * 5.0 * 1.15 - 1)),
           "no room beyond the all-checkpointed cost keeps everything checkpointed")
-    check(all(placement.choose(lambda flags: 5.0, 1000, 100, 10, 1e9)), "a profile without any activation figure (no data) keeps everything checkpointed")
+    check(all(placement.choose(lambda apply, tolerate: 5.0, 1000, 100, 10, 1e9)), "a profile without any activation figure (no data) keeps everything checkpointed")
 
 
 def measured_checkpointing_in_trainer():
@@ -861,7 +864,7 @@ def measured_checkpointing_in_trainer():
         trainer, _, denoiser, *_ = rig(Path(raw), steps=1, residency=m)
         handle = Handle(denoiser)
         profiler = BlockProfiler(handle.checkpointer, handle.checkpoint_blocks(), lambda: device.memory().get("allocated", 0.0))
-        trainer._memory_probe.placement = (BlockPlacement(m.planner, profiler), handle)
+        trainer._memory_probe.checkpointing = BlockPlacement(m.planner, handle, profiler)
         trainer.emit = lambda e: None
         trainer.run()
         check(len({u for u, _ in m.planner._points}) >= 2, "the memory probe runs at two batch sizes so the planner can tell fixed memory from growing memory")
@@ -872,7 +875,6 @@ def measured_checkpointing_in_trainer():
 
 def tuned_checkpointing():
     from engine.runtime.checkpointing import ActivationCheckpointer
-    from engine.runtime.density import CheckpointDensity
     from families.general.ldm_unet.transformer import BasicTransformerBlock
 
     class Handle:
@@ -892,7 +894,7 @@ def tuned_checkpointing():
         m = manager(device, limit_mb=11000)
         m.start()
         handle = Handle(device)
-        trainer, _, denoiser, *_ = rig(Path(raw), steps=1, residency=m, density=(CheckpointDensity(m.planner), handle))
+        trainer, _, denoiser, *_ = rig(Path(raw), steps=1, residency=m, checkpointing=CheckpointShare(m.planner, handle))
         handle.denoiser = denoiser
         trainer.emit = lambda e: None
         trainer.run()
@@ -907,7 +909,7 @@ def tuned_checkpointing():
         m = manager(device, limit_mb=11000)
         m.start()
         handle = Handle(device)
-        trainer, _, denoiser, *_ = rig(Path(raw), steps=1, residency=m, density=(CheckpointDensity(m.planner), handle))
+        trainer, _, denoiser, *_ = rig(Path(raw), steps=1, residency=m, checkpointing=CheckpointShare(m.planner, handle))
         handle.denoiser = denoiser
         trainer.emit = lambda e: None
         real = trainer.pipeline.run

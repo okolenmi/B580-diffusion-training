@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Mapping
 
-from ..devices import Accelerator
+from hardware.accelerator import Accelerator
 from .card import outside_or_unknown
 from .policy import MemoryBudgetExceeded, MemoryPolicy
 

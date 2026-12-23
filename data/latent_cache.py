@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping
 import torch
 from safetensors import safe_open
 
+from hardware.errors import is_out_of_memory
 from storage.tensors import TensorFile
 
 from .cache_index import SHARDS, CacheIndex
@@ -202,8 +203,8 @@ class _Encoding:
         """Encode a chunk; when the device runs out of memory, give cached memory back and encode it in halves."""
         try:
             return self.encoder.encode(torch.stack([c[1] for c in chunk])).to("cpu", torch.float16)
-        except (torch.OutOfMemoryError, RuntimeError) as exc:
-            if not isinstance(exc, torch.OutOfMemoryError) and "out of memory" not in str(exc).lower():
+        except Exception as exc:  # noqa: BLE001 - narrowed just below
+            if not is_out_of_memory(exc):
                 raise
             if self.recover is not None:
                 self.recover()

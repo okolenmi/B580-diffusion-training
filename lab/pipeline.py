@@ -9,7 +9,7 @@ from torch import Tensor
 
 from accept.loading import load_parts
 from engine.generate.tiling import TiledDecoder
-from engine.runtime.memory import is_out_of_memory
+from hardware.errors import is_out_of_memory
 from families.general.adapters.schemes import read_adapter
 from families.sdxl.conditioning import SDXLConditioning
 

@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from engine.runtime.card import MB
 from engine.runtime.memory import ResidencyManager
 from engine.runtime.residents import ModulesResident

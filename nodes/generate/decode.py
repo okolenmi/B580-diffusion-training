@@ -7,7 +7,7 @@ from typing import Any
 
 import torch
 
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from engine.generate.decoding import LatentDecoder
 from engine.handles import Images, Latents
 from families.api.parts import VAEPart

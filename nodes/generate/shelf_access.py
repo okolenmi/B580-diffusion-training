@@ -7,7 +7,7 @@ from typing import Any
 import torch
 
 from engine.adapter_merge import apply_merges
-from engine.devices import resolve_dtype
+from hardware.accelerator import resolve_dtype
 from engine.generate.shelf import DenoiserShelf
 
 

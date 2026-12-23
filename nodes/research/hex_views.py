@@ -8,7 +8,7 @@ from typing import Any
 
 import torch
 
-from engine.devices import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, resolve_dtype
 from engine.generate.decoding import LatentDecoder
 from engine.generate.recipe import Image, ImageStore, Recipe
 from families.api.parts import VAEPart

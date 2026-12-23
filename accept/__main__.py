@@ -14,7 +14,7 @@ from pathlib import Path
 
 import torch
 
-from engine.devices import resolve_device
+from hardware.accelerator import resolve_device
 from families.general.quantize.frozen import FrozenQuantizer
 from families.general.quantize.int8 import Int8Format
 from families.general.quantize.int8_backends import make_int8_backend

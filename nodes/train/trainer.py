@@ -14,12 +14,11 @@ from data.scores import Strengths
 from engine.conditioner import Conditioner
 from engine.adapter_build import AdapterBuilder
 from engine.adapter_plan import AdapterInit, AdapterPlan
-from engine.devices import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, resolve_dtype
 from engine.handles import TrainableDenoiser
 from engine.optim.handle import FusedOptimizer, Optimizer
 from engine.optim.spec import OptimizerSpec
-from engine.runtime.density import CheckpointDensity
-from engine.runtime.placement import BlockPlacement
+from engine.runtime.checkpoint_choice import BlockPlacement, CheckpointChoice, CheckpointShare
 from engine.runtime.profiler import BlockProfiler
 from engine.session import TrainingSession
 from engine.step.alignment import GradientAlignment
@@ -188,8 +187,9 @@ class DiffusionTrainerNode(EngineNode):
         residency = getattr(self.context.runtime, "residency", None)
         if residency is not None:
             self._claim_memory(residency, model, optimizer)
-        density, placement = self._checkpoint_choice(residency, model, accelerator, inp)
-        graph = self._graph_factory(inp, model, optimizer, accelerator, residency) if inp.graph else None
+        checkpointing = self._checkpoint_choice(residency, model, accelerator, inp)
+        weighting = self._weighting(inp)
+        graph = self._graph_factory(inp, model, optimizer, accelerator, residency, weighting) if inp.graph else None
         total = self._total_steps(inp)
         schedule = inp.schedule.fitted(total)
         warmup = self._attached_train("warmup", model, optimizer, session.ema)
@@ -199,13 +199,13 @@ class DiffusionTrainerNode(EngineNode):
         # would fire on every such run. The numbers are on the schedule stream for whoever wants them.
         self.context.report("schedule", {"node": self.uid, **schedule.summary(total, warmup)})
         trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
-                          optimizer=optimizer, schedule=schedule, weighting=inp.weighting,
+                          optimizer=optimizer, schedule=schedule, weighting=weighting,
                           steps=total, accumulation=inp.accumulation, device=model.device,
                           gate=model.gate, gate_window=model.gate_window, strengths=inp.strengths,
                           emit=self._step_finished, should_stop=self.context.should_cancel,
                           synchronize=accelerator.synchronize,
                           timed=bool(inp.timing or self.context.settings.get("runtime.profile")),
-                          residency=residency, density=density, placement=placement, balance=inp.balance,
+                          residency=residency, checkpointing=checkpointing, balance=inp.balance,
                           probe=self._time_probe(model, inp), task=self.context.task, graph=graph,
                           plan_chunks=getattr(getattr(self.context.runtime, "determinism", None), "plans_chunks", True),
                           perf=self._perf_session(model, accelerator), regional=self._regional(model, inp),
@@ -283,6 +283,13 @@ class DiffusionTrainerNode(EngineNode):
         part = self.addons.one("gradient_policy")
         return part.calibrate_every(inp.batches) if part is not None else 0
 
+    def _weighting(self, inp: Inputs) -> LossWeighting:
+        """The wired weighting for what the Noiser's objective has the network predict."""
+        try:
+            return inp.weighting.for_prediction(inp.batches.noiser.objective.prediction)
+        except ValueError as error:
+            raise self.error(str(error)) from error
+
     def _attention_for_determinism(self, model: TrainableDenoiser, inp: Inputs):
         """Deterministic kernels leave the stock attention for one that materialises the whole score matrix, which does not
         fit at large sizes; blockwise attention is deterministic and keeps the memory low. A graph run picks its own."""
@@ -320,15 +327,15 @@ class DiffusionTrainerNode(EngineNode):
         residency.start()
 
     @staticmethod
-    def _checkpoint_choice(residency, model: TrainableDenoiser, accelerator: Accelerator, inp: Inputs) -> tuple[tuple | None, tuple | None]:
-        """``(density, placement)``: who picks which blocks recompute in backward, each paired with the model, or None."""
+    def _checkpoint_choice(residency, model: TrainableDenoiser, accelerator: Accelerator, inp: Inputs) -> CheckpointChoice | None:
+        """Who picks which blocks recompute in backward, or None to keep what the model was built with."""
         if not (inp.tune_checkpointing and residency is not None and model.checkpointer is not None):
-            return None, None
+            return None
         if inp.checkpoint_by == "measured":
             profiler = BlockProfiler(model.checkpointer, model.checkpoint_blocks(),
                                      lambda: accelerator.memory().get("allocated", 0.0), accelerator.synchronize)
-            return None, (BlockPlacement(residency.planner, profiler), model)
-        return (CheckpointDensity(residency.planner), model), None
+            return BlockPlacement(residency.planner, model, profiler)
+        return CheckpointShare(residency.planner, model)
 
     @staticmethod
     def _time_probe(model: TrainableDenoiser, inp: Inputs) -> TimeProbe | None:
@@ -362,7 +369,7 @@ class DiffusionTrainerNode(EngineNode):
             raise self.error("set steps or epochs")
         return min(limits)
 
-    def _graph_factory(self, inp: Inputs, model: TrainableDenoiser, optimizer: Optimizer, accelerator: Accelerator, residency=None):
+    def _graph_factory(self, inp: Inputs, model: TrainableDenoiser, optimizer: Optimizer, accelerator: Accelerator, residency, weighting: LossWeighting):
         """What the Trainer calls with the eager phases to get the phase that replays a captured graph; refuses the
         configurations a replay would silently get wrong."""
         GraphedCompute.refuse_unless_capturable(model, optimizer, isinstance(optimizer, FusedOptimizer))
@@ -385,7 +392,7 @@ class DiffusionTrainerNode(EngineNode):
         limit = inp.graph_shapes
         counts = inp.batches.shape_counts()
         wanted = frozenset(shape for shape, _ in sorted(counts.items(), key=lambda kv: -kv[1])[:limit])  # the shapes most steps use
-        return lambda eager: GraphedCompute(wanted=wanted, eager=eager, denoiser=model.denoiser, weighting=inp.weighting, balance=inp.balance,
+        return lambda eager: GraphedCompute(wanted=wanted, eager=eager, denoiser=model.denoiser, weighting=weighting, balance=inp.balance,
                                             optimizer=optimizer, accumulation=inp.accumulation,
                                             graph_api=xpu if capturable else None, synchronize=accelerator.synchronize,
                                             max_graphs=limit, attentions=attentions, clock=time.perf_counter,

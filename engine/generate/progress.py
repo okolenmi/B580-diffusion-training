@@ -11,7 +11,7 @@ from typing import Any
 
 import torch
 
-from ..devices import Accelerator
+from hardware.accelerator import Accelerator
 from ..handles import PromptEncoding, TrainableDenoiser
 from ..runtime.memory import ResidencyManager
 from .decoding import LatentDecoder

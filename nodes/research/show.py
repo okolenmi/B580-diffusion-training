@@ -9,7 +9,7 @@ from typing import Any
 
 import torch
 
-from engine.devices import Accelerator
+from hardware.accelerator import Accelerator
 from engine.generate.decoding import LatentDecoder
 from engine.generate.recipe import Image, ImageStore, Recipe
 from nodes.dataset.pictures import prompt_text

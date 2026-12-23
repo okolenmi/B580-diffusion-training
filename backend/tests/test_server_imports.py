@@ -29,7 +29,7 @@ class Block:
 sys.meta_path.insert(0, Block())
 import backend.cli, backend.bootstrap
 from backend.presentation.app import create_app
-from engine.xpu_env import set_perf_env
+from hardware.env import set_perf_env
 print("imported")
 """
 

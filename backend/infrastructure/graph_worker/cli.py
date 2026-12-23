@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Before anything imports torch: SYCL reads these at its own runtime
     # init, so setting them even slightly late is too late.
-    from engine.xpu_env import set_perf_env
+    from hardware.env import set_perf_env
 
     set_perf_env()
 

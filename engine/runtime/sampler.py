@@ -7,7 +7,7 @@ from pathlib import Path
 
 from background.worker import PeriodicWorker
 
-from ..devices import Accelerator
+from hardware.accelerator import Accelerator
 
 COLUMNS = ("seconds", "label", "allocated_mb", "reserved_mb", "peak_allocated_mb", "device_used_mb", "process_mb", "active_mb", "split_free_mb", "segments", "alloc_retries")
 

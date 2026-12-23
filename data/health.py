@@ -177,7 +177,7 @@ class LatentCaches(Check):
     def _cache(self, folder: Path) -> Iterator[Problem]:
         name = folder.name
         try:
-            with contextlib.closing(CacheIndex(folder)) as index:
+            with CacheIndex(folder) as index:
                 entries = index.entries()
         except sqlite3.Error as exc:
             if any(folder.iterdir()):
@@ -209,7 +209,7 @@ class LatentCaches(Check):
     @staticmethod
     def _forget(folder: Path, rows: list[tuple[str, str]]) -> None:
         """Drop the entries, then the shards that held only them."""
-        with contextlib.closing(CacheIndex(folder)) as index:
+        with CacheIndex(folder) as index:
             before = {shard for _, _, shard in index.entries()}
             index.forget(rows)
             for shard in before - {shard for _, _, shard in index.entries()}:

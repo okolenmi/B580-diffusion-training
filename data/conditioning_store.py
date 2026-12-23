@@ -6,8 +6,6 @@ The store is bounded: past ``max_bytes`` it stops writing and says so, and the r
 
 from __future__ import annotations
 
-import sqlite3
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -15,20 +13,19 @@ from safetensors.torch import load as load_tensors
 from safetensors.torch import save as save_tensors
 
 from storage.digest import Digest
+from storage.sqlite import SqliteFile
 
 FORMAT = 1
 
 
-class ConditioningStore:
+class ConditioningStore(SqliteFile):
+    SCHEMA = "create table if not exists entries (key text primary key, data blob not null);"
+    THREADED = True
+
     def __init__(self, directory: Path, identity: str, kit: Any, *, max_bytes: int = 4 << 30):
-        directory.mkdir(parents=True, exist_ok=True)
-        self.path = directory / f"{identity}-f{FORMAT}.sqlite"
+        super().__init__(Path(directory) / f"{identity}-f{FORMAT}.sqlite")
         self.kit, self.max_bytes = kit, max_bytes
         self.full = False
-        self._lock = threading.Lock()
-        self._db = sqlite3.connect(self.path, check_same_thread=False)
-        self._db.execute("CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, data BLOB NOT NULL)")
-        self._db.commit()
         self._bytes = self._db.execute("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM entries").fetchone()[0]
 
     @staticmethod
@@ -63,7 +60,3 @@ class ConditioningStore:
                     written += 1
             self._db.commit()
         return written
-
-    def close(self) -> None:
-        with self._lock:
-            self._db.close()

@@ -12,12 +12,13 @@ the rest of the pipeline reads.
 from __future__ import annotations
 
 import re
-import sqlite3
 import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Callable, Iterable, Mapping
+
+from storage.sqlite import SqliteFile
 
 from .ids import hash_file
 from .scores import check_channel
@@ -79,26 +80,21 @@ class IngestResult:
 
 
 SCHEMA_VERSION = 2  # raise it when _SCHEMA gains a table; a library older than this is brought up to date the next time it is opened
-BUSY_SECONDS = 30.0  # how long a writer waits for another writer (an import in progress) before giving up
 COMMIT_EVERY = 0.5  # seconds: an import releases the write lock this often, so the page can go on reading and writing while it runs
 
 
-class ImageLibrary:
-    def __init__(self, path: str | Path):
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(self.path, timeout=BUSY_SECONDS)
-        self._db.execute("pragma foreign_keys = on")
-        if self._db.execute("pragma user_version").fetchone()[0] < SCHEMA_VERSION:  # a library that is up to date is opened without writing, so it opens while another connection writes
-            self._db.execute("pragma journal_mode = wal")  # readers never wait for a writer, and the setting stays with the file
-            self._db.executescript(_SCHEMA)
-            self._db.execute("insert or ignore into sets(name) values(?)", (DEFAULT_SET,))
-            self._db.execute("insert or ignore into members select ?, id from images", (DEFAULT_SET,))  # the default set holds every image; pictures imported into another set once missed it
-            self._db.execute(f"pragma user_version = {SCHEMA_VERSION}")
-            self._db.commit()
+class ImageLibrary(SqliteFile):
+    SCHEMA = _SCHEMA
+    VERSION = SCHEMA_VERSION
 
-    def close(self) -> None:
-        self._db.close()
+    def _configure(self) -> None:
+        self._db.execute("pragma foreign_keys = on")
+
+    def _upgrade(self) -> None:
+        self._db.execute("pragma journal_mode = wal")  # readers never wait for a writer, and the setting stays with the file
+        super()._upgrade()
+        self._db.execute("insert or ignore into sets(name) values(?)", (DEFAULT_SET,))
+        self._db.execute("insert or ignore into members select ?, id from images", (DEFAULT_SET,))  # the default set holds every image; pictures imported into another set once missed it
 
     def ingest(self, folder: str | Path, *, set_name: str = DEFAULT_SET, recursive: bool = True,
                progress: Callable[[int, int], None] | None = None) -> IngestResult:

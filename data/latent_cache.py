@@ -11,7 +11,6 @@ Latents are stored as float16 in append-only safetensors shards and read back as
 from __future__ import annotations
 
 import json
-import sqlite3
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +22,7 @@ from safetensors import safe_open
 
 from storage.tensors import TensorFile
 
-from .cache_index import INDEX, SCHEMA, SHARDS, next_shard_name
+from .cache_index import SHARDS, CacheIndex
 from .ids import image_of, sample_id, spec_fields
 from .images import SizePolicy, load_crops
 from .library import ImageSet
@@ -61,18 +60,14 @@ class LatentCache:
         self.vae_id = vae_id
         self.spec = spec_fields(spec)
         self.dir = Path(root) / vae_id
-        self.dir.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(self.dir / INDEX, check_same_thread=False)
-        self._db.executescript(SCHEMA)
-        self._lock = threading.Lock()
+        self.index = CacheIndex(self.dir, create=True)
+        self._lock = threading.Lock()  # guards the open shards
         self._open: dict[str, Any] = {}
-        stored = dict(self._db.execute("select key, value from meta"))
+        stored = self.index.meta()
         if stored:
             self._check(stored, label)
         else:
-            self._db.executemany("insert into meta values(?,?)", [
-                ("vae_id", vae_id), ("spec", json.dumps(self.spec, sort_keys=True)), ("label", label)])
-            self._db.commit()
+            self.index.describe({"vae_id": vae_id, "spec": json.dumps(self.spec, sort_keys=True), "label": label})
 
     def _check(self, stored: dict, label: str) -> None:
         if stored["vae_id"] != self.vae_id or json.loads(stored["spec"]) != self.spec:
@@ -85,10 +80,10 @@ class LatentCache:
             for handle in self._open.values():
                 handle.__exit__(None, None, None)
             self._open.clear()
-        self._db.close()
+        self.index.close()
 
     def missing(self, images: ImageSet, policy: SizePolicy) -> list[str]:
-        done = {r[0] for r in self._db.execute("select image from done where policy=?", (policy.key,))}
+        done = self.index.done(policy.key)
         return [i for i in images.ids if i not in done]
 
     def build(self, images: ImageSet, policy: SizePolicy, encoder: Encoder, *, batch_size: int = 4,
@@ -104,21 +99,9 @@ class LatentCache:
         return _Encoding(self, images, policy, encoder, batch_size, recover).run(todo, progress, should_stop)
 
     def _write_shard(self, latents: dict[str, torch.Tensor], policy: SizePolicy, crops_of: dict[str, int]) -> None:
-        name = next_shard_name(self.dir)
+        name = self.index.next_shard()
         TensorFile.write(self.dir / name, latents)
-        rows = [(s, policy.key, name, int(v.shape[-2]), int(v.shape[-1])) for s, v in latents.items()]
-        by_image: dict[str, int] = {}
-        for s in latents:
-            by_image[image_of(s)] = by_image.get(image_of(s), 0) + 1
-        with self._lock:
-            self._db.executemany("insert or replace into entries values(?,?,?,?,?)", rows)
-            # An image counts as done only when all of its crops landed in the index.
-            for image, count in by_image.items():
-                stored = self._db.execute("select count(*) from entries where policy=? and (sample=? or sample like ?)",
-                                          (policy.key, image, image + "#%")).fetchone()[0]
-                if stored >= crops_of.get(image, count):
-                    self._db.execute("insert or replace into done values(?,?,?)", (image, policy.key, stored))
-            self._db.commit()
+        self.index.add(policy.key, name, {s: (int(v.shape[-2]), int(v.shape[-1])) for s, v in latents.items()}, crops_of)
 
     def view(self, images: ImageSet, policy: SizePolicy, *, skip_missing: bool = False) -> LatentSet:
         """The samples of ``images`` for ``policy``. Missing latents are an error here, not at step 4000,
@@ -127,9 +110,8 @@ class LatentCache:
         if todo:
             raise LookupError(f"{len(todo)} image(s) have no latents for policy {policy.key} in cache {self.vae_id} "
                               f"(first: {todo[0]}); build the cache first")
-        rows = self._db.execute("select sample, shard, h, w from entries where policy=?", (policy.key,)).fetchall()
         wanted = set(images.ids)
-        entries = {r[0]: (r[1], (r[2], r[3])) for r in rows if image_of(r[0]) in wanted}
+        entries = {sample: at for sample, at in self.index.located(policy.key).items() if image_of(sample) in wanted}
         return LatentSet(self, policy, tuple(sorted(entries)), {s: e[1] for s, e in entries.items()},
                          {s: e[0] for s, e in entries.items()}, {i: r for i, r in images.ranges.items() if i in wanted})
 
@@ -143,10 +125,9 @@ class LatentCache:
             return handle.get_tensor(sample).float()
 
     def info(self, label: str = "") -> CacheInfo:
-        count = self._db.execute("select count(*) from entries").fetchone()[0]
         size = sum(p.stat().st_size for p in self.dir.glob(SHARDS))
-        stored = dict(self._db.execute("select key, value from meta"))
-        return CacheInfo(self.vae_id, stored.get("label", label), json.loads(stored["spec"]), count, size)
+        stored = self.index.meta()
+        return CacheInfo(self.vae_id, stored.get("label", label), json.loads(stored["spec"]), len(self.index.entries()), size)
 
 
 @dataclass(frozen=True)
@@ -169,8 +150,6 @@ class LatentSet:
 
     def get(self, sample: str) -> torch.Tensor:
         return self.cache.read(self.shards[sample], sample)
-
-
 
 
 class _Encoding:

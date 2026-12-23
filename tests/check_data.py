@@ -17,7 +17,8 @@ from PIL import Image
 from data.batcher import Batcher
 from data.ids import vae_identity
 from data.images import SizePolicy, image_size, load_crops
-from data.latent_cache import INDEX, CacheMismatch, LatentCache
+from data.cache_index import INDEX
+from data.latent_cache import CacheMismatch, LatentCache
 from data.library import ImageLibrary, report
 from data.noise import Noiser
 from data.prompts import CaptionDropout, PromptTable, TagShuffle, TagSwap
@@ -539,6 +540,7 @@ def library_while_importing() -> None:
     from unittest import mock
 
     import data.library as library_module
+    import storage.sqlite as sqlite_module
 
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
@@ -546,7 +548,7 @@ def library_while_importing() -> None:
         for n in range(6):
             Image.new("RGB", (32, 32), (n * 40, 10, 200)).save(tmp / "pictures" / f"p{n}.png")
         ImageLibrary(tmp / "lib.sqlite").close()
-        with mock.patch.object(library_module, "BUSY_SECONDS", 0.2):
+        with mock.patch.object(sqlite_module, "BUSY_SECONDS", 0.2):
             writer = ImageLibrary(tmp / "lib.sqlite")
             writer._db.execute("insert or ignore into sets(name) values('held')")  # a write in progress, not yet committed
             try:

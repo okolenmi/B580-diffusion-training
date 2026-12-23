@@ -7,7 +7,8 @@ from pathlib import Path
 
 import torch
 
-from engine.savable import Savable, SaveError, clean_name, peek_kind, read, write
+from engine.savable import Savable, SaveError, peek_kind, read, write
+from storage.names import clean_name
 from tests.support import check, raises, run
 
 

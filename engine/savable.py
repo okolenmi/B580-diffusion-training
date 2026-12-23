@@ -7,7 +7,6 @@ with a SHA-256 beside it unless that is switched off. Reading checks the kind, t
 from __future__ import annotations
 
 import json
-import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar
@@ -16,11 +15,12 @@ from torch import Tensor
 
 from storage.atomic import AtomicFile
 from storage.digest import Digest
+from storage.names import clean_name
+from storage.record import is_plain
 from storage.tensors import TensorFile
 
 MAX_METADATA_BYTES = 1 << 20
 MAX_FILE_BYTES = 64 << 30
-_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 class SaveError(ValueError):
@@ -54,27 +54,12 @@ class Savable(ABC):
         return ""
 
 
-def _plain(value: Any, depth: int = 0) -> bool:
-    if depth > 16:
-        return False
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return True
-    if isinstance(value, (list, tuple)):
-        return all(_plain(v, depth + 1) for v in value)
-    return isinstance(value, dict) and all(isinstance(k, str) and _plain(v, depth + 1) for k, v in value.items())
-
-
-def clean_name(text: str) -> str:
-    """A file name part: letters, digits and ``._-`` only, no leading dot."""
-    return re.sub(r"\.{2,}", ".", _NAME.sub("_", text)).strip("._") or "file"
-
-
 def write(item: Savable, directory: str | Path, name: str, overwrite: bool = False, labelled: bool = True, hashed: bool = True) -> Path:
     """Write ``item`` as ``<directory>/<name>[_<label>].safetensors`` and, when ``hashed``, ``.sha256`` next to it; refuses an unclean setup rather than repairing it quietly."""
     if not hasattr(item, "KIND"):
         raise SaveError(f"{type(item).__name__} has no KIND: it cannot be saved")
     tensors, settings = item.parts()
-    if not _plain(settings):
+    if not is_plain(settings):
         raise SaveError("settings must be plain data (numbers, strings, booleans, None, lists, dicts)")
     try:
         metadata = json.dumps({"kind": item.KIND, "settings": settings}, sort_keys=True, allow_nan=False)
@@ -135,7 +120,7 @@ def read(path: str | Path, expect: type[Savable] | None = None) -> Savable:
     cls = Savable.KINDS.get(kind)
     if cls is None or (expect is not None and not issubclass(cls, expect)):
         raise SaveError(f"{path} holds {kind!r}; " + (f"{expect.__name__} was expected" if expect else "that kind is unknown here"))
-    if not isinstance(header.get("settings"), dict) or not _plain(header["settings"]):
+    if not isinstance(header.get("settings"), dict) or not is_plain(header["settings"]):
         raise SaveError(f"{path} has settings that are not plain data")
     tensors = TensorFile.read(path)
     return cls.from_parts(tensors, header["settings"])

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +16,7 @@ from families.api.parts import VAEPart
 from graph import DisplayModule, Inputs, Port
 from nodes.base import EngineNode
 from nodes.generate.shelf_access import shelf_of
+from storage.names import clean_name
 
 SHOWN = 24  # pictures the node's own display lists; every picture is saved
 
@@ -94,7 +94,7 @@ class TrainingPicturesNode(EngineNode):
             for old in json.loads(index.read_text(encoding="utf8")):
                 (directory / old["file"]).unlink(missing_ok=True)
         store = ImageStore(directory)
-        return [store.save(image, stem=f"e{image.meta['epoch']}_b{image.meta['batch']}_{k}_{re.sub(r'[^A-Za-z0-9._-]+', '_', image.meta['sample'])[:60]}")
+        return [store.save(image, stem=f"e{image.meta['epoch']}_b{image.meta['batch']}_{k}_{clean_name(image.meta['sample'])[:60]}")
                 for k, image in enumerate(images)]
 
     def _show(self, images: list[Image]) -> None:

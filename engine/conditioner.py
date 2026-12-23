@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 from collections.abc import Sequence
 
 import torch
@@ -62,7 +61,3 @@ class BlendedConditioner(Conditioner):
             return base
         other = super().encode([self.partners[i] for i in picks], sizes)
         return base.blend(other, strength.to(self.device), self.segments)
-
-
-def describe(conditioner: Any) -> str:
-    return f"{type(conditioner).__name__}({len(conditioner.cache)} cached, {conditioner.cache.nbytes >> 20} MiB)"

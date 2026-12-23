@@ -52,6 +52,17 @@ class Plain:
 _EXACT = Plain()
 
 
+def is_plain(value: Any, max_depth: int = 16) -> bool:
+    """Whether ``value`` is JSON material as it stands, with nothing to convert: what to ask of data that came from a file or a caller."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return True
+    if max_depth <= 0:
+        return False
+    if isinstance(value, (list, tuple)):
+        return all(is_plain(v, max_depth - 1) for v in value)
+    return isinstance(value, dict) and all(isinstance(k, str) and is_plain(v, max_depth - 1) for k, v in value.items())
+
+
 class Record:
     """Base of a dataclass whose plain form is its fields, so a field added later cannot be forgotten in it. Override ``as_dict`` only for what differs."""
 

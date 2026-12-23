@@ -32,19 +32,20 @@ class TrainableDenoiser(DeviceResident):
     checkpoint_share: float = 1.0  # share of the transformer blocks that use it
     deterministic: bool = False  # no layer draws random numbers in the forward (dropout off), so a step can be captured
 
-    def set_checkpoint_share(self, share: float) -> None:
+    def _recomputer(self) -> Any:
         if self.checkpointer is None:
             raise ValueError("this denoiser was built without checkpointing")
-        self.denoiser.set_checkpointer(self.checkpointer, share)
+        return self.checkpointer
+
+    def set_checkpoint_share(self, share: float) -> None:
+        self.denoiser.set_checkpointer(self._recomputer(), share)
         self.checkpoint_share = share
 
     def checkpoint_blocks(self) -> list[tuple[str, Any]]:
         return self.denoiser.checkpoint_blocks()
 
     def set_checkpoint_flags(self, flags) -> None:
-        if self.checkpointer is None:
-            raise ValueError("this denoiser was built without checkpointing")
-        self.denoiser.set_checkpointed(self.checkpointer, flags)
+        self.denoiser.set_checkpointed(self._recomputer(), flags)
         self.checkpoint_share = sum(1 for f in flags if f) / max(len(flags), 1)
 
     @property

@@ -10,8 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 
+from .images import open_rgb
 from .library import ImageSet
 
 MEASURE_SIDE = 512  # pictures are looked at no larger than this, so a measure does not depend on the file's resolution
@@ -54,10 +54,9 @@ class Measured(ScoreSource):
         function, scores, problems = MEASURES[self.measure][0], {}, []
         for n, image_id in enumerate(images.ids, 1):
             try:
-                with Image.open(images.paths[image_id]) as picture:
-                    picture = picture.convert("RGB")
-                    picture.thumbnail((MEASURE_SIDE, MEASURE_SIDE))
-                    scores[image_id] = function(np.asarray(picture, dtype=np.float32) / 255.0)
+                picture = open_rgb(images.paths[image_id])
+                picture.thumbnail((MEASURE_SIDE, MEASURE_SIDE))
+                scores[image_id] = function(np.asarray(picture, dtype=np.float32) / 255.0)
             except Exception as error:  # noqa: BLE001 -- one unreadable picture must not stop the rest
                 problems.append(f"{Path(images.paths[image_id]).name}: {error}")
             if progress:

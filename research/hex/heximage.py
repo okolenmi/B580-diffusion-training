@@ -217,7 +217,7 @@ class HexStore:
 
         from PIL import Image
 
-        from data.images import to_rgb
+        from data.images import open_rgb
 
         converted = reused = cells = 0
         skipped: list[tuple[str, str]] = []
@@ -233,8 +233,7 @@ class HexStore:
                     progress(n, len(images))
                 continue
             try:
-                with Image.open(path) as opened:
-                    picture = to_rgb(opened)
+                picture = open_rgb(path)
                 width, height = picture.size
                 width2, height2, scale = working_size(width, height, self.spec)
                 resized = picture.resize((width2, height2), Image.Resampling.LANCZOS)

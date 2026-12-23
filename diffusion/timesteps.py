@@ -6,7 +6,7 @@ import torch
 from torch import Tensor
 
 MODES = ("uniform", "low", "mid", "high", "logit")
-_BETA = {"low": (1.0, 3.0), "mid": (2.0, 2.0), "high": (3.0, 1.0)}
+_ORDER = {"low": 0, "mid": 1, "high": 2}  # the k-th smallest of three uniform draws is Beta(k+1, 3-k), drawn from the caller's generator
 
 
 def sample_timesteps(n: int, mode: str, low: int, high: int, generator: torch.Generator | None = None) -> Tensor:
@@ -18,6 +18,5 @@ def sample_timesteps(n: int, mode: str, low: int, high: int, generator: torch.Ge
     if mode == "logit":
         p = torch.sigmoid(torch.randn(n, generator=generator))
     else:
-        a, b = _BETA[mode]
-        p = torch.distributions.Beta(torch.tensor(a), torch.tensor(b)).sample((n,))
+        p = torch.rand(3, n, generator=generator).sort(dim=0).values[_ORDER[mode]]
     return (low + p * (high - low)).round().long().clamp(low, high)

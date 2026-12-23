@@ -87,6 +87,14 @@ def to_rgb(opened):
     return image.convert("RGB")
 
 
+def open_rgb(path: str | Path):
+    """The picture in a file as ``to_rgb`` shows it: what is trained on, captioned, measured and shown in a thumbnail."""
+    from PIL import Image
+
+    with Image.open(path) as opened:
+        return to_rgb(opened)
+
+
 def image_size(path: str | Path) -> tuple[int, int]:
     """(width, height) of an image as it is shown upright, read from the header only."""
     from PIL import Image
@@ -104,8 +112,7 @@ def load_crops(path: str | Path, policy: SizePolicy):
     from PIL import Image
 
     lanczos = Image.Resampling.LANCZOS
-    with Image.open(path) as opened:
-        image = to_rgb(opened)
+    image = open_rgb(path)
     w, h = image.size
     base = policy.base
     if policy.mode == "fit":

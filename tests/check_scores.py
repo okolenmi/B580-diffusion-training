@@ -186,7 +186,8 @@ def node_checks() -> None:
         from_model = strength.build(dataset=out["dataset"], channel="brightness", reference=drawn)
         check(from_model["strengths"].middle == mid and "3 reference pictures" in from_model["summary"], f"reference pictures set the middle ({from_model['summary']})")
         raises(Exception, lambda: strength.build(dataset=out["dataset"], channel="brightness", reference=images), "a reference without scores is refused")
-        spread = {k: (0.2297 if 0 < i < 5 else v) for i, (k, v) in enumerate(ours.items())}
+        ends = (min(ours, key=ours.get), max(ours, key=ours.get))
+        spread = {k: v if k in ends else mid for k, v in ours.items()}
         check("teach the adapter almost nothing" in strength.build(dataset=replace(images, scores={"c": spread}), channel="c")["summary"],
               "a crowd at the middle is called out")
 

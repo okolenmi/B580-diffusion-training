@@ -8,7 +8,7 @@ from pathlib import Path
 
 from storage.atomic import AtomicFile
 
-from .images import to_rgb
+from .images import open_rgb
 
 _NAME = re.compile(r"^(?P<id>.+)_(?P<side>\d+)\.webp$")
 
@@ -26,10 +26,7 @@ class Thumbnails:
         """The thumbnail's path, making it from ``source`` if it is not there. It is written whole, so a parallel request never reads half a file."""
         cached = self.path(image_id, side)
         if not cached.is_file():
-            from PIL import Image
-
-            with Image.open(source) as opened:
-                picture = to_rgb(opened)
+            picture = open_rgb(source)
             picture.thumbnail((side, side))
             AtomicFile(cached).write_with(lambda temporary: picture.save(temporary, "WEBP", quality=80))
         return cached

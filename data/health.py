@@ -18,6 +18,7 @@ from pathlib import Path
 
 from families.api.header import ModelFileError, read_header
 
+from storage.atomic import unfinished
 from storage.record import HIDDEN, Record
 
 from .cache_index import SHARDS, CacheIndex
@@ -29,7 +30,6 @@ from .thumbnails import Thumbnails
 
 #: A file nothing refers to is only called left over once it is this old: a run that is going writes the file before it records it.
 GRACE_SECONDS = 3600.0
-UNFINISHED = ("*.tmp", "*.part")
 
 Remedy = Callable[[], None]
 
@@ -83,7 +83,7 @@ class Check(ABC):
 
     def leftovers(self, folder: Path, subject: str) -> Iterator[Problem]:
         """Half-written files a killed process left in ``folder``."""
-        for path in sorted(p for pattern in UNFINISHED for p in folder.glob(pattern)):
+        for path in unfinished(folder):
             if self.old(path):
                 yield self.problem("unfinished_file", f"{subject}{path.name}", f"{path.name} was never finished", clean=lambda p=path: p.unlink(missing_ok=True))
 

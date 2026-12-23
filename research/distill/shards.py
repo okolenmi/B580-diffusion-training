@@ -12,7 +12,7 @@ from typing import Any
 
 from torch import Tensor
 
-from storage.atomic import AtomicFile
+from storage.atomic import AtomicFile, unfinished
 from storage.tensors import TensorFile
 
 FORMAT = "distill-shards"
@@ -44,7 +44,7 @@ class ShardStore:
     def open(self, info: dict[str, Any] | None = None) -> ShardStore:
         """Create the folder, or check that an existing one matches. ``info`` is merged into the manifest's free notes (counts, scales)."""
         self.directory.mkdir(parents=True, exist_ok=True)
-        for leftover in self.directory.glob("*.tmp"):
+        for leftover in unfinished(self.directory):
             leftover.unlink()
         if self.manifest.exists():
             saved = json.loads(self.manifest.read_text())

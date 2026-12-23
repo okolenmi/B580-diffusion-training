@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 _SEQUENCE = itertools.count()
+_SUFFIX = ".tmp"
 
 
 class AtomicFile:
@@ -28,7 +29,7 @@ class AtomicFile:
     def write_with(self, writer: Callable[[Path], None]) -> Path:
         """``writer`` fills the temporary file it is given (it may read it back, for example to digest it); the file is moved into place when it returns."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_name(f"{self.path.name}.{os.getpid()}.{next(_SEQUENCE)}.tmp")
+        temporary = self.path.with_name(f"{self.path.name}.{os.getpid()}.{next(_SEQUENCE)}{_SUFFIX}")
         try:
             writer(temporary)
             if self.durable:
@@ -50,6 +51,11 @@ class AtomicFile:
     def write_json(self, value: Any, **dumps: Any) -> Path:
         """``dumps`` goes to ``json.dumps`` (``indent``, ``sort_keys``, ``separators``, ``allow_nan``)."""
         return self.write_text(json.dumps(value, **dumps))
+
+
+def unfinished(folder: str | os.PathLike) -> list[Path]:
+    """The temporaries a killed process left in ``folder``."""
+    return sorted(Path(folder).glob("*" + _SUFFIX))
 
 
 def _flush_file(path: Path) -> None:

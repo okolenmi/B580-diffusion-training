@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .images import open_rgb
 from .library import ImageLibrary, ImageSet
 
 
@@ -115,13 +116,8 @@ class CaptionPass:
 
     def add(self, image_id: str) -> None:
         """Read one image into the queue, and run the model when a batch is full."""
-        from PIL import Image
-
-        from .images import to_rgb
-
         try:
-            with Image.open(self.images.paths[image_id]) as file:
-                self.queue.append((image_id, to_rgb(file)))
+            self.queue.append((image_id, open_rgb(self.images.paths[image_id])))
         except Exception as error:  # noqa: BLE001 -- one bad image must not end the run
             self._fail(image_id, error)
         if len(self.queue) >= max(1, self.captioner.batch_size):

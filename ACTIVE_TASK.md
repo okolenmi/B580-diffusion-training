@@ -42,12 +42,13 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07 completed; next is R08).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08 completed; next is R09).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
 - Report writers (`perf/`, `lab/`, `accept/`: `json.dumps` into `write_text`) are outputs, not state; the lab regions R18-R20 decide whether one shared report writer replaces them.
 - The package lists in `scripts/check_imports.py`, `scripts/check_quality.py` and `backend/tests/test_declared_dependencies.py` are three copies of one list; R17 makes one source.
+- `backend/.../file_asset_store` writes uploads to `.part` files by hand (a streaming form of `storage.atomic.AtomicFile`), and `image_libraries` starts its own import thread; R21-R29 decide.
 
 ## Regions (work order = deepest first; tests follow the code of their region)
 
@@ -61,7 +62,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R05 | families general: adapters | `families/general/adapters/, families/general/fingerprint.py` | 528 | 8 | COMPLETED | `KeyScheme`, `ModelFamily`, `AdapterLayout` (`docs/status.md`). `backend/.../resource_inspection` counts LoRA keys by itself (R22). |
 | R06 | families general: nets, and `diffusion/` | `families/general/` | 1395 | 20 | COMPLETED | `attention.py`, `norms.py`, `loading.py`, package `diffusion/` (`docs/status.md`). Left apart on purpose: the Upsample/Downsample/ResBlock of UNet and KL VAE (different padding, shortcuts and key names). |
 | R07 | families models: sdxl + anima | `families/sdxl/, families/anima/` | 1374 | 20 | COMPLETED | notes under Current work |
-| R08 | data | `data/` | 2829 | 26 | PENDING | Caching layers (latent_cache, conditioning_cache/store, cache_index) each with own file+digest handling; `summary` in captioning/concepts/scores; `data/prefetch` thread; `library.snapshot/remove`; tag/score sources. `tests/check_scores.py` crashes in `node_checks` (Score Strength: "the points of 'c' must rise", middle equals high); it did so before this work (commit 21f2f83). The low/mid/high timestep draws use torch's global RNG, not the passed generator. |
+| R08 | data | `data/` | 2829 | 26 | COMPLETED | notes under Current work |
 | R09 | engine: runtime + devices | `engine/runtime/, engine/xpu_env.py, engine/driver_memory.py, engine/devices.py` | 1219 | 19 | PENDING | `claim/release/restore/describe` shapes in memory/placement/encoders; `engine/runtime/sampler` thread; `choose` in density/placement. Loss Weighting asks for eps/v although the Noiser's objective states it (`prediction`). |
 | R10 | engine: optim | `engine/optim/` | 576 | 5 | PENDING | AdamW/Adafactor/CAME/Muon: shared state and update structure? `handle.py` describe/step/hook. |
 | R11 | engine: step | `engine/step/` | 2520 | 24 | PENDING | `anchor.report` == `perceptual.report`; cleaner/ema/resume/regional/warmup share a part lifecycle (restore, describe/summary, finish, release); `_digest` (R01); `save_probe` vs `accept/save_probe`. |

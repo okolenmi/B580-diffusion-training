@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09 completed; next is R10).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10 completed; next is R11).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -65,7 +65,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R07 | families models: sdxl + anima | `families/sdxl/, families/anima/` | 1374 | 20 | COMPLETED | notes under Current work |
 | R08 | data | `data/` | 2829 | 26 | COMPLETED | notes under Current work |
 | R09 | engine: runtime + devices | `engine/runtime/`, `hardware/` | 1219 | 19 | COMPLETED | notes under Current work |
-| R10 | engine: optim | `engine/optim/` | 576 | 5 | PENDING | AdamW/Adafactor/CAME/Muon: shared state and update structure? `handle.py` describe/step/hook. |
+| R10 | engine: optim | `engine/optim/` | 576 | 5 | COMPLETED | notes under Current work |
 | R11 | engine: step | `engine/step/` | 2520 | 24 | PENDING | `anchor.report` == `perceptual.report`; cleaner/ema/resume/regional/warmup share a part lifecycle (restore, describe/summary, finish, release); `_digest` (R01); `save_probe` vs `accept/save_probe`. |
 | R12 | engine: generate | `engine/generate/` | 845 | 15 | PENDING | sampling schemes (eps/flow), round_files, artifacts, preview, shelf/warm, decoding: look for parallel progress/IO code. |
 | R13 | engine: root (session, conditioner, adapters, handles, savable) | `engine/` | 456 | 8 | PENDING | handles, savable (digest, write, read -> R01), adapter_build/plan/merge vs R05, conditioner, session. |

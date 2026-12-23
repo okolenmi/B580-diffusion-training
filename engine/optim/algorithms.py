@@ -27,6 +27,18 @@ def _rows_cols(shape: Sequence[int]) -> tuple[int, int]:
     return shape[0], math.prod(shape[1:])
 
 
+def _follow(rows: Tensor, cols: Tensor, square: Tensor, decay: float, eps: float) -> None:
+    """Move the two factors of a (k, rows, cols) second moment towards the row and column means of ``square``."""
+    rows.mul_(decay).add_(square.mean(dim=2).add(eps), alpha=1.0 - decay)
+    cols.mul_(decay).add_(square.mean(dim=1).add(eps), alpha=1.0 - decay)
+
+
+def _precondition(matrices: Tensor, rows: Tensor, cols: Tensor, eps: float) -> Tensor:
+    """``matrices`` divided by the root of the second moment the two factors stand for."""
+    return (matrices / rows.sqrt().add(eps).unsqueeze(2) / cols.sqrt().add(eps).unsqueeze(1)
+            * rows.mean(dim=1).add(eps).sqrt().view(-1, 1, 1))
+
+
 class Algorithm(ABC):
     name = ""
 
@@ -38,10 +50,6 @@ class Algorithm(ABC):
     def update(self, grad: Tensor, state: dict[str, Tensor], lr: float, params: Sequence[Tensor], step: int) -> tuple[Tensor, Tensor | float | None]:
         """(delta, decay): the parameters become ``param * decay - delta``. ``step`` is this stack's 1-based update count,
         so a parameter that first receives a gradient late is corrected by its own count, as the rule's maths asks."""
-
-    def decay_state(self, state: dict[str, Tensor], factor: float) -> None:
-        for tensor in state.values():
-            tensor.zero_() if factor <= 0 else tensor.mul_(factor)
 
     def reset_state(self, state: dict[str, Tensor]) -> None:
         for tensor in state.values():
@@ -108,12 +116,8 @@ class Adafactor(Algorithm):
         if self.factored(shape):
             rows, cols = _rows_cols(shape)
             gm = g.reshape(k, rows, cols)
-            g2 = gm.pow(2)
-            state["vr"].mul_(rho).add_(g2.mean(dim=2).add(self.eps1), alpha=1.0 - rho)
-            state["vc"].mul_(rho).add_(g2.mean(dim=1).add(self.eps1), alpha=1.0 - rho)
-            mean_root = state["vr"].mean(dim=1).add(self.eps1).sqrt()
-            normalized = (gm / state["vr"].sqrt().add(self.eps1).unsqueeze(2) / state["vc"].sqrt().add(self.eps1).unsqueeze(1)
-                          * mean_root.view(k, 1, 1)).reshape(grad.shape)
+            _follow(state["vr"], state["vc"], gm.pow(2), rho, self.eps1)
+            normalized = _precondition(gm, state["vr"], state["vc"], self.eps1).reshape(grad.shape)
         else:
             state["vs"].mul_(rho).add_(g.pow(2).add(self.eps1), alpha=1.0 - rho)
             normalized = g / state["vs"].sqrt().add(self.eps1)
@@ -158,20 +162,12 @@ class CAME(Algorithm):
             return state["ea"].clone() * lr, decay
         rows, cols = _rows_cols(shape)
         g = grad.reshape(k, rows, cols)
-        g2 = g.pow(2).add(self.eps1)
-        state["r"].mul_(self.beta2).add_(g2.mean(dim=2), alpha=1.0 - self.beta2)
-        state["c"].mul_(self.beta2).add_(g2.mean(dim=1), alpha=1.0 - self.beta2)
-        normalized = (g / state["r"].sqrt().add(self.eps1).unsqueeze(2) / state["c"].sqrt().add(self.eps1).unsqueeze(1)
-                      * state["r"].mean(dim=1).add(self.eps1).sqrt().view(k, 1, 1))
-        normalized = self._clip(normalized)
+        _follow(state["r"], state["c"], g.pow(2), self.beta2, self.eps1)
+        normalized = self._clip(_precondition(g, state["r"], state["c"], self.eps1))
         ea = state["ea"].view(k, rows, cols)
         ea.mul_(self.beta1).add_(normalized, alpha=1.0 - self.beta1)
-        residual = (normalized - ea).pow(2).add(self.eps2)
-        state["rr"].mul_(self.beta3).add_(residual.mean(dim=2), alpha=1.0 - self.beta3)
-        state["rc"].mul_(self.beta3).add_(residual.mean(dim=1), alpha=1.0 - self.beta3)
-        update = (ea / state["rr"].sqrt().add(self.eps1).unsqueeze(2) / state["rc"].sqrt().add(self.eps1).unsqueeze(1)
-                  * state["rr"].mean(dim=1).add(self.eps1).sqrt().view(k, 1, 1))
-        return (update * lr).reshape(grad.shape), decay
+        _follow(state["rr"], state["rc"], (normalized - ea).pow(2), self.beta3, self.eps2)
+        return (_precondition(ea, state["rr"], state["rc"], self.eps1) * lr).reshape(grad.shape), decay
 
 
 class Muon(Algorithm):

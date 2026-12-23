@@ -56,6 +56,10 @@ def _apply(params: list[Tensor], deltas: list[Tensor], decays: list, foreach: bo
         p.data.sub_(delta.to(p.dtype))
 
 
+def _total_norm(grads: list[Tensor]) -> Tensor:
+    return torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g.detach().float()) for g in grads]))
+
+
 class Optimizer(DeviceResident):
     def __init__(self, algorithm: Algorithm, groups: Sequence[ParamGroup], lr: float, *, group_size: int = 0,
                  store: StateStore | None = None, foreach: bool = True, grad_clip: float | None = None):
@@ -145,15 +149,14 @@ class Optimizer(DeviceResident):
 
     def grad_norm(self) -> float:
         """Total norm of the gradients the next ``step`` would apply."""
-        grads = [p.grad.detach().float() for p in self.params if self._has_grad(p)]
-        return float(torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g) for g in grads]))) if grads else 0.0
+        grads = [p.grad for p in self.params if self._has_grad(p)]
+        return float(_total_norm(grads)) if grads else 0.0
 
     def _clip(self) -> None:
         grads = [p.grad for p in self.params if self._has_grad(p)]
         if not grads:
             return
-        total = torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g.float()) for g in grads]))
-        scale = torch.clamp(self.grad_clip / (total + 1e-6), max=1.0)
+        scale = torch.clamp(self.grad_clip / (_total_norm(grads) + 1e-6), max=1.0)
         torch._foreach_mul_(grads, scale.to(grads[0].device))
 
     def step(self, n: int = 1) -> None:
@@ -174,15 +177,20 @@ class Optimizer(DeviceResident):
             part = state if whole else {k: v[live] for k, v in state.items()}
             grad = torch.stack([stack.params[i].grad.detach().float() for i in live])
             members = [stack.params[i] for i in live]
-            delta, decay = self.algorithm.update(grad, part, self._lr * stack.lr_mult, members, stack.steps)
+            delta, decay = self._update(stack, grad, part, members, stack.steps)
             if not whole:
                 for k, v in part.items():
                     state[k][live] = v
             self.store.commit(stack.state, state)
             targets += members
-            deltas += list(delta.unbind(0))
-            decays += list(decay.unbind(0)) if isinstance(decay, Tensor) else [decay] * len(members)
+            deltas += delta
+            decays += decay
         _apply(targets, deltas, decays, self.foreach)
+
+    def _update(self, stack: _Stack, grad: Tensor, state: dict[str, Tensor], members: list[nn.Parameter], step: int) -> tuple[list[Tensor], list]:
+        """The rule's update of ``members`` of one stack: a delta and a decay (None, a number or a 0-dim tensor) for each."""
+        delta, decay = self.algorithm.update(grad, state, self._lr * stack.lr_mult, members, step)
+        return list(delta.unbind(0)), list(decay.unbind(0)) if isinstance(decay, Tensor) else [decay] * len(members)
 
     def counters(self) -> list[int]:
         """Updates each stack has received (what a resumed run puts back)."""
@@ -242,10 +250,6 @@ class Optimizer(DeviceResident):
         self.stacks = []
         gc.collect()
 
-    def describe(self) -> str:
-        return f"{type(self.algorithm).__name__}({len(self.params)} params in {len(self.stacks)} stacks, " \
-               f"{type(self.store).__name__})"
-
 
 class FusedOptimizer(Optimizer):
     """Applies each parameter's update the moment its gradient is ready, so gradients never pile up.
@@ -287,8 +291,7 @@ class FusedOptimizer(Optimizer):
             # One logical step may touch a stack through several members; they all count as the same update.
             step = stack.steps + (0 if id(stack) in self._counted else 1)
             self._applied = True
-            delta, decay = self.algorithm.update(grad, view, self._lr * stack.lr_mult, [p], step)
-            _apply([p], [delta[0]], [decay[0] if isinstance(decay, Tensor) else decay], False)
+            _apply([p], *self._update(stack, grad, view, [p], step), False)
             if id(stack) not in self._counted:
                 stack.steps = step
                 self._counted.add(id(stack))

@@ -495,7 +495,7 @@ def save_probe_instrument() -> None:
 
     from accept import save_probe as S
     from engine.handles import TrainableDenoiser
-    from engine.step.save_probe import SaveProbe
+    from engine.step.save_probe import ProbeFile, SaveProbe
     from families.api.adapters import TrainableSelection
     from families.registry import get_family
     from families.sdxl.conditioning import SDXLConditioning
@@ -521,7 +521,7 @@ def save_probe_instrument() -> None:
         scheme = family.schemes["kohya"]
         saved = scheme.weights(adapted, {"family": "sdxl", "kind": "lora", "rank": 4, "alpha": 4.0, "step": 10})
         family.save_adapter(lora, saved)
-        recorded = S.Probe.read(probe_path)
+        recorded = ProbeFile.read(probe_path)
         check(len(recorded.cases) == 6 and recorded.cases[3]["prompt"] == "" and recorded.meta["compute"] == "float32", "the probe holds the random prompt and the empty one at three timesteps")
         check(not torch.equal(recorded.tensors["live0"], recorded.tensors["base0"]), "the probe's adapter-off prediction differs from the live one")
 

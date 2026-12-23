@@ -14,16 +14,22 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from storage.tensors import host_copy
 
-class WarmupRestart:
+from .part import RunContext, RunPart
+
+
+class WarmupRestart(RunPart):
     """The adapter of ``layers`` is copied at ``arm`` and put back at ``at``, the step the schedule's warmup ends at.
 
     ``at`` counts optimizer steps the way the trainer does (0 is the first step), so a warmup of N steps gives ``at = N``: the N
-    warmup updates are the scout, and the first step after them starts from the copy. The trainer hands ``at`` over in ``arm``,
-    because only the schedule knows where its warmup ends. ``moments`` clears
+    warmup updates are the scout, and the first step after them starts from the copy. ``at`` arrives in ``arm``, because only
+    the warmup knows where it ends. ``moments`` clears
     the optimizer's moments and its per-stack counts too; off keeps them, which is the point. A resumed run must start
     after ``at``: a checkpoint taken at or before the restart does not hold the starting factors.
     """
+
+    SUMMARY_KEY = "warmup_restart"
 
     def __init__(self, layers: Mapping[str, Any], optimizer, ema=None, *, moments: bool = False):
         self.layers, self.optimizer, self.ema = dict(layers), optimizer, ema
@@ -44,9 +50,18 @@ class WarmupRestart:
                 f"this run restarts the adapter at step {self.at}, but it resumes at step {start}: a checkpoint at or before "
                 f"the restart does not hold the starting factors. Resume after step {self.at}, or start over")
         self._saved = {
-            path: {name: value.detach().to("cpu", copy=True).contiguous() for name, value in layer.adapter_state().items()}
+            path: {name: host_copy(value) for name, value in layer.adapter_state().items()}
             for path, layer in self.layers.items()
         }
+
+    def begin(self, context: RunContext) -> None:
+        self.arm(context.start, context.warmup_steps, context.steps)
+
+    def before_step(self, step: int, context: RunContext) -> None:
+        if self.due(step):
+            with context.task("Warmup restart"):
+                self.run()
+            context.say(self.describe())
 
     def due(self, step: int) -> bool:
         return self._saved is not None and step == self.at

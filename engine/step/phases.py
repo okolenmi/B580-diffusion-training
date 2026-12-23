@@ -8,7 +8,10 @@ from abc import ABC, abstractmethod
 from typing import Any
 from collections.abc import Iterable, Iterator
 
+from torch import Tensor
+
 from .loss import LossWeighting, extra_weights, per_sample_mse
+from .part import RunPart
 from .state import Inputs, StepState
 
 
@@ -20,6 +23,26 @@ class StepPhase(ABC):
     def label(self) -> str:
         name = type(self).__name__
         return "".join(("_" if c.isupper() and i else "") + c.lower() for i, c in enumerate(name))
+
+
+class ExtraTerm(StepPhase, RunPart):
+    """A loss term besides the denoising loss, reported as the mean of its unweighted distance since the last report."""
+
+    NEEDS_EAGER_STEP = True  # it runs the network a second time
+    METRIC = ""
+
+    def __init__(self, weight: float):
+        self.weight = weight
+        self._seen: list[float] = []
+
+    def record(self, distance: Tensor) -> None:
+        self._seen.append(float(distance.detach()))
+
+    def report(self, step: int, metrics) -> dict[str, float]:
+        if not self._seen:
+            return {}
+        mean, self._seen = sum(self._seen) / len(self._seen), []
+        return {self.METRIC: mean}
 
 
 class FetchBatch(StepPhase):
@@ -48,12 +71,12 @@ class FetchBatch(StepPhase):
 
 
 class PrepareInputs(StepPhase):
-    """Batch tensors to the device and the adapter gate for this batch: the timestep window's value times the strength each image asks for."""
+    """Batch tensors to the device, the per-sample loss multipliers, and the adapter gate for this batch: the timestep window's value times the strength each image asks for."""
 
-    def __init__(self, gate: Any = None, window: Any = None, strengths: Any = None):
+    def __init__(self, gate: Any = None, window: Any = None, strengths: Any = None, balance: Any = None):
         """``gate`` has ``set(tensor | None)``; ``window`` has ``gate(t) -> tensor`` (see the adapters' ``GateWindow``); ``strengths`` has
         ``for_samples(sample ids) -> tensor`` (see ``data.scores.Strengths``)."""
-        self._gate, self._window, self._strengths = gate, window, strengths
+        self._gate, self._window, self._strengths, self._balance = gate, window, strengths, balance
 
     def run(self, state: StepState) -> None:
         batch, device = state.batch, state.device
@@ -72,6 +95,7 @@ class PrepareInputs(StepPhase):
                     balance = balance.to(device)
                     state.inputs.weight = balance if state.inputs.weight is None else state.inputs.weight * balance
             self._gate.set(value)
+        state.inputs.extra = extra_weights(state.inputs, self._balance)
 
 
 class EncodeConditioning(StepPhase):
@@ -92,15 +116,14 @@ class Forward(StepPhase):
 
 
 class Loss(StepPhase):
-    def __init__(self, weighting: LossWeighting, balance=None):
-        self._weighting, self._balance = weighting, balance
+    def __init__(self, weighting: LossWeighting):
+        self._weighting = weighting
 
     def run(self, state: StepState) -> None:
         i = state.inputs
         state.per_sample = per_sample_mse(state.prediction, i.target, i.mask)
-        extra = extra_weights(i, self._balance)
-        state.loss = self._weighting.apply(state.per_sample, i.sigma, extra)
-        state.reported = state.loss.detach() if extra is None else self._weighting.apply(state.per_sample, i.sigma).detach()
+        state.loss = self._weighting.apply(state.per_sample, i.sigma, i.extra)
+        state.reported = state.loss.detach() if i.extra is None else self._weighting.apply(state.per_sample, i.sigma).detach()
 
 
 class Backward(StepPhase):

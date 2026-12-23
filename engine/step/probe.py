@@ -19,6 +19,7 @@ import torch
 from torch import Tensor
 
 from .loss import T_THIRDS, per_sample_mse
+from .part import RunPart
 
 
 @dataclass
@@ -29,7 +30,7 @@ class _Item:
     size_px: tuple[int, int]
 
 
-class TimeProbe:
+class TimeProbe(RunPart):
     def __init__(self, *, denoiser, conditioner, gate, noiser, item_of: Callable[[str], tuple], device: str,
                  every: int, items: int = 2, points: int = 2, seed: int = 0, alignment=None):
         if every < 1 or items < 1 or points < 1:
@@ -40,6 +41,7 @@ class TimeProbe:
         self._seen: set[str] = set()
         self._base: dict[tuple, tuple[float, Tensor]] | None = None
         self.alignment = alignment  # a GradientAlignment run with every record, or None
+        self._reference: dict[str, float] = {}  # the first record, waiting for its step's report
 
     @property
     def ready(self) -> bool:
@@ -54,6 +56,19 @@ class TimeProbe:
                 self._seen.add(sample)
                 x0, mask, size = self._item_of(sample)
                 self._items.append(_Item(x0, mask, prompt, size))
+
+    def fetched(self, batches) -> None:
+        """Takes probe items from the first batches; the first record is made as soon as there are enough, before that step's update, so it is the reference."""
+        if self.ready:
+            return
+        for batch in batches:
+            self.capture(batch)
+        if self.ready:
+            self._reference = self.run()
+
+    def report(self, step: int, metrics) -> dict[str, float]:
+        reference, self._reference = self._reference, {}
+        return reference or (self.run() if self.due(step) else {})
 
     def due(self, step: int) -> bool:
         return self.ready and (step + 1) % self.every == 0
@@ -86,7 +101,7 @@ class TimeProbe:
                             pred = self.denoiser.predict(x_t, t_dev, conditioning)
                         live[key] = (float(per_sample_mse(pred, target, mask)), pred.float().cpu())
                         if self._base is None:
-                            with self.gate.override(torch.zeros(1, device=self.device)):
+                            with self.gate.closed(self.device):
                                 pred0 = self.denoiser.predict(x_t, t_dev, conditioning)
                             base[key] = (float(per_sample_mse(pred0, target, mask)), pred0.float().cpu())
         if self._base is None:

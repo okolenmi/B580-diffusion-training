@@ -9,7 +9,6 @@ prediction with the adapter minus the prediction without it), because that is th
 from __future__ import annotations
 
 import gc
-import json
 import subprocess
 import sys
 import time
@@ -19,6 +18,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
+from engine.step.save_probe import ProbeFile
 from families.general.adapters.layers import FACTORS
 from families.general.adapters.schemes import read_adapter
 from families.general.ldm_unet.fused import FusedGeglu
@@ -30,27 +30,6 @@ from storage.tensors import TensorFile
 from .loading import checkpoint_path, load_denoiser
 
 PASS_COSINE, PASS_RATIO, FAIL_COSINE, FAIL_RATIO = 0.98, 0.05, 0.8, 0.3
-
-
-@dataclass
-class Probe:
-    tensors: dict[str, Tensor]
-    meta: dict
-
-    @staticmethod
-    def read(path: str) -> Probe:
-        tensors, raw = TensorFile.read(path), TensorFile.metadata(path)
-        meta = {}
-        for key, value in raw.items():
-            try:
-                meta[key] = json.loads(value)
-            except ValueError:
-                meta[key] = value
-        return Probe(tensors, meta)
-
-    @property
-    def cases(self) -> list[dict]:
-        return self.meta["cases"]
 
 
 @dataclass
@@ -114,7 +93,7 @@ class Comparison:
 class OurReload:
     """A fresh model of this project with the saved file loaded, run on the probe's inputs."""
 
-    def __init__(self, probe: Probe, adapter: str, models: str, file: str, device: str):
+    def __init__(self, probe: ProbeFile, adapter: str, models: str, file: str, device: str):
         self.probe, self.adapter, self.models, self.file, self.device = probe, adapter, models, file, device
         self.report: dict = {}
 
@@ -138,7 +117,7 @@ class OurReload:
                 args = (t["x"].to(self.device), t[f"t{n}"].to(self.device), SDXLConditioning(t[f"ctx{n}"].to(self.device), t[f"y{n}"].to(self.device)))
                 with adapted.gate.override(None):
                     out[f"live{n}"] = denoiser.predict(*args).float().cpu()
-                with adapted.gate.override(torch.zeros(1, device=self.device)):
+                with adapted.gate.closed(self.device):
                     out[f"base{n}"] = denoiser.predict(*args).float().cpu()
         FusedGeglu.disable()
         return out
@@ -181,7 +160,7 @@ class SaveFidelity:
         self.comfy_out = probe_path.replace(".probe.safetensors", ".comfy.safetensors")
         self.comfy = ComfyRun(probe_path, self.adapter, checkpoint_path(models, file), self.comfy_out, comfy, comfy_python or sys.executable, comfy_dtype, comfy_device)
 
-    def file_section(self, probe: Probe) -> str:
+    def file_section(self, probe: ProbeFile) -> str:
         weights = read_adapter(self.adapter)
         state, header = weights.state, weights.header
         layers = get_family("sdxl").scheme(weights.scheme).layers(state)
@@ -198,7 +177,7 @@ class SaveFidelity:
         return _facts("## The files", rows)
 
     def run(self) -> str:
-        probe = Probe.read(self.probe_path)
+        probe = ProbeFile.read(self.probe_path)
         live = {k: v for k, v in probe.tensors.items() if k.startswith(("live", "base"))}
         sections, summary = [self.file_section(probe)], []
         reload = OurReload(probe, self.adapter, self.models, self.file, self.device)
@@ -248,7 +227,7 @@ class SaveFidelity:
             backend.empty_cache()
 
     @staticmethod
-    def text_section(probe: Probe, data: dict[str, Tensor]) -> str:
+    def text_section(probe: ProbeFile, data: dict[str, Tensor]) -> str:
         rows, seen = [], set()
         for n, case in enumerate(probe.cases):
             if case["prompt"] in seen:
@@ -260,7 +239,7 @@ class SaveFidelity:
         return "\n".join(["### Text conditioning: this project's against ComfyUI's", "", *table(["prompt", "context error", "pooled vector error", "size embedding error"], rows)])
 
     @staticmethod
-    def floor_section(probe: Probe, data: dict[str, Tensor], live: dict[str, Tensor]) -> str:
+    def floor_section(probe: ProbeFile, data: dict[str, Tensor], live: dict[str, Tensor]) -> str:
         rows = []
         for n, case in enumerate(probe.cases):
             a, b = data[f"comfy_base{n}"], live[f"base{n}"]

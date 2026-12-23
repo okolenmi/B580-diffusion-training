@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Iterator
 
+import torch
 from torch import Tensor
 
 from ...api.adapters import GateWindow
@@ -33,6 +34,10 @@ class TimestepGate:
             yield
         finally:
             self.value = previous
+
+    def closed(self, device) -> contextlib.AbstractContextManager[None]:
+        """Inside the block the adapters add nothing: the network is the frozen base."""
+        return self.override(torch.zeros(1, device=device))
 
     def apply(self, out: Tensor) -> Tensor:
         """Multiply per-sample (the batch axis) by the current gate, if any."""

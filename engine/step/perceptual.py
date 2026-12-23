@@ -11,7 +11,7 @@ from __future__ import annotations
 import torch
 from torch import Tensor
 
-from .phases import StepPhase
+from .phases import ExtraTerm
 from .state import StepState
 
 
@@ -38,7 +38,7 @@ class SelfPerceptual:
         t = self._objective.sample_t(x0.shape[0], "uniform", *self._objective.t_range, self._generator).to(x0.device)
         true_input = self._objective.noisy(x0, eps, t)[0]
         pred_input = self._objective.noisy(x0_hat, eps_hat, t)[0]
-        with self._gate.override(torch.zeros(1, device=x0.device)):
+        with self._gate.closed(x0.device):
             with torch.no_grad():
                 real = self._denoiser.mid_features(true_input, t, state.conditioning).float()
             pred = self._denoiser.mid_features(pred_input, t, state.conditioning).float()
@@ -47,23 +47,19 @@ class SelfPerceptual:
         return ((error / scale) / (sigma.flatten() ** 2 + 1.0)).mean()
 
 
-class SelfPerceptualLoss(StepPhase):
+class SelfPerceptualLoss(ExtraTerm):
     """Puts ``weight`` times the self-perceptual distance on the state's penalty, which the backward adds to the loss."""
+
+    REASON = "the self-perceptual loss runs a second network pass"
+    METRIC = "loss_perceptual"
 
     def __init__(self, term: SelfPerceptual, weight: float):
         if weight <= 0:
             raise ValueError("the self-perceptual weight must be positive")
-        self._term, self.weight = term, weight
-        self._seen: list[float] = []
+        super().__init__(weight)
+        self._term = term
 
     def run(self, state: StepState) -> None:
         distance = self._term.distance(state)
         state.penalty = distance * self.weight
-        self._seen.append(float(distance.detach()))
-
-    def report(self) -> dict[str, float]:
-        """The mean distance of the passes since the last report (not multiplied by the weight)."""
-        if not self._seen:
-            return {}
-        mean, self._seen = sum(self._seen) / len(self._seen), []
-        return {"loss_perceptual": mean}
+        self.record(distance)

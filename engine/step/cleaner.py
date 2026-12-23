@@ -11,7 +11,6 @@ the cleaning, so no layer's forward knows about them."""
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import statistics
@@ -24,6 +23,8 @@ from torch import Tensor, nn
 
 from storage.atomic import AtomicFile
 from storage.tensors import TensorFile
+
+from .part import RunContext, RunPart
 
 LEARNED = ("element", "component")  # gates trained with the loss
 MODES = (*LEARNED, "magnitude", "product", "singular")  # the rest need no training: the largest weights, the largest effective weights, the largest singular directions stay
@@ -142,8 +143,12 @@ def fresh_direction(row: Tensor) -> None:
     row.uniform_(-bound, bound)
 
 
-class LoraCleaner:
+class LoraCleaner(RunPart):
     """Cleans the adapter of ``layers`` at step ``at`` and, with ``freeze``, keeps what it kept fixed from then on."""
+
+    NEEDS_PLAIN_OPTIMIZER = NEEDS_EAGER_STEP = True
+    REASON = "the LoRA cleaner trains gates through the normal step and keeps weights fixed after each update"
+    SUMMARY_KEY = "cleaner"
 
     def __init__(self, layers: Mapping[str, Any], *, keep: float = 0.15, at: int = 0, steps: int = 200, mode: str = "element", lr: float = 0.1,
                  sparsity: float = 0.0, freeze: bool = True, directory: str = "", save: Callable[[str], None] | None = None,
@@ -175,6 +180,25 @@ class LoraCleaner:
         self._frozen: dict[str, dict[str, tuple[Tensor, Tensor]]] = {}  # layer -> factor -> (kept mask, kept values)
         self.summary: dict[str, Any] = {}
         self.history: list[dict[str, Any]] = []
+
+    def begin(self, context: RunContext) -> None:
+        if self.passed(context.start):
+            self.restore()
+
+    def before_step(self, step: int, context: RunContext) -> None:
+        self._clean_if_due(step, context)
+
+    def end(self, context: RunContext) -> None:
+        self._clean_if_due(context.steps, context)
+
+    def _clean_if_due(self, step: int, context: RunContext) -> None:
+        event = self.due(step)
+        if event is None:
+            return
+        context.side_passes("Cleaning the adapter", "cleaning", lambda fetch, backward, zero: self.run(event, fetch, backward, zero))
+        if step > 0:
+            context.optimizer.reset_states()  # the cleared weights start from zero: no momentum of the weights that were there
+        context.say(self.describe())
 
     def due(self, step: int) -> Event | None:
         return next((e for e in self.events if e.at == step), None)

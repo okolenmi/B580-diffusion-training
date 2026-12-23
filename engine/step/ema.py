@@ -14,6 +14,8 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from storage.tensors import host_copy
+
 
 def gamma_for(sigma_rel: float) -> float:
     """The exponent whose window has relative width ``sigma_rel``: solves ``s^2 = (g+1) / ((g+2)^2 (g+3))`` (decreasing in g)."""
@@ -67,7 +69,7 @@ class PowerEma:
 
     def state(self) -> tuple[dict[str, Tensor], dict]:
         """Everything a resumed run needs: the averages as host tensors and the counters."""
-        tensors = {f"{i}.{j}": t.detach().to("cpu", copy=True).contiguous() for i, shadow in enumerate(self._shadows) for j, t in enumerate(shadow)}
+        tensors = {f"{i}.{j}": host_copy(t) for i, shadow in enumerate(self._shadows) for j, t in enumerate(shadow)}
         return tensors, {"updates": self.updates, "synced": self._synced, "sigma_rels": list(self.sigma_rels)}
 
     @torch.no_grad()

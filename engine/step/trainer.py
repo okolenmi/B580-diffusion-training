@@ -9,17 +9,17 @@ from dataclasses import dataclass
 from contextlib import AbstractContextManager
 from collections.abc import Callable, Iterable
 
-import torch
-
 from graph.events import StepFinished
 from ..optim.handle import FusedOptimizer, Optimizer
 from hardware.errors import is_out_of_memory
-
 from ..runtime.memory import MemoryBudgetExceeded
 from ..runtime.planner import chunk_sizes
 from ..runtime.thrash import PrimitiveCacheMonitor
 from .memory_probe import MemoryProbe
-from .loss import LossWeighting, thirds_of_range
+from .loss import LossWeighting
+from .graphed import GraphedCompute
+from .part import RunContext, RunPart
+from .aligned_init import AlignedInit
 from .anchor import AnchorLoss
 from .cleaner import LoraCleaner
 from .perceptual import SelfPerceptualLoss
@@ -27,8 +27,11 @@ from .regional import RegionalUpdate
 from .regional_window import RegionalWindow
 from .phases import (Backward, EncodeConditioning, FetchBatch, Forward, Loss, Pipeline, PrepareInputs, StepPhase, Timed)
 from .schedule import LRSchedule
+from .trend import TrendTracker
 from .warmup import Warmup
-from .state import StepState, split_batch
+from .balance import TimeBalance
+from .probe import TimeProbe
+from .state import PassSum, StepState, add_timing, split_batch, split_regions
 
 
 @dataclass
@@ -58,10 +61,13 @@ class Trainer:
                  weighting: LossWeighting, steps: int, accumulation: int = 1, device="cpu", gate=None,
                  gate_window=None, strengths=None, emit: Callable[[StepFinished], None] | None = None,
                  should_stop: Callable[[], bool] | None = None, synchronize: Callable[[], None] | None = None,
-                 timed: bool = False, residency=None, checkpointing=None, balance=None, probe=None, task: Callable[[str], AbstractContextManager] | None = None,
-                 graph: Callable[[list[StepPhase]], StepPhase] | None = None,
+                 timed: bool = False, residency=None, checkpointing=None, balance: TimeBalance | None = None, probe: TimeProbe | None = None,
+                 task: Callable[[str], AbstractContextManager] | None = None,
+                 graph: Callable[[list[StepPhase]], GraphedCompute] | None = None,
                  warn: Callable[[str], None] | None = None, plan_chunks: bool = True, perf=None, regional: RegionalUpdate | None = None,
-                 perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer=None, trend=None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None, warmup: Warmup | None = None, say=None,
+                 perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer: AlignedInit | None = None,
+                 trend: TrendTracker | None = None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None,
+                 warmup: Warmup | None = None, say: Callable[[str], None] | None = None,
                  started: Callable[[], None] | None = None, opening: Callable[[], None] | None = None):
         if accumulation < 1 or steps < 0:
             raise ValueError("steps must not be negative and accumulation must be at least 1")
@@ -71,39 +77,29 @@ class Trainer:
         self._perf = perf  # duck-typed: step(n) context manager, observe(metrics), close(); the engine does not know the profiler
         if strengths is not None and (gate is None or graph is not None):
             raise ValueError("per-image strengths change the adapter's scale with every batch: they need an adapter with a gate and no graph replay")
-        if regional is not None and (isinstance(optimizer, FusedOptimizer) or graph is not None):
-            raise ValueError("a gradient policy reads each region's gradient before the update: it needs the plain optimizer (not fused) and no graph replay")
-        if calibrate_every and (regional is None or balance is None or not balance.wants_gradient_norm):
-            raise ValueError("calibrating the regions' weights needs a gradient policy and the gradnorm time balance")
-        if trend is not None and (regional is None or not regional.streams(1)):
-            raise ValueError("trend weights are applied to the normalised regions of the plain average: they need the `equal` gradient policy")
+        if regional is None and (calibrate_every or trend is not None):
+            raise ValueError("calibrating the regions' weights and trend weights belong to a gradient policy: none is given")
         self._regional = None if regional is None else RegionalWindow(regional, optimizer, device, self._region_pass, balance, calibrate_every, trend)
-        if initializer is not None and (graph is not None or isinstance(optimizer, FusedOptimizer)):
-            raise ValueError("the gradient-aligned initialisation measures gradients before the first update: it needs the plain optimizer (not fused) and no graph replay")
-        self._initializer, self.init_summary = initializer, {}
         self._warn, self._cache_monitor = warn, PrimitiveCacheMonitor()
-        self._time_probe = probe
+        self._say = say or (lambda message: None)
         self._task = task or (lambda title: contextlib.nullcontext())
         self._fused = isinstance(optimizer, FusedOptimizer)
         self._batches = batches
         self._fetch = FetchBatch(batches)
-        if perceptual is not None and graph is not None:
-            raise ValueError("the self-perceptual loss runs a second network pass: it needs no graph replay")
-        if anchor is not None and (graph is not None or isinstance(optimizer, FusedOptimizer)):
-            raise ValueError("the anchor loss runs a second network pass and backward after the main one: it needs the plain optimizer (not fused) and no graph replay")
-        if cleaner is not None and (graph is not None or isinstance(optimizer, FusedOptimizer)):
-            raise ValueError("the LoRA cleaner trains gates through the normal step and keeps weights fixed after each update: it needs the plain optimizer (not fused) and no graph replay")
-        self._cleaner, self.clean_summary, self._say = cleaner, {}, say
-        self.warmup = warmup
-        self._restart, self.restart_summary = (warmup.scout if warmup is not None else None), {}
-        self._check_restart(cleaner, steps)
+        self.warmup, self._cleaner = warmup, cleaner
+        restart = warmup.scout if warmup is not None else None
+        # The order matters where two parts act at the same point: the restart puts the adapter back before a cleaning looks at it.
+        parts = [p for p in (initializer, restart, cleaner, self._regional, perceptual, anchor, probe, balance) if p is not None]
+        for part in parts:
+            part.refuse_unless_possible(fused=self._fused, graph=graph is not None)
+        self._check_restart(restart, cleaner, steps)
         self._started = started
         self._opening = opening
-        self._perceptual, self._anchor = perceptual, anchor
-        compute: list[StepPhase] = [Forward(denoiser), Loss(weighting, balance), *([perceptual] if perceptual else []), Backward(accumulation), *([anchor] if anchor else [])]
-        self.graphed = graph(compute) if graph is not None else None  # replaces the three phases above, which it falls back to
-        phases = [PrepareInputs(gate, gate_window, strengths), EncodeConditioning(conditioner), *([self.graphed] if self.graphed else compute)]
-        fetch = self._fetch
+        compute: list[StepPhase] = [Forward(denoiser), Loss(weighting), *([perceptual] if perceptual else []), Backward(accumulation), *([anchor] if anchor else [])]
+        self.graphed = graph(compute) if graph is not None else None  # replaces the phases above, which it runs and falls back to
+        self.parts: list[RunPart] = parts + ([self.graphed] if self.graphed is not None else [])
+        phases = [PrepareInputs(gate, gate_window, strengths, balance), EncodeConditioning(conditioner), *([self.graphed] if self.graphed else compute)]
+        fetch: StepPhase = self._fetch
         if timed:
             phases = [Timed(p, synchronize or (lambda: None)) for p in phases]
             fetch = Timed(fetch, synchronize or (lambda: None))
@@ -111,36 +107,36 @@ class Trainer:
         self.pipeline = Pipeline(phases)
         self._memory_probe = MemoryProbe(residency, optimizer, self.pipeline, batches, self._fetch, device, self._task, checkpointing, splits=plan_chunks, per_region=regional is not None)
 
+    def summaries(self) -> dict[str, dict]:
+        """What the parts did over the run, by the name it is recorded under."""
+        return {part.SUMMARY_KEY: dict(part.summary) for part in self.parts if part.SUMMARY_KEY and part.summary}
+
     def run(self, start: int = 0) -> RunResult:
         if self._opening is not None:
             self._opening()
         if self.steps:
             self._memory_probe.run()
-            if self._initializer is not None and start == 0:
-                with self._task("Gradient-aligned initialisation"):
-                    self.init_summary = self._initializer.run(self._next_batch, self._gradient_pass, self.optimizer.zero_grad)
-                self._after_side_passes("initialisation")
-        if self._cleaner is not None and self._cleaner.passed(start):
-            self._cleaner.restore()
-        if self._restart is not None:
-            self._restart.arm(start, self.warmup.steps, self.steps)
+        context = RunContext(start, self.steps, self.warmup.steps if self.warmup is not None else 0, self.optimizer,
+                             self._next_batch, self._gradient_pass, self._task, self._after_side_passes, self._say)
+        for part in self.parts:
+            part.begin(context)
         if self._started is not None:
             self._started()  # the model as the first step will find it
         attach = getattr(self._perf, "attach_graph", None)
         if attach is not None and self.graphed is not None:
             attach(self.graphed)
         last = None
-        step = start
         for step in range(start, self.steps):
             if self.should_stop is not None and self.should_stop():
                 if self._perf is not None:
                     self._perf.close()
                 return RunResult(step - start, self.steps, last, stopped=True)
-            self._restart_if_due(step)
-            self._clean_if_due(step)
+            for part in self.parts:
+                part.before_step(step, context)
             with self._perf.step(step) if self._perf is not None else contextlib.nullcontext():
                 last = self._step(step)
-        self._clean_if_due(self.steps)  # a cleaning at the end of the run
+        for part in self.parts:
+            part.end(context)
         if self._perf is not None:
             self._perf.close()
         return RunResult(max(self.steps - start, 0), self.steps, last)
@@ -150,9 +146,9 @@ class Trainer:
         if self.residency is not None:
             self.residency.after_side_passes(why)
 
-    def _check_restart(self, cleaner, steps: int) -> None:
+    def _check_restart(self, restart, cleaner, steps: int) -> None:
         """A scout restart that would undo something, or never arrive, is refused or reported before the run starts."""
-        if self._restart is None:
+        if restart is None:
             return
         at = self.warmup.steps
         if cleaner is not None and any(event.at <= at for event in cleaner.events):
@@ -160,26 +156,6 @@ class Trainer:
                              f"move the restart before the cleaning or drop one of them")
         if at >= steps and self._warn is not None:
             self._warn(f"the warmup restart is due at step {at}, but the run has {steps} steps: it will never happen")
-
-    def _restart_if_due(self, step: int) -> None:
-        if self._restart is None or not self._restart.due(step):
-            return
-        with self._task("Warmup restart"):
-            self.restart_summary = self._restart.run()
-        if self._say is not None:
-            self._say(self._restart.describe())
-
-    def _clean_if_due(self, step: int) -> None:
-        event = self._cleaner.due(step) if self._cleaner is not None else None
-        if event is None:
-            return
-        with self._task("Cleaning the adapter"):
-            self.clean_summary = self._cleaner.run(event, self._next_batch, self._gradient_pass, self.optimizer.zero_grad)
-        self._after_side_passes("cleaning")
-        if step > 0:
-            self.optimizer.reset_states()  # the cleared weights start from zero: no momentum of the weights that were there
-        if self._say is not None:
-            self._say(self._cleaner.describe())
 
     def _step(self, step: int) -> float:
         started = time.perf_counter()
@@ -190,16 +166,17 @@ class Trainer:
             self.residency.before_step(step)
         self.optimizer.set_lr(lr)
         fetched, timing = self._fetch_window(step)
-        probe_metrics = self._reference_probe(fetched)
-        losses, thirds, spent = self._update(step, fetched)
-        if self._cleaner is not None:
-            self._cleaner.after_update()
-        for label, ms in spent.items():
-            timing[label] = timing.get(label, 0.0) + ms
-        loss = float(sum(losses) / len(losses))
+        for part in self.parts:
+            part.fetched(fetched)
+        sums = self._update(step, fetched)
+        for part in self.parts:
+            part.after_update()
+        for batch_sum in sums:
+            add_timing(timing, batch_sum.timing_ms)
+        loss = float(sum(batch_sum.loss for batch_sum in sums) / len(sums))
         if self.residency is not None:
             self.residency.after_step(step)
-        metrics = self._metrics(step, loss, lr, started, fetched, timing, thirds, probe_metrics)
+        metrics = self._metrics(step, loss, lr, started, fetched, timing, [batch_sum.thirds() for batch_sum in sums])
         if self._perf is not None:
             self._perf.observe(metrics)
         if self.emit is not None:
@@ -214,10 +191,10 @@ class Trainer:
     def _gradient_pass(self, batch: dict) -> float:
         """Forward and backward of one batch, its gradients added to what the adapter holds; no update. The batch's loss.
         A batch of timestep regions goes through one region at a time, as in a step: all of them at once would need several times the memory."""
-        region = batch.get("region")
-        sizes = [int(n) for n in torch.bincount(region).tolist() if n] if region is not None else [batch["x_t"].shape[0]]
-        parts = split_batch(batch, sizes)
-        return sum(float(self._region_pass(0, 0, part, 0, 1.0 / len(parts))[0]) for part in parts) / len(parts)
+        parts, whole = split_regions(batch), PassSum()
+        for part in parts:
+            whole.merge(self._region_pass(0, 0, part, 0, 1.0 / len(parts)))  # each pass's loss already carries its share
+        return float(whole.loss)
 
     def _fetch_window(self, step: int) -> tuple[list[dict], dict[str, float]]:
         """The ``accumulation`` batches of one optimizer step and what fetching them cost, by phase."""
@@ -227,20 +204,10 @@ class Trainer:
             state = StepState(step, micro, self.device)
             self._fetch_phase.run(state)
             fetched.append(state.batch)
-            for label, ms in state.timing_ms.items():
-                timing[label] = timing.get(label, 0.0) + ms
+            add_timing(timing, state.timing_ms)
         return fetched, timing
 
-    def _reference_probe(self, fetched: list[dict]) -> dict[str, float]:
-        """Feed the time probe; its first record is taken before the first update, so it is the reference."""
-        if self._time_probe is None:
-            return {}
-        first = not self._time_probe.ready
-        for batch in fetched:
-            self._time_probe.capture(batch)
-        return self._time_probe.run() if first and self._time_probe.ready else {}
-
-    def _update(self, step: int, fetched: list[dict]) -> tuple[list, list, dict]:
+    def _update(self, step: int, fetched: list[dict]) -> list[PassSum]:
         """The window's forward, backward and update; a step that runs out of memory is run again in more chunks when
         no update has been applied yet (a retry in more chunks would change the numbers, so not when chunks are off)."""
         retries = self.OOM_RETRIES if self._plan_chunks else 0
@@ -258,7 +225,7 @@ class Trainer:
         raise AssertionError("unreachable: the last attempt returns or raises")
 
     def _metrics(self, step: int, loss: float, lr: float, started: float, fetched: list[dict], timing: dict[str, float],
-                 thirds: list, probe_metrics: dict[str, float]) -> dict[str, float]:
+                 thirds: list[dict[str, float]]) -> dict[str, float]:
         height, width = fetched[-1]["x_t"].shape[-2:]
         metrics = {"loss": loss, "lr": lr, "step_ms": (time.perf_counter() - started) * 1000, "batch": len(fetched[-1]["samples"]),
                    "latent_h": height, "latent_w": width, "epoch": fetched[-1].get("epoch", 0),
@@ -267,30 +234,15 @@ class Trainer:
             stats = self.residency.last_stats
             metrics.update(device_mb=self.residency.last_used_mb, live_mb=stats.get("allocated", 0.0),
                            step_peak_mb=stats.get("peak_allocated", 0.0), reserved_mb=stats.get("reserved", 0.0))
-        if self.graphed is not None:
-            metrics.update(graph_replays=self.graphed.replays, graphs=self.graphed.captures)
         for name in {n for t in thirds for n in t}:
             values = [t[name] for t in thirds if name in t]
             metrics[name] = sum(values) / len(values)
-        if self._time_probe is not None and not probe_metrics and self._time_probe.due(step):
-            probe_metrics = self._time_probe.run()
-        metrics.update(probe_metrics)
-        if self._regional is not None:
-            metrics.update(self._regional.metrics)
-        if self._perceptual is not None:
-            metrics.update(self._perceptual.report())
-        if self._anchor is not None:
-            metrics.update(self._anchor.report())
         if self._warn is not None:
             message = self._cache_monitor.observe((metrics["batch"], height, width), metrics["step_ms"] / 1000)
             if message:
                 self._warn(message)
-        if self._balance is not None:
-            self._balance.observe(metrics)
-            metrics.update({name.replace("loss_t_", "weight_t_"): w for name, w in self._balance.weights.items()})
-            shares = self._balance.third_probabilities()
-            if shares is not None:
-                metrics.update(zip(("draw_t_low", "draw_t_mid", "draw_t_high"), shares))
+        for part in self.parts:
+            metrics.update(part.report(step, metrics))
         return metrics
 
     def _chunks(self, batch: dict, attempt: int) -> list[int]:
@@ -306,65 +258,55 @@ class Trainer:
         if self._fused and self.optimizer.applied:
             self._committed = True
 
-    def _window(self, step: int, fetched: list[dict], attempt: int) -> tuple[list, list, dict]:
+    def _window(self, step: int, fetched: list[dict], attempt: int) -> list[PassSum]:
         """The window's micro-steps, each as one or more chunks, and the update. Past the point where an update may
         have been applied, ``_committed`` says a failure cannot be run again."""
         if self._regional is not None:
             if self._regional.takes(step):
-                losses, thirds, timing, apply = self._regional.run(step, fetched, attempt)
+                sums, apply = self._regional.run(step, fetched, attempt)
                 if apply:
                     self._committed = True
                     self.optimizer.step()
-                return losses, thirds, timing
+                return sums
             self._regional.idle()
         plans = [(batch, self._chunks(batch, attempt)) for batch in fetched]
-        passes = sum(len(sizes) for _, sizes in plans)
+        left = sum(len(sizes) for _, sizes in plans)
         if self._fused:
-            self.optimizer.begin_step(passes)
+            self.optimizer.begin_step(left)
         else:
             self.optimizer.zero_grad()
-        losses, thirds, timing = [], [], {}
-        done = 0
-        for micro, (batch, sizes) in enumerate(plans):
-            total, loss, per_sample, fractions = sum(sizes), 0.0, [], []
-            for part, size in zip(split_batch(batch, sizes), sizes, strict=True):
-                state = StepState(step, micro, self.device, batch=part, scale=size / total)
-                try:
-                    self.pipeline.run(state)
-                except BaseException:
-                    self._note_update()
-                    raise
-                self._note_update()
-                loss = loss + (state.loss if state.reported is None else state.reported).detach() * state.scale
-                per_sample.append(state.per_sample.detach())
-                fractions.append(state.inputs.t_frac.detach().flatten().float().cpu())
-                for label, ms in state.timing_ms.items():
-                    timing[label] = timing.get(label, 0.0) + ms
-                done += 1
-                if self._fused and done < passes:
-                    self.optimizer.next_pass()
-            losses.append(loss)
-            thirds.append(thirds_of_range(torch.cat([p.flatten() for p in per_sample]), torch.cat(fractions)))
+
+        def chunk_done() -> None:
+            nonlocal left
+            left -= 1
+            if self._fused and left:
+                self.optimizer.next_pass()
+
+        sums = [self._pass(step, micro, batch, sizes, chunk_done=chunk_done) for micro, (batch, sizes) in enumerate(plans)]
         if not self._fused:
-            if self._balance is not None and self._balance.wants_gradient_norm and len(thirds) == 1:
-                self._balance.observe_gradient(thirds[0], self.optimizer.grad_norm())
+            if self._balance is not None and self._balance.wants_gradient_norm and len(sums) == 1:
+                self._balance.observe_gradient(sums[0].thirds(), self.optimizer.grad_norm())
             self._committed = True
             self.optimizer.step()
-        return losses, thirds, timing
+        return sums
 
-    def _region_pass(self, step: int, micro: int, part: dict, attempt: int, share: float = 1.0) -> tuple[float, list, list, dict]:
+    def _region_pass(self, step: int, micro: int, part: dict, attempt: int, share: float = 1.0) -> PassSum:
         """A batch's (or one region's) forward and backward, as chunks when it is too big; adds its gradient (times ``share``) to the parameters'."""
-        sizes = self._chunks(part, attempt)
-        total, loss, per_sample, fractions, timing = sum(sizes), 0.0, [], [], {}
-        for piece, size in zip(split_batch(part, sizes), sizes, strict=True):
+        return self._pass(step, micro, part, self._chunks(part, attempt), share)
+
+    def _pass(self, step: int, micro: int, batch: dict, sizes: list[int], share: float = 1.0, chunk_done: Callable[[], None] | None = None) -> PassSum:
+        """One batch through the pipeline in chunks of ``sizes``; each chunk's gradient counts by its size, times ``share``."""
+        total, done = sum(sizes), PassSum()
+        for piece, size in zip(split_batch(batch, sizes), sizes, strict=True):
             state = StepState(step, micro, self.device, batch=piece, scale=share * size / total)
-            self.pipeline.run(state)
-            loss = loss + (state.loss if state.reported is None else state.reported).detach() * state.scale
-            per_sample.append(state.per_sample.detach())
-            fractions.append(state.inputs.t_frac.detach().flatten().float().cpu())
-            for label, ms in state.timing_ms.items():
-                timing[label] = timing.get(label, 0.0) + ms
-        return loss, per_sample, fractions, timing
+            try:
+                self.pipeline.run(state)
+            finally:
+                self._note_update()
+            done.add(state)
+            if chunk_done is not None:
+                chunk_done()
+        return done
 
     def _recover(self, step: int, error: BaseException) -> None:
         error.__traceback__ = None  # its frames hold the failed step's tensors

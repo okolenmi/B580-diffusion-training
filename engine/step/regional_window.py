@@ -9,12 +9,13 @@ import torch
 from torch import Tensor
 
 from hardware.errors import is_out_of_memory
-from .loss import T_THIRDS, thirds_of_range
+from .loss import T_THIRDS
+from .part import RunPart
 from .regional import RegionalUpdate, RegionGradients, RegionStream
-from .state import split_batch
+from .state import PassSum, split_regions
 
 
-class RegionalWindow:
+class RegionalWindow(RunPart):
     """Each region of a batch (its samples at one part of the timestep range) runs on its own from zero gradients; each region's
     gradients are averaged over the window's batches, the policy combines them, and the result is written back for the optimizer.
     A plain average of normalised regions over one batch is summed on the device as the passes finish (``RegionStream``); any
@@ -22,14 +23,24 @@ class RegionalWindow:
 
     With ``calibrate_every`` only every Nth step runs the regions alone (``takes``); the others run as one batch with each region's
     loss weighted by the inverse of the gradient norm the calibrating steps measured. ``region_pass`` is the trainer's forward and
-    backward of one region: ``(step, micro, part, attempt) -> (loss, per-sample losses, time fractions, timing)``."""
+    backward of one region: ``(step, micro, part, attempt) -> PassSum``."""
+
+    NEEDS_PLAIN_OPTIMIZER = NEEDS_EAGER_STEP = True
+    REASON = "a gradient policy reads each region's gradient before the update"
 
     def __init__(self, update: RegionalUpdate, optimizer, device, region_pass: Callable, balance=None, calibrate_every: int = 0, trend=None):
+        if calibrate_every and (balance is None or not balance.wants_gradient_norm):
+            raise ValueError("calibrating the regions' weights needs the gradnorm time balance")
+        if trend is not None and not update.streams(1):
+            raise ValueError("trend weights are applied to the normalised regions of the plain average: they need the `equal` gradient policy")
         self._trend = trend
         self.update, self.optimizer, self.device, self._region_pass = update, optimizer, device, region_pass
         self._balance, self._calibrate_every = balance, calibrate_every
         self._stream: RegionStream | None = None
         self.metrics: dict[str, float] = {}
+
+    def report(self, step: int, metrics) -> dict[str, float]:
+        return self.metrics
 
     def takes(self, step: int) -> bool:
         if not self._calibrate_every:
@@ -40,9 +51,9 @@ class RegionalWindow:
         """A step that ran as one batch: no per-region numbers to report."""
         self.metrics = {}
 
-    def run(self, step: int, fetched: list[dict], attempt: int) -> tuple[list, list, dict, bool]:
-        """The window's regions and the update direction written onto the parameters. The last item says whether an update is to be
-        applied (the policy may skip a step on which the regions cancel)."""
+    def run(self, step: int, fetched: list[dict], attempt: int) -> tuple[list[PassSum], bool]:
+        """What each batch's regions add up to, and whether the update direction written onto the parameters is to be applied
+        (the policy may skip a step on which the regions cancel)."""
         grads, pending = RegionGradients(self.optimizer), None
         stream, weights = None, {}
         if self._trend is not None:
@@ -50,32 +61,27 @@ class RegionalWindow:
         if self.update.streams(len(fetched)):
             stream = self._stream = self._stream or RegionStream(self.optimizer)
             stream.begin()
-        losses, thirds, timing, per_region = [], [], {}, {}
+        sums, per_region = [], {}
         for micro, batch in enumerate(fetched):
-            region = batch.get("region")
-            sizes = [int(n) for n in torch.bincount(region).tolist() if n] if region is not None else [batch["x_t"].shape[0]]
-            matrix, loss, per_sample, fractions = [], 0.0, [], []
-            for index, part in enumerate(split_batch(batch, sizes)):
+            parts = split_regions(batch)
+            matrix, whole = [], PassSum()
+            for index, part in enumerate(parts):
                 self.optimizer.zero_grad()
-                value, losses_part, fractions_part, spent = self._region_pass(step, micro, part, attempt)
-                weight = 1.0 if self._trend is None else self._trend.weight(index, torch.cat([p.flatten() for p in losses_part]),
-                                                                           torch.cat(fractions_part))
+                done = self._region_pass(step, micro, part, attempt)
+                weight = 1.0 if self._trend is None else self._trend.weight(index, done.losses(), done.places())
                 weights.setdefault(index, []).append(weight)
                 if stream is not None:
                     stream.add(weight)
                 else:
                     matrix.append(grads.read())
-                per_region.setdefault(index, []).append(float(value))
-                loss, per_sample, fractions = loss + value / len(sizes), per_sample + losses_part, fractions + fractions_part
-                for label, ms in spent.items():
-                    timing[label] = timing.get(label, 0.0) + ms
+                per_region.setdefault(index, []).append(float(done.loss))
+                whole.merge(done, 1.0 / len(parts))
             if stream is None:
                 matrix = torch.stack(matrix)
                 if pending is not None and pending.shape != matrix.shape:
                     raise ValueError("the batches of one window hold different numbers of regions")
                 pending = matrix if pending is None else pending + matrix  # the policy sees each region's gradient over the whole window
-            losses.append(loss)
-            thirds.append(thirds_of_range(torch.cat([p.flatten() for p in per_sample]), torch.cat(fractions)))
+            sums.append(whole)
         if stream is not None:
             norms, extra = stream.finish()
             total = True
@@ -87,7 +93,7 @@ class RegionalWindow:
         self.metrics.update({f"grad_norm_region_{i}": float(n) for i, n in enumerate(norms)})
         self.metrics.update(extra)
         if self._trend is not None:
-            self.metrics.update(self._trend.metrics())
+            self.metrics.update(self._trend.report())
             self._trend.commit()
         self.metrics["update_skipped"] = float(total is None)
         if stream is None:
@@ -96,7 +102,7 @@ class RegionalWindow:
                 grads.write(total)
         if self._calibrate_every:
             self._learn_norms()
-        return losses, thirds, timing, total is not None
+        return sums, total is not None
 
     def _learn_norms(self) -> None:
         for i, name in enumerate(T_THIRDS):

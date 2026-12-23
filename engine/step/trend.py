@@ -89,7 +89,7 @@ class TrendTracker:
                     table[k][1] += share
         self._pending = []
 
-    def metrics(self) -> dict[str, float]:
+    def report(self) -> dict[str, float]:
         out = {}
         for region, values in self._weights.items():
             out[f"trend_w_region_{region}"] = sum(values) / len(values)

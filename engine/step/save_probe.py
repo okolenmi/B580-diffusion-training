@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 import torch
+from torch import Tensor
 
 from storage.tensors import TensorFile
 
@@ -27,6 +29,32 @@ PROMPTS = (
     "a close-up of a green parrot sitting on a branch",
 )
 TIMESTEPS = (200.0, 600.0, 900.0)
+
+
+@dataclass
+class ProbeFile:
+    """The contents of ``<adapter>.probe.safetensors``: tensors by name, and facts about the run as metadata (JSON where a value is not
+    a string). ``accept/comfy_forward.py`` reads the same layout by itself, because it runs where this repository is not importable."""
+
+    tensors: dict[str, Tensor]
+    meta: dict
+
+    @staticmethod
+    def read(path: str) -> ProbeFile:
+        tensors, meta = TensorFile.read(path), {}
+        for key, value in TensorFile.metadata(path).items():
+            try:
+                meta[key] = json.loads(value)
+            except ValueError:
+                meta[key] = value
+        return ProbeFile(tensors, meta)
+
+    def write(self, path: str) -> None:
+        TensorFile.write(path, self.tensors, {k: v if isinstance(v, str) else json.dumps(v) for k, v in self.meta.items()})
+
+    @property
+    def cases(self) -> list[dict]:
+        return self.meta["cases"]
 
 
 class SaveProbe:
@@ -66,7 +94,7 @@ class SaveProbe:
                         args = (x.to(model.device), timestep.to(model.device), conditioning)
                         with model.gate.override(None):
                             live = denoiser.predict(*args)
-                        with model.gate.override(torch.zeros(1, device=model.device)):
+                        with model.gate.closed(model.device):
                             base = denoiser.predict(*args)
                         tensors.update({f"t{n}": timestep, f"ctx{n}": conditioning.ctx.float().cpu().clone(), f"y{n}": conditioning.y.float().cpu().clone(),
                                         f"live{n}": live.float().cpu(), f"base{n}": base.float().cpu()})
@@ -75,4 +103,4 @@ class SaveProbe:
             denoiser.train(was_training)
         metadata = {"step": step, "adapter": adapter_file, "seed": self.seed, "size": list(self.size), "cases": cases,
                     "state": "adapter as trained, taken before the file was written", **self.facts(), **dict(extra or {})}
-        TensorFile.write(path, tensors, {k: v if isinstance(v, str) else json.dumps(v) for k, v in metadata.items()})
+        ProbeFile(tensors, metadata).write(path)

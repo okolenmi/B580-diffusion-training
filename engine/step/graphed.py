@@ -1,9 +1,9 @@
 """Forward, loss and backward of one micro-step replayed as a captured device graph.
 
 A step is bound by the one thread that issues its ~22,000 kernel launches; replaying them from a graph removes the
-issuing cost (measured about 2x for forward plus backward). What is captured: the denoiser's forward, the masked
-per-sample loss, the weighting and the backward, all reading static buffers that each replay overwrites with the
-step's inputs. What stays eager: conditioning, noise, the optimizer step, the time probe.
+issuing cost (measured about 2x for forward plus backward). What is captured is the eager phases themselves (forward,
+loss, backward), run on static buffers that each replay overwrites with the step's inputs. What stays eager:
+conditioning, noise, the optimizer step, the time probe.
 
 Replay is not always the faster path: a captured step cannot use every kernel the eager one does (the flash attention
 cannot be captured, so the capture runs the math attention). With a clock, each shape's eager time is taken from its
@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from contextlib import AbstractContextManager
 from typing import Any
 from collections.abc import Callable
@@ -32,7 +32,7 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from .loss import LossWeighting, extra_weights, per_sample_mse
+from .part import RunPart
 from .phases import StepPhase
 from .state import StepState
 
@@ -45,29 +45,26 @@ class GraphRefused(ValueError):
 class _Slot:
     sightings: int = 0
     graph: Any = None
-    statics: dict = field(default_factory=dict)
-    loss: Tensor | None = None
-    per_sample: Tensor | None = None
+    buffers: StepState | None = None  # what the graph reads
+    outputs: tuple[Tensor | None, ...] = ()  # what it writes: loss, per-sample loss, the loss without multipliers
     touched: frozenset = frozenset()
     eager_s: float = math.inf  # fastest timed warm-up step
     replay_s: float = math.inf
     replays_timed: int = 0
 
 
-class GraphedCompute(StepPhase):
+class GraphedCompute(StepPhase, RunPart):
     """Stands in for the Forward, Loss and Backward phases.
 
     ``eager`` are those phases; ``graph_api`` is the device's ``XPUGraph`` / ``graph`` / ``graph_pool_handle`` triple
     (anything with the same three members, so the logic runs on a fake in tests), None where capture does not exist.
     """
 
-    def __init__(self, *, eager: list[StepPhase], denoiser: Any, weighting: LossWeighting, balance: Any, optimizer: Any,
-                 accumulation: int, graph_api: Any | None, synchronize: Callable[[], None], max_graphs: int = 8,
+    def __init__(self, *, eager: list[StepPhase], optimizer: Any, graph_api: Any | None, synchronize: Callable[[], None], max_graphs: int = 8,
                  warmup: int = 3, wanted: frozenset | None = None, attentions: list[Callable[[], AbstractContextManager]] | None = None, say: Callable[[str], None] = print,
                  clock: Callable[[], float] | None = None, fits: Callable[[float, int], bool] | None = None, used: Callable[[], float] | None = None,
                  captured: Callable[[], None] | None = None):
-        self._eager, self._denoiser, self._weighting, self._balance = eager, denoiser, weighting, balance
-        self._optimizer, self._scale, self._api, self._sync = optimizer, 1.0 / accumulation, graph_api, synchronize
+        self._eager, self._optimizer, self._api, self._sync = eager, optimizer, graph_api, synchronize
         self._max, self._warmup, self._wanted = max_graphs, warmup, wanted  # wanted: (samples, h, w) allowed a graph; None = first come
         self._attentions = attentions or [contextlib.nullcontext]  # tried in order; the first that captures stays
         self._say, self._clock = say, clock  # a clock turns on the check that a graph is faster than eager
@@ -88,6 +85,9 @@ class GraphedCompute(StepPhase):
     @property
     def label(self) -> str:
         return "graphed_compute"
+
+    def report(self, step: int, metrics) -> dict[str, float]:
+        return {"graph_replays": self.replays, "graphs": self.captures}
 
     @staticmethod
     def refuse_unless_capturable(model: Any, optimizer: Any, fused: bool) -> None:
@@ -110,7 +110,7 @@ class GraphedCompute(StepPhase):
         inputs = state.inputs
         if self._wanted is not None and (inputs.x_t.shape[0], *inputs.x_t.shape[-2:]) not in self._wanted:
             return self._run_eager(state)
-        key = (tuple(inputs.x_t.shape), inputs.mask is not None, tuple(tuple(t.shape) for t in state.conditioning.tensors()))
+        key = (tuple(inputs.x_t.shape), inputs.mask is not None, inputs.extra is not None, tuple(tuple(t.shape) for t in state.conditioning.tensors()))
         if key in self._off:
             return self._run_eager(state)
         slot = self._slots.get(key)
@@ -140,27 +140,17 @@ class GraphedCompute(StepPhase):
         for phase in self._eager:
             phase.run(state)
 
-    def _extra(self, state: StepState) -> Tensor | None:
-        return extra_weights(state.inputs, self._balance)
-
     def _fill(self, slot: _Slot, state: StepState) -> None:
-        i, s = state.inputs, slot.statics
-        for name, value in (("x_t", i.x_t), ("t", i.t), ("sigma", i.sigma), ("target", i.target)):
-            s[name].copy_(value)
-        if i.mask is not None:
-            s["mask"].copy_(i.mask)
-        for static, live in zip(s["conditioning"].tensors(), state.conditioning.tensors()):
+        slot.buffers.inputs.copy_from(state.inputs)
+        for static, live in zip(slot.buffers.conditioning.tensors(), state.conditioning.tensors()):
             static.copy_(live)
-        extra = self._extra(state)
-        if extra is not None:
-            s["extra"].copy_(extra)
 
-    def _compute(self, s: dict) -> tuple[Tensor, Tensor]:
-        pred = self._denoiser.predict(s["x_t"], s["t"], s["conditioning"])
-        per_sample = per_sample_mse(pred, s["target"], s.get("mask"))
-        loss = self._weighting.apply(per_sample, s["sigma"], s.get("extra"))
-        (loss * self._scale).backward()
-        return loss.detach(), per_sample.detach()
+    def _compute(self, buffers: StepState) -> tuple[Tensor | None, ...]:
+        """The eager phases on the buffers, and what they leave behind, detached."""
+        self._run_eager(buffers)
+        outputs = tuple(None if t is None else t.detach() for t in (buffers.loss, buffers.per_sample, buffers.reported))
+        buffers.prediction = buffers.loss = buffers.per_sample = buffers.reported = None  # holding them would keep this pass's tensors alive
+        return outputs
 
     def _capture(self, key: tuple, slot: _Slot, state: StepState) -> bool:
         """Capture this shape. The window's gradients are still zero (micro-step 0), and are zeroed again after the
@@ -173,14 +163,7 @@ class GraphedCompute(StepPhase):
             self._say(f"[graph] shape {key[0]} is not captured: the memory cap leaves no room for another graph (about {self._cost_mb:.0f} MB); it runs eagerly")
             return False
         before = self._used() if self._used is not None else None
-        i = state.inputs
-        slot.statics = {"x_t": torch.empty_like(i.x_t), "t": torch.empty_like(i.t), "sigma": torch.empty_like(i.sigma),
-                        "target": torch.empty_like(i.target), "conditioning": state.conditioning.map(torch.empty_like)}
-        if i.mask is not None:
-            slot.statics["mask"] = torch.empty_like(i.mask)
-        extra = self._extra(state)
-        if extra is not None:
-            slot.statics["extra"] = torch.empty_like(extra)
+        slot.buffers = StepState(state.step, 0, state.device, inputs=state.inputs.buffers(), conditioning=state.conditioning.map(torch.empty_like))
         self._fill(slot, state)
         failure = None
         for attention in list(self._attentions):
@@ -190,7 +173,7 @@ class GraphedCompute(StepPhase):
                     self._pool = self._api.graph_pool_handle()
                 graph = self._api.XPUGraph()
                 with attention(), self._api.graph(graph, pool=self._pool):
-                    loss, per_sample = self._compute(slot.statics)
+                    outputs = self._compute(slot.buffers)
                 self._sync()
                 self._attentions = [attention]
                 failure = None
@@ -203,7 +186,7 @@ class GraphedCompute(StepPhase):
             self._off.add(key)
             self._say(f"[graph] capture of shape {key[0]} failed ({type(failure).__name__}: {str(failure).splitlines()[0] if str(failure) else ''}); it runs eagerly")
             return False
-        slot.graph, slot.loss, slot.per_sample = graph, loss, per_sample
+        slot.graph, slot.outputs = graph, outputs
         self._pool_units = units
         slot.touched = self._optimizer.touched()
         if before is not None:
@@ -223,7 +206,7 @@ class GraphedCompute(StepPhase):
         self._fill(slot, state)
         slot.graph.replay()
         self._optimizer.touch(slot.touched)
-        state.loss, state.per_sample = slot.loss.clone(), slot.per_sample.clone()
+        state.loss, state.per_sample, state.reported = (None if t is None else t.clone() for t in slot.outputs)
         self.replays += 1
         if timed:
             self._sync()

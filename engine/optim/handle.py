@@ -16,6 +16,8 @@ from collections.abc import Sequence
 import torch
 from torch import Tensor, nn
 
+from storage.tensors import host_copy
+
 from ..runtime.residents import DeviceResident, PinnedTensors
 from .algorithms import Algorithm
 from .state import Float32Store, StateStore
@@ -214,7 +216,7 @@ class Optimizer(DeviceResident):
         out: dict[str, Tensor] = {}
         for i, stack in enumerate(self.stacks):
             for name, tensor in self.store.checkout(stack.state).items():
-                out[f"s{i}.{name}"] = tensor.detach().to("cpu", copy=True).contiguous()
+                out[f"s{i}.{name}"] = host_copy(tensor)
         return out
 
     def load_state_tensors(self, tensors: dict[str, Tensor]) -> None:

@@ -20,8 +20,13 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from .part import RunContext, RunPart
 
-class AlignedInit:
+
+class AlignedInit(RunPart):
+    NEEDS_PLAIN_OPTIMIZER = NEEDS_EAGER_STEP = True
+    REASON = "the gradient-aligned initialisation measures gradients before the first update"
+    SUMMARY_KEY = "aligned_init"
     PROBE = 1e-3  # ``eps``: how far B is moved for the second measurement
 
     def __init__(self, layers: Mapping[str, Any], batches: int):
@@ -31,6 +36,10 @@ class AlignedInit:
             if layer.kind != "lora":
                 raise ValueError(f"the gradient-aligned initialisation is defined for LoRA, not {layer.kind} ({path})")
         self._layers, self.batches = dict(layers), batches
+
+    def begin(self, context: RunContext) -> None:
+        if context.start == 0 and context.steps:
+            self.summary = context.side_passes("Gradient-aligned initialisation", "initialisation", self.run)
 
     def run(self, fetch: Callable[[], dict], backward: Callable[[dict], None], zero: Callable[[], None]) -> dict[str, float]:
         """``fetch`` gives a batch, ``backward`` adds its gradients to the adapter's, ``zero`` clears them."""

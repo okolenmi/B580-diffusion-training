@@ -16,6 +16,11 @@ from .atomic import AtomicFile
 from .digest import Digest
 
 
+def host_copy(tensor: Tensor) -> Tensor:
+    """An independent, contiguous copy on the host: what a snapshot or a file keeps."""
+    return tensor.detach().to("cpu", copy=True).contiguous()
+
+
 @dataclass(frozen=True)
 class Written:
     """What a write left behind: the file, its size, and its sha256 when one was asked for."""

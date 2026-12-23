@@ -15,11 +15,12 @@ import torch
 from torch import Tensor
 
 from .loss import T_THIRDS
+from .part import RunPart
 
 MODES = ("off", "normalize", "speed", "dro", "gradnorm")
 
 
-class TimeBalance:
+class TimeBalance(RunPart):
     """``observe`` runs on the training thread; ``third_probabilities`` can run in the batch worker. Both touch only
     small dicts of floats, so no lock is taken."""
 
@@ -43,6 +44,15 @@ class TimeBalance:
         self._weights: dict[str, float] = {}
         self._grad: dict[str, float] = {}  # gradient norm per third (what the step's gradient would be without this balance's weight)
         self._grad_seen: dict[str, int] = {}
+
+    def report(self, step: int, metrics) -> dict[str, float]:
+        """Takes in the step's loss per third and returns the weights and draw chances that follow from it."""
+        self.observe(metrics)
+        out = {name.replace("loss_t_", "weight_t_"): w for name, w in self._weights.items()}
+        shares = self.third_probabilities()
+        if shares is not None:
+            out.update(zip(("draw_t_low", "draw_t_mid", "draw_t_high"), shares))
+        return out
 
     @property
     def wants_gradient_norm(self) -> bool:

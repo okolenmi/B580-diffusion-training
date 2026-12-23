@@ -18,7 +18,7 @@ from torch import Tensor
 
 from storage.atomic import AtomicFile, unfinished
 from storage.digest import Digest
-from storage.tensors import TensorFile
+from storage.tensors import TensorFile, host_copy
 
 
 @dataclass(frozen=True)
@@ -84,7 +84,7 @@ class ResumeCheckpoint:
         tensors: dict[str, Tensor] = {}
         for path, state in self.adapted.state().items():
             for name, param in state.items():
-                tensors[f"adapter/{path}/{name}"] = param.detach().to("cpu", copy=True).contiguous()
+                tensors[f"adapter/{path}/{name}"] = host_copy(param)
         for name, tensor in self.optimizer.state_tensors().items():
             tensors[f"optimizer/{name}"] = tensor
         meta = {"optimizer_steps": self.optimizer.counters()}

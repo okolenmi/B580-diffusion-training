@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from storage.tensors import TensorFile
+from storage.tensors import TensorFile, host_copy
 
 from ...api.parts import AdapterWeights
 from .inject import AdaptedPart
@@ -67,7 +67,7 @@ class KeyScheme:
         for path, layer in part.layers.items():
             base = self.base(path)
             for factor, tensor in layer.adapter_state().items():
-                out[base + self.suffixes[factor]] = tensor.detach().to("cpu", copy=True).contiguous()
+                out[base + self.suffixes[factor]] = host_copy(tensor)
             out[base + self.suffixes[ALPHA]] = torch.tensor([layer.scaling * layer.rank], dtype=torch.float32)
         return out
 

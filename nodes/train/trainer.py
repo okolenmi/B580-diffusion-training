@@ -189,7 +189,7 @@ class DiffusionTrainerNode(EngineNode):
             self._claim_memory(residency, model, optimizer)
         checkpointing = self._checkpoint_choice(residency, model, accelerator, inp)
         weighting = self._weighting(inp)
-        graph = self._graph_factory(inp, model, optimizer, accelerator, residency, weighting) if inp.graph else None
+        graph = self._graph_factory(inp, model, optimizer, accelerator, residency) if inp.graph else None
         total = self._total_steps(inp)
         schedule = inp.schedule.fitted(total)
         warmup = self._attached_train("warmup", model, optimizer, session.ema)
@@ -250,12 +250,8 @@ class DiffusionTrainerNode(EngineNode):
         self._step = start
         with self._attention_for_determinism(model, inp):
             result = trainer.run(start)
-        if trainer.clean_summary:
-            model.info = {**model.info, "cleaner": trainer.clean_summary}
-        if trainer.init_summary:
-            model.info = {**model.info, "aligned_init": trainer.init_summary}
-        if trainer.restart_summary:
-            model.info = {**model.info, "warmup_restart": trainer.restart_summary}
+        if done := trainer.summaries():
+            model.info = {**model.info, **done}
         final = start + result.steps_done
         self._status(final, f"{'Stopped' if result.stopped else 'Finished'} at step {final} of {result.total}")
         self.emit("ended", CheckpointDue(final, "stopped" if result.stopped else "finished"))
@@ -369,7 +365,7 @@ class DiffusionTrainerNode(EngineNode):
             raise self.error("set steps or epochs")
         return min(limits)
 
-    def _graph_factory(self, inp: Inputs, model: TrainableDenoiser, optimizer: Optimizer, accelerator: Accelerator, residency, weighting: LossWeighting):
+    def _graph_factory(self, inp: Inputs, model: TrainableDenoiser, optimizer: Optimizer, accelerator: Accelerator, residency):
         """What the Trainer calls with the eager phases to get the phase that replays a captured graph; refuses the
         configurations a replay would silently get wrong."""
         GraphedCompute.refuse_unless_capturable(model, optimizer, isinstance(optimizer, FusedOptimizer))
@@ -392,8 +388,7 @@ class DiffusionTrainerNode(EngineNode):
         limit = inp.graph_shapes
         counts = inp.batches.shape_counts()
         wanted = frozenset(shape for shape, _ in sorted(counts.items(), key=lambda kv: -kv[1])[:limit])  # the shapes most steps use
-        return lambda eager: GraphedCompute(wanted=wanted, eager=eager, denoiser=model.denoiser, weighting=weighting, balance=inp.balance,
-                                            optimizer=optimizer, accumulation=inp.accumulation,
+        return lambda eager: GraphedCompute(wanted=wanted, eager=eager, optimizer=optimizer,
                                             graph_api=xpu if capturable else None, synchronize=accelerator.synchronize,
                                             max_graphs=limit, attentions=attentions, clock=time.perf_counter,
                                             fits=residency.graph_fits if residency is not None else None,

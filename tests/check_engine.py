@@ -23,11 +23,12 @@ from data.conditioning_cache import ConditioningCache
 from data.images import SizePolicy
 from data.latent_cache import LatentCache
 from data.library import ImageLibrary
-from data.noise import Noiser
+from data.noise import Noiser, RegionLadder
 from data.prompts import PromptTable
 from engine.conditioner import Conditioner
 from engine.optim.algorithms import AdamW
 from engine.optim.handle import FusedOptimizer, Optimizer, ParamGroup
+from engine.step.balance import TimeBalance
 from engine.step.graphed import GraphedCompute, GraphRefused
 from engine.step.loss import Uniform
 from engine.runtime.checkpointing import ActivationCheckpointer
@@ -112,8 +113,8 @@ def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3
     synchronize = getattr(getattr(torch, torch.device(device).type), "synchronize", lambda: None) if device != "cpu" else (lambda: None)
     if graph_api is not None:
         optimizer.hold_grads()
-        graph = lambda eager: GraphedCompute(eager=eager, denoiser=denoiser, weighting=Uniform(), balance=None, optimizer=optimizer,  # noqa: E731
-                                             accumulation=accumulation, graph_api=graph_api, synchronize=synchronize, say=lambda text: None, clock=graph_clock)
+        graph = lambda eager: GraphedCompute(eager=eager, optimizer=optimizer, graph_api=graph_api,  # noqa: E731
+                                             synchronize=synchronize, say=lambda text: None, clock=graph_clock)
     trainer = Trainer(batches=batcher, denoiser=denoiser, conditioner=Conditioner(ConditioningCache(FakeKit()), device=device, dtype=torch.float32),
                       optimizer=optimizer, schedule=Constant(1e-3), weighting=Uniform(), steps=steps, accumulation=accumulation,
                       gate=adapted.gate, emit=events.append, graph=graph, device=device, **extra)
@@ -128,6 +129,7 @@ class FakeGraphs:
 
     def __init__(self, fail: bool = False, clock=None, replay_cost: float = 0.0):
         self.fail, self.owner, self.clock, self.replay_cost = fail, None, clock, replay_cost
+        self.replaying = False  # true while the fake runs the computation again, which a device would do without the host
 
     def graph_pool_handle(self):
         return "pool"
@@ -150,9 +152,11 @@ class _FakeGraph:
         if self.api.clock is not None:
             self.api.clock.t += self.api.replay_cost
         slot = next(s for s in self.api.owner._slots.values() if s.graph is self)
-        loss, per_sample = self.api.owner._compute(slot.statics)
-        slot.loss.copy_(loss)
-        slot.per_sample.copy_(per_sample)
+        self.api.replaying = True
+        for held, new in zip(slot.outputs, self.api.owner._compute(slot.buffers), strict=True):
+            if held is not None:
+                held.copy_(new)
+        self.api.replaying = False
 
 
 def graph_must_pay():
@@ -167,17 +171,19 @@ def graph_must_pay():
     class Spend(StepPhase):
         label = "spend"
 
-        def __init__(self, clock, cost):
-            self.clock, self.cost = clock, cost
+        def __init__(self, api, cost):
+            self.api, self.cost = api, cost
 
         def run(self, state):
-            self.clock.t += self.cost
+            if not self.api.replaying:  # a replay runs the device's kernels, not the host's work
+                self.api.clock.t += self.cost
 
     def run(replay_cost):
         clock = Clock()
         with tempfile.TemporaryDirectory() as raw:
-            trainer, *_ = rig(Path(raw), steps=24, graph_api=FakeGraphs(clock=clock, replay_cost=replay_cost), graph_clock=clock)
-            trainer.graphed._eager.append(Spend(clock, 10.0))
+            api = FakeGraphs(clock=clock, replay_cost=replay_cost)
+            trainer, *_ = rig(Path(raw), steps=24, graph_api=api, graph_clock=clock)
+            trainer.graphed._eager.append(Spend(api, 10.0))
             trainer.run()
             return trainer.graphed
 
@@ -274,6 +280,16 @@ def graphed():
         check(replayed.graphed.captures >= 1 and replayed.graphed.replays >= 1,
               f"shapes seen often enough are captured and replayed ({replayed.graphed.captures} graphs, {replayed.graphed.replays} replays)")
         check(gap < 1e-5, f"replayed steps train the same adapters as eager ones (max gap {gap:.1e})")
+        weighted = {}
+        for name, fakes in (("eager", None), ("replayed", FakeGraphs())):
+            events: list = []
+            balance = TimeBalance("normalize", warmup_reports=1)
+            trainer, *_ = rig(tmp / f"balance-{name}", steps=8, graph_api=fakes, balance=balance)
+            trainer.emit = events.append
+            trainer.run()
+            weighted[name] = [e.metrics["loss"] for e in events]
+        check(trainer.graphed.replays >= 1 and weighted["replayed"] == weighted["eager"],
+              "with loss weights on top, a replayed step logs the same plain loss as an eager one")
         entered = []
 
         @contextlib.contextmanager
@@ -338,6 +354,13 @@ def main() -> None:
         stopped = trainer.run()
         check(stopped.stopped and stopped.steps_done == 1, "stopping takes effect at the next step boundary")
 
+        trainer, *_ = rig(tmp / "r", steps=1)
+        trainer._batches.noiser = Noiser(DDPMObjective(), ladder=RegionLadder(2))
+        batch = trainer._next_batch()
+        by_region = trainer._gradient_pass(batch)
+        together = trainer._gradient_pass({k: v for k, v in batch.items() if k != "region"})
+        check(abs(by_region - together) < 1e-5, f"a pass outside the steps reports the same loss region by region as in one batch ({by_region:.4f} / {together:.4f})")
+
         print("fused optimizer")
         plain, a1, *_ = rig(tmp / "d", steps=2)
         fused, a2, *_ = rig(tmp / "e", steps=2, fused=True)
@@ -373,16 +396,18 @@ def main() -> None:
         restarted, adapted, _, _, _, optimizer = rig(tmp / "h", steps=2, restart_at=1)
         before = [p.detach().clone() for p in adapted.trainable_parameters()]
         params = list(adapted.trainable_parameters())
-        restore = restarted._restart.run
+        restart = restarted.warmup.scout
+        restore = restart.run
         def checked_restore():
             moved = not all(torch.equal(p, s) for p, s in zip(params, before, strict=True))
             summary = restore()
             check(moved and all(torch.equal(p, s) for p, s in zip(params, before, strict=True)),
                   "the trainer puts the adapter back at the warmup boundary")
             return summary
-        restarted._restart.run = checked_restore
+        restart.run = checked_restore
         restarted.run()
-        check(restarted.restart_summary.get("at") == 1 and restarted.restart_summary["moments"] == "kept"
+        done = restarted.summaries().get("warmup_restart", {})
+        check(done.get("at") == 1 and done["moments"] == "kept"
               and optimizer.counters() == [2] * len(optimizer.stacks),
               "the warmup restart keeps the optimizer's moments and counts")
 
@@ -405,8 +430,6 @@ def main() -> None:
 
 
 def time_balance():
-    from engine.step.balance import TimeBalance
-
     def feed(balance, reports):
         for low, mid, high in reports:
             balance.observe({"loss_t_low": low, "loss_t_mid": mid, "loss_t_high": high})
@@ -455,11 +478,13 @@ def time_probe():
     from engine.step.probe import TimeProbe
 
     with tempfile.TemporaryDirectory() as raw:
-        trainer, adapted, denoiser, _, events, _ = rig(Path(raw), steps=4)
+        trainer, adapted, denoiser, *_ = rig(Path(raw) / "parts", steps=0)
         batcher = trainer._batches
         probe = TimeProbe(denoiser=denoiser, conditioner=trainer.pipeline.phases[1]._conditioner, gate=adapted.gate, noiser=batcher.noiser,
                           item_of=batcher.clean_item, device="cpu", every=2, items=2, points=2, seed=3)
-        trainer._time_probe = probe
+        events: list = []
+        trainer = Trainer(batches=batcher, denoiser=denoiser, conditioner=trainer.pipeline.phases[1]._conditioner, optimizer=trainer.optimizer, schedule=Constant(1e-3),
+                          weighting=Uniform(), steps=4, gate=adapted.gate, emit=events.append, device="cpu", probe=probe)
         trainer.run()
         with_probe = [e for e in events if "probe_worst_rel" in e.metrics]
         check([e.step for e in with_probe] == [1, 2, 4] and probe.ready,

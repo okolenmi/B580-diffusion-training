@@ -412,12 +412,12 @@ def anchor_checks() -> None:
         anchor.run(s)
 
     step(1)
-    check(not net.seen and not anchor.report(), "a step off the interval does nothing")
+    check(not net.seen and not anchor.report(1, {}), "a step off the interval does nothing")
     step(2)
     check(net.seen[0] == 0.0 and net.seen[1] is None and gate.value is None and set(cond.asked) <= {"a", "b"} and len(cond.asked) == 3,
           f"base pass with the adapter off, adapter pass as trained, one prompt per sample ({net.seen})")
     expected = float(((x * 0.1) ** 2).mean())
-    check(net.scale.grad is not None and float(net.scale.grad) != 0.0 and abs(anchor.report()["loss_anchor"] - expected) < 1e-6,
+    check(net.scale.grad is not None and float(net.scale.grad) != 0.0 and abs(anchor.report(2, {})["loss_anchor"] - expected) < 1e-6,
           "the penalty reaches the adapter and is reported before the weight")
     check(cond.extra >= {"a", "b"}, "the anchor prompts are kept encoded")
     for bad in (dict(weight=0.0), dict(every=0), dict(prompts=())):

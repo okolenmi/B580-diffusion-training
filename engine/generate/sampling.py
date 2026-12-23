@@ -8,6 +8,7 @@ The same seed, steps, sampler and scheduler therefore start from the same noise 
 from __future__ import annotations
 
 import math
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import Protocol
 
@@ -15,6 +16,7 @@ import torch
 from torch import Tensor
 
 from diffusion.ddpm import DiscreteSchedule
+from diffusion.noise import seeded_noise
 
 
 class NoiseTable:
@@ -138,28 +140,56 @@ class Network(Protocol):
     def __call__(self, x_in: Tensor, t: Tensor, positive: bool) -> Tensor: ...
 
 
-class GuidedDenoiser:
-    """``denoise(x, sigma)`` for a network that predicts eps for a positive and a negative prompt (classifier-free guidance)."""
+class GuidedDenoiser(ABC):
+    """``denoise(x, sigma)`` from a network that answers for a positive and a negative prompt: classifier-free guidance mixes the two
+    answers, and the mix is how far ``x`` is from the clean sample per unit of sigma."""
 
-    def __init__(self, network: Network, table: NoiseTable, cfg: float, eps_scale: float = 1.0):
-        self.network, self.table, self.cfg, self.eps_scale = network, table, cfg, eps_scale
+    def __init__(self, network: Network, cfg: float):
+        self.network, self.cfg = network, cfg
+
+    @abstractmethod
+    def inputs(self, x: Tensor, sigma: Tensor) -> tuple[Tensor, Tensor]:
+        """The sample and the time as the network takes them."""
+
+    def correct(self, output: Tensor) -> Tensor:
+        return output
 
     def __call__(self, x: Tensor, sigma: Tensor) -> Tensor:
         sigma = torch.as_tensor(sigma, dtype=torch.float32)
-        t = self.table.timestep(sigma).float().expand(x.shape[0]).to(x.device)
-        x_in = x / math.sqrt(float(sigma) ** 2 + 1.0)
-        eps = self.network(x_in, t, True)
+        x_in, t = self.inputs(x, sigma)
+        output = self.network(x_in, t, True)
         if self.cfg != 1.0:
-            eps_negative = self.network(x_in, t, False)
-            eps = eps_negative + (eps - eps_negative) * self.cfg
-        if self.eps_scale != 1.0:
-            eps = eps / self.eps_scale  # epsilon scaling: the guided prediction is shrunk a little, as sampling errors make it too large
-        return x - eps.to(x.dtype) * float(sigma)
+            opposite = self.network(x_in, t, False)
+            output = opposite + (output - opposite) * self.cfg
+        return x - self.correct(output).to(x.dtype) * float(sigma)
+
+
+class EpsDenoiser(GuidedDenoiser):
+    """A network that predicts the noise: it sees a scaled sample and the integer timestep of sigma."""
+
+    def __init__(self, network: Network, table: NoiseTable, cfg: float, eps_scale: float = 1.0):
+        super().__init__(network, cfg)
+        self.table, self.eps_scale = table, eps_scale
+
+    def inputs(self, x: Tensor, sigma: Tensor) -> tuple[Tensor, Tensor]:
+        t = self.table.timestep(sigma).float().expand(x.shape[0]).to(x.device)
+        return x / math.sqrt(float(sigma) ** 2 + 1.0), t
+
+    def correct(self, output: Tensor) -> Tensor:
+        # epsilon scaling: the guided prediction is shrunk a little, as sampling errors make it too large
+        return output if self.eps_scale == 1.0 else output / self.eps_scale
+
+
+class FlowDenoiser(GuidedDenoiser):
+    """A network that predicts the velocity ``noise - x0``: it sees the sample as it is and sigma itself."""
+
+    def inputs(self, x: Tensor, sigma: Tensor) -> tuple[Tensor, Tensor]:
+        return x, sigma.expand(x.shape[0]).to(x.device)
 
 
 def initial_noise(seed: int, shape: tuple[int, ...], first_sigma: float, table: NoiseTable) -> Tensor:
     """The seed's noise, scaled the way a run that starts from the largest sigma does."""
-    noise = torch.randn(shape, generator=torch.Generator().manual_seed(seed), dtype=torch.float32)
+    noise = seeded_noise(seed, shape)
     if math.isclose(first_sigma, table.sigma_max, rel_tol=1e-5) or first_sigma > table.sigma_max:
         return noise * math.sqrt(1.0 + first_sigma ** 2)
     return noise * first_sigma

@@ -9,6 +9,7 @@ from typing import Any
 import torch
 
 from .artifacts import Shown
+from .recipe import to_picture
 
 
 class ImageGrid:
@@ -25,11 +26,9 @@ class ImageGrid:
 
     def add(self, step: int, pixels: list[torch.Tensor], shown: list[Shown | None]) -> None:
         """The column of ``step``; drawn again, it replaces the one it had."""
-        from PIL import Image as PILImage
-
         thumbs = []
         for one in pixels:
-            thumb = PILImage.fromarray(one.permute(1, 2, 0).numpy())
+            thumb = to_picture(one)
             thumb.thumbnail((self.THUMB, self.THUMB))
             thumbs.append(thumb)
         if step in self.steps:

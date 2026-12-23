@@ -10,7 +10,6 @@ moved to the host: a denoiser nobody asked for in the latest run belongs to an e
 
 from __future__ import annotations
 
-import gc
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -94,8 +93,7 @@ class DenoiserShelf:
         if key in self._held:
             return
         del denoiser
-        gc.collect()
-        Accelerator(self._device).empty_cache()
+        Accelerator(self._device).release()
 
     def yield_room(self) -> bool:
         """Move every held denoiser to the host (a decode ran out of memory); False when nothing was on the device."""
@@ -114,8 +112,7 @@ class DenoiserShelf:
             self._residency.unclaim(held.name)
         held.resident.release()
         del held
-        gc.collect()
-        Accelerator(self._device).empty_cache()
+        Accelerator(self._device).release()
 
     def _make_room(self, mb: float, why: str) -> None:
         if self._residency is not None:

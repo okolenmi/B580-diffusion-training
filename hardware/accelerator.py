@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+
 import torch
 
 from .driver_memory import DriverMemory
@@ -54,6 +56,11 @@ class Accelerator:
     def empty_cache(self) -> None:
         if self.module is not None and hasattr(self.module, "empty_cache"):
             self.module.empty_cache()
+
+    def release(self) -> None:
+        """Give the device back the memory of what was just dropped: collect the objects, then empty the allocator's cache."""
+        gc.collect()
+        self.empty_cache()
 
     def peak_mb(self) -> float | None:
         """Peak of live tensors; understates what the card holds (see ``memory``)."""

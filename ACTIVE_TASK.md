@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11 completed; next is R12).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12 completed; next is R13).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -67,7 +67,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R09 | engine: runtime + devices | `engine/runtime/`, `hardware/` | 1219 | 19 | COMPLETED | notes under Current work |
 | R10 | engine: optim | `engine/optim/` | 576 | 5 | COMPLETED | notes under Current work |
 | R11 | engine: step | `engine/step/` | 2520 | 24 | COMPLETED | notes under Current work |
-| R12 | engine: generate | `engine/generate/` | 845 | 15 | PENDING | sampling schemes (eps/flow), round_files, artifacts, preview, shelf/warm, decoding: look for parallel progress/IO code. |
+| R12 | engine: generate | `engine/generate/` | 845 | 15 | COMPLETED | |
 | R13 | engine: root (session, conditioner, adapters, handles, savable) | `engine/` | 456 | 8 | PENDING | handles, savable (digest, write, read -> R01), adapter_build/plan/merge vs R05, conditioner, session. |
 | R14 | research (hex, distill, cycle) | `research/` | 2997 | 31 | PENDING | `lattice.up` x2 identical; `gconv` vs `vae` `sample`/`forward`; `heximage`/`shards` file IO (R01); import cycle `research.hex.spec` <-> `vae`; gconv/frame are verified research records, not adopted. |
 | R15 | nodes: train, model, optimizer, primitive | `nodes/train/, nodes/model/, nodes/optimizer/, nodes/primitive/, nodes/base.py, nodes/family_lookup.py, nodes/__init__.py` | 1410 | 22 | PENDING | Node base classes (`EngineNode`, `OptimizerNode`, `_StageNode`, `_Constant`); `_write` in adapter_io and resume; optimizer node variants. The trainer's addons have three attach protocols for one job (`ModelBound`, `ConditionerBound`, `TrainerBound` in `nodes/train/addons.py`): one `attach` with one context. |

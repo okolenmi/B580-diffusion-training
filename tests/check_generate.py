@@ -157,10 +157,10 @@ def flow_scheme() -> None:
     x0 = torch.randn(1, 16, 4, 4)
     for steps, cfg in ((1, 1.0), (7, 4.0)):
         recipes = (Recipe("x", seed=5, steps=steps, cfg=cfg, sampler="euler", scheduler="simple", width=32, height=32),)
-        out = scheme.sample(recipes, lambda r: (1, 16, 4, 4), lambda x, t, positive: (x - x0) / t.view(-1, 1, 1, 1), cfg, "cpu")
+        out = scheme.sample(recipes, lambda r: (1, 16, 4, 4), lambda x, t, positive: (x - x0) / t.view(-1, 1, 1, 1), "cpu")
         check(bool(torch.allclose(out, x0, atol=1e-4)), f"flow Euler recovers the clean sample in {steps} step(s) at guidance {cfg}")
-    check(not torch.equal(scheme.sample(recipes, lambda r: (1, 16, 4, 4), lambda x, t, p: x * 0, 1.0, "cpu"),
-                          scheme.sample((Recipe("x", seed=6, steps=7, sampler="euler", scheduler="simple"),), lambda r: (1, 16, 4, 4), lambda x, t, p: x * 0, 1.0, "cpu")),
+    check(not torch.equal(scheme.sample(recipes, lambda r: (1, 16, 4, 4), lambda x, t, p: x * 0, "cpu"),
+                          scheme.sample((Recipe("x", seed=6, steps=7, sampler="euler", scheduler="simple"),), lambda r: (1, 16, 4, 4), lambda x, t, p: x * 0, "cpu")),
           "another seed starts from other noise")
 
 

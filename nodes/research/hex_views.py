@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 from pathlib import Path
 from typing import Any
 
@@ -91,8 +90,7 @@ class HexViewsNode(EngineNode):
                 HexViewPass(source, store, views, decoder, inp.scaling, inp.group, progress, show).run()
         finally:
             del codec, decoder
-            gc.collect()
-            Accelerator(self.device).empty_cache()
+            Accelerator(self.device).release()
         return {"folder": str(inp.directory)}
 
     def _pictures(self, pictures: torch.Tensor, rebuilt: torch.Tensor, directory: Path) -> list[dict]:

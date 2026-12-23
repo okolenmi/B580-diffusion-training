@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import time
 from typing import Any
 
@@ -77,7 +76,6 @@ class LivePreviewAddon(Addon):
 
         def release(codec: Any) -> None:
             codec.release()
-            gc.collect()
-            Accelerator(device).empty_cache()
+            Accelerator(device).release()
 
         return VAEPreview(size=size, spatial_factor=family.latent_spec.spatial_factor, load=load, release=release)

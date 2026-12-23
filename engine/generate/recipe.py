@@ -11,7 +11,15 @@ from storage.atomic import AtomicFile
 from storage.digest import Digest
 
 if TYPE_CHECKING:  # the server reaches this module through the artifact folder and has no torch
+    from PIL import Image as PILImage
     from torch import Tensor
+
+
+def to_picture(pixels: Tensor) -> PILImage.Image:
+    """A PIL picture of uint8 ``(3, H, W)`` pixels."""
+    from PIL import Image as PILImage
+
+    return PILImage.fromarray(pixels.permute(1, 2, 0).numpy())
 
 
 @dataclass(frozen=True)
@@ -52,7 +60,6 @@ class ImageStore:
         self.entries: list[dict] = []
 
     def save(self, image: Image, stem: str | None = None) -> Path:
-        from PIL import Image as PILImage
         from PIL.PngImagePlugin import PngInfo
 
         path = self.directory / f"{stem or image.recipe.stem}.png"
@@ -61,7 +68,7 @@ class ImageStore:
         info.add_text("parameters", f"{image.recipe.prompt}\nNegative prompt: {image.recipe.negative}\nSteps: {image.recipe.steps}, Sampler: {image.recipe.sampler}, "
                                     f"Schedule type: {image.recipe.scheduler}, CFG scale: {image.recipe.cfg}, Seed: {image.recipe.seed}, "
                                     f"Size: {image.recipe.width}x{image.recipe.height}, Lora strength: {image.recipe.strength}, Epsilon scale: {image.recipe.eps_scale:g}")
-        PILImage.fromarray(image.pixels.permute(1, 2, 0).numpy()).save(path, pnginfo=info)
+        to_picture(image.pixels).save(path, pnginfo=info)
         self.entries.append({"file": path.name, **image.meta})
         AtomicFile(self.directory / "index.json").write_json(self.entries, indent=1, sort_keys=True)
         return path

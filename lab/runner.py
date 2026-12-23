@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import gc
 import hashlib
 import json
 import re
@@ -315,8 +314,7 @@ class Lab:
             else:
                 (folder / "timestep_loss.json").write_text(json.dumps(self._timestep_loss(backend), indent=1), encoding="utf8")
         del backend
-        gc.collect()
-        Accelerator(exp.device).empty_cache()
+        Accelerator(exp.device).release()
 
     def _timestep_loss(self, backend) -> dict:
         from .timestep_loss import DEFAULT_T, TimestepLoss, load_images

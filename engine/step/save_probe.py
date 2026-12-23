@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from diffusion.noise import seeded_noise
 from storage.tensors import TensorFile
 
 from ..handles import TrainableDenoiser
@@ -75,7 +76,7 @@ class SaveProbe:
 
     def _noise(self) -> torch.Tensor:
         height, width = self.size[0] // 8, self.size[1] // 8
-        return torch.randn((1, 4, height, width), generator=torch.Generator().manual_seed(self.seed))
+        return seeded_noise(self.seed, (1, 4, height, width))
 
     def record(self, path: str, step: int, adapter_file: str, extra: Mapping[str, str] | None = None) -> None:
         model, denoiser = self.model, self.model.denoiser

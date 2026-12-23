@@ -13,7 +13,7 @@ import torch
 from lab.metrics import Change, Detail
 from engine.generate.recipe import ImageStore, Recipe
 from lab.render import Grid, Renderer
-from engine.generate.sampling import SAMPLERS, GuidedDenoiser, NoiseTable, SigmaSchedule, initial_noise
+from engine.generate.sampling import SAMPLERS, EpsDenoiser, NoiseTable, SigmaSchedule, initial_noise
 from .support import check, run
 
 
@@ -57,11 +57,11 @@ def samplers() -> None:
     x = torch.randn(1, 4, 8, 8)
     eps = torch.randn_like(x)
     sigma = torch.tensor(3.0)
-    denoised = GuidedDenoiser(lambda x_in, t, positive: eps, table, 5.0)(x, sigma)
+    denoised = EpsDenoiser(lambda x_in, t, positive: eps, table, 5.0)(x, sigma)
     check(torch.allclose(denoised, x - eps * 3.0, atol=1e-6), "guidance with equal predictions leaves the prediction alone")
-    mixed = GuidedDenoiser(lambda x_in, t, positive: eps if positive else torch.zeros_like(eps), table, 2.0)(x, sigma)
+    mixed = EpsDenoiser(lambda x_in, t, positive: eps if positive else torch.zeros_like(eps), table, 2.0)(x, sigma)
     check(torch.allclose(mixed, x - 2.0 * eps * 3.0, atol=1e-6), "guidance scales the difference between the prompts")
-    shrunk = GuidedDenoiser(lambda x_in, t, positive: eps, table, 1.0, eps_scale=1.25)(x, sigma)
+    shrunk = EpsDenoiser(lambda x_in, t, positive: eps, table, 1.0, eps_scale=1.25)(x, sigma)
     check(torch.allclose(shrunk, x - eps / 1.25 * 3.0, atol=1e-6), "epsilon scaling divides the predicted noise")
 
 

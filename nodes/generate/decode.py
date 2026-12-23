@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 from typing import Any
 
 import torch
@@ -43,6 +42,5 @@ class DecodeImageNode(EngineNode):
                     task.update(index + 1)
         finally:
             del vae
-            gc.collect()
-            Accelerator(device).empty_cache()
+            Accelerator(device).release()
         return {"images": Images(torch.stack(pixels), latents.recipes, latents.meta)}

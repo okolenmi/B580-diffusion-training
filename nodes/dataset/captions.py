@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 from dataclasses import replace
 from typing import Any
 
@@ -38,8 +37,7 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
         if captioner is not None:
             captioner.close()
         library.close()
-        gc.collect()
-        Accelerator(device).empty_cache()
+        Accelerator(device).release()
     summary = "; ".join([report.summary(), *notes])
     node.context.report("captions", {"node": node.uid, "summary": summary, "errors": report.errors})
     captions = {**images.captions, channel: {**images.captions.get(channel, {}), **report.written}}

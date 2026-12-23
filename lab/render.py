@@ -10,13 +10,8 @@ import torch
 from torch import Tensor
 
 from engine.generate.recipe import Image, Recipe
-from engine.generate.sampling import (
-    SAMPLERS,
-    GuidedDenoiser,
-    NoiseTable,
-    SigmaSchedule,
-    initial_noise,
-)
+from engine.generate.sampling import NoiseTable
+from engine.generate.scheme import EpsScheme
 from storage.record import Record
 
 
@@ -56,7 +51,7 @@ class Renderer:
     """Samples every recipe's latent first and decodes afterwards, so the network and the decoder never share the device."""
 
     def __init__(self, backend: Backend, table: NoiseTable | None = None, device: str = "cpu"):
-        self.backend, self.table, self.device = backend, table or NoiseTable(), device
+        self.backend, self.scheme, self.device = backend, EpsScheme(table), device
 
     def _latent(self, recipe: Recipe, conditionings: dict) -> Tensor:
         size = (recipe.height, recipe.width)
@@ -65,11 +60,8 @@ class Renderer:
         def network(x_in: Tensor, t: Tensor, is_positive: bool) -> Tensor:
             return self.backend.predict(x_in, t, positive if is_positive else negative, recipe.strength).float()
 
-        sigmas = SigmaSchedule(recipe.scheduler, self.table).sigmas(recipe.steps)
-        x = initial_noise(recipe.seed, (1, 4, recipe.height // 8, recipe.width // 8), float(sigmas[0]), self.table).to(self.device)
         with torch.no_grad():
-            cfg = 1.0 if recipe.prompt == recipe.negative else recipe.cfg  # equal prompts predict equal noise: guidance changes nothing, the second pass is wasted
-            return SAMPLERS[recipe.sampler]().run(GuidedDenoiser(network, self.table, cfg, recipe.eps_scale), x, sigmas).cpu()  # sigmas stay on the host: 0-dim host tensors combine with device tensors
+            return self.scheme.sample((recipe,), lambda r: (1, 4, r.height // 8, r.width // 8), network, self.device)
 
     def render(self, recipes: Iterable[Recipe], meta: dict | None = None, on_image=None) -> list[Image]:
         recipes = list(recipes)

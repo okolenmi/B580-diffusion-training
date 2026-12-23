@@ -10,12 +10,17 @@ from typing import Any
 from storage.atomic import AtomicFile
 from storage.digest import Digest
 
-from .recipe import Image, ImageStore
+from .recipe import Image, ImageStore, to_picture
 
 
 LIVE_NAME = "live.jpg"
 FULL_SUFFIX = "_full.jpg"
 DIGEST = "[0-9a-f]" * 8
+
+
+def _seen(pixels: Any) -> str:
+    """What a picture looks like, as the part of a file name that changes with it."""
+    return Digest().add(pixels.contiguous().numpy().tobytes()).hex(8)
 
 
 @dataclass(frozen=True)
@@ -47,19 +52,16 @@ class ArtifactFolder:
     @staticmethod
     def stem(image: Image) -> str:
         made = Digest().add_json([asdict(image.recipe), image.meta.get("model"), image.meta.get("adapters")], default=str).hex(8)
-        seen = Digest().add(image.pixels.contiguous().numpy().tobytes()).hex(8)  # pictures made from one recipe (held-out crops, equal prompts without a seed) keep their own files
-        return f"{image.recipe.stem}_{made}_{seen}"
+        return f"{image.recipe.stem}_{made}_{_seen(image.pixels)}"  # pictures made from one recipe (held-out crops, equal prompts without a seed) keep their own files
 
     def put_shown(self, owner: str, stem: str, pixels: Any, side: int = 512) -> Shown:
         """JPEGs of the picture (uint8 ``(3, H, W)``) kept under ``owner``: ``<stem>_<digest>.jpg`` fitted into ``side`` pixels and
         ``<stem>_<digest>_full.jpg`` at its own size. The digest is of the pixels, so a page that caches by address never shows an older
         picture under the same stem."""
-        from PIL import Image as PILImage
-
         folder = self.root / owner
         folder.mkdir(parents=True, exist_ok=True)
-        digest = Digest().add(pixels.contiguous().numpy().tobytes()).hex(8)
-        picture = PILImage.fromarray(pixels.permute(1, 2, 0).numpy())
+        digest = _seen(pixels)
+        picture = to_picture(pixels)
         full = folder / f"{stem}_{digest}{FULL_SUFFIX}"
         picture.save(full, quality=92)
         picture.thumbnail((side, side))
@@ -72,9 +74,7 @@ class ArtifactFolder:
     def put_live(self, owner: str, pixels: Any) -> str:
         """The newest look at a picture still forming (uint8 ``(3, H, W)``) as the one file ``live.jpg`` under ``owner``. It is written whole and then moved into
         place, so a page never reads half a file; if it cannot be moved (a reader holds it) this look is skipped, the next replaces it."""
-        from PIL import Image as PILImage
-
-        picture = PILImage.fromarray(pixels.permute(1, 2, 0).numpy())
+        picture = to_picture(pixels)
         with contextlib.suppress(OSError):
             AtomicFile(self.root / owner / LIVE_NAME).write_with(lambda temporary: picture.save(temporary, format="JPEG", quality=80))
         return f"{owner}/{LIVE_NAME}"

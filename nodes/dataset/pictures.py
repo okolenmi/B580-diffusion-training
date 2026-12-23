@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import json
 import re
 from pathlib import Path
@@ -76,8 +75,7 @@ class TrainingPicturesNode(EngineNode):
                     task.update(n + 1)
         finally:
             del vae
-            gc.collect()
-            Accelerator(device).empty_cache()
+            Accelerator(device).release()
         paths = self._save(Path(inp.directory), images)
         self._show(images)
         return {"saved": len(paths)}

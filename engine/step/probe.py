@@ -18,6 +18,8 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
+from diffusion.noise import seeded_noise
+
 from .loss import T_THIRDS, per_sample_mse
 from .part import RunPart
 
@@ -78,7 +80,7 @@ class TimeProbe(RunPart):
         item = self._items[n]
         frac = torch.tensor([(third + (point + 0.5) / self.points) / 3])
         t = self.noiser.t_at(frac)
-        noise = torch.randn(item.x0.shape, generator=torch.Generator().manual_seed(self.seed + 1000 * n + 10 * third + point))
+        noise = seeded_noise(self.seed + 1000 * n + 10 * third + point, item.x0.shape)
         x_t, target, _ = self.noiser.objective.noisy(item.x0, noise, t)
         mask = None if item.mask is None else item.mask.to(self.device)
         return x_t.to(self.device), t.to(self.device), target.to(self.device), mask

@@ -14,6 +14,7 @@ import torch
 from torch import Tensor
 
 from diffusion.ddpm import DDPMObjective
+from diffusion.noise import seeded_noise
 
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp"}
 DEFAULT_T = (25, 75, 150, 250, 350, 450, 550, 650, 750, 850, 950)
@@ -60,7 +61,7 @@ class TimestepLoss:
         with torch.no_grad():
             for n, (latent, prompt) in enumerate(zip(latents, prompts, strict=True)):
                 for draw in range(self.draws):
-                    noise = torch.randn(latent.shape, generator=torch.Generator().manual_seed(self.seed + 1000 * n + draw))
+                    noise = seeded_noise(self.seed + 1000 * n + draw, latent.shape)
                     for t in self.timesteps:
                         x_in, target, _ = self.objective.noisy(latent, noise, torch.tensor([t]))
                         for slot, strength in enumerate((0.0, 1.0)):

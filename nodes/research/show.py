@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 from pathlib import Path
 from collections.abc import Sequence
 from typing import Any
@@ -29,8 +28,7 @@ def show_latents(node, vae_part, latents: torch.Tensor, prompts: Sequence[str], 
                 images.append(Image(Recipe(prompt=prompt_text(prompt), width=pixels.shape[-1], height=pixels.shape[-2]), pixels, dict(meta)))
     finally:
         del vae
-        gc.collect()
-        Accelerator(device).empty_cache()
+        Accelerator(device).release()
     store = ImageStore(directory)
     for k, image in enumerate(images):
         store.save(image, stem=f"{stem}_{k}")

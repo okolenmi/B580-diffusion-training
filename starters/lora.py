@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 
 from graph import GraphDoc
 from storage.digest import Digest
+from storage.text import items
 
 from .builder import Builder
 
@@ -275,7 +276,7 @@ class _SdxlLora:
         o, b = self.o, self.b
         if not o.samples_every:
             return
-        prompts = [prompt.strip() for prompt in o.samples_prompts.split("|") if prompt.strip()]
+        prompts = items(o.samples_prompts, separators="|")
         if not prompts:
             raise ValueError("samples_every needs samples_prompts: what to draw, separated by |")
         b.add("sampling", "SamplingSettingsNode", steps=o.samples_steps, width=o.resolution, height=o.resolution, sampler=self.SAMPLES_SAMPLER)

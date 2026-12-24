@@ -6,6 +6,7 @@ from typing import Any
 
 from engine.step.ema import EmaSpec
 from graph import Inputs, Node, Port
+from storage.text import items
 
 
 class AdapterEmaNode(Node):
@@ -19,4 +20,4 @@ class AdapterEmaNode(Node):
     OUTPUTS = {"ema": Port("ema", EmaSpec, doc="Wire to the Trainer's `ema`.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        return {"ema": EmaSpec(tuple(float(v) for v in inp.sigma_rel.split(",") if v.strip()))}
+        return {"ema": EmaSpec(items(inp.sigma_rel, float))}

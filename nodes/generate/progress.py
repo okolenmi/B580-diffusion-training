@@ -63,7 +63,7 @@ class TrainingSamplesNode(EngineNode):
         artifacts = self.context.env.service("artifacts") if self.context.env.has("artifacts") else None
         self.model, self.every, self.baseline = model, inp.every, inp.baseline
         self.sampler = ProgressSampler(denoising, subjects, lambda: vae_family.load_vae(vae_part, device=model.device, dtype=dtype), residency,
-                                       say=lambda text: self.context.report("notes", {"node": self.uid, "message": text}))
+                                       say=lambda text: self.note("notes", text))
         self.grid, self.painter = ImageGrid([s.label for s in subjects], [s.title for s in subjects]), SheetPainter()
         self.files = RoundFiles(Path(inp.directory) / inp.name, artifacts, self.uid)
         self.failed = False
@@ -114,12 +114,11 @@ class TrainingSamplesNode(EngineNode):
         except Exception as error:  # noqa: BLE001 - a look at the progress must never end the training it looks at
             self.failed = True
             hint = " Draw smaller or with fewer steps." if is_out_of_memory(error) else ""
-            self.context.report("warning", {"node": self.uid, "message": f"Training Samples: the card could not draw a round, so there are no more for this run "
-                                                                         f"({type(error).__name__}: {error}).{hint}"})
+            self.warn(f"Training Samples: the card could not draw a round, so there are no more for this run "
+                      f"({type(error).__name__}: {error}).{hint}")
             return
         if images is None:
             return  # stopped meanwhile: the trainer ends at its next check
         self.grid.add(step, [image.pixels for image in images], self.files.write(step, images))
         self.files.write_sheet(self.painter.paint(self.grid))
-        self.context.report(f"node:{self.uid}", {"step": step, "grid": self.grid.payload(),
-                                                 "status": f"Drew {len(images)} at {when} ({len(self.grid.steps)} rounds) in {self.files.folder}"})
+        self.show_status(f"Drew {len(images)} at {when} ({len(self.grid.steps)} rounds) in {self.files.folder}", step, grid=self.grid.payload())

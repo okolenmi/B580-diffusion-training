@@ -24,13 +24,13 @@ class ResumePointNode(Node):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         store = ResumeStore(inp.directory)
-        state = store.latest(say=lambda message: self.context.report("warning", {"node": self.uid, "message": message}))
+        state = store.latest(say=self.warn)
         point = ResumePoint(store, state, inp.identity)
         if state is None:
             return {"point": point, "start_step": 0, "skip": 0}
         if inp.identity and state.identity != inp.identity:
             raise self.error(f"{store.directory} holds the state of a different run (step {state.step}); delete that folder to start this run from the beginning")
-        self.context.report("resume", {"node": self.uid, "message": f"resuming from step {state.step} ({state.position} batches already used)"})
+        self.note("resume", f"resuming from step {state.step} ({state.position} batches already used)")
         return {"point": point, "start_step": state.step, "skip": state.position}
 
 

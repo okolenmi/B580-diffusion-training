@@ -35,7 +35,7 @@ COMFY_GUARD = "os.path.dirname(here)"
 # layer -> (allowed internal layers, pure?)
 LAYERS: dict[str, tuple[set[str], bool]] = {
     "background": ({"background"}, True),  # timer threads: the bottom of the tree, standard library only
-    "storage": ({"storage"}, True),  # how files are written and fingerprinted: the bottom of the tree, standard library only
+    "storage": ({"storage"}, True),  # files, fingerprints and the plain values everything shares: the bottom of the tree, standard library only
     "storage.tensors": ({"storage", "storage.tensors"}, False),
     "hardware": ({"hardware"}, False),  # the card and its environment: the bottom of the tree for everything that touches a device
     "diffusion": ({"diffusion"}, False),  # schedules and objectives: the mathematics training and sampling share

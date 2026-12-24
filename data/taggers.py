@@ -14,6 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
+from storage.text import items
+
 from .captioning import Captioner, register_captioner
 from .tag_scorers import TagScorer, make_scorer  # noqa: F401 -- TagScorer is part of this module's surface
 
@@ -173,18 +175,17 @@ class TagPolicy:
 
 def parse_names(text: str) -> frozenset[str]:
     """``"looking at viewer, solo"`` -> the names with spaces as underscores, as the vocabulary writes them."""
-    return frozenset(part.strip().replace(" ", "_") for part in (text or "").split(",") if part.strip())
+    return frozenset(name.replace(" ", "_") for name in items(text))
 
 
 def parse_strict(text: str) -> dict[str, float]:
     """``"looking at viewer=0.85, solo=0.6"`` -> ``{"looking_at_viewer": 0.85, "solo": 0.6}``."""
     found: dict[str, float] = {}
-    for part in (text or "").split(","):
-        if part.strip():
-            name, _, value = part.rpartition("=")
-            if not name.strip():
-                raise ValueError(f"expected 'tag=threshold', got {part.strip()!r}")
-            found[name.strip().replace(" ", "_")] = float(value)
+    for part in items(text):
+        name, _, value = part.rpartition("=")
+        if not name.strip():
+            raise ValueError(f"expected 'tag=threshold', got {part!r}")
+        found[name.strip().replace(" ", "_")] = float(value)
     return found
 
 

@@ -22,6 +22,11 @@ class Conditioner:
     def warm(self, prompts: Sequence[str]) -> int:
         return self.cache.warm(prompts)
 
+    @property
+    def unblended(self) -> Conditioner:
+        """The conditioner of the captions as they are written, for what must not see a training-time blend."""
+        return self
+
     def on_prompts_changed(self, event: PromptsChanged, universe: set[str]) -> None:
         """Drop cached prompts outside ``universe``, then encode the ones that are missing."""
         universe = universe | self.extra
@@ -45,6 +50,10 @@ class BlendedConditioner(Conditioner):
         self.strength, self.probability = (low, high), probability
         self.generator = generator or torch.Generator().manual_seed(0)
         inner.extra.update(self.partners)  # the encoders must be able to answer for them without loading again
+
+    @property
+    def unblended(self) -> Conditioner:
+        return self.inner
 
     def draw(self, count: int) -> tuple[list[int], torch.Tensor]:
         """A partner index and a strength per sample; strength 0 for samples the chance skipped."""

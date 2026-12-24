@@ -39,7 +39,7 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
         library.close()
         Accelerator(device).release()
     summary = "; ".join([report.summary(), *notes])
-    node.context.report("captions", {"node": node.uid, "summary": summary, "errors": report.errors})
+    node.note("captions", summary=summary, errors=report.errors)
     captions = {**images.captions, channel: {**images.captions.get(channel, {}), **report.written}}
     return {"dataset": replace(images, captions=captions), "summary": summary}
 

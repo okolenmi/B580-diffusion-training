@@ -19,6 +19,7 @@ from storage.atomic import AtomicFile
 from storage.digest import Digest
 from storage.record import HIDDEN, Plain, Record, short_repr
 from storage.tensors import TensorFile
+from storage.text import items
 from tests.support import check, raises, run
 
 
@@ -156,5 +157,10 @@ def tensor_files():
         check(TensorFile.read(folder / "p.safetensors", "other.", dtype=torch.float16)["n"].dtype == torch.int64, "only floating tensors are cast")
 
 
+def text_lists():
+    check(items("a, b c,\n d ,") == ("a", "b c", "d"), "entries are split at commas and lines, stripped, empty ones left out")
+    check(items("1|2", int, separators="|") == (1, 2) and items(None) == (), "another separator and a conversion; no text is no entries")
+
+
 if __name__ == "__main__":
-    run(atomic_write, atomic_durable, digest_matches_hashlib, digest_of_files, records, tensor_files)
+    run(atomic_write, atomic_durable, digest_matches_hashlib, digest_of_files, records, tensor_files, text_lists)

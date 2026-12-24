@@ -2,24 +2,22 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from engine.adapter_plan import BACKENDS, BASE_PRECISIONS, SCALING, AdapterPlan, Quantization
 from families.api.adapters import GateWindow, TrainableSelection
 from families.api.parts import DenoiserPart
 from graph import Group, Inputs, Node, Port
+from storage.text import items
 
 
 def parse_regions(text: str) -> dict[str, float | None]:
     """``prefix=weight`` per line or comma; ``prefix=off`` turns a region off."""
     out: dict[str, float | None] = {}
-    for item in re.split(r"[\n,]", text or ""):
-        if not item.strip():
-            continue
+    for item in items(text):
         prefix, sep, value = item.partition("=")
         if not sep:
-            raise ValueError(f"region {item.strip()!r} needs the form prefix=weight or prefix=off")
+            raise ValueError(f"region {item!r} needs the form prefix=weight or prefix=off")
         out[prefix.strip()] = None if value.strip().lower() == "off" else float(value)
     return out
 
@@ -30,10 +28,6 @@ def parse_lr_regions(text: str) -> dict[str, float]:
     if any(v is None for v in parsed.values()):
         raise ValueError("Inject Adapter: lr_regions takes multipliers; to leave a region out use regions=prefix=off")
     return parsed  # type: ignore[return-value]
-
-
-def parse_list(text: str) -> tuple[str, ...]:
-    return tuple(p.strip() for p in re.split(r"[\n,]", text or "") if p.strip())
 
 
 class InjectAdapterNode(Node):
@@ -108,8 +102,8 @@ class InjectAdapterNode(Node):
     OUTPUTS = {"model": Port("model", AdapterPlan, doc="The denoiser with the adapter to train, as a description. Every Trainer it is wired to builds its own copy.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        selection = TrainableSelection(groups=parse_list(inp.groups) or None, lr_regions=parse_lr_regions(inp.lr_regions),
-                                       regions=parse_regions(inp.regions), include=parse_list(inp.include), exclude=parse_list(inp.exclude))
+        selection = TrainableSelection(groups=items(inp.groups) or None, lr_regions=parse_lr_regions(inp.lr_regions),
+                                       regions=parse_regions(inp.regions), include=items(inp.include), exclude=items(inp.exclude))
         precision = inp.base_precision
         quantization = Quantization(precision) if precision == "native" else Quantization(
             precision, **({"backend": inp.int8_backend, "grad": inp.int8_grad, "min_params": inp.int8_min_params} if precision == "int8"

@@ -56,10 +56,7 @@ class LivePreviewAddon(Addon):
             context.send_live("image", {"step": step, "total": total, "live": True, "images": [
                 {"path": path, "v": f"{token}-{step}", "width": pixels.shape[-1], "height": pixels.shape[-2]}]})
 
-        def note(message: str) -> None:
-            context.report("warning", {"node": owner, "message": message})
-
-        return LivePreview(every=int(inp.every), choose=choose, show=show, note=note)
+        return LivePreview(every=int(inp.every), choose=choose, show=show, note=lambda message: context.note(owner, "warning", message))
 
     def _vae(self, family: Any, part: VAEPart | None, size: int) -> PreviewDecoder:
         context = self.host.context

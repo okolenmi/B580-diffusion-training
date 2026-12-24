@@ -44,6 +44,6 @@ class HexVAEExpanderNode(Node):
             raise self.error(str(error)) from error
         old, new = model.spec, grown.spec
         count = lambda m: sum(v.numel() for v in m.state.values())  # noqa: E731
-        self.context.report(f"node:{self.uid}", {"step": 1, "status": f"widths {old.widths} -> {new.widths}, blocks {old.blocks} -> {new.blocks}: "
-                                                                     f"{count(model) / 1e6:.1f}M -> {count(grown) / 1e6:.1f}M weights, {origin.count} generations"})
+        self.show_status(f"widths {old.widths} -> {new.widths}, blocks {old.blocks} -> {new.blocks}: "
+                         f"{count(model) / 1e6:.1f}M -> {count(grown) / 1e6:.1f}M weights, {origin.count} generations")
         return {"model": grown, "origin": origin}

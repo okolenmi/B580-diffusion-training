@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import gc
 
+import contextlib
+
 import torch
 
 from .driver_memory import DriverMemory
@@ -51,6 +53,17 @@ def autocast(device: str | torch.device, dtype: torch.dtype | None):
 def high_water_mb() -> float:
     """The most the allocator held in this process at any time, including stretches whose peak counters were reset since."""
     return _high_water_mb
+
+
+@contextlib.contextmanager
+def seeded(device: str | torch.device, seed: int):
+    """What is drawn from torch's global generators inside comes from ``seed``; afterwards they are where they were."""
+    device = torch.device(device)
+    module = getattr(torch, device.type, None) if device.type != "cpu" else None
+    cards = [] if module is None or not module.is_available() else [module.current_device() if device.index is None else device.index]
+    with torch.random.fork_rng(devices=cards, device_type=device.type if cards else "cuda"):
+        torch.manual_seed(seed)
+        yield
 
 
 class Accelerator:

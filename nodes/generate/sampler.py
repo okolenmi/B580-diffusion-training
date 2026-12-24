@@ -71,6 +71,6 @@ class SamplerNode(EngineNode):
         total = recipes[0].steps
         peek = (lambda index, estimate: preview(index + 1, total, estimate)) if preview is not None and preview.active else None
         with self.context.task("Sampling", total=total):
-            latents = denoising.latents(denoiser, encoding, recipes, lambda done, of: self.context.report(f"node:{self.uid}", {"step": done, "total": of}), peek)
-        self.context.report(f"node:{self.uid}", {"step": total, "total": total})
+            latents = denoising.latents(denoiser, encoding, recipes, lambda done, of: self.show({"step": done, "total": of}), peek)
+        self.show({"step": total, "total": total})
         return latents

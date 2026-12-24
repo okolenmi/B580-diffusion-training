@@ -14,8 +14,6 @@ from families.api.parts import AdapterMerge, AdapterWeights, DenoiserPart
 from graph import DisplayModule, EventIn, Group, Inputs, Node, Port, Series
 from graph.events import CheckpointDue
 
-_SERVICE = "models"
-
 
 class SaveAdapterNode(Node):
     DISPLAY_NAME = "Save Adapter"
@@ -55,7 +53,7 @@ class SaveAdapterNode(Node):
         if inp.probe:
             if inp.conditioner is None:
                 raise self.error("the probe needs the conditioner wired in")
-            self.probe = SaveProbe(self.model, getattr(inp.conditioner, "inner", inp.conditioner), seed=inp.probe_seed)
+            self.probe = SaveProbe(self.model, inp.conditioner.unblended, seed=inp.probe_seed)
         return {"saved": 0}
 
     def _write(self, label: str, step: int) -> str:
@@ -78,8 +76,7 @@ class SaveAdapterNode(Node):
 
     def on_checkpoint(self, event: CheckpointDue, ctx) -> None:
         name = os.path.basename(self._write(f"step{event.step:06d}", event.step))
-        self.context.report(f"node:{self.uid}", {"step": event.step, "file": name, "written": len(self.written),
-                                                 "status": f"Saved {name} (step {event.step}, {event.reason})"})
+        self.show_status(f"Saved {name} (step {event.step}, {event.reason})", event.step, file=name, written=len(self.written))
 
 
 class LoadAdapterNode(Node):

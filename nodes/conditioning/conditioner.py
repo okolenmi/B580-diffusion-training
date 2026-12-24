@@ -131,5 +131,4 @@ class ConditionerNode(EngineNode):
             self.conditioner.on_prompts_changed(event, universe)
         cache = self.conditioner.cache
         if cache.store is not None:
-            self.context.report("conditioning_cache", {"node": self.uid, "prompts": len(universe), "from_disk": cache.loaded,
-                                                       "on_disk_mb": round(cache.store.nbytes / 2**20, 1), "disk_full": cache.store.full})
+            self.note("conditioning_cache", prompts=len(universe), from_disk=cache.loaded, on_disk_mb=round(cache.store.nbytes / 2**20, 1), disk_full=cache.store.full)

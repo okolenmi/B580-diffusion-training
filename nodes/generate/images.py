@@ -28,7 +28,7 @@ class SaveImageNode(Node):
     def make(self, inp: Inputs) -> dict[str, Any]:
         store = ImageStore(inp.directory)
         paths = [store.save(image) for image in as_images(inp.images)]
-        self.context.report("saved_images", {"node": self.uid, "files": [str(p) for p in paths]})
+        self.note("saved_images", files=[str(p) for p in paths])
         return {"saved": len(paths)}
 
 
@@ -43,10 +43,10 @@ class PreviewImageNode(Node):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         if not self.context.env.has("artifacts"):
-            self.context.report("warning", {"node": self.uid, "message": "Preview Image: this run has no folder for pictures, nothing is shown"})
+            self.warn("Preview Image: this run has no folder for pictures, nothing is shown")
             return {"images": inp.images}
         images = as_images(inp.images)
         paths = self.context.env.service("artifacts").put(self.uid, images)
         shown = [{"path": path, "seed": i.recipe.seed, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2]} for path, i in zip(paths, images)]
-        self.context.report(f"node:{self.uid}", {"step": 1, "images": shown})
+        self.show({"step": 1, "images": shown})
         return {"images": inp.images}

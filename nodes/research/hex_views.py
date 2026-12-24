@@ -85,7 +85,7 @@ class HexViewsNode(EngineNode):
                     frame: dict[str, Any] = {"step": done, "total": total, "status": f"{done}/{total} shards converted in {inp.directory}"}
                     if shown:
                         frame["images"] = list(shown)
-                    self.context.report(f"node:{self.uid}", frame)
+                    self.show(frame)
 
                 HexViewPass(source, store, views, decoder, inp.scaling, inp.group, progress, show).run()
         finally:

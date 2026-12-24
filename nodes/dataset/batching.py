@@ -15,11 +15,8 @@ from families.api.parts import DenoiserPart
 from graph import AddonSlot, EventOut, Group, Inputs, Node, Port
 from nodes.base import EngineNode
 from graph.events import EpochEnding, EpochStarted, PromptsChanged
+from storage.text import items
 from .handles import LatentSet, PromptTable
-
-
-def _numbers(text: str) -> tuple[float, ...]:
-    return tuple(float(v) for v in text.split(",") if v.strip())
 
 
 class BucketerNode(Node):
@@ -121,8 +118,8 @@ class NoiserNode(EngineNode):
         family = self.family(inp.denoiser.family_id)
         given = {"parameterization": inp.parameterization, "zero_terminal_snr": inp.zero_terminal_snr, "shift": inp.shift, "scale": inp.scale}
         objective = family.objective(**{name: given[name] for name in family.objective.OPTIONS})
-        policy = TimestepPolicy(self._mode(inp.mode, tuple(objective.timestep_modes)), inp.low, inp.high, _numbers(inp.values), regions=inp.regions, layout=inp.layout,
-                                perturb=_numbers(inp.perturb))
+        policy = TimestepPolicy(self._mode(inp.mode, tuple(objective.timestep_modes)), inp.low, inp.high, items(inp.values, float), regions=inp.regions, layout=inp.layout,
+                                perturb=items(inp.perturb, float))
         return {"noiser": Noiser(objective, policy, inp.balance, self.addons.one("ladder"), self.addons.one("windows"))}
 
 
@@ -166,5 +163,5 @@ class BatcherNode(Node):
                           keep_incomplete=buckets.keep_incomplete, multiple=buckets.multiple, max_shapes=buckets.max_shapes,
                           batch_area=buckets.batch_area, pack=buckets.pack, fill=buckets.fill, seed=self.derived_seed(inp.seed),
                           depth=inp.prefetch, start_epoch=inp.start_epoch, skip=inp.skip, ramp=self.addons.one("ramp"), emit=emit)
-        self.context.report("buckets", {"node": self.uid, **batcher.shape_summary()})
+        self.note("buckets", **batcher.shape_summary())
         return {"batches": batcher}

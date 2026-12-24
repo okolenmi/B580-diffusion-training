@@ -14,7 +14,7 @@ from data.scores import Strengths
 from engine.conditioner import Conditioner
 from engine.adapter_build import AdapterBuilder
 from engine.adapter_plan import AdapterInit, AdapterPlan
-from hardware.accelerator import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, resolve_dtype, seeded
 from engine.handles import TrainableDenoiser
 from engine.optim.handle import FusedOptimizer, Optimizer
 from engine.optim.spec import OptimizerSpec
@@ -28,14 +28,13 @@ from engine.step.graphed import GraphedCompute
 from engine.step.loss import LossWeighting
 from engine.step.probe import TimeProbe
 from engine.step.schedule import LRSchedule
-from engine.step.regional import RegionalUpdate
 from engine.step.trainer import Trainer
 from families.api.parts import AdapterWeights, DenoiserPart
 from graph import AddonSlot, Completion, EventIn, EventOut, Group, Inputs, Port
 from graph.modules import ActionModule, DisplayModule, Series
 from graph.events import CheckpointDue, RunOpening, RunStarted, SaveRequested, StepFinished
 from nodes.base import EngineNode
-from .addons import ConditionerBound, ModelBound, RegionPolicy, TrainerBound
+from .addons import GradientPolicyAddon, TrainerPartAddon, TrainerSetup
 
 
 class DiffusionTrainerNode(EngineNode):
@@ -43,13 +42,13 @@ class DiffusionTrainerNode(EngineNode):
     CATEGORY = "Training"
     READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance", "seed.base")
     GROUPS = (Group("loop", "Loop"), Group("speed", "Speed", collapsed=True), Group("diagnostics", "Diagnostics", collapsed=True, advanced=True))
-    ADDON_SLOTS = (AddonSlot("perceptual", ModelBound, doc="An extra loss term from the base network's features."),
-                   AddonSlot("initializer", ModelBound, doc="Sets the adapter's starting point from the first batches."),
-                   AddonSlot("warmup", TrainerBound, doc="The ramp at the start of the run; as a scout it only looks for directions and the adapter starts over where it ends."),
-                   AddonSlot("gradient_policy", RegionPolicy, doc="How the regions of a batch are reconciled (the plain mean without it)."),
-                   AddonSlot("cleaner", ModelBound, doc="Finds the useful part of a trained adapter, keeps it and clears the rest."),
-                   AddonSlot("anchor", ConditionerBound, doc="Keeps the adapter from changing the model's predictions under prompts unrelated to the dataset."),
-                   AddonSlot("region_weights", ModelBound, doc="Weights the regions of a step by how their part of the timestep range is doing."))
+    ADDON_SLOTS = (AddonSlot("perceptual", TrainerPartAddon, doc="An extra loss term from the base network's features."),
+                   AddonSlot("initializer", TrainerPartAddon, doc="Sets the adapter's starting point from the first batches."),
+                   AddonSlot("warmup", TrainerPartAddon, doc="The ramp at the start of the run; as a scout it only looks for directions and the adapter starts over where it ends."),
+                   AddonSlot("gradient_policy", GradientPolicyAddon, doc="How the regions of a batch are reconciled (the plain mean without it)."),
+                   AddonSlot("cleaner", TrainerPartAddon, doc="Finds the useful part of a trained adapter, keeps it and clears the rest."),
+                   AddonSlot("anchor", TrainerPartAddon, doc="Keeps the adapter from changing the model's predictions under prompts unrelated to the dataset."),
+                   AddonSlot("region_weights", TrainerPartAddon, doc="Weights the regions of a step by how their part of the timestep range is doing."))
     MEMORY_FIELDS = ("accumulation", "graph", "graph_attention", "fused_geglu", "tune_checkpointing")
     INPUTS = {
         "batches": Port("batches", Batcher),
@@ -161,20 +160,17 @@ class DiffusionTrainerNode(EngineNode):
         self._session.after_step(event.step)
         rate = event.metrics.get("step_ms")
         status = f"Training · step {event.step} of {event.total}" + (f" · {rate / 1000:.1f} s/step" if isinstance(rate, (int, float)) else "")
-        self.context.report(f"node:{self.uid}", {"step": event.step, "total": event.total, **event.metrics, "status": status})
+        self.show({"step": event.step, "total": event.total, **event.metrics, "status": status})
         self.emit("step_finished", event)
         if self.context.events is not None:
             self.context.events.drain()
-
-    def _status(self, step: int, text: str) -> None:
-        self.context.report(f"node:{self.uid}", {"step": step, "status": text})
 
     def on_save_now(self, event: SaveRequested, ctx) -> None:
         self.emit("checkpoint", CheckpointDue(self._step, event.reason))
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         self._step = 0
-        self._status(inp.start_step, "Preparing: loading data and building the step")
+        self.show_status("Preparing: loading data and building the step", inp.start_step)
         self.listen_now()
         self._plan = plan = inp.model
         self._session = session = self._open_session(plan, inp)
@@ -192,12 +188,13 @@ class DiffusionTrainerNode(EngineNode):
         graph = self._graph_factory(inp, model, optimizer, accelerator, residency) if inp.graph else None
         total = self._total_steps(inp)
         schedule = inp.schedule.fitted(total)
-        warmup = self._attached_train("warmup", model, optimizer, session.ema)
+        setup = TrainerSetup(model, inp.batches, inp.conditioner, optimizer, session.ema, inp.accumulation)
+        warmup = self._part("warmup", setup)
         for note in [*schedule.notes(total), *(warmup.notes(schedule.value(warmup.steps)) if warmup is not None else [])]:
-            self._warn(note)
+            self.warn(note)
         # Reported, not warned: a low mean against the peak is what a cosine decay (or a scout warmup) is for, and a warning
         # would fire on every such run. The numbers are on the schedule stream for whoever wants them.
-        self.context.report("schedule", {"node": self.uid, **schedule.summary(total, warmup)})
+        self.note("schedule", **schedule.summary(total, warmup))
         trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
                           optimizer=optimizer, schedule=schedule, weighting=weighting,
                           steps=total, accumulation=inp.accumulation, device=model.device,
@@ -208,15 +205,15 @@ class DiffusionTrainerNode(EngineNode):
                           residency=residency, checkpointing=checkpointing, balance=inp.balance,
                           probe=self._time_probe(model, inp), task=self.context.task, graph=graph,
                           plan_chunks=getattr(getattr(self.context.runtime, "determinism", None), "plans_chunks", True),
-                          perf=self._perf_session(model, accelerator), regional=self._regional(model, inp),
-                          perceptual=self._attached("perceptual", model, inp), calibrate_every=self._calibrate_every(inp),
-                          initializer=self._attached("initializer", model, inp), trend=self._attached("region_weights", model, inp),
-                          anchor=self._anchored(model, inp), cleaner=self._attached("cleaner", model, inp),
+                          perf=self._perf_session(model, accelerator), regional=self._part("gradient_policy", setup),
+                          perceptual=self._part("perceptual", setup), calibrate_every=self._calibrate_every(setup),
+                          initializer=self._part("initializer", setup), trend=self._part("region_weights", setup),
+                          anchor=self._part("anchor", setup), cleaner=self._part("cleaner", setup),
                           warmup=warmup,
-                          say=lambda message: self.context.report("notes", {"node": self.uid, "message": message}),
+                          say=lambda message: self.note("notes", message),
                           started=lambda: self.emit("started", RunStarted(inp.start_step)),
                           opening=lambda: self.emit("opening", RunOpening(inp.start_step)),
-                          warn=lambda message: self.context.report("warning", {"node": self.uid, "message": message}))
+                          warn=self.warn)
         self._trainer, self._inp = trainer, inp
         return {"session": session}
 
@@ -224,24 +221,10 @@ class DiffusionTrainerNode(EngineNode):
         part = plan.part
         dtype = resolve_dtype(self.machine.precision(part.dtype, "precision.denoiser"), torch.bfloat16)
         builder = AdapterBuilder(self.family(part.family_id), self.device, dtype, lambda: self.context.env.service("models"), self.context.task,
-                                 lambda kind, message: self.context.report(kind, {"node": self.uid, "message": message}), self.error)
-        # Adapter factor init draws from the global generator; seed it from the graph seed (scoped, so
-        # training-time draws keep their own streams) or every run starts from a different adapter.
-        # Saved/restored manually: fork_rng's device handling assumes a CUDA build.
-        device = torch.device(self.device)
-        cpu_state = torch.get_rng_state()
-        gpu_state = None
-        if device.type == "xpu" and torch.xpu.is_available():
-            gpu_state = torch.xpu.get_rng_state(device)
-        elif device.type == "cuda" and torch.cuda.is_available():
-            gpu_state = torch.cuda.get_rng_state(device)
-        try:
-            torch.manual_seed(self.derived_seed(None))
+                                 self.note, self.error)
+        # The adapter's starting factors are drawn from the global generator: without the graph seed every run starts from another adapter.
+        with seeded(self.device, self.derived_seed(None)):
             return TrainingSession.open(plan, builder, inp.optimizer, inp.ema)
-        finally:
-            torch.set_rng_state(cpu_state)
-            if gpu_state is not None:
-                (torch.xpu if device.type == "xpu" else torch.cuda).set_rng_state(gpu_state, device)
 
     def run(self) -> dict[str, Any]:
         session, trainer, inp = self._session, self._trainer, self._inp
@@ -253,31 +236,21 @@ class DiffusionTrainerNode(EngineNode):
         if done := trainer.summaries():
             model.info = {**model.info, **done}
         final = start + result.steps_done
-        self._status(final, f"{'Stopped' if result.stopped else 'Finished'} at step {final} of {result.total}")
+        self.show_status(f"{'Stopped' if result.stopped else 'Finished'} at step {final} of {result.total}", final)
         self.emit("ended", CheckpointDue(final, "stopped" if result.stopped else "finished"))
         if result.stopped:
             self.report_completion(Completion.unfinished_at(start + result.steps_done, result.total))
         denoiser, adapter = session.stage_after(final)
         return {"model": replace(self._plan, init=AdapterInit(weights=adapter)), "denoiser": denoiser, "adapter": adapter, "adapters": list(denoiser.merges)}
 
-    def _anchored(self, model: TrainableDenoiser, inp: Inputs) -> Any:
-        part = self.addons.one("anchor")
-        return part.attach(model, inp.conditioner, inp.accumulation) if part is not None else None
+    def _part(self, slot: str, setup: TrainerSetup) -> Any:
+        """What the addon in ``slot`` adds to the step, or None without one."""
+        addon = self.addons.one(slot)
+        return addon.part(setup) if addon is not None else None
 
-    def _attached(self, slot: str, model: TrainableDenoiser, inp: Inputs) -> Any:
-        part = self.addons.one(slot)
-        return part.attach(model, inp.batches) if part is not None else None
-
-    def _attached_train(self, slot: str, model: TrainableDenoiser, optimizer: Optimizer, ema: Any) -> Any:
-        part = self.addons.one(slot)
-        return part.attach(model, optimizer, ema) if part is not None else None
-
-    def _regional(self, model: TrainableDenoiser, inp: Inputs) -> RegionalUpdate | None:
-        return self._attached("gradient_policy", model, inp)
-
-    def _calibrate_every(self, inp: Inputs) -> int:
-        part = self.addons.one("gradient_policy")
-        return part.calibrate_every(inp.batches) if part is not None else 0
+    def _calibrate_every(self, setup: TrainerSetup) -> int:
+        policy = self.addons.one("gradient_policy")
+        return policy.calibrate_every(setup) if policy is not None else 0
 
     def _weighting(self, inp: Inputs) -> LossWeighting:
         """The wired weighting for what the Noiser's objective has the network predict."""
@@ -293,23 +266,20 @@ class DiffusionTrainerNode(EngineNode):
         scopes = model.denoiser.attention_scopes()
         if not (getattr(determinism, "enabled", False) and not inp.graph and "chunked_bf16" in scopes):
             return contextlib.nullcontext()
-        self._warn("deterministic mode: attention runs blockwise with bf16 scores (the stock kernel's deterministic form needs far more memory)")
+        self.warn("deterministic mode: attention runs blockwise with bf16 scores (the stock kernel's deterministic form needs far more memory)")
         return scopes["chunked_bf16"]()
-
-    def _warn(self, message: str) -> None:
-        self.context.report("warning", {"node": self.uid, "message": message})
 
     def _warn_slow_int8(self, model: TrainableDenoiser, inp: Inputs) -> None:
         if (model.info or {}).get("base_precision") == "int8" and not inp.graph:
-            self._warn("an int8 base launches about twice the kernels per layer: measured about 37% slower than native "
-                       "per eager step, about 10% with graph replay (it saves about 2 GB)")
+            self.warn("an int8 base launches about twice the kernels per layer: measured about 37% slower than native "
+                      "per eager step, about 10% with graph replay (it saves about 2 GB)")
 
     def _enable_speed_options(self, model: TrainableDenoiser, inp: Inputs) -> None:
         """Switch on what the model family offers for speed; an option the family lacks stays off, with a warning."""
         if inp.fused_geglu:
             reason = model.denoiser.enable_fused_geglu(model.device)
             if reason:
-                self._warn(f"fused_geglu stays off: {reason}")
+                self.warn(f"fused_geglu stays off: {reason}")
 
     @staticmethod
     def _claim_memory(residency, model: TrainableDenoiser, optimizer: Optimizer) -> None:
@@ -339,7 +309,7 @@ class DiffusionTrainerNode(EngineNode):
             return None
         batches: Batcher = inp.batches
         alignment = GradientAlignment(model.adapted.trainable_parameters, model.denoiser.module) if inp.probe_alignment else None
-        return TimeProbe(denoiser=model.denoiser, conditioner=getattr(inp.conditioner, "inner", inp.conditioner), gate=model.gate,
+        return TimeProbe(denoiser=model.denoiser, conditioner=inp.conditioner.unblended, gate=model.gate,
                          noiser=batches.noiser, item_of=batches.clean_item, device=model.device, every=inp.probe_every,
                          items=inp.probe_items, points=inp.probe_points, seed=batches.seed, alignment=alignment)
 
@@ -351,7 +321,7 @@ class DiffusionTrainerNode(EngineNode):
         from perf.session import PerfSession  # only a profiling run pays for the import
         return PerfSession(model.denoiser.module(), str(model.device), folder, warmup=int(settings.get("perf.warmup_steps")),
                            steps=int(settings.get("perf.steps")), modules=bool(settings.get("perf.modules")),
-                           trace=bool(settings.get("perf.trace")), provenance=bool(settings.get("perf.provenance")), ceilings_path=settings.get("perf.ceilings") or None, say=lambda text: self.context.report("perf", {"node": self.uid, "message": text}),
+                           trace=bool(settings.get("perf.trace")), provenance=bool(settings.get("perf.provenance")), ceilings_path=settings.get("perf.ceilings") or None, say=lambda text: self.note("perf", text),
                            meta={"base_precision": (model.info or {}).get("base_precision", "native")})
 
     def _total_steps(self, inp: Inputs) -> int:
@@ -372,7 +342,7 @@ class DiffusionTrainerNode(EngineNode):
         xpu = getattr(torch, "xpu", None)
         capturable = accelerator.device.split(":")[0] == "xpu" and hasattr(xpu, "XPUGraph")
         if not capturable:
-            self.context.report("graph", {"node": self.uid, "active": False, "why": "this device cannot capture graphs"})
+            self.note("graph", active=False, why="this device cannot capture graphs")
         from torch.nn.attention import SDPBackend, sdpa_kernel
 
         # The default kernel (flash) uses work-group scratch memory, which graph capture does not support; the memory-efficient
@@ -383,7 +353,7 @@ class DiffusionTrainerNode(EngineNode):
             raise self.error(f"this model has no graph attention mode {mode!r}")
         if mode == "triton":
             why = model.denoiser.attention_status(mode, accelerator.device)
-            self.context.report("graph", {"node": self.uid, "message": "graph attention: the fused kernel" if not why else f"graph attention: chunked_bf16 instead of the fused kernel, because {why}"})
+            self.note("graph", "graph attention: the fused kernel" if not why else f"graph attention: chunked_bf16 instead of the fused kernel, because {why}")
         attentions = [scopes.get(mode) or (lambda: sdpa_kernel(SDPBackend.MATH))]
         limit = inp.graph_shapes
         counts = inp.batches.shape_counts()
@@ -394,4 +364,4 @@ class DiffusionTrainerNode(EngineNode):
                                             fits=residency.graph_fits if residency is not None else None,
                                             captured=residency.fix_addresses if residency is not None else None,
                                             used=lambda: accelerator.memory().get("device_used", 0.0),
-                                            say=lambda text: self.context.report("graph", {"node": self.uid, "message": text}))
+                                            say=lambda text: self.note("graph", text))

@@ -70,7 +70,7 @@ class TeacherTrajectoriesNode(EngineNode):
             with self.context.task("Teacher trajectories", total=plan.count) as task:
                 def progress(done: int, total: int) -> None:
                     task.update(done)
-                    self.context.report(f"node:{self.uid}", {"step": done, "total": total, "status": f"{done}/{total} trajectories, {len(store.done())} of {plan.shards} shards in {inp.directory}"})
+                    self.show_status(f"{done}/{total} trajectories, {len(store.done())} of {plan.shards} shards in {inp.directory}", done, total=total)
 
                 TeacherPass(store, plan, template, denoising, denoiser, inp.conditioner, inp.batch, progress).run()
         finally:

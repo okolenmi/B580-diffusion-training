@@ -64,20 +64,16 @@ class HexImageConverterNode(EngineNode):
                                 should_stop=self.context.should_cancel)
         if stats.skipped:
             first = "; ".join(f"{Path(p).name}: {e}" for p, e in stats.skipped[:3])
-            self.context.report("warning", {"node": self.uid, "message": f"Hex Image Converter: {len(stats.skipped)} picture(s) skipped; first: {first}"})
+            self.warn(f"Hex Image Converter: {len(stats.skipped)} picture(s) skipped; first: {first}")
         try:
             hexes = store.view(images, skip_missing=True)
         except LookupError as error:
             raise self.error(f"{error}; first skipped picture: {stats.skipped[0][0]}: {stats.skipped[0][1]}" if stats.skipped else str(error)) from error
         quality = hexes.psnr
-        self._status(f"{stats.converted} converted, {stats.reused} reused, {hexes.cells / 1e6:.2f}M cells in {len(hexes)} pictures; "
-                     f"conversion {quality['stored_mean']:.1f} dB mean (min {quality['stored_min']:.1f}) against the sources; "
-                     f"{self.context.env.service(_SERVICE).hexes(images.dataset) / spec.key}")
+        self.show_status(f"{stats.converted} converted, {stats.reused} reused, {hexes.cells / 1e6:.2f}M cells in {len(hexes)} pictures; "
+                         f"conversion {quality['stored_mean']:.1f} dB mean (min {quality['stored_min']:.1f}) against the sources; "
+                         f"{self.context.env.service(_SERVICE).hexes(images.dataset) / spec.key}")
         return {"hexes": hexes}
-
-    def _status(self, text: str) -> None:
-        self.context.report(f"node:{self.uid}", {"step": 1, "status": text})
-
 
 class HexImagePreviewNode(EngineNode):
     """Reads stored hex pictures back from their files, decodes the brick cells to ordinary 2D pictures, writes them as
@@ -125,5 +121,5 @@ class HexImagePreviewNode(EngineNode):
             paths = self.context.env.service("artifacts").put(self.uid, images)
             shown = [{"path": path, "seed": 0, "width": image.pixels.shape[-1], "height": image.pixels.shape[-2], "prompt": image.recipe.prompt}
                      for path, image in zip(paths, images, strict=True)]
-        self.context.report(f"node:{self.uid}", {"step": 1, "images": shown, "status": f"{len(images)} stored picture(s) read from {hexes.root}"})
+        self.show_status(f"{len(images)} stored picture(s) read from {hexes.root}", images=shown)
         return {"folder": str(directory)}

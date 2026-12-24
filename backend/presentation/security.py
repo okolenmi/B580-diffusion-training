@@ -46,6 +46,8 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from storage.text import items
+
 from ..application.errors import ApplicationError
 from .errors import error_body
 
@@ -81,7 +83,7 @@ class ForbiddenOriginError(ApplicationError):
 
 def _split_env(name: str) -> tuple[str, ...]:
     raw = os.environ.get(name, "")
-    return tuple(item.strip() for item in raw.split(",") if item.strip())
+    return items(raw)
 
 
 def host_name(value: str) -> str:

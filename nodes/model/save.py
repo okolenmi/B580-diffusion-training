@@ -28,5 +28,5 @@ class SaveNode(Node):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         path = write(inp.item, Path(inp.directory), inp.name, overwrite=inp.overwrite, hashed=inp.sha256)
-        self.context.report(f"node:{self.uid}", {"step": 1, "status": str(path)})
+        self.show_status(str(path))
         return {"path": str(path)}

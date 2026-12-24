@@ -40,5 +40,5 @@ class HexVAEFreezeNode(Node):
         total = sum(g.numel() for g in origin.generations.values())
         frozen = sum(int((m == 0).sum()) for m in scales.masks.values())
         slowed = sum(int(((m > 0) & (m < 1)).sum()) for m in scales.masks.values())
-        self.context.report(f"node:{self.uid}", {"step": 1, "status": f"{origin.count} generations; of {total / 1e6:.2f}M weights {frozen / total:.0%} frozen, {slowed / total:.0%} slowed, the rest trained fully"})
+        self.show_status(f"{origin.count} generations; of {total / 1e6:.2f}M weights {frozen / total:.0%} frozen, {slowed / total:.0%} slowed, the rest trained fully")
         return {"scales": scales}

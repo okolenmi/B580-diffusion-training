@@ -8,6 +8,7 @@ import torch
 
 from engine.conditioner import BlendedConditioner, Conditioner
 from graph import Group, Inputs, Node, Port
+from storage.text import items
 
 
 class BlendConditioningNode(Node):
@@ -39,6 +40,6 @@ class BlendConditioningNode(Node):
         if inp.strength_max == 0.0 or inp.probability == 0.0:
             return {"conditioner": inner}
         lines = [p for p in inp.partners.splitlines() if p.strip()]
-        segments = [s.strip() for s in inp.segments.split(",") if s.strip()] or None
+        segments = list(items(inp.segments)) or None
         generator = torch.Generator().manual_seed(self.derived_seed(inp.seed))
         return {"conditioner": BlendedConditioner(inner, lines or [""], (inp.strength_min, inp.strength_max), inp.probability, segments, generator)}

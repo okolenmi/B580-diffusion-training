@@ -57,5 +57,5 @@ class HexSamplerNode(EngineNode):
         with self.context.task("Drawing", total=1):
             latents = draw(net, grid, model.config.get("shift", 1.0), text, prompts, inp.seed, inp.steps, inp.guidance, device, precision)
         shown = show_latents(self, inp.vae, latents, prompts, Path(inp.directory), f"seed{inp.seed}", inp.seed, {"step": model.step})
-        self.context.report(f"node:{self.uid}", {"step": 1, "images": shown})
+        self.show({"step": 1, "images": shown})
         return {"folder": str(Path(inp.directory))}

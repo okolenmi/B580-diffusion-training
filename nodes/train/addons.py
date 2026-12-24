@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
+from abc import abstractmethod
+from dataclasses import dataclass
 from typing import Any
 
+from data.batcher import Batcher
+from engine.conditioner import Conditioner
 from engine.handles import TrainableDenoiser
+from engine.optim.handle import Optimizer
 from engine.step.aligned_init import AlignedInit
 from engine.step.anchor import PROMPTS, AnchorLoss
 from engine.step.cleaner import MODES as CLEAN_MODES, SCOPES as CLEAN_SCOPES, Event, LoraCleaner
+from engine.step.ema import PowerEma
 from engine.step.perceptual import SelfPerceptual, SelfPerceptualLoss
 from engine.step.policy import make_policy
 from engine.step.regional import RegionalUpdate
@@ -16,38 +21,38 @@ from engine.step.restart import WarmupRestart
 from engine.step.warmup import Warmup
 from engine.step.trend import MODES, TrendTracker
 from graph import Addon, Group, Inputs, Port
+from storage.text import items
 
 
-class ModelBound(ABC):
-    """What the trainer's ``perceptual`` and ``initializer`` slots hold: a part that is made once the model and the batches are known."""
+@dataclass(frozen=True)
+class TrainerSetup:
+    """What exists once the trainer is built, for its addons to make their parts of the training step from."""
+
+    model: TrainableDenoiser
+    batches: Batcher
+    conditioner: Conditioner
+    optimizer: Optimizer
+    ema: PowerEma | None
+    accumulation: int
+
+
+class TrainerPartAddon(Addon, base=True):
+    """An addon of the Trainer. It fills its slot itself, with its settings read, and makes its part when the trainer asks for it."""
+
+    def make(self, inp: Inputs) -> TrainerPartAddon:
+        self.settings = self.read(inp)
+        return self
+
+    def read(self, inp: Inputs) -> dict[str, Any]:
+        """The settings in the form the part takes them. What is wrong with them is said here, before anything loads."""
+        return {name: inp[name] for name in self.INPUTS}
 
     @abstractmethod
-    def attach(self, model: TrainableDenoiser, batches: Any) -> Any: ...
+    def part(self, setup: TrainerSetup) -> Any:
+        """The part of the training step this addon adds."""
 
 
-class ConditionerBound(ABC):
-    """What the trainer's ``anchor`` slot holds: a part that is made once the model and the conditioner are known."""
-
-    @abstractmethod
-    def attach(self, model: TrainableDenoiser, conditioner: Any, accumulation: int) -> Any: ...
-
-
-class TrainerBound(ABC):
-    """What the trainer's ``restart`` slot holds: a part that is made once the model and its optimizer are known."""
-
-    @abstractmethod
-    def attach(self, model: TrainableDenoiser, optimizer: Any, ema: Any) -> Any: ...
-
-
-class _Anchor(ConditionerBound):
-    def __init__(self, weight: float, every: int, prompts: tuple[str, ...]):
-        self.weight, self.every, self.prompts = weight, every, prompts
-
-    def attach(self, model: TrainableDenoiser, conditioner: Any, accumulation: int) -> AnchorLoss:
-        return AnchorLoss(model.denoiser, conditioner, model.gate, self.prompts, self.weight, self.every, accumulation)
-
-
-class AnchorAddon(Addon):
+class AnchorAddon(TrainerPartAddon):
     DISPLAY_NAME = "Anchor loss"
     SLOT = "anchor"
     INPUTS = {
@@ -61,22 +66,15 @@ class AnchorAddon(Addon):
                         doc="The anchor prompts separated by `|`; empty uses a built-in list of eight unrelated scenes and portraits."),
     }
 
-    def make(self, inp: Inputs) -> ConditionerBound:
-        text = inp.prompts.strip()
-        prompts = tuple(p.strip() for p in text.split("|") if p.strip()) if text else PROMPTS
-        return _Anchor(inp.weight, inp.every, prompts)
+    def read(self, inp: Inputs) -> dict[str, Any]:
+        return {"weight": inp.weight, "every": inp.every, "prompts": items(inp.prompts, separators="|") or PROMPTS}
+
+    def part(self, setup: TrainerSetup) -> AnchorLoss:
+        model = setup.model
+        return AnchorLoss(model.denoiser, setup.conditioner, model.gate, accumulation=setup.accumulation, **self.settings)
 
 
-class _Warmup(TrainerBound):
-    def __init__(self, steps: int, start: float, scout: bool, moments: bool):
-        self.steps, self.start, self.scout, self.moments = steps, start, scout, moments
-
-    def attach(self, model: TrainableDenoiser, optimizer: Any, ema: Any) -> Warmup:
-        restart = WarmupRestart(model.adapted.layers, optimizer, ema, moments=self.moments) if self.scout else None
-        return Warmup(self.steps, self.start, restart)
-
-
-class WarmupAddon(Addon):
+class WarmupAddon(TrainerPartAddon):
     DISPLAY_NAME = "Warmup"
     SLOT = "warmup"
     INPUTS = {
@@ -93,31 +91,18 @@ class WarmupAddon(Addon):
                             "directions the warmup found, which is the point."),
     }
 
-    def make(self, inp: Inputs) -> TrainerBound:
-        return _Warmup(inp.steps, inp.start, inp.scout, inp.moments)
+    def part(self, setup: TrainerSetup) -> Warmup:
+        of = self.settings
+        restart = WarmupRestart(setup.model.adapted.layers, setup.optimizer, setup.ema, moments=of["moments"]) if of["scout"] else None
+        return Warmup(of["steps"], of["start"], restart)
 
 
-class _Clean(ModelBound):
-    def __init__(self, **options: Any):
-        self.options = options
-
-    def attach(self, model: TrainableDenoiser, batches: Any) -> LoraCleaner:
-        family, at = model.family, self.options["at"]
-
-        def save(path: str) -> None:
-            family.save_adapter(path, model.adapter_weights(at, cleaned="1"))
-
-        return LoraCleaner(model.adapted.layers, save=save, **self.options)
+def _event(text: str) -> Event:
+    step, keep, mode = text.split(":")
+    return Event(int(step), float(keep), mode)
 
 
-def _events(text: str) -> tuple[Event, ...]:
-    try:
-        return tuple(Event(int(step), float(keep), mode) for step, keep, mode in (item.split(":") for item in text.split(",") if item.strip()))
-    except ValueError as error:
-        raise ValueError(f"cleaner events are `step:keep:mode`, comma-separated; got {text!r}") from error
-
-
-class CleanerAddon(Addon):
+class CleanerAddon(TrainerPartAddon):
     DISPLAY_NAME = "LoRA cleaner"
     SLOT = "cleaner"
     GROUPS = (Group("cut", "What is cut"), Group("when", "When"), Group("gates", "Gate training"), Group("after", "Afterwards"))
@@ -150,32 +135,23 @@ class CleanerAddon(Addon):
         "directory": Port("directory", str, group="after", required=False, default="", doc="Where the cleaned adapter (`lora_cleaned.safetensors`), the kept mask and a summary are written; the mask is needed to resume."),
     }
 
-    def make(self, inp: Inputs) -> ModelBound:
-        return _Clean(keep=inp.keep, at=inp.at, steps=inp.steps, mode=inp.mode, lr=inp.lr,
-                      sparsity=inp.sparsity, freeze=inp.freeze, directory=inp.directory,
-                      events=_events(inp.events), scope=inp.scope, drop=tuple(p.strip() for p in inp.drop.split(",") if p.strip()), rescale=bool(inp.rescale))
+    def read(self, inp: Inputs) -> dict[str, Any]:
+        try:
+            events = items(inp.events, _event)
+        except ValueError as error:
+            raise ValueError(f"cleaner events are `step:keep:mode`, comma-separated; got {inp.events!r}") from error
+        return {**super().read(inp), "events": events, "drop": items(inp.drop)}
+
+    def part(self, setup: TrainerSetup) -> LoraCleaner:
+        model, at = setup.model, self.settings["at"]
+
+        def save(path: str) -> None:
+            model.family.save_adapter(path, model.adapter_weights(at, cleaned="1"))
+
+        return LoraCleaner(model.adapted.layers, save=save, **self.settings)
 
 
-class _Perceptual(ModelBound):
-    def __init__(self, weight: float):
-        self.weight = weight
-
-    def attach(self, model: TrainableDenoiser, batches: Any) -> SelfPerceptualLoss:
-        objective = batches.noiser.objective
-        if objective.prediction != "eps":
-            raise ValueError("the self-perceptual loss is defined for eps prediction")
-        return SelfPerceptualLoss(SelfPerceptual(model.denoiser, objective, model.gate), self.weight)
-
-
-class _AlignedStart(ModelBound):
-    def __init__(self, batches: int):
-        self.batches = batches
-
-    def attach(self, model: TrainableDenoiser, batches: Any) -> AlignedInit:
-        return AlignedInit(model.adapted.layers, self.batches)
-
-
-class SelfPerceptualAddon(Addon):
+class SelfPerceptualAddon(TrainerPartAddon):
     DISPLAY_NAME = "Self-perceptual loss"
     SLOT = "perceptual"
     INPUTS = {"weight": Port("weight", float, minimum=0.0,
@@ -184,11 +160,14 @@ class SelfPerceptualAddon(Addon):
                                  "loss with this weight; the reported loss stays the plain one and the term is reported as loss_perceptual. Needs an "
                                  "adapter with eps prediction, no graph; costs about half a forward and backward more per step.")}
 
-    def make(self, inp: Inputs) -> ModelBound:
-        return _Perceptual(inp.weight)
+    def part(self, setup: TrainerSetup) -> SelfPerceptualLoss:
+        model, objective = setup.model, setup.batches.noiser.objective
+        if objective.prediction != "eps":
+            raise ValueError("the self-perceptual loss is defined for eps prediction")
+        return SelfPerceptualLoss(SelfPerceptual(model.denoiser, objective, model.gate), self.settings["weight"])
 
 
-class AlignedInitAddon(Addon):
+class AlignedInitAddon(TrainerPartAddon):
     DISPLAY_NAME = "Gradient-aligned start"
     SLOT = "initializer"
     INPUTS = {"batches": Port("batches", int, default=8, minimum=1,
@@ -197,19 +176,11 @@ class AlignedInitAddon(Addon):
                                   "batches are consumed from the data stream, so training starts N batches in (the region ladder too). "
                                   "LoRA only, a fresh adapter, plain optimizer, no graph.")}
 
-    def make(self, inp: Inputs) -> ModelBound:
-        return _AlignedStart(inp.batches)
+    def part(self, setup: TrainerSetup) -> AlignedInit:
+        return AlignedInit(setup.model.adapted.layers, self.settings["batches"])
 
 
-class _Trend(ModelBound):
-    def __init__(self, **options: Any):
-        self.options = options
-
-    def attach(self, model: TrainableDenoiser, batches: Any) -> TrendTracker:
-        return TrendTracker(**self.options)
-
-
-class TrendWeightingAddon(Addon):
+class TrendWeightingAddon(TrainerPartAddon):
     DISPLAY_NAME = "Trend weighting"
     SLOT = "region_weights"
     INPUTS = {
@@ -229,35 +200,11 @@ class TrendWeightingAddon(Addon):
         "limit": Port("limit", float, required=False, default=3.0, minimum=0.1, advanced=True, doc="Most typical successes that count."),
     }
 
-    def make(self, inp: Inputs) -> ModelBound:
-        return _Trend(**{k: inp[k] for k in ("boost", "mode", "penalty", "bins", "window", "recent", "limit")})
+    def part(self, setup: TrainerSetup) -> TrendTracker:
+        return TrendTracker(**self.settings)
 
 
-class RegionPolicy(ModelBound):
-    """What the trainer's ``gradient_policy`` slot holds: how the regions of a batch are reconciled, and how often they run alone."""
-
-    @abstractmethod
-    def calibrate_every(self, batches: Any) -> int: ...
-
-
-class _Policy(RegionPolicy):
-    def __init__(self, kind: str, normalize: bool, floor: float, calibrate_every: int):
-        self.kind, self.normalize, self.floor, self._calibrate_every = kind, normalize, floor, calibrate_every
-
-    def attach(self, model: TrainableDenoiser, batches: Any) -> RegionalUpdate:
-        if batches.noiser.max_regions < 2:
-            raise ValueError(f"gradient policy {self.kind!r} reconciles regions: set the noiser's regions to 2 or more")
-        policy = make_policy(self.kind, self.floor, int(getattr(batches, "seed", 0)))
-        return RegionalUpdate(policy, self.normalize or self.kind == "equal")
-
-    def calibrate_every(self, batches: Any) -> int:
-        noiser = batches.noiser
-        if self._calibrate_every and (self.kind != "equal" or noiser.max_regions != 3 or noiser.policy.layout != "strata"):
-            raise ValueError("calibrating needs gradient policy equal and the noiser's regions 3 with the strata layout")
-        return self._calibrate_every
-
-
-class GradientPolicyAddon(Addon):
+class GradientPolicyAddon(TrainerPartAddon):
     DISPLAY_NAME = "Gradient policy"
     SLOT = "gradient_policy"
     INPUTS = {
@@ -278,5 +225,16 @@ class GradientPolicyAddon(Addon):
                                     "by the inverse of its measured norm. Needs `--time-balance gradnorm`, 3 regions with the `strata` layout."),
     }
 
-    def make(self, inp: Inputs) -> RegionPolicy:
-        return _Policy(inp.policy, inp.normalize, inp.floor, inp.calibrate_every)
+    def part(self, setup: TrainerSetup) -> RegionalUpdate:
+        kind, batches = self.settings["policy"], setup.batches
+        if batches.noiser.max_regions < 2:
+            raise ValueError(f"gradient policy {kind!r} reconciles regions: set the noiser's regions to 2 or more")
+        policy = make_policy(kind, self.settings["floor"], int(getattr(batches, "seed", 0)))
+        return RegionalUpdate(policy, self.settings["normalize"] or kind == "equal")
+
+    def calibrate_every(self, setup: TrainerSetup) -> int:
+        """Every how many steps the regions run alone to have their gradients measured; 0 for every step."""
+        noiser, every = setup.batches.noiser, self.settings["calibrate_every"]
+        if every and (self.settings["policy"] != "equal" or noiser.max_regions != 3 or noiser.policy.layout != "strata"):
+            raise ValueError("calibrating needs gradient policy equal and the noiser's regions 3 with the strata layout")
+        return every

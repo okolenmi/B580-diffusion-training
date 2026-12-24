@@ -71,5 +71,5 @@ class LoadNode(Node):
             item = read(inp.path, expect)
         except SaveError as error:
             raise self.error(str(error)) from error
-        self.context.report(f"node:{self.uid}", {"step": 1, "status": f"{item.KIND} from {inp.path}"})
+        self.show_status(f"{item.KIND} from {inp.path}")
         return {"item": item}

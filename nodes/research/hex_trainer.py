@@ -104,7 +104,7 @@ class HexTrainerNode(EngineNode):
         directory = Path(inp.directory)
         parameters = sum(p.numel() for p in net.parameters())
         header = f"{inp.grid} {height}x{width} latents, {len(samples)} images ({len(inp.latents.samples) - len(samples)} left out), {parameters / 1e6:.0f}M parameters"
-        self._status(f"{header}; {floor}")
+        self.show_status(f"{header}; {floor}")
         shown: list[dict] = []
         started, losses, memory = time.time(), [], Accelerator(str(device))
         memory.reset_peak()
@@ -121,10 +121,10 @@ class HexTrainerNode(EngineNode):
                                        f"{'on' if inp.checkpointing else 'off'}): lower batch_size, attention_levels or widths, or density; the card said: {error}") from error
                 task.update(n + 1)
                 if (n + 1) % 20 == 0 or n + 1 == inp.steps:
-                    self._status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}; {floor}", shown)
+                    self.show_status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}; {floor}", images=shown)
                 if (inp.sample_every and (n + 1) % inp.sample_every == 0) or n + 1 == inp.steps:
                     shown = self._samples(inp, trainer, samples, n + 1, directory)
-                    self._status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  |  {header}; {floor}", shown)
+                    self.show_status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  |  {header}; {floor}", images=shown)
                 if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
                     write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
         return {"model": trainer.export(extra)}
@@ -135,8 +135,8 @@ class HexTrainerNode(EngineNode):
         sample = torch.stack([latents.get(s) for s in samples[:32]]).float().to(device)
         error = GridData.conversion_error(grid, sample)
         if error > 0.05:
-            self.context.report("warning", {"node": self.uid, "message": f"Hex Trainer: one trip of your latents through the lattice loses {error:.1%} (relative RMS); "
-                                                                         f"a density of 1.75 or more keeps almost all of it"})
+            self.warn(f"Hex Trainer: one trip of your latents through the lattice loses {error:.1%} (relative RMS); "
+                      f"a density of 1.75 or more keeps almost all of it")
         return f"conversion loses {error:.1%} of the latents' RMS"
 
     @staticmethod
@@ -145,12 +145,6 @@ class HexTrainerNode(EngineNode):
             c = conditioner.encode(list(prompts))
             return c.ctx, c.y[:, :POOLED]
         return encode
-
-    def _status(self, text: str, shown: list[dict] | None = None) -> None:
-        frame: dict[str, Any] = {"step": 1, "status": text}
-        if shown:
-            frame["images"] = shown
-        self.context.report(f"node:{self.uid}", frame)
 
     def _samples(self, inp: Inputs, trainer: HexTrainer, samples: list[str], step: int, directory: Path) -> list[dict]:
         prompts = list(dict.fromkeys(inp.prompts.prompt_at(s, 0) for s in samples))[:inp.samples]

@@ -135,7 +135,7 @@ class WidgetNode(Node):
     def make(self, inputs):
         steps = inputs["steps"]
         for i in range(steps):
-            self.context.report(f"node:{self.uid}", {"step": i + 1, "total_steps": steps, "loss": 1.0 / (i + 1), "status": f"step {i + 1} of {steps}"})
+            self.show({"step": i + 1, "total_steps": steps, "loss": 1.0 / (i + 1), "status": f"step {i + 1} of {steps}"})
         return {"done": steps}
 
 

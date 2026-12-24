@@ -82,7 +82,7 @@ class LatentCacheNode(EngineNode):
                 raise RuntimeError("Latent Cache: stopped before every image was encoded; run again to continue")
             if stats.skipped:
                 skipped = True
-                self.context.report("warning", {"node": self.uid, "skipped": stats.skipped[:20]})
+                self.note("warning", skipped=stats.skipped[:20])
         view = cache.view(images, policy, skip_missing=skipped)
         size_cache_for_shapes(len(set(view.shapes.values())))
         return {"latents": view}

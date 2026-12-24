@@ -167,8 +167,8 @@ class HexVAETrainerNode(EngineNode):
                   + (f", {inp.scales.frozen_share:.0%} of the scaled weights frozen" if inp.scales is not None else ""))
         directory = Path(inp.directory)
         if inp.compile:
-            self._status(f"compiling the {spec.kind} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "
-                         "later steps are about twice as fast", [])
+            self.show_status(f"compiling the {spec.kind} network with torch.compile: the first step waits for the compiler (tens of seconds to a few minutes), "
+                             "later steps are about twice as fast")
         try:
             self._train(inp, trainer, train, fixed, header, spec.kind, extra, directory)
         finally:
@@ -210,15 +210,9 @@ class HexVAETrainerNode(EngineNode):
                         fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True
                     skipped = f"  |  skipped {len(train.unreadable)} unreadable" if train.unreadable else ""
                     edge = f"  edge l1 {float(loss['edge']):.4f}" if "edge" in loss else ""
-                    self._status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{edge}{held_out}  {n / max(time.time() - warmed, 1e-9):.2f} it/s  "
-                                 f"peak {(memory.peak_mb() or 0) / 1024:.1f} GB{fallback}{skipped}  |  {header}", shown)
+                    self.show_status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{edge}{held_out}  {n / max(time.time() - warmed, 1e-9):.2f} it/s  "
+                                     f"peak {(memory.peak_mb() or 0) / 1024:.1f} GB{fallback}{skipped}  |  {header}", images=shown)
         extra["latent_scale"] = trainer.latent_scale(fixed)
-
-    def _status(self, text: str, shown: list[dict] | None = None) -> None:
-        frame: dict[str, Any] = {"step": 1, "status": text}
-        if shown:
-            frame["images"] = shown
-        self.context.report(f"node:{self.uid}", frame)
 
     @torch.no_grad()
     def _pictures(self, trainer: VAETrainer, fixed: torch.Tensor, step: int, directory: Path, grid: str) -> list[dict]:

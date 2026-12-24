@@ -117,7 +117,7 @@ class LoadModelNode(Node):
         if not detection.ok:
             raise self.error(detection.message)
         path = str(env.service(_SERVICE).resolve(inp.scope, inp.file))
-        self.context.report(f"node:{self.uid}", {"step": 0, "status": detection.summary()})
+        self.show_status(detection.summary(), 0)
         return {p.role: make_part(detection.family_id, path, p, self._dtype_of(p.role, inp)) for p in detection.parts}
 
     @staticmethod

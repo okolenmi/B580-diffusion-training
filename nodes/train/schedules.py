@@ -2,44 +2,52 @@
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from typing import Any
 
 from engine.step.schedule import Constant, Cosine, LRModifier, LRSchedule, StagedModifier
 from graph import Addon, AddonSlot, Inputs, Node, Port
+from storage.text import items
 
 MODIFIERS = AddonSlot("lr_modifier", LRModifier, many=True,
                       doc="Changes the schedule (the warmup is the Trainer's own).")
 
 
-def modified(schedule: LRSchedule, modifiers: list[LRModifier]) -> LRSchedule:
-    for modifier in modifiers:
-        schedule = modifier.wrap(schedule)
-    return schedule
+class ScheduleNode(Node, base=True):
+    """A learning-rate schedule, with its modifiers put around it."""
 
-
-class ConstantLRNode(Node):
-    DISPLAY_NAME = "Constant LR"
     CATEGORY = "Schedule"
-    INPUTS = {"lr": Port("lr", float, default=1e-4, minimum=0.0)}
     OUTPUTS = {"schedule": Port("schedule", LRSchedule)}
     ADDON_SLOTS = (MODIFIERS,)
 
+    @abstractmethod
+    def schedule(self, inp: Inputs) -> LRSchedule:
+        """The schedule before its modifiers."""
+
     def make(self, inp: Inputs) -> dict[str, Any]:
-        return {"schedule": modified(Constant(inp.lr), self.addons.all("lr_modifier"))}
+        schedule = self.schedule(inp)
+        for modifier in self.addons.all("lr_modifier"):
+            schedule = modifier.wrap(schedule)
+        return {"schedule": schedule}
 
 
-class CosineLRNode(Node):
+class ConstantLRNode(ScheduleNode):
+    DISPLAY_NAME = "Constant LR"
+    INPUTS = {"lr": Port("lr", float, default=1e-4, minimum=0.0)}
+
+    def schedule(self, inp: Inputs) -> LRSchedule:
+        return Constant(inp.lr)
+
+
+class CosineLRNode(ScheduleNode):
     DISPLAY_NAME = "Cosine LR"
-    CATEGORY = "Schedule"
     INPUTS = {"lr": Port("lr", float, default=1e-4, minimum=0.0),
               "total_steps": Port("total_steps", int, required=False, minimum=1,
                                 doc="Optimizer steps over which the rate decays; empty follows the length of the run (steps or epochs)."),
               "min_fraction": Port("min_fraction", float, required=False, default=0.05, minimum=0.0, maximum=1.0, step=0.01)}
-    OUTPUTS = {"schedule": Port("schedule", LRSchedule)}
-    ADDON_SLOTS = (MODIFIERS,)
 
-    def make(self, inp: Inputs) -> dict[str, Any]:
-        return {"schedule": modified(Cosine(inp.lr, inp.total_steps, inp.min_fraction), self.addons.all("lr_modifier"))}
+    def schedule(self, inp: Inputs) -> LRSchedule:
+        return Cosine(inp.lr, inp.total_steps, inp.min_fraction)
 
 
 class StagedRateAddon(Addon):
@@ -50,6 +58,4 @@ class StagedRateAddon(Addon):
               "warmup": Port("warmup", int, required=False, default=20, minimum=0, doc="Steps each stage after the first spends ramping up from zero.")}
 
     def make(self, inp: Inputs) -> Any:
-        boundaries = tuple(int(x) for x in inp.boundaries.split(",") if x.strip())
-        ratios = tuple(float(x) for x in inp.ratios.split(",") if x.strip())
-        return StagedModifier(boundaries, ratios, inp.warmup)
+        return StagedModifier(items(inp.boundaries, int), items(inp.ratios, float), inp.warmup)

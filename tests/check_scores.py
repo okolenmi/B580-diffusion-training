@@ -13,7 +13,7 @@ import torch
 from safetensors import safe_open
 from torch import nn
 
-from data.concepts import Sides, matcher, terms_of
+from data.concepts import Sides, matcher
 from data.ids import SAMPLE_SEP
 from data.library import ImageLibrary, ImageSet
 from data.score_sources import FromTable, Measured, Sidecar
@@ -66,7 +66,6 @@ def concept_checks() -> None:
     """A concept without a measure: two sides by caption words or sets, what stays neutral, and the loss weights that make a shared offset cancel."""
     found = matcher(["red hair", "cat"])
     check(found("1girl, Red Hair, smile") and found("a cat sits") and not found("category, concatenate") and not found("red-haired"), "words match whole, whatever the case")
-    check(terms_of("a, b c,\n d ") == ["a", "b c", "d"], "terms are separated by commas and lines")
     images = ImageSet(tuple("abcdef"), {}, {}, captions={"tags": {"a": "cat, smile", "b": "dog", "c": "cat, dog", "d": "bird", "e": "cat", "f": ""}})
     labelled = Sides(["cat"], ["dog"]).label(images, "tags")
     check(labelled.scores == {"a": 1.0, "b": -1.0, "c": 0.0, "d": 0.0, "e": 1.0, "f": 0.0} and labelled.conflicts == 1, f"words give the sides; both stays neutral ({labelled.scores})")

@@ -158,6 +158,10 @@ class ExecutionContext:
         if self.reporter is not None:
             self.reporter.report(stream, frame)
 
+    def note(self, sender: str, stream: str, message: str | None = None, **fields: Any) -> None:
+        """A frame on a stream every node shares (``warning``, ``notes``, ...), signed with who sent it."""
+        self.report(stream, {"node": sender, **({} if message is None else {"message": message}), **fields})
+
     def live_consumers(self, kind: str) -> tuple[str, ...]:
         """The nodes anywhere downstream of this one (by any chain of wires) that show live frames of ``kind`` (their class's ``LIVE_FRAMES``)."""
         return self._consumers(kind)
@@ -277,6 +281,21 @@ class Node(GraphElement, base=True):
         if base < 0:
             return 0
         return int.from_bytes(Digest().add_text(f"{base}:{self.uid}").raw()[:4], "big")
+
+    def show(self, frame: dict) -> None:
+        """What the monitor draws for this node: its display modules read the frame's keys."""
+        self.context.report(f"node:{self.uid}", frame)
+
+    def show_status(self, text: str, step: int = 1, *, images: list | None = None, **values: Any) -> None:
+        """A frame whose ``status`` line says what the node is doing or did, with the pictures to put under it."""
+        self.show({"step": step, "status": text, **({"images": images} if images else {}), **values})
+
+    def note(self, stream: str, message: str | None = None, **fields: Any) -> None:
+        """A frame on a stream every node shares, signed with this node's id."""
+        self.context.note(self.uid, stream, message, **fields)
+
+    def warn(self, message: str) -> None:
+        self.note("warning", message)
 
     def report_completion(self, completion: Completion) -> None:
         self.context.report_completion(completion)

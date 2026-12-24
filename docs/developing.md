@@ -65,10 +65,14 @@ Rules every node follows:
   `inputs.get("rank") or 16`, which also swallows a valid 0). Required, `multi` (a list) and `choices` are checked before `make` runs. A name the node does
   not declare raises, so a typo fails the first run. Ports that only exist once a dynamic node resolves are read with `inp["name"]` / `inp.as_dict()`.
 - **Fail with `raise self.error("...")`**: it names the node (`Sampler: the size must be ...`). No hand-written prefixes.
+- **Report through the node**, never by building a frame: `self.show_status(text)` (the node's own line, with `images=` under it), `self.show(frame)` (its other
+  displays), `self.warn(message)`, `self.note(stream, ...)` (a stream every node shares). They name and sign the frame.
+- **A text field that holds a list** is read with `storage.text.items(inp.field, float)`: commas or new lines, blanks skipped, the same everywhere.
 - **Model-facing nodes derive `EngineNode`** (`nodes/base.py`): `self.device`, `self.family(part.family_id)`, `self.machine.dtype(part.dtype, "precision.vae",
   torch.float16)` and `self.machine.precision(...)` replace the settings lookups each node used to repeat. Addons that need the same use `Machine(context)`.
 - **Families of nodes share a base class** (`base=True`, or abstract): the optimizers (`OptimizerNode.algorithm`), prompt stages (`_StageNode.stage`),
-  constants. A new member declares its ports and one hook.
+  constants, learning-rate schedules (`ScheduleNode.schedule`), the Trainer's addons (`TrainerPartAddon.part(TrainerSetup)`). A new member declares
+  its ports and one hook.
 - **`diagnostics(self, inp)`** (advice while a node is being edited) gets the same `Inputs`, with defaults filled in but nothing refused: the params may be half-typed.
 - **`MEMORY_FIELDS`** lists the inputs that change the run's memory peak (the server fingerprints a run by them); a name that is not an input fails at import.
 - Keep `make` short: parse, call the engine, return. Work with its own steps (quantizing, picking a store) is a private method of the node or an engine class.

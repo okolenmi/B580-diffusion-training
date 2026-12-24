@@ -9,11 +9,6 @@ from dataclasses import dataclass
 from .library import ImageSet
 
 
-def terms_of(text: str) -> list[str]:
-    """Terms separated by commas or new lines."""
-    return [t.strip() for t in re.split(r"[,\n]", text) if t.strip()]
-
-
 def matcher(terms: Iterable[str]):
     """A test for a caption: true when it holds one of the terms as a whole word or phrase, whatever the case."""
     pattern = "|".join(rf"(?<![\w-]){re.escape(t)}(?![\w-])" for t in terms)

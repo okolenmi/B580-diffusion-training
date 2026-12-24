@@ -5,11 +5,12 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from data.concepts import Sides, terms_of
+from data.concepts import Sides
 from data.library import CHANNELS
 from data.score_sources import MEASURES, FromTable, Measured, ScoreSource, Sidecar
 from data.scores import NORMALISE, StrengthSpec, Strengths, check_channel
 from graph import Group, Inputs, Node, Port
+from storage.text import items
 from .handles import ImageSet
 
 SOURCES = ("measure", "file", "sidecar")
@@ -63,7 +64,7 @@ class ImageScoresNode(Node):
         values = sorted(scores.values())
         summary = "; ".join([f"{len(scores)} of {len(images)} images scored in {inp.channel!r}, from {values[0]:.4g} to {values[-1]:.4g}", *problems[:3]])
         if problems:
-            self.context.report("warning", {"node": self.uid, "message": f"{len(problems)} problem(s) while scoring; first: {problems[0]}"})
+            self.warn(f"{len(problems)} problem(s) while scoring; first: {problems[0]}")
         return {"dataset": replace(images, scores={**images.scores, inp.channel: {**images.scores.get(inp.channel, {}), **scores}}), "summary": summary}
 
 
@@ -119,11 +120,11 @@ class ScoreStrengthNode(Node):
         idle = strengths.idle_share()
         if idle > 0.4:
             message = f"{idle:.0%} of the images are at a strength within 0.1 of 0 and teach the adapter almost nothing; a middle nearer the scores' edge or a larger limit spreads the strengths"
-            self.context.report("warning", {"node": self.uid, "message": message})
+            self.warn(message)
             text += f"; {message}"
         if scored < total:
             message = f"{total - scored} image(s) have no score and train at strength {spec.at_middle:g}"
-            self.context.report("warning", {"node": self.uid, "message": message})
+            self.warn(message)
             text += f"; {message}"
         return {"strengths": strengths, "summary": text}
 
@@ -168,7 +169,7 @@ class ConceptStrengthNode(Node):
                         ids[side] = library.ids(name)
             finally:
                 library.close()
-        positive, negative = terms_of(inp.positive), terms_of(inp.negative)
+        positive, negative = items(inp.positive), items(inp.negative)
         if not (positive or ids["positive"]) or not (negative or ids["negative"] or inp.rest == "negative"):
             raise self.error("name both sides: words or a set for the positive, and words, a set or rest = negative for the negative")
         try:
@@ -181,6 +182,6 @@ class ConceptStrengthNode(Node):
                 raise self.error(f"no picture is on the {side} side; check the words and the caption channel {inp.channel!r}")
         small = min(labelled.positive, labelled.negative)
         if small < 0.2 * max(labelled.positive, labelled.negative) and not inp.balance:
-            self.context.report("warning", {"node": self.uid, "message": f"one side has only {small} pictures against {max(labelled.positive, labelled.negative)}; "
-                                                                         f"turn balance on or the adapter learns the difference in numbers"})
+            self.warn(f"one side has only {small} pictures against {max(labelled.positive, labelled.negative)}; "
+                      f"turn balance on or the adapter learns the difference in numbers")
         return {"strengths": strengths, "summary": labelled.summary()}

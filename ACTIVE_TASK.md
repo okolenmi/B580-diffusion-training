@@ -42,12 +42,13 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13 completed; next is R14).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14 completed; next is R15).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
 - Report writers (`perf/`, `lab/`, `accept/`: `json.dumps` into `write_text`) are outputs, not state; the lab regions R18-R20 decide whether one shared report writer replaces them.
 - The package lists in `scripts/check_imports.py`, `scripts/check_quality.py` and `backend/tests/test_declared_dependencies.py` are three copies of one list; R17 makes one source.
+- `lab/engines.psnr` repeats `data/pixels.psnr` (with infinity for equal pictures); R20 moves it over.
 - `backend/.../file_asset_store` writes uploads to `.part` files by hand (a streaming form of `storage.atomic.AtomicFile`), and `image_libraries` starts its own import thread; R21-R29 decide.
 - After a change to a shared primitive (`storage`, `hardware`, `background`) run every `tests/check_*.py`, not only the ones near the change: `check_optim` was broken by R01 and nothing selected it.
 
@@ -69,9 +70,9 @@ The region table below was made with the same file lists. What the tool showed o
 | R11 | engine: step | `engine/step/` | 2520 | 24 | COMPLETED | notes under Current work |
 | R12 | engine: generate | `engine/generate/` | 845 | 15 | COMPLETED | |
 | R13 | engine: root (session, conditioner, adapters, handles, savable) | `engine/` | 456 | 8 | COMPLETED | |
-| R14 | research (hex, distill, cycle) | `research/` | 2997 | 31 | PENDING | `lattice.up` x2 identical; `gconv` vs `vae` `sample`/`forward`; `heximage`/`shards` file IO (R01); import cycle `research.hex.spec` <-> `vae`; gconv/frame are verified research records, not adopted. |
+| R14 | research (hex, distill, cycle) | `research/` | 2997 | 31 | COMPLETED | `docs/status.md`. Left apart on purpose: `HexStore` (a catalogue of pictures) and `ShardStore` (numbered shards with a fingerprint). |
 | R15 | nodes: train, model, optimizer, primitive | `nodes/train/, nodes/model/, nodes/optimizer/, nodes/primitive/, nodes/base.py, nodes/family_lookup.py, nodes/__init__.py` | 1410 | 22 | PENDING | Node base classes (`EngineNode`, `OptimizerNode`, `_StageNode`, `_Constant`); `_write` in adapter_io and resume; optimizer node variants. The trainer's addons have three attach protocols for one job (`ModelBound`, `ConditionerBound`, `TrainerBound` in `nodes/train/addons.py`): one `attach` with one context. |
-| R16 | nodes: dataset, conditioning, generate, research | `nodes/` | 2248 | 33 | PENDING | `_status` identical in `hex_vae` and `hex_trainer`; dataset/generate nodes share handle patterns; check `base` use. `research/hex/flow.py` repeats the flow shift and noising of `diffusion/flow.py`. |
+| R16 | nodes: dataset, conditioning, generate, research | `nodes/` | 2248 | 33 | PENDING | `_status` identical in `hex_vae` and `hex_trainer`; dataset/generate nodes share handle patterns; check `base` use. |
 | R17 | starters + root modules | `starters/, run.py, console.py, run_tests.py` | 1103 | 8 | PENDING | `starters/lora.py`: `sdxl_lora`, `sdxl_best`, `sdxl_fixed`, `anima_lora` have identical 7-line bodies; `run.py` parser; `console.NodeTrace` vs backend `_NodeDoneObserver` vs `graph.runtime.RunObserver` (same 3 methods). |
 | R18 | labs: perf | `perf/` | 2477 | 25 | PENDING | Three labs (perf, accept, lab) have parallel report / verdict / runner / `__main__` code: `markdown()` in 13 files, median/percentile helpers in 6 files, JSON writes (5 in lab/runner). Treat R18-R20 together as one design: a shared lab kernel. |
 | R19 | labs: accept | `accept/` | 2715 | 27 | PENDING | See R18. |

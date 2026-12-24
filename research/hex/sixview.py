@@ -13,11 +13,14 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from .heximage import ConvertSpec, convert, decode, lattice_for
+from data.pixels import to_signed
+from hardware.accelerator import autocast
+
+from .heximage import ConvertSpec, convert, lattice_for
 from .lattice import SQRT3_2
 from .rotations import Rotations
-from .spec import GridSpec, VAESpec
-from .vae import HexVAEModel
+from .saved import HexVAEModel
+from .spec import GridSpec
 
 _SLACK = 4  # pixels beyond the circumscribed circle, so rounding in cells never leaves a corner empty
 
@@ -36,13 +39,13 @@ def mirrored(pictures: Tensor, left: int, top: int, right: int, bottom: int) -> 
 class SixViews:
     """Encoder and decoder of the six views of ``height`` x ``width`` pictures for one Hex VAE. ``chunk`` frames go through the network at once."""
 
-    def __init__(self, model: HexVAEModel, height: int, width: int, device: torch.device | str, autocast: torch.dtype | None = None, chunk: int = 6):
-        saved = GridSpec.from_dict(model.extra["grid"])
+    def __init__(self, model: HexVAEModel, height: int, width: int, device: torch.device | str, precision: torch.dtype | None = None, chunk: int = 6):
+        saved = model.grid_spec
         if saved.kind != "hex":
             raise ValueError(f"six views need a hex VAE, this one is on a {saved.kind} grid")
         if saved.levels > 4:
             raise ValueError(f"the window sides are multiples of 16 cells: a VAE halving {saved.levels} times needs a larger multiple")
-        self.device, self.autocast, self.chunk, self.size = torch.device(device), autocast, chunk, (height, width)
+        self.device, self.precision, self.chunk, self.size = torch.device(device), precision, chunk, (height, width)
         spec = ConvertSpec(density=saved.density)
         patch = lattice_for(width, height, spec)
         turns = self._enclose(patch)
@@ -56,9 +59,7 @@ class SixViews:
             raise ValueError(f"a {padded_w}x{padded_h} padded picture does not convert to the {turns.big_shape} cells the turns were made for")
         grid = GridSpec("hex", rows=patch.rows, columns=patch.columns, density=saved.density, levels=saved.levels, tight=True).build()
         self.grid = grid
-        self.net = VAESpec.from_dict(model.extra["vae"]).build(grid)
-        self.net.load_state_dict(model.state)
-        self.net.to(self.device).eval()
+        self.net = model.build(grid).to(self.device).eval()
         self.latent_scale = float(model.extra.get("latent_scale", 1.0))
         self._offset = (round(left - ((big_columns - patch.columns) // 2) * patch.spacing), round(top - 2 * ((big_rows - patch.rows) // 2) * patch.spacing * SQRT3_2))
 
@@ -85,7 +86,7 @@ class SixViews:
         """``(B,3,H,W)`` in [-1, 1] -> ``(6B,3,2,R,J)`` hex fields, turn-major (the stored fields' quantisation included)."""
         padded = mirrored(pictures.to(self.device).float(), *self.pad)
         stored, _ = convert(padded, self.convert_spec, self.device)
-        return self.turns.frames(decode(stored, {}))
+        return self.turns.frames(to_signed(stored))
 
     @torch.no_grad()
     def encode(self, pictures: Tensor) -> Tensor:
@@ -93,7 +94,7 @@ class SixViews:
         frames = self.frames(pictures)
         out = []
         for part in frames.split(self.chunk):
-            with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
+            with autocast(self.device, self.precision):
                 out.append(self.net.encode(part)[0].float())
         means = torch.cat(out)
         return means.reshape(6, len(pictures), *means.shape[1:]).transpose(0, 1)
@@ -105,7 +106,7 @@ class SixViews:
         flat = latents.to(self.device).transpose(0, 1).reshape(6 * batch, *latents.shape[2:])
         out = []
         for part in flat.split(self.chunk):
-            with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
+            with autocast(self.device, self.precision):
                 out.append(self.net.decode(part).float())
         return self.picture(self.turns.average(torch.cat(out), batch))
 

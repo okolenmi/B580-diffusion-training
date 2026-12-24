@@ -23,7 +23,7 @@ from research.distill import views as views_module
 from research.hex.rotations import Rotations
 from research.hex.sixview import SixViews
 from research.hex.spec import GridSpec, VAESpec
-from research.hex.vae import HexVAEModel
+from research.hex.saved import HexVAEModel
 from tests.support import check, raises, run
 
 

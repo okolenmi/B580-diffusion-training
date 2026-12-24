@@ -7,8 +7,8 @@ from torch import Tensor
 
 from .grid import dense_hex_state
 from .origin import WeightOrigin
-from .spec import GridSpec, VAESpec
-from .vae import HexVAEModel
+from .saved import HexVAEModel
+from .spec import VAESpec
 
 ADDED = "conv2"  # the last convolution of a residual block: zero in an added block, so the block starts as the identity
 
@@ -50,11 +50,11 @@ class VAEExpander:
         return VAESpec(widths, blocks, old.latent, old.channels, old.groups, sizes)
 
     def expand(self, model: HexVAEModel, origin: WeightOrigin | None = None) -> tuple[HexVAEModel, WeightOrigin]:
-        old = VAESpec.from_dict(model.extra["vae"])
+        old = model.spec
         new = self.spec(old)
         trained_state = dense_hex_state(model.state)  # old-format files carry split centre/cross hex convs
         torch.manual_seed(self.seed)
-        net = new.build(GridSpec.from_dict(model.extra["grid"]).build())
+        net = new.build(model.grid_spec.build())
         trained = dict(net.named_parameters())
         state = {k: v.clone() for k, v in net.state_dict().items()}
         grown = 1 if origin is None else origin.count

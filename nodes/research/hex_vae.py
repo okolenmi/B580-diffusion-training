@@ -8,8 +8,9 @@ from typing import Any
 
 import torch
 
-from hardware.accelerator import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, mixed_precision
 from hardware.errors import is_out_of_memory
+from data.pixels import to_uint8
 from engine.generate.recipe import Image, ImageStore, Recipe
 from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
@@ -22,7 +23,8 @@ from research.hex.pictures import CropsAhead, split_held_out
 from research.hex.scales import UpdateScales
 from research.hex.sizes import ladder, tie
 from research.hex.spec import GridSpec, VAESpec
-from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
+from research.hex.saved import HexVAEModel
+from research.hex.vae_trainer import VAEConfig, VAETrainer
 
 
 class HexVAETrainerNode(EngineNode):
@@ -91,7 +93,7 @@ class HexVAETrainerNode(EngineNode):
                              "or Load holding a Hex VAE Trainer's file")
         if "grid" not in model.extra or "vae" not in model.extra:
             raise self.error("this VAE file does not say how its network is built, so it cannot be trained")
-        saved, vae_spec = GridSpec.from_dict(model.extra["grid"]), VAESpec.from_dict(model.extra["vae"])
+        saved, vae_spec = model.grid_spec, model.spec
         levels = len(vae_spec.widths) - 1
         rows, columns = cell_patch(inp.crop_rows, inp.crop_columns, levels)
         if saved.kind not in ("hex", "square"):
@@ -146,8 +148,10 @@ class HexVAETrainerNode(EngineNode):
         feed = CropsAhead(train, inp.batch_size)
         trainer_cls = FrameTrainer if frame else VAETrainer
         extra_trainer = {"patch_shape": (rows, columns)} if frame else {}
-        trainer = trainer_cls(net, feed, VAEConfig(inp.steps, inp.batch_size, inp.learning_rate, inp.warmup, inp.kl, inp.seed, inp.ema, inp.lr_end, inp.edge_weight, inp.edge_share), device,
-                              None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16), compile=inp.compile, resumed=model.step, scales=inp.scales, siblings=siblings, **extra_trainer)
+        config = VAEConfig(steps=inp.steps, batch=inp.batch_size, lr=inp.learning_rate, warmup=inp.warmup, ema=inp.ema, seed=inp.seed,
+                           kl=inp.kl, lr_end=inp.lr_end, edge_weight=inp.edge_weight, edge_share=inp.edge_share)
+        trainer = trainer_cls(net, feed, config, device,
+                              mixed_precision(autocast, device), compile=inp.compile, resumed=model.step, scales=inp.scales, siblings=siblings, **extra_trainer)
         fixed = test.fixed(min(8, max(inp.batch_size, 4)))
         if spec.kind == "hex":
             width, height = HexCells(rows, columns, density=spec.density, levels=spec.levels).pixel_size
@@ -223,9 +227,9 @@ class HexVAETrainerNode(EngineNode):
         label = "stored"
         six = getattr(trainer, "reconstruct_six", None)
         panels = [left, recon] + ([six(fixed)] if six else [])
-        pairs = torch.cat(panels, dim=3).clamp(-1, 1)
+        pairs = torch.cat(panels, dim=3)
         caption = f"{label} | one pass | six passes" if six else f"{label} | reconstruction"
-        images = [Image(Recipe(prompt=f"{caption} (step {step})", width=p.shape[-1], height=p.shape[-2]), ((p + 1) * 127.5).round().to(torch.uint8), {"step": step, "grid": grid, "left": label})
+        images = [Image(Recipe(prompt=f"{caption} (step {step})", width=p.shape[-1], height=p.shape[-2]), to_uint8(p), {"step": step, "grid": grid, "left": label})
                   for p in pairs]
         store = ImageStore(directory / "reconstructions")
         for k, image in enumerate(images):

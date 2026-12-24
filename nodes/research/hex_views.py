@@ -7,7 +7,7 @@ from typing import Any
 
 import torch
 
-from hardware.accelerator import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, mixed_precision
 from engine.generate.decoding import LatentDecoder
 from engine.generate.recipe import Image, ImageStore, Recipe
 from families.api.parts import VAEPart
@@ -18,7 +18,7 @@ from research.distill.shards import FolderMismatch, ShardStore
 from research.distill.teacher import KIND as TRAJECTORIES
 from research.distill.views import KIND, SCALINGS, HexViewPass, fingerprint, weights_digest
 from research.hex.sixview import SixViews
-from research.hex.vae import HexVAEModel
+from research.hex.saved import HexVAEModel
 
 
 class HexViewsNode(EngineNode):
@@ -57,7 +57,7 @@ class HexViewsNode(EngineNode):
         settings = source.fingerprint["settings"]
         device = torch.device(self.device)
         autocast = self.context.settings.get("precision.autocast")
-        dtype = None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16)
+        dtype = mixed_precision(autocast, device)
         try:
             views = SixViews(model, settings["height"], settings["width"], device, dtype)
         except ValueError as error:

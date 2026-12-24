@@ -7,9 +7,7 @@ import sys
 
 import torch
 
-from .toy import Denoiser, Source
-
-SIGMA = 0.8
+from .toy import SIGMA, ToyRun, mse, unit_costs
 
 
 def spearman(a: torch.Tensor, b: torch.Tensor) -> float:
@@ -22,18 +20,16 @@ def auc(positive: torch.Tensor, negative: torch.Tensor) -> float:
     return float((positive[:, None] > negative[None, :]).float().mean() + 0.5 * (positive[:, None] == negative[None, :]).float().mean())
 
 
-class Run:
+class Run(ToyRun):
+    """The round trip through the transposed weights, as an extra loss (``beta``) or as the error that drives the decay."""
+
     def __init__(self, seed: int, beta: float = 0.0, decay: float = 0.0, uniform: bool = False, steps: int = 3000, batch: int = 256):
-        self.source, self.seed = Source(seed=0), seed
-        torch.manual_seed(seed)
-        self.net = Denoiser()
-        self.g = torch.Generator().manual_seed(seed + 100)
-        self.beta, self.decay, self.uniform, self.steps, self.batch = beta, decay, uniform, steps, batch
+        super().__init__(seed, steps, batch, beta, decay, uniform)
 
     def train(self) -> "Run":
         opt = torch.optim.Adam(self.net.parameters(), 1e-3)
-        for step in range(self.steps):
-            x = self.source.clean(self.batch, self.g)
+        for _ in range(self.steps):
+            x = self.draw()
             kept: list = []
             out = self.net(self.source.noisy(x, SIGMA, self.g), kept)
             loss = (out - x).pow(2).mean()
@@ -43,17 +39,9 @@ class Run:
             loss.backward()
             opt.step()
             if self.decay:
-                with torch.no_grad():
-                    for check, h, layer in zip(self.net.checks(), kept, self.net.layers):
-                        e = torch.ones(layer.weight.shape[0]) if self.uniform else check.unit_error(h.detach()).abs().mean(0)
-                        layer.weight.mul_(1 - self.decay * (e / (e.mean() + 1e-8))[:, None])
+                for check, h, layer in zip(self.net.checks(), kept, self.net.layers):
+                    self.shrink(layer, lambda: check.unit_error(h.detach()).abs().mean(0))
         return self
-
-    def error(self, sigma: float, n: int = 4096, g: int = 7) -> float:
-        gen = torch.Generator().manual_seed(g)
-        x = self.source.clean(n, gen)
-        with torch.no_grad():
-            return float((self.net(self.source.noisy(x, sigma, gen)) - x).pow(2).mean())
 
 
 def detector(run: Run) -> None:
@@ -82,11 +70,7 @@ def importance(run: Run) -> None:
     y = run.source.noisy(x, SIGMA, gen)
     net = run.net
 
-    def loss() -> float:
-        with torch.no_grad():
-            return float((net(y) - x).pow(2).mean())
-
-    base = loss()
+    base = mse(net, y, x)
     print("2. does the cycle error predict what removing a part costs? (Spearman; the idea expects NEGATIVE: high error = can be weakened)")
     kept: list = []
     with torch.no_grad():
@@ -96,14 +80,7 @@ def importance(run: Run) -> None:
         unit_error = check.unit_error(kept[k]).abs().mean(0)
         relative = check.unit_error(kept[k], True).abs().mean(0)
         unit_out = check.forward(kept[k]).abs().mean(0)
-        cost = torch.zeros(len(unit_error))
-        for i in range(len(unit_error)):
-            w, b = layer.weight[i].clone(), layer.bias[i].clone()
-            with torch.no_grad():
-                layer.weight[i], layer.bias[i] = 0, 0
-            cost[i] = loss() - base
-            with torch.no_grad():
-                layer.weight[i], layer.bias[i] = w, b
+        cost = unit_costs(net, layer, y, x)
         print(f"   layer {k} units: error {spearman(unit_error, cost):+.2f}   error relative to the sample's output {spearman(relative, cost):+.2f}   activity {spearman(unit_out, cost):+.2f}   weight norm {spearman(layer.weight.norm(dim=1), cost):+.2f}")
         # connections: the gradient of the round-trip loss on each weight is the idea's blame
         layer.weight.grad = None
@@ -118,7 +95,7 @@ def importance(run: Run) -> None:
             w = layer.weight[i, j].item()
             with torch.no_grad():
                 layer.weight[i, j] = 0
-            cost[n] = loss() - base
+            cost[n] = mse(net, y, x) - base
             with torch.no_grad():
                 layer.weight[i, j] = w
         print(f"   layer {k} connections: blame {spearman(blame[pick], cost):+.2f}   magnitude {spearman(magnitude[pick], cost):+.2f}   |w|*activity {spearman(contribution[pick], cost):+.2f}")

@@ -6,6 +6,7 @@ convolution, up-sampling, normalization, attention tokens. Cells outside the pic
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 
@@ -14,6 +15,14 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 from .lattice import HexCells, HexLattice
+
+
+def masked_mean(value: Tensor, mask: Tensor | None) -> Tensor:
+    """The mean of ``value`` over the cells inside the picture (``mask`` as ``Grid.mask`` gives it)."""
+    if mask is None:
+        return value.mean()
+    mask = mask.to(value)
+    return (value * mask).sum() / (mask.expand_as(value).sum())
 
 
 class Grid(ABC):
@@ -50,6 +59,16 @@ class Grid(ABC):
 
     @abstractmethod
     def from_tokens(self, tokens: Tensor, like: Tensor) -> Tensor: ...
+
+    def masked(self, x: Tensor, level: int = 0) -> Tensor:
+        """``x`` with the cells outside the picture zeroed."""
+        mask = self.mask(level)
+        return x if mask is None else x * mask.to(x)
+
+    def cells(self, level: int = 0) -> float:
+        """Number of cells inside the picture."""
+        mask = self.mask(level)
+        return float(mask.sum()) if mask is not None else float(math.prod(self.noise_shape(1, 1, level)[2:]))
 
     def key_mask(self, level: int) -> Tensor | None:
         """Attention keys that exist: (N,) bool, or None."""
@@ -311,8 +330,7 @@ class HexGrid(Grid):
         self.lattice, self.levels = lattice, lattice.levels
 
     def noise_shape(self, batch, channels, level=0):
-        rows, columns = (n >> level for n in self.lattice.shape)
-        return (batch, channels, 2, rows, columns)
+        return (batch, channels, 2, *self.lattice.shape_at(level))
 
     def mask(self, level):
         return self.lattice.mask(level)
@@ -324,7 +342,7 @@ class HexGrid(Grid):
         return HexDown(cin, cout, self.mask(level + 1))
 
     def up(self, level):
-        return HexUp(self.lattice.up[level], tuple(n >> level for n in self.lattice.shape), self.mask(level))
+        return HexUp(self.lattice.up[level], self.lattice.shape_at(level), self.mask(level))
 
     def pointwise(self, cin, cout):
         return nn.Conv3d(cin, cout, 1)
@@ -339,14 +357,7 @@ class HexGrid(Grid):
         return tokens.transpose(1, 2).reshape(like.shape)
 
     def from_square(self, square):
-        if isinstance(self.lattice, HexCells):
-            raise TypeError("a tight hex picture is already on the lattice; convert pictures with research.hex.heximage")
-        return self.lattice.sample(square)
+        return self.lattice.from_square(square)
 
     def to_square(self, field):
-        if isinstance(self.lattice, HexCells):
-            from .resampling import hex_to_square
-
-            width, height = self.lattice.pixel_size
-            return hex_to_square(field, self.lattice.positions(0), width, height, width, height, self.lattice.cutoff)
-        return self.lattice.resample(field)
+        return self.lattice.to_square(field)

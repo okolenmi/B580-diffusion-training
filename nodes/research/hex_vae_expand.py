@@ -9,8 +9,7 @@ from graph.node import Node
 from nodes.research.hex_trainer import numbers
 from research.hex.expand import VAEExpander
 from research.hex.origin import WeightOrigin
-from research.hex.spec import VAESpec
-from research.hex.vae import HexVAEModel
+from research.hex.saved import HexVAEModel
 
 
 class HexVAEExpanderNode(Node):
@@ -43,7 +42,7 @@ class HexVAEExpanderNode(Node):
             grown, origin = VAEExpander(widths, inp.blocks or None, inp.seed).expand(model, inp.origin)
         except ValueError as error:
             raise self.error(str(error)) from error
-        old, new = VAESpec.from_dict(model.extra["vae"]), VAESpec.from_dict(grown.extra["vae"])
+        old, new = model.spec, grown.spec
         count = lambda m: sum(v.numel() for v in m.state.values())  # noqa: E731
         self.context.report(f"node:{self.uid}", {"step": 1, "status": f"widths {old.widths} -> {new.widths}, blocks {old.blocks} -> {new.blocks}: "
                                                                      f"{count(model) / 1e6:.1f}M -> {count(grown) / 1e6:.1f}M weights, {origin.count} generations"})

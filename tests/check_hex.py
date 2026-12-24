@@ -201,7 +201,8 @@ def trainer() -> None:
     from pathlib import Path
 
     from engine.savable import read, write
-    from research.hex.trainer import GridData, HexModel, HexTrainer, Order, TrainConfig
+    from research.hex.saved import HexModel
+    from research.hex.unet_trainer import GridData, HexTrainer, Order, TrainConfig
     from research.hex.unet import GridUNet
 
     g = torch.Generator().manual_seed(1)
@@ -269,7 +270,8 @@ def memory() -> None:
 def edge_score() -> None:
     """The edge PSNR: a blur that barely moves the whole picture's PSNR drops it, and it is the same number for equal pictures."""
     print("edge psnr")
-    from research.hex.vae import edge_psnr, psnr
+    from data.pixels import psnr
+    from research.hex.vae_trainer import edge_psnr
 
     torch.manual_seed(0)
     sharp = torch.linspace(-0.3, 0.3, 128).expand(2, 3, 128, 128).clone()
@@ -301,7 +303,8 @@ def vae() -> None:
     from research.hex.lattice import HexCells
     from research.hex.pictures import split_held_out
     from research.hex.spec import GridSpec, VAESpec
-    from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
+    from research.hex.saved import HexVAEModel
+    from research.hex.vae_trainer import VAEConfig, VAETrainer
 
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
@@ -565,7 +568,8 @@ def expansion() -> None:
     from research.hex.origin import WeightOrigin
     from research.hex.scales import UpdateScales
     from research.hex.spec import GridSpec, VAESpec
-    from research.hex.vae import HexVAEModel, VAEConfig, VAETrainer
+    from research.hex.saved import HexVAEModel
+    from research.hex.vae_trainer import VAEConfig, VAETrainer
 
     for kind in ("square", "hex"):
         grid_spec, vae = GridSpec(kind, 32, 32, 1.0, 2), VAESpec((8, 16, 16), 1, 4, 3, 4)
@@ -691,7 +695,7 @@ def sizes_and_edges() -> None:
     from research.hex.heximage import HexCrops, cell_patch
     from research.hex.sizes import ladder, tie
     from research.hex.spec import GridSpec, VAESpec
-    from research.hex.vae import VAEConfig, VAETrainer, edge_cells
+    from research.hex.vae_trainer import VAEConfig, VAETrainer, edge_cells
 
     sizes = ladder((136, 240), 0.5, 48, 3)
     check(sizes[0] == (136, 240) and all(r % 8 == 0 and c % 8 == 0 for r, c in sizes) and [c for _, c in sizes] == [240, 192, 144] and [r for r, _ in sizes] == [136, 112, 80],

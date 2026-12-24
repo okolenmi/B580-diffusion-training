@@ -111,7 +111,7 @@ relative RMS at density 1, 0.017 at 1.75, and the loss never sees even that, sin
 the "offset coordinates" family of hexagonal image storage; other published formats (axial, cube, Generalized Balanced Ternary, HECS) were named from memory only and not
 compared. The brick layout was chosen because it wastes no cells, maps the row neighbours to a plain convolution and makes a coarser lattice a strided subset.
 
-Built (`research/hex/vae.py`, `research/hex/heximage.py`, node **Hex VAE Trainer**): encoder and decoder of residual blocks with the strided hexagonal down- and gather up-sampling
+Built (`research/hex/vae.py`, `vae_trainer.py`, `heximage.py`, node **Hex VAE Trainer**): encoder and decoder of residual blocks with the strided hexagonal down- and gather up-sampling
 of the denoiser, masked norms, three halvings (8 x 8 fewer cells), a `latent` of any number of channels, L1 on the lattice plus a small KL, no perceptual or adversarial term (so
 expect softer pictures than SDXL's VAE; whether that matters for the comparison is open). The `square` twin is the same network on the ordinary grid, fed the same stored cell crop
 decoded to its square picture size. The node trains on crops of **stored hex pictures** (Hex Image Converter), never converting a file per step, mirroring each crop at random in both directions (a mirror is exact on the brick lattice: each parity array maps onto itself, the odd one shifted by a cell, which `mirror` reads from one extra row and column; crop positions are uniform over where a whole patch fits, so picture edges are not oversampled), holds out about one picture in ten
@@ -194,7 +194,7 @@ square band includes corners (up to radius 0.71 cycles/px) that a lattice of den
    equal total time that still trails plain24's 26.20 by 1.24 dB: the features transfer, the pretraining compute is better spent plain for a one-latent deliverable. A true p6 group convolution mixes orientations at every layer, which frame averaging does not;
    whether that adds more is untested, and the build is correspondingly bigger.
 4. *Group convolutions (p6, p6m).* The literature's real gain, with six (twelve) rotated copies of each filter. Upright photographs have no rotation symmetry to share weights over, so expect it to help aerial,
-   microscopy or texture sets, not portraits. Built and measured 2026-12-15 (`research/hex/gconv.py`, layer-equivariance verified): at ~equal parameters and 1,200 steps the p6 net reached 17.06 dB held-out
+   microscopy or texture sets, not portraits. Built and measured 2026-12-15 (`archive/research/gconv.py`, layer-equivariance verified): at ~equal parameters and 1,200 steps the p6 net reached 17.06 dB held-out
    against the plain trunk's 20.70 dB, at ~12x the step time and activation memory growing past 10 GB within 1,200 steps at small widths — an init-variance fix changed nothing material (15.59 vs 15.87 dB at
    step 750), so it is not adopted; frame averaging (item 3) measured likewise worse at equal compute on both the one-latent and the ensemble reading, and is off by default in the trainer.
 5. *A three-to-one hierarchy.* A lattice of spacing sqrt(3) a, rotated 30 degrees, is a coarser hexagonal lattice with area ratio 3 instead of 4: latent sizes 3^k rather than 4^k and an alternating

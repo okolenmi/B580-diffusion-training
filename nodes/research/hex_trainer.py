@@ -12,7 +12,7 @@ import torch
 from data.latent_cache import LatentSet
 from data.prompts import PromptTable
 from engine.conditioner import Conditioner
-from hardware.accelerator import Accelerator, resolve_dtype
+from hardware.accelerator import Accelerator, mixed_precision
 from hardware.errors import is_out_of_memory
 from engine.savable import write
 from families.api.parts import VAEPart
@@ -22,7 +22,8 @@ from nodes.research.show import show_latents
 from research.hex.grid import SquareGrid
 from research.hex.lattice import PEAK_EFFICIENCY_DENSITY
 from research.hex.spec import GridSpec, NetSpec
-from research.hex.trainer import GridData, HexModel, HexTrainer, TrainConfig
+from research.hex.saved import HexModel
+from research.hex.unet_trainer import GridData, HexTrainer, TrainConfig
 
 POOLED = 1280  # the pooled-text part of an SDXL conditioning's vector (the size embeddings after it are not used)
 
@@ -94,10 +95,11 @@ class HexTrainerNode(EngineNode):
         net_spec = NetSpec(int(inp.latents.spec["channels"]), widths, inp.blocks, numbers(inp.attention_levels), groups=32 if min(widths) % 32 == 0 else 8)
         net = net_spec.build(grid, inp.checkpointing)
         extra = {"grid": spec.as_dict(), "net": net_spec.as_dict(), "latent": [height, width]}
-        config = TrainConfig(inp.steps, inp.batch_size, inp.learning_rate, 0.01, inp.warmup, inp.ema, inp.caption_dropout, inp.shift, inp.seed, inp.guidance, inp.sample_steps)
+        config = TrainConfig(steps=inp.steps, batch=inp.batch_size, lr=inp.learning_rate, warmup=inp.warmup, ema=inp.ema, seed=inp.seed,
+                             caption_dropout=inp.caption_dropout, shift=inp.shift, guidance=inp.guidance, sample_steps=inp.sample_steps)
         autocast = self.context.settings.get("precision.autocast")
         trainer = HexTrainer(net, grid, data, lambda sample, epoch: inp.prompts.prompt_at(sample, epoch), self._text(inp.conditioner), config, device,
-                             None if autocast == "off" or device.type == "cpu" else resolve_dtype(autocast, torch.bfloat16))
+                             mixed_precision(autocast, device))
         inp.conditioner.warm(sorted({inp.prompts.prompt_at(s, 0) for s in samples} | {""}))
         directory = Path(inp.directory)
         parameters = sum(p.numel() for p in net.parameters())

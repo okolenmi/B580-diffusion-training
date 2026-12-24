@@ -19,7 +19,7 @@ from data.library import ImageSet
 from research.hex.heximage import HexCrops, HexStore, square_size
 from research.hex.pictures import CropsAhead, split_held_out
 from research.hex.spec import GridSpec, VAESpec
-from research.hex.vae import VAETrainer, VAEConfig
+from research.hex.vae_trainer import VAEConfig, VAETrainer
 
 DEV = "xpu"
 ROWS, COLS = 136, 240
@@ -54,7 +54,7 @@ def main():
             net = VAESpec((32, 64, 128, 128), 1, latent_ch, 3, 8).build(spec.build())
             feed = CropsAhead(train, 4)
             trainer = VAETrainer(net, feed, VAEConfig(steps=STEPS, batch=4, lr=1e-4, warmup=100, kl=1e-6, seed=0, ema=0.999, lr_end=0.2),
-                                 torch.device(DEV), autocast=torch.bfloat16)
+                                 torch.device(DEV), precision=torch.bfloat16)
             started = time.time()
             scores = {}
             try:

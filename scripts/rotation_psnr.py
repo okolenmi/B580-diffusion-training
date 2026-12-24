@@ -9,12 +9,12 @@ from PIL import Image
 
 sys.path.insert(0, ".")
 from data.images import to_rgb
+from data.pixels import psnr
 from engine.savable import read
 from research.hex.heximage import ConvertSpec, convert, square_size
 from research.hex.lattice import HexCells
 from research.hex.pictures import split_held_out
-from research.hex.resampling import hex_to_square
-from research.hex.vae import HexVAEModel
+from research.hex.saved import HexVAEModel
 
 DEV = "xpu"
 SPEC = ConvertSpec()  # density sqrt(3)/2, base 1024 (convert() itself does not resize)
@@ -25,10 +25,6 @@ def load_model(path):
     m = read(path, HexVAEModel)
     grid, net = m.network()
     return grid.to(DEV) if hasattr(grid, "to") else grid, net.to(DEV).eval()
-
-
-def psnr(a, b):
-    return float(10 * torch.log10(4.0 / (a.float() - b.float()).pow(2).mean().clamp_min(1e-12)))
 
 
 def centre_square(picture: Image.Image, size: int) -> Image.Image:
@@ -72,8 +68,7 @@ def main():
                 rec = hex_grid.to_square(hex_net.decode(mean))
                 floor = hex_grid.to_square(patch)
                 results[angle]["hex"].append(psnr(rec, floor))
-                sq_patch = hex_to_square(patch, hex_lat.positions(0), sq_w, sq_h,
-                                         hex_lat.pixel_size[0], hex_lat.pixel_size[1], hex_lat.cutoff)
+                sq_patch = hex_lat.to_square(patch, size=(sq_w, sq_h))
                 mean, _ = sq_net.encode(sq_patch)
                 rec_s = sq_net.decode(mean)
                 results[angle]["square"].append(psnr(rec_s, sq_patch))

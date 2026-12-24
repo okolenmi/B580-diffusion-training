@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import torch
 from torch import Tensor, nn
 
 from .check import CycleCheck
+
+SIGMA = 0.8  # the noise the denoiser is trained at
 
 
 class Source:
@@ -43,3 +47,49 @@ class Denoiser(nn.Module):
 
     def checks(self) -> list[CycleCheck]:
         return [CycleCheck(l.weight, l.bias, a) for l, a in zip(self.layers, self.acts)]
+
+
+def mse(net: Denoiser, y: Tensor, x: Tensor) -> float:
+    with torch.no_grad():
+        return float((net(y) - x).pow(2).mean())
+
+
+def unit_costs(net: Denoiser, layer: nn.Linear, y: Tensor, x: Tensor) -> Tensor:
+    """For every unit of ``layer``, how much the error grows when the unit is taken away."""
+    base = mse(net, y, x)
+    costs = torch.zeros(layer.out_features)
+    for i in range(layer.out_features):
+        weight, bias = layer.weight[i].detach().clone(), layer.bias[i].detach().clone()
+        with torch.no_grad():
+            layer.weight[i], layer.bias[i] = 0, 0
+        costs[i] = mse(net, y, x) - base
+        with torch.no_grad():
+            layer.weight[i], layer.bias[i] = weight, bias
+    return costs
+
+
+class ToyRun:
+    """One seeded training of the toy denoiser; a subclass says how it trains. ``decay`` shrinks the incoming weights of units by their share of an
+    error each step, ``uniform`` shrinks all units alike (the control for it)."""
+
+    def __init__(self, seed: int, steps: int, batch: int, beta: float = 0.0, decay: float = 0.0, uniform: bool = False, source_seed: int = 0):
+        self.source, self.steps, self.batch = Source(seed=source_seed), steps, batch
+        self.beta, self.decay, self.uniform = beta, decay, uniform
+        torch.manual_seed(seed)
+        self.net = Denoiser()
+        self.g = torch.Generator().manual_seed(seed + 100)
+
+    def draw(self) -> Tensor:
+        """The clean points of one step."""
+        return self.source.clean(self.batch, self.g)
+
+    def shrink(self, layer: nn.Linear, unit_error: Callable[[], Tensor]) -> None:
+        with torch.no_grad():
+            error = torch.ones(layer.out_features) if self.uniform else unit_error()
+            layer.weight.mul_(1 - self.decay * (error / (error.mean() + 1e-8))[:, None])
+
+    def error(self, sigma: float = SIGMA, n: int = 4096) -> float:
+        """On points never trained on, the same for every run."""
+        g = torch.Generator().manual_seed(7)
+        x = self.source.clean(n, g)
+        return mse(self.net, self.source.noisy(x, sigma, g), x)

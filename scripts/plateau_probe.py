@@ -25,7 +25,7 @@ from hexdata import HexData
 
 from research.hex.pictures import CropsAhead
 from research.hex.spec import VAESpec
-from research.hex.vae import VAEConfig, VAETrainer
+from research.hex.vae_trainer import VAEConfig, VAETrainer
 
 DEV = "xpu"
 
@@ -51,7 +51,7 @@ def main():
     params = sum(p.numel() for p in net.parameters())
     feed = CropsAhead(data.train, args.batch)
     config = VAEConfig(steps=args.steps, batch=args.batch, lr=args.lr, warmup=100, kl=1e-6, seed=0, ema=0.999, lr_end=0.2)
-    trainer = VAETrainer(net, feed, config, torch.device(DEV), autocast=torch.bfloat16)
+    trainer = VAETrainer(net, feed, config, torch.device(DEV), precision=torch.bfloat16)
     started = time.time()
     try:
         for step in range(args.steps):

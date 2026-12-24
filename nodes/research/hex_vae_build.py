@@ -10,7 +10,7 @@ from graph import Group, Inputs, Port
 from graph.node import Node
 from nodes.research.hex_trainer import numbers
 from research.hex.spec import GridSpec, VAESpec
-from research.hex.vae import HexVAEModel
+from research.hex.saved import HexVAEModel
 
 
 class HexVAEBuilderNode(Node):

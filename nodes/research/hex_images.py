@@ -8,6 +8,7 @@ from typing import Any
 import torch
 
 from data.library import ImageSet
+from data.pixels import to_uint8
 from engine.generate.recipe import Image, ImageStore, Recipe
 from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
@@ -115,7 +116,7 @@ class HexImagePreviewNode(EngineNode):
                 pixels = hexes.preview(image_id, self.device)
                 info = hexes.info(image_id)
                 images.append(Image(Recipe(prompt=f"hex preview {image_id}", width=pixels.shape[-1], height=pixels.shape[-2]),
-                                    ((pixels.clamp(-1.0, 1.0) + 1.0) * 127.5).round().to(torch.uint8),
+                                    to_uint8(pixels),
                                     {"hex": image_id, "cells": info.cells, "psnr_stored": info.psnr_stored, "source": info.source}))
         for k, image in enumerate(images):
             store.save(image, stem=f"{k:03d}_{images[k].meta['hex']}")

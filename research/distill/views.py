@@ -15,6 +15,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from data.pixels import to_signed, to_uint8
 from research.hex.sixview import SixViews
 from storage.digest import Digest
 
@@ -76,12 +77,11 @@ class HexViewPass:
     def _path(self, states: Tensor, keep: bool) -> tuple[Tensor, Tensor | None]:
         parts, pictures = [], []
         for chunk in states.split(self.group):
-            shots = torch.cat([self.decode(one[None]) for one in chunk]).float() / 127.5 - 1.0
+            shots = to_signed(torch.cat([self.decode(one[None]) for one in chunk]))
             parts.append(self.views.encode(shots).to(torch.bfloat16).cpu())
             if keep:
-                pictures.append(((shots + 1.0) * 127.5).round().to(torch.uint8).cpu())
+                pictures.append(to_uint8(shots).cpu())
         return torch.cat(parts), (torch.cat(pictures) if keep else None)
 
     def _rebuilt(self, latents: Tensor) -> Tensor:
-        parts = [self.views.decode(chunk.float()).clamp(-1, 1) for chunk in latents.split(self.group)]
-        return ((torch.cat(parts) + 1.0) * 127.5).round().to(torch.uint8).cpu()
+        return to_uint8(torch.cat([self.views.decode(chunk.float()) for chunk in latents.split(self.group)])).cpu()

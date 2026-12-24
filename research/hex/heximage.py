@@ -25,11 +25,13 @@ from torch import Tensor
 
 from data.hex_index import VERSION, HexIndex
 from data.library import ImageSet
-from storage.tensors import TensorFile
+from data.pixels import psnr, to_signed, to_uint8
+from engine.generate.recipe import to_picture
 from storage.record import Record
+from storage.tensors import TensorFile
 
-from .lattice import PEAK_EFFICIENCY_DENSITY, SQRT3_2, HexCells
-from .resampling import hex_to_square, radial_lowpass, square_to_hex
+from .lattice import PEAK_EFFICIENCY_DENSITY, SQRT3_2, HexCells, spacing_of
+from .resampling import radial_lowpass, square_to_hex
 
 PAD_LEVELS = 4  # stored sides are multiples of 16, so a VAE with up to four halvings can train on them
 UNIT = 1 << PAD_LEVELS
@@ -84,17 +86,12 @@ def working_size(width: int, height: int, spec: ConvertSpec) -> tuple[int, int, 
 
 def lattice_for(width: int, height: int, spec: ConvertSpec) -> HexCells:
     """The smallest padded cell patch covering a ``width`` x ``height`` picture."""
-    spacing = math.sqrt(2.0 / (math.sqrt(3.0) * spec.density))
+    spacing = spacing_of(spec.density)
     pitch = spacing * SQRT3_2
     rows = math.ceil((height + pitch) / (2.0 * pitch))
     columns = math.ceil((width + 0.5 * spacing) / spacing)
     rows, columns = -(-rows // UNIT) * UNIT, -(-columns // UNIT) * UNIT
     return HexCells(rows, columns, density=spec.density, levels=PAD_LEVELS)
-
-
-def _psnr(a: Tensor, b: Tensor) -> float:
-    error = (a.float() - b.float()).pow(2).mean()
-    return float(10.0 * torch.log10(4.0 / error.clamp_min(1e-12)))
 
 
 def convert(square: Tensor, spec: ConvertSpec, device: str | torch.device = "cpu") -> tuple[Tensor, dict[str, float]]:
@@ -114,17 +111,15 @@ def convert(square: Tensor, spec: ConvertSpec, device: str | torch.device = "cpu
     target = radial_lowpass(square, lattice.cutoff) if not lattice.square_band else square
     field = square_to_hex(target, positions, cutoff=lattice.cutoff)
     for _ in range(spec.refine):
-        field = field + square_to_hex(target - hex_to_square(field, positions, width, height, width, height, lattice.cutoff),
-                                      positions, cutoff=lattice.cutoff)
-    back = hex_to_square(field, positions, width, height, width, height, lattice.cutoff)
-    stored = ((field.clamp(-1.0, 1.0) + 1.0) * 127.5).round().to(torch.uint8)
-    restored = stored.float() / 127.5 - 1.0
-    stored_back = hex_to_square(restored, positions, width, height, width, height, lattice.cutoff)
+        field = field + square_to_hex(target - lattice.to_square(field, (width, height)), positions, cutoff=lattice.cutoff)
+    back = lattice.to_square(field, (width, height))
+    stored = to_uint8(field)
+    stored_back = lattice.to_square(to_signed(stored), (width, height))
     mse = (back - square).pow(2).mean()
     std = square.float().std().clamp_min(1e-6)
     return stored, {
-        "psnr": _psnr(back, square),
-        "psnr_stored": _psnr(stored_back, square),
+        "psnr": psnr(back, square),
+        "psnr_stored": psnr(stored_back, square),
         "relative_rms": float(mse.sqrt() / std),
         "preview": stored_back.float().cpu(),
         "cells": float(lattice.count()),
@@ -133,26 +128,10 @@ def convert(square: Tensor, spec: ConvertSpec, device: str | torch.device = "cpu
     }
 
 
-def decode(field: Tensor, info: Mapping[str, Any], *, stored: bool = True) -> Tensor:
-    """A stored uint8 field -> float picture in [-1, 1]."""
-    field = field.float()
-    return field / 127.5 - 1.0 if stored else field
-
-
-def preview(field: Tensor, info: Mapping[str, Any], *, stored: bool = True) -> Tensor:
-    """A hex field -> the 2D picture it represents, at the picture's working size."""
-    value = decode(field, info, stored=stored)
+def preview(field: Tensor, info: Mapping[str, Any]) -> Tensor:
+    """A hex field in [-1, 1] -> the 2D picture it represents, at the picture's working size."""
     lattice = HexCells(int(info["rows"]), int(info["columns"]), density=float(info["density"]), levels=PAD_LEVELS)
-    width, height = int(info["pixel_width"]), int(info["pixel_height"])
-    return hex_to_square(value[None], lattice.positions(0), width, height, width, height, cutoff=lattice.cutoff)[0]
-
-
-def _png(path: Path, pixels: Tensor) -> None:
-    from PIL import Image
-
-    array = ((pixels.clamp(-1.0, 1.0) + 1.0) * 127.5).round().to(torch.uint8).permute(1, 2, 0).cpu().numpy()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(array).save(path, optimize=True)
+    return lattice.to_square(field[None], (int(info["pixel_width"]), int(info["pixel_height"])))[0]
 
 
 @dataclass(frozen=True)
@@ -237,8 +216,7 @@ class HexStore:
                 width, height = picture.size
                 width2, height2, scale = working_size(width, height, self.spec)
                 resized = picture.resize((width2, height2), Image.Resampling.LANCZOS)
-                array = np.asarray(resized, dtype=np.float32) / 127.5 - 1.0
-                square = torch.from_numpy(array).permute(2, 0, 1)[None]
+                square = to_signed(torch.from_numpy(np.array(resized))).permute(2, 0, 1)[None]
                 field, numbers = convert(square, self.spec, device)
                 info = HexInfo(
                     id=image_id, source=str(path), source_width=width, source_height=height,
@@ -249,7 +227,9 @@ class HexStore:
                     preview=f"preview/{image_id}.png")
                 TensorFile.write(self.root / info.file, {"hex": field[0]}, {"info": json.dumps(info.as_dict(), sort_keys=True)})
                 if make_preview:
-                    _png(self.root / info.preview, numbers["preview"][0])
+                    target = self.root / info.preview
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    to_picture(to_uint8(numbers["preview"][0])).save(target, optimize=True)
                 self.images[image_id] = info
                 converted += 1
                 cells += info.cells
@@ -313,14 +293,10 @@ class HexSet:
         return self.root / self.entries[image_id].preview
 
     def load(self, image_id: str, device: str | torch.device = "cpu") -> Tensor:
-        from safetensors import safe_open
-
-        with safe_open(str(self.path(image_id)), framework="pt") as handle:
-            return handle.get_tensor("hex").to(device)
+        return TensorFile.read(self.path(image_id))["hex"].to(device)
 
     def preview(self, image_id: str, device: str | torch.device = "cpu") -> Tensor:
-        field = self.load(image_id, device).float() / 127.5 - 1.0
-        return preview(field, self.entries[image_id].as_dict(), stored=False)
+        return preview(to_signed(self.load(image_id, device)), self.entries[image_id].as_dict())
 
     def subset(self, ids: Sequence[str]) -> HexSet:
         return HexSet(self.root, self.images, self.spec, {i: self.entries[i] for i in ids})
@@ -423,17 +399,13 @@ class HexCrops:
         field = self._field(image_id)
         rows_at = (top + torch.arange(rows + 1)).clamp_(max=field.shape[2] - 1)
         columns_at = (left + torch.arange(columns + 1)).clamp_(max=field.shape[3] - 1)
-        region = field[:, :, rows_at][:, :, :, columns_at].float() / 127.5 - 1.0
+        region = to_signed(field[:, :, rows_at][:, :, :, columns_at])
         return mirror(region, rows, columns, *flips)
 
     def _square(self, field: Tensor) -> Tensor:
-        from .resampling import hex_to_square
-
         rows, columns = field.shape[-2:]
         lattice = HexCells(rows, columns, density=self.images.density, levels=self.levels)
-        width, height = square_size(rows, columns, self.images.density, self.levels)
-        source_width, source_height = lattice.pixel_size
-        return hex_to_square(field.float()[None], lattice.positions(0), width, height, source_width, source_height, lattice.cutoff)[0]
+        return lattice.to_square(field.float()[None], size=square_size(rows, columns, self.images.density, self.levels))[0]
 
     def __call__(self, batch: int) -> Tensor:
         """``batch`` crops of one size: the patch size, or when several ``shapes`` are given one of them drawn at random for the whole batch."""

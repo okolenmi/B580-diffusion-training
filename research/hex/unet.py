@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 from torch.utils.checkpoint import checkpoint
 
+from .blocks import ResidualBlock, recomputed
 from .grid import Grid
 
 
@@ -20,21 +21,6 @@ def timestep_embedding(t: Tensor, dim: int) -> Tensor:
 
 
 SCORES_MB = 256  # most memory one block of attention scores may take
-
-
-class ResBlock(nn.Module):
-    def __init__(self, grid: Grid, cin: int, cout: int, level: int, embed: int, groups: int):
-        super().__init__()
-        self.norm1, self.conv1 = grid.norm(cin, level, groups), grid.conv(cin, cout, level)
-        self.norm2, self.conv2 = grid.norm(cout, level, groups), grid.conv(cout, cout, level)
-        self.embed = nn.Linear(embed, cout)
-        self.skip = grid.pointwise(cin, cout) if cin != cout else nn.Identity()
-
-    def forward(self, x: Tensor, emb: Tensor) -> Tensor:
-        h = self.conv1(F.silu(self.norm1(x)))
-        h = h + self.embed(F.silu(emb)).reshape(*emb.shape[:1], -1, *([1] * (x.dim() - 2)))
-        h = self.conv2(F.silu(self.norm2(h)))
-        return self.skip(x) + h
 
 
 class Attention(nn.Module):
@@ -89,7 +75,7 @@ class GridUNet(nn.Module):
         self.time = nn.Sequential(nn.Linear(widths[0], embed), nn.SiLU(), nn.Linear(embed, embed))
         self.pooled = nn.Linear(pooled_dim, embed)
         self.stem = grid.conv(in_channels, widths[0], 0)
-        make = lambda cin, cout, level: ResBlock(grid, cin, cout, level, embed, groups)  # noqa: E731
+        make = lambda cin, cout, level: ResidualBlock(grid, cin, cout, level, lambda _channels: groups, embed)  # noqa: E731
         attend = lambda c, level: Attention(grid, c, level, heads, context_dim, groups) if level in attention else nn.Identity()  # noqa: E731
         self.down_blocks, self.down_attn, self.downs, skips = nn.ModuleList(), nn.ModuleList(), nn.ModuleList(), [widths[0]]
         cin = widths[0]
@@ -113,18 +99,14 @@ class GridUNet(nn.Module):
             if level > 0:
                 self.ups.append(nn.ModuleList([grid.up(level - 1), grid.conv(cin, cin, level - 1)]))
         self.out_norm, self.out = grid.norm(cin, 0, groups), grid.conv(cin, in_channels, 0)
-        nn.init.zeros_(self.out.conv.weight if hasattr(self.out, "conv") else self.out.center.weight if hasattr(self.out, "center") else self.out.weight)
-        if hasattr(self.out, "cross"):
-            nn.init.zeros_(self.out.cross.weight)
+        nn.init.zeros_(getattr(self.out, "conv", self.out).weight)  # a hex convolution keeps its weight one module down
 
     def _unit(self, block: nn.Module, attn: nn.Module, h: Tensor, emb: Tensor, context: Tensor) -> Tensor:
         """A residual block and its attention; in training with ``checkpointing`` their activations are recomputed in the backward pass instead of kept."""
         def run(h, emb, context):
             h = block(h, emb)
             return attn(h, context) if isinstance(attn, Attention) else h
-        if self.checkpointing and self.training and torch.is_grad_enabled():
-            return checkpoint(run, h, emb, context, use_reentrant=False)
-        return run(h, emb, context)
+        return recomputed(run, h, emb, context, enabled=self.checkpointing and self.training)
 
     def forward(self, x: Tensor, t: Tensor, context: Tensor, pooled: Tensor) -> Tensor:
         emb = self.time(timestep_embedding(t, self.widths[0]).to(x.dtype)) + self.pooled(pooled.to(x.dtype))

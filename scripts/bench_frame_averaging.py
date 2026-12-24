@@ -76,10 +76,10 @@ from engine.savable import read
 from research.hex.expand import VAEExpander
 from research.hex.heximage import HexCrops, HexStore
 from research.hex.lattice import HexCells
-from research.hex.grid import HexGrid
+from research.hex.grid import HexGrid, masked_mean
 from research.hex.pictures import split_held_out
 from research.hex.spec import VAESpec
-from research.hex.vae import HexVAEModel, masked_mean
+from research.hex.saved import HexVAEModel
 
 DEV = "xpu"
 ROWS, COLS = 136, 240
@@ -312,7 +312,7 @@ class FrameBench:
         (1 = frozen): the network answers like the old one at step 0, and only the new weights (or the share of the old ones left free) learn."""
         model = read(path, HexVAEModel)
         bigger, origin = VAEExpander(widths=recipe.grow).expand(model)
-        net = VAESpec.from_dict(bigger.extra["vae"]).build(self.grid, checkpointing=True).to(DEV)
+        net = bigger.spec.build(self.grid, checkpointing=True).to(DEV)
         net.load_state_dict(bigger.state)
         scales = origin.scales([recipe.freeze])
         print(f"grown to widths {recipe.grow}, old weights held at {recipe.freeze}; {scales.frozen_share:.0%} of the named weights take no update", flush=True)

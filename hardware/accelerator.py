@@ -36,6 +36,18 @@ def part_dtype(own: str, setting: str, default: torch.dtype) -> torch.dtype:
 _high_water_mb = 0.0
 
 
+def mixed_precision(setting: str, device: str | torch.device) -> torch.dtype | None:
+    """The ``precision.autocast`` setting on ``device`` as a dtype for ``autocast``: None when it is off or the device is the CPU."""
+    if setting == "off" or torch.device(device).type == "cpu":
+        return None
+    return resolve_dtype(setting, torch.bfloat16)
+
+
+def autocast(device: str | torch.device, dtype: torch.dtype | None):
+    """Mixed precision in ``dtype`` on ``device``; None leaves the operations in their own precision."""
+    return torch.autocast(torch.device(device).type, dtype=dtype, enabled=dtype is not None)
+
+
 def high_water_mb() -> float:
     """The most the allocator held in this process at any time, including stretches whose peak counters were reset since."""
     return _high_water_mb

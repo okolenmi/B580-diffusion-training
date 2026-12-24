@@ -28,16 +28,16 @@ import torch
 from torch import Tensor
 
 from .rotations import Rotations
-from .vae import VAETrainer, edge_psnr, masked_mean, psnr
+from .vae_trainer import VAETrainer
 
 
 class FrameTrainer(VAETrainer):
     """``VAETrainer`` whose source returns crops of ``big_shape`` and whose loss is on the frame-averaged
     reconstruction of the centre ``patch_shape`` (see module docstring)."""
 
-    def __init__(self, model, source, config, device, autocast=None, compile: bool = False, resumed: int = 0, scales=None, siblings=None,
+    def __init__(self, model, source, config, device, precision=None, compile: bool = False, resumed: int = 0, scales=None, siblings=None,
                  *, patch_shape: tuple[int, int]):
-        super().__init__(model, source, config, device, autocast, compile=compile, resumed=resumed, scales=scales, siblings=siblings)
+        super().__init__(model, source, config, device, precision, compile=compile, resumed=resumed, scales=scales, siblings=siblings)
         self.patch_shape = patch_shape
         self.big_shape = (2 * patch_shape[0], 2 * patch_shape[1])
         self.turns = Rotations(patch_shape, self.big_shape, self.device)
@@ -53,51 +53,26 @@ class FrameTrainer(VAETrainer):
 
     def _forward_backward(self, network, big: Tensor, grid) -> dict[str, Tensor]:
         turns = self._rotations(self._patch_of(big))
-        with torch.autocast(self.device.type, dtype=self.autocast, enabled=self.autocast is not None):
+        with self._autocast():
             recon_f, mean, logvar = network(turns.frames(big))
         return self._backward(turns.average(recon_f, big.shape[0]), turns.centre(big), mean, logvar, grid)
 
-    @torch.no_grad()
-    def _reconstruct_field(self, big: Tensor) -> Tensor:
-        frames = self.turns.frames(big.to(self.device))
-        mean_f, _ = self.average.encode(frames)
-        b = big.shape[0]
-        rec_f = self.average.decode(mean_f)
-        return self.turns.average(rec_f, b)
+    def _view(self, big: Tensor) -> Tensor:
+        """The unrotated centre patch: one pass, one latent, which is all a denoiser gets (so the saved latent scale describes those, not the average of
+        six rotated latent means, whose std the averaging shrinks)."""
+        return self.turns.centre(big)
+
+    def _scored(self, big: Tensor) -> Tensor:
+        """The six-pass average, the training objective: ``psnr`` averages six latent codes."""
+        mean, _ = self.average.encode(self.turns.frames(big.to(self.device)))
+        return self.turns.average(self.average.decode(mean), big.shape[0])
 
     @torch.no_grad()
     def evaluate(self, big: Tensor) -> dict[str, float]:
-        recon = self._reconstruct_field(big)
-        floor = self.grid.to_square(self.turns.centre(big.to(self.device)))
-        trip = self.grid.to_square(recon)
-        # One pass over the unrotated patch: one latent, which is all a denoiser gets. "psnr" above averages six latent codes.
-        mean, _ = self.average.encode(self.turns.centre(big.to(self.device)))
-        single = self.grid.to_square(self.average.decode(mean))
-        return {"psnr": psnr(trip, floor), "psnr_edge": edge_psnr(trip, floor), "psnr_single": psnr(single, floor), "psnr_single_edge": edge_psnr(single, floor),
-                "latent_samples": self._cells(self.grid.levels)}
-
-    @torch.no_grad()
-    def latent_scale(self, big: Tensor) -> float:
-        """1 / std of the *single-pass* latent means of the centre patch: downstream latents are encoded in
-        one pass, so the saved scale must describe those, not the average of six rotated latent means
-        (whose std is shrunk by the averaging)."""
-        mean, _ = self.average.encode(self.turns.centre(big.to(self.device)))
-        mask = self.grid.mask(self.grid.levels)
-        values = mean.float() if mask is None else mean.float()[mask.expand_as(mean).bool()]
-        return float(1.0 / values.std().clamp_min(1e-6))
-
-    @torch.no_grad()
-    def reconstruct(self, big: Tensor) -> Tensor:
-        """Single-pass reconstruction of the centre patch: what the saved model delivers downstream.
-        (``_reconstruct_field``'s six-pass average is the training objective, not a deliverable.)"""
-        mean, _ = self.average.encode(self.turns.centre(big.to(self.device)))
-        return self.grid.to_square(self.average.decode(mean)).float().cpu()
+        floor = self.grid.to_square(self._view(big.to(self.device)))
+        return {**super().evaluate(big), **self._scores(super()._scored(big), floor, "psnr_single")}
 
     @torch.no_grad()
     def reconstruct_six(self, big: Tensor) -> Tensor:
-        """The six-pass average of the centre patch: the picture the reported ``psnr`` scores (six latent codes, not a deliverable)."""
-        return self.grid.to_square(self._reconstruct_field(big)).float().cpu()
-
-    @torch.no_grad()
-    def converted(self, big: Tensor) -> Tensor:
-        return self.grid.to_square(self.turns.centre(big.to(self.device))).float().cpu()
+        """The six-pass average of the centre patch: the picture the reported ``psnr`` scores (not a deliverable)."""
+        return self.grid.to_square(self._scored(big)).float().cpu()

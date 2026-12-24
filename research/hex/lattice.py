@@ -14,13 +14,15 @@ and ``E[1::2, 1::2]``), so down-sampling is exact.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from functools import cached_property
 
 import torch
 from torch import Tensor
 
 from .resample import Resampler, lanczos_jinc, lanczos_square
+from .resampling import hex_to_square
 
 SQRT3_2 = math.sqrt(3.0) / 2.0
 
@@ -29,42 +31,69 @@ SQRT3_2 = math.sqrt(3.0) / 2.0
 PEAK_EFFICIENCY_DENSITY = SQRT3_2
 
 
-@dataclass(frozen=True)
-class HexLattice:
-    """A lattice over a ``height`` x ``width`` square grid. ``density`` is samples per pixel (the default √3/2 ≈ 0.87
-    holds the pixels' 0.5 cycles/px in every direction with the fewest samples; 1 is as many as the pixels hold; from
-    1.73 the whole square band is held); ``levels`` is how many times the array may be halved, which sets its size to a
-    multiple of ``2**levels``."""
+def spacing_of(density: float) -> float:
+    """Distance between neighbouring samples, in pixels, of a lattice with ``density`` samples per pixel."""
+    return math.sqrt(2.0 / (math.sqrt(3.0) * density))
 
-    height: int
-    width: int
-    density: float = PEAK_EFFICIENCY_DENSITY
-    levels: int = 3
-    _tables: dict[int, tuple[Tensor, Tensor, Tensor]] = field(default_factory=dict, compare=False, repr=False, init=False)
+
+class BrickLattice(ABC):
+    """What every brick lattice is, whatever part of the plane it covers: ``density`` samples per pixel, stored as ``(2, rows, columns)`` arrays that
+    can be halved ``levels`` times. A subclass says how large the arrays are, which of their cells are inside the picture and how to get to and from pixels."""
+
+    density: float
+    levels: int
+
+    @property
+    @abstractmethod
+    def shape(self) -> tuple[int, int]:
+        """(rows, columns) of one parity array at the finest level."""
+
+    @abstractmethod
+    def _inside(self, x: Tensor, y: Tensor) -> Tensor:
+        """1 for the cells at ``(x, y)`` that hold picture, 0 for margin."""
+
+    @abstractmethod
+    def from_square(self, square: Tensor) -> Tensor:
+        """(B, C, H, W) pictures -> (B, C, 2, I, J)."""
+
+    @abstractmethod
+    def to_square(self, field: Tensor) -> Tensor:
+        """(B, C, 2, I, J) -> (B, C, H, W) pictures."""
 
     @property
     def spacing(self) -> float:
-        return math.sqrt(2.0 / (math.sqrt(3.0) * self.density))
+        return spacing_of(self.density)
+
+    @property
+    def cutoff(self) -> float:
+        """Cycles per pixel the lattice can carry in every direction: the pixels' 1/2, or the inscribed circle of the lattice's own band if that is smaller."""
+        return min(0.5, 1.0 / (math.sqrt(3.0) * self.spacing))
+
+    @property
+    def square_band(self) -> bool:
+        """Whether the lattice's band holds the whole square band of the pixels (it does from a density of 1.73): then the pixels' own square low-pass is the
+        right kernel and nothing of the picture's diagonals is cut; below that the kernel is the circle the lattice carries in every direction."""
+        return 1.0 / (math.sqrt(3.0) * self.spacing) >= math.sqrt(0.5) - 1e-6
+
+    def shape_at(self, level: int) -> tuple[int, int]:
+        rows, columns = self.shape
+        return rows >> level, columns >> level
 
     @cached_property
-    def shape(self) -> tuple[int, int]:
-        unit = 1 << self.levels
-        rows = math.ceil((self.height + self.spacing * SQRT3_2) / (2 * self.spacing * SQRT3_2)) + 1
-        columns = math.ceil((self.width - 0.5) / self.spacing) + 2
-        return -(-rows // unit) * unit, -(-columns // unit) * unit
+    def _tables(self) -> dict[int, tuple[Tensor, Tensor, Tensor]]:
+        return {}
 
     def _level(self, level: int) -> tuple[Tensor, Tensor, Tensor]:
         """(x, y, mask) of a level, built once: they depend only on the shape and are read-only for all callers."""
         if level not in self._tables:
-            rows, columns = (n >> level for n in self.shape)
+            rows, columns = self.shape_at(level)
             scale = 1 << level
             a, h = self.spacing * scale, self.spacing * SQRT3_2 * scale
             i = torch.arange(rows, dtype=torch.float64)[:, None]
             j = torch.arange(columns, dtype=torch.float64)[None, :]
             x = torch.stack([a * j + 0 * i, a * (j - 0.5) + 0 * i]).float()
             y = torch.stack([2 * i * h + 0 * j, (2 * i - 1) * h + 0 * j]).float()
-            mask = ((x >= -0.5) & (x <= self.width - 0.5) & (y >= -0.5) & (y <= self.height - 0.5)).float()
-            self._tables[level] = (x, y, mask)
+            self._tables[level] = (x, y, self._inside(x, y))
         return self._tables[level]
 
     def positions(self, level: int = 0) -> tuple[Tensor, Tensor]:
@@ -82,20 +111,43 @@ class HexLattice:
         x, y = self.positions(level)
         return torch.stack([x.flatten(), y.flatten()], dim=1)
 
+    @cached_property
+    def up(self) -> list[Resampler]:
+        """For each level, the straight-line interpolation of the next coarser level onto it: a point of the coarser lattice is copied, a point halfway
+        along an edge of it is the mean of that edge's two ends."""
+        out = []
+        for level in range(self.levels):
+            a = self.spacing * (1 << level)
+            built = Resampler.build(self._points(level), self._points(level + 1), lambda delta: torch.ones(delta.shape[:-1]), a * 1.0001, 0.25 / (a * a * SQRT3_2) * 2)
+            out.append(built)
+        return out
+
+
+@dataclass(frozen=True)
+class HexLattice(BrickLattice):
+    """A lattice over a ``height`` x ``width`` square grid. ``density`` is samples per pixel (the default √3/2 ≈ 0.87
+    holds the pixels' 0.5 cycles/px in every direction with the fewest samples; 1 is as many as the pixels hold; from
+    1.73 the whole square band is held); ``levels`` is how many times the array may be halved, which sets its size to a
+    multiple of ``2**levels``."""
+
+    height: int
+    width: int
+    density: float = PEAK_EFFICIENCY_DENSITY
+    levels: int = 3
+
+    @cached_property
+    def shape(self) -> tuple[int, int]:
+        unit = 1 << self.levels
+        rows = math.ceil((self.height + self.spacing * SQRT3_2) / (2 * self.spacing * SQRT3_2)) + 1
+        columns = math.ceil((self.width - 0.5) / self.spacing) + 2
+        return -(-rows // unit) * unit, -(-columns // unit) * unit
+
+    def _inside(self, x: Tensor, y: Tensor) -> Tensor:
+        return ((x >= -0.5) & (x <= self.width - 0.5) & (y >= -0.5) & (y <= self.height - 0.5)).float()
+
     def _pixels(self) -> Tensor:
         i, j = torch.meshgrid(torch.arange(self.height, dtype=torch.float32), torch.arange(self.width, dtype=torch.float32), indexing="ij")
         return torch.stack([j.flatten(), i.flatten()], dim=1)
-
-    @property
-    def cutoff(self) -> float:
-        """Cycles per pixel the lattice can carry in every direction: the pixels' 1/2, or the inscribed circle of the lattice's own band if that is smaller."""
-        return min(0.5, 1.0 / (math.sqrt(3.0) * self.spacing))
-
-    @property
-    def square_band(self) -> bool:
-        """Whether the lattice's band holds the whole square band of the pixels (it does from a density of 1.73): then the pixels' own square low-pass is the
-        right kernel and nothing of the picture's diagonals is cut; below that the kernel is the circle the lattice carries in every direction."""
-        return 1.0 / (math.sqrt(3.0) * self.spacing) >= math.sqrt(0.5) - 1e-6
 
     @property
     def _radius(self) -> float:
@@ -118,37 +170,25 @@ class HexLattice:
         built = Resampler.build(self._pixels(), self._points()[inside], self._kernel, self._radius, self.density)
         return Resampler(inside.nonzero().flatten()[built.index], built.weight)
 
-    @cached_property
-    def up(self) -> list[Resampler]:
-        """For each level, the straight-line interpolation of the next coarser level onto it: a point of the coarser lattice is copied, a point halfway
-        along an edge of it is the mean of that edge's two ends."""
-        out = []
-        for level in range(self.levels):
-            a = self.spacing * (1 << level)
-            built = Resampler.build(self._points(level), self._points(level + 1), lambda delta: torch.ones(delta.shape[:-1]), a * 1.0001, 0.25 / (a * a * SQRT3_2) * 2)
-            out.append(built)
-        return out
-
-    def sample(self, square: Tensor, refine: int = 3) -> Tensor:
-        """(B, C, H, W) -> (B, C, 2, I, J), zero in the margin. Each of the ``refine`` passes adds the lattice image of what ``resample`` still gets wrong
+    def from_square(self, square: Tensor, refine: int = 3) -> Tensor:
+        """Zero in the margin. Each of the ``refine`` passes adds the lattice image of what ``to_square`` still gets wrong
         (iterative back-projection), so that reading the lattice back reproduces the picture more closely than one interpolation does."""
         mask = self.mask().to(square)
         field = self.into(square.flatten(2)).reshape(*square.shape[:2], 2, *self.shape) * mask
         for _ in range(refine):
-            miss = square - self.resample(field)
+            miss = square - self.to_square(field)
             field = field + self.into(miss.flatten(2)).reshape_as(field) * mask
         return field
 
-    def resample(self, field: Tensor) -> Tensor:
-        """(B, C, 2, I, J) -> (B, C, H, W)."""
+    def to_square(self, field: Tensor) -> Tensor:
         return self.back(field.flatten(2)).reshape(*field.shape[:2], self.height, self.width)
 
     def round_trip(self, square: Tensor, refine: int = 3) -> Tensor:
-        return self.resample(self.sample(square, refine))
+        return self.to_square(self.from_square(square, refine))
 
 
 @dataclass(frozen=True)
-class HexCells:
+class HexCells(BrickLattice):
     """A rectangular patch of the lattice with every cell valid: the picture format of the hex images.
 
     Unlike ``HexLattice`` there is no mask and no wasted margin. The patch covers about
@@ -161,7 +201,6 @@ class HexCells:
     columns: int
     density: float = 1.0
     levels: int = 3
-    _tables: dict[int, tuple[Tensor, Tensor]] = field(default_factory=dict, compare=False, repr=False, init=False)
 
     def __post_init__(self) -> None:
         unit = 1 << self.levels
@@ -169,20 +208,8 @@ class HexCells:
             raise ValueError(f"a hex patch of {self.rows}x{self.columns} cells must be a multiple of {unit} on each side")
 
     @property
-    def spacing(self) -> float:
-        return math.sqrt(2.0 / (math.sqrt(3.0) * self.density))
-
-    @property
     def shape(self) -> tuple[int, int]:
         return self.rows, self.columns
-
-    @property
-    def cutoff(self) -> float:
-        return min(0.5, 1.0 / (math.sqrt(3.0) * self.spacing))
-
-    @property
-    def square_band(self) -> bool:
-        return 1.0 / (math.sqrt(3.0) * self.spacing) >= math.sqrt(0.5) - 1e-6
 
     @property
     def pixel_size(self) -> tuple[int, int]:
@@ -190,39 +217,13 @@ class HexCells:
         pitch = self.spacing * SQRT3_2
         return max(1, round(self.columns * self.spacing)), max(1, round(2 * self.rows * pitch))
 
-    def _level(self, level: int) -> tuple[Tensor, Tensor]:
-        if level not in self._tables:
-            rows, columns = self.rows >> level, self.columns >> level
-            scale = 1 << level
-            a, h = self.spacing * scale, self.spacing * SQRT3_2 * scale
-            i = torch.arange(rows, dtype=torch.float64)[:, None]
-            j = torch.arange(columns, dtype=torch.float64)[None, :]
-            x = torch.stack([a * j + 0 * i, a * (j - 0.5) + 0 * i]).float()
-            y = torch.stack([2 * i * h + 0 * j, (2 * i - 1) * h + 0 * j]).float()
-            self._tables[level] = (x, y)
-        return self._tables[level]
-
-    def positions(self, level: int = 0) -> tuple[Tensor, Tensor]:
-        return self._level(level)
-
-    def mask(self, level: int = 0) -> Tensor:
-        x, _ = self._level(level)
+    def _inside(self, x: Tensor, y: Tensor) -> Tensor:
         return torch.ones_like(x)
 
-    def count(self) -> int:
-        return 2 * self.rows * self.columns
+    def from_square(self, square: Tensor) -> Tensor:
+        raise TypeError("a tight hex picture is already on the lattice; convert pictures with research.hex.heximage")
 
-    @cached_property
-    def up(self) -> list[Resampler]:
-        """For each level, the straight-line interpolation of the next coarser level onto it."""
-        out = []
-        for level in range(self.levels):
-            a = self.spacing * (1 << level)
-            built = Resampler.build(self._points(level), self._points(level + 1),
-                                    lambda delta: torch.ones(delta.shape[:-1]), a * 1.0001, 0.25 / (a * a * SQRT3_2) * 2)
-            out.append(built)
-        return out
-
-    def _points(self, level: int = 0) -> Tensor:
-        x, y = self.positions(level)
-        return torch.stack([x.flatten(), y.flatten()], dim=1)
+    def to_square(self, field: Tensor, extent: tuple[int, int] | None = None, size: tuple[int, int] | None = None) -> Tensor:
+        """``extent`` is the (width, height) in pixels of the picture the cells stand for (the patch's own by default); ``size`` renders it at another size."""
+        extent = extent or self.pixel_size
+        return hex_to_square(field, self.positions(0), *(size or extent), *extent, self.cutoff)

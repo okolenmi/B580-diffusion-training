@@ -9,22 +9,15 @@ from typing import Any
 import torch
 
 from data.batcher import Batcher, Example
-from hardware.accelerator import Accelerator
-from engine.generate.decoding import LatentDecoder
 from engine.generate.recipe import Image, ImageStore, Recipe
+from families.api.conditioning import prompt_line
 from families.api.parts import VAEPart
 from graph import DisplayModule, Inputs, Port
 from nodes.base import EngineNode
-from nodes.generate.shelf_access import shelf_of
+from nodes.cards import card_pictures
 from storage.names import clean_name
 
 SHOWN = 24  # pictures the node's own display lists; every picture is saved
-
-
-def prompt_text(prompt: str) -> str:
-    """A prompt as one line; the texts of a prompt per encoder are told apart by their role."""
-    parts = getattr(prompt, "parts", None)
-    return " | ".join(f"{role}: {text}" for role, text in parts.items()) if parts else str(prompt)
 
 
 def batch_indices(total: int, wanted: int) -> list[int]:
@@ -62,20 +55,11 @@ class TrainingPicturesNode(EngineNode):
         total = len(batcher.plan_for(inp.epoch).batches)
         indices = batch_indices(total, inp.batches_shown)
         examples = list(batcher.examples(inp.epoch, indices))
-        family, device = self.family(part.family_id), self.device
-        with self.context.task("Loading the VAE"):
-            vae = family.load_vae(part, device=device, dtype=self.machine.dtype(part.dtype, "precision.vae", torch.float32))
-        decode = LatentDecoder(vae.decode, shelf_of(self.context, device).yield_room)
         images: list[Image] = []
-        try:
-            with torch.no_grad(), self.context.task("Decoding", total=len(examples)) as task:
-                for n, example in enumerate(examples):
-                    pixels = decode(example.latent[None])[0].cpu()
-                    images.append(self._image(example, pixels))
-                    task.update(n + 1)
-        finally:
-            del vae
-            Accelerator(device).release()
+        with self.machine.vae_decoder(part) as decode, torch.no_grad(), self.context.task("Decoding", total=len(examples)) as task:
+            for n, example in enumerate(examples):
+                images.append(self._image(example, decode(example.latent[None])[0].cpu()))
+                task.update(n + 1)
         paths = self._save(Path(inp.directory), images)
         self._show(images)
         return {"saved": len(paths)}
@@ -84,7 +68,7 @@ class TrainingPicturesNode(EngineNode):
     def _image(example: Example, pixels: torch.Tensor) -> Image:
         height, width = pixels.shape[-2:]
         meta = {"sample": example.sample, "epoch": example.epoch, "batch": example.batch, "canvas_latent": list(example.canvas),
-                "offset_latent": list(example.offset), "size_px": list(example.size_px), "prompt": prompt_text(example.prompt)}
+                "offset_latent": list(example.offset), "size_px": list(example.size_px), "prompt": prompt_line(example.prompt)}
         return Image(Recipe(prompt=meta["prompt"], width=width, height=height), pixels, meta)
 
     @staticmethod
@@ -98,9 +82,5 @@ class TrainingPicturesNode(EngineNode):
                 for k, image in enumerate(images)]
 
     def _show(self, images: list[Image]) -> None:
-        if not self.context.env.has("artifacts"):
-            return
-        shown = images[:SHOWN]
-        paths = self.context.env.service("artifacts").put(self.uid, shown)
-        listed = [{"path": path, "seed": 0, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for path, i in zip(paths, shown, strict=True)]
-        self.show({"step": 1, "images": listed})
+        if listed := card_pictures(self, images[:SHOWN]):
+            self.show({"step": 1, "images": listed})

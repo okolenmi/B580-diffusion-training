@@ -8,6 +8,7 @@ from typing import Any
 from engine.generate.recipe import Image, ImageStore
 from engine.handles import Images
 from graph import DisplayModule, Inputs, Node, Port
+from nodes.cards import card_pictures
 
 
 def as_images(images: Images) -> list[Image]:
@@ -45,8 +46,5 @@ class PreviewImageNode(Node):
         if not self.context.env.has("artifacts"):
             self.warn("Preview Image: this run has no folder for pictures, nothing is shown")
             return {"images": inp.images}
-        images = as_images(inp.images)
-        paths = self.context.env.service("artifacts").put(self.uid, images)
-        shown = [{"path": path, "seed": i.recipe.seed, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2]} for path, i in zip(paths, images)]
-        self.show({"step": 1, "images": shown})
+        self.show({"step": 1, "images": card_pictures(self, as_images(inp.images))})
         return {"images": inp.images}

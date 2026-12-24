@@ -8,10 +8,8 @@ from typing import Any
 
 from data.library import CHANNELS, DEFAULT_SET
 from graph import Group, Inputs, Node, Port
+from nodes.datasets import library_of
 from .handles import ImageSet
-
-_SERVICE = "datasets"
-
 
 class DatasetLibraryNode(Node):
     DISPLAY_NAME = "Dataset Library"
@@ -28,11 +26,8 @@ class DatasetLibraryNode(Node):
     OUTPUTS = {"dataset": Port("dataset", ImageSet, doc="The dataset's items: image ids, paths, sizes and captions, and which dataset they belong to (its caches and library). No pixels are read.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        library = self.context.env.service(_SERVICE).library(inp.dataset)
-        try:
+        with library_of(self.context, inp.dataset) as library:
             images = library.snapshot(inp.set, min_side=inp.min_side, caption_required=inp.caption_required or None)
-        finally:
-            library.close()
         if not len(images):
             raise self.error(f"{inp.dataset!r} has no images in set {inp.set!r} after the filters")
         return {"dataset": replace(images, dataset=inp.dataset)}

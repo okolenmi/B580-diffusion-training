@@ -21,7 +21,11 @@ class Denoising:
         self.device, self.should_stop = device, should_stop
 
     def check(self, recipe: Recipe, traced: bool = False) -> None:
-        """Raises ``ValueError`` saying what the model's sampling scheme refuses in this recipe (``traced``: when every state of the path is wanted)."""
+        """Raises ``ValueError`` saying what the model refuses in this recipe: its size, or what its sampling scheme does not take
+        (``traced``: when every state of the path is wanted)."""
+        multiple = self.spec.pixel_multiple
+        if recipe.width % multiple or recipe.height % multiple:
+            raise ValueError(f"the size {recipe.width}x{recipe.height} must be a multiple of {multiple} for this model")
         self.scheme.check(recipe, traced)
 
     def latents(self, denoiser: Any, encoding: PromptEncoding, recipes: tuple[Recipe, ...],

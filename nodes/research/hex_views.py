@@ -7,13 +7,12 @@ from typing import Any
 
 import torch
 
-from hardware.accelerator import Accelerator, mixed_precision
-from engine.generate.decoding import LatentDecoder
+from hardware.accelerator import mixed_precision
 from engine.generate.recipe import Image, ImageStore, Recipe
 from families.api.parts import VAEPart
 from graph import DisplayModule, Inputs, Port
 from nodes.base import EngineNode
-from nodes.generate.shelf_access import shelf_of
+from nodes.cards import card_pictures
 from research.distill.shards import FolderMismatch, ShardStore
 from research.distill.teacher import KIND as TRAJECTORIES
 from research.distill.views import KIND, SCALINGS, HexViewPass, fingerprint, weights_digest
@@ -48,49 +47,32 @@ class HexViewsNode(EngineNode):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         model = inp.hex_vae
-        if not isinstance(model, HexVAEModel):
-            raise self.error(f"hex_vae needs a Hex VAE, not {type(model).__name__}")
-        try:
+        with self.refusing(FolderMismatch):
             source = ShardStore.existing(inp.trajectories, TRAJECTORIES)
-        except FolderMismatch as error:
-            raise self.error(str(error)) from error
         settings = source.fingerprint["settings"]
         device = torch.device(self.device)
         autocast = self.context.settings.get("precision.autocast")
         dtype = mixed_precision(autocast, device)
-        try:
+        with self.refusing():
             views = SixViews(model, settings["height"], settings["width"], device, dtype)
-        except ValueError as error:
-            raise self.error(str(error)) from error
-        part: VAEPart = inp.vae
-        family = self.family(part.family_id)
-        with self.context.task("Loading the VAE"):
-            codec = family.load_vae(part, device=device, dtype=self.machine.dtype(part.dtype, "precision.vae", torch.float32))
-        decoder = LatentDecoder(codec.decode, shelf_of(self.context, self.device).yield_room)
-        try:
-            store = ShardStore(inp.directory, KIND, fingerprint(source, views, inp.scaling, weights_digest(model.state))).open({"latent_scale": views.latent_scale,
-                                                                                                                                  "views": list(views.latent_shape)})
-        except FolderMismatch as error:
-            raise self.error(str(error)) from error
+        with self.refusing(FolderMismatch):
+            store = ShardStore(inp.directory, KIND, fingerprint(source, views, inp.scaling, weights_digest(model.state))).open(
+                {"latent_scale": views.latent_scale, "views": list(views.latent_shape)})
         shown: list[dict] = []
         directory = Path(inp.directory)
 
         def show(pictures: torch.Tensor, rebuilt: torch.Tensor) -> None:
             shown[:] = self._pictures(pictures, rebuilt, directory)
 
-        try:
-            with self.context.task("Hex views", total=max(len(source.done()), 1)) as task:
-                def progress(done: int, total: int) -> None:
-                    task.update(done)
-                    frame: dict[str, Any] = {"step": done, "total": total, "status": f"{done}/{total} shards converted in {inp.directory}"}
-                    if shown:
-                        frame["images"] = list(shown)
-                    self.show(frame)
+        with self.machine.vae_decoder(inp.vae) as decoder, self.context.task("Hex views", total=max(len(source.done()), 1)) as task:
+            def progress(done: int, total: int) -> None:
+                task.update(done)
+                frame: dict[str, Any] = {"step": done, "total": total, "status": f"{done}/{total} shards converted in {inp.directory}"}
+                if shown:
+                    frame["images"] = list(shown)
+                self.show(frame)
 
-                HexViewPass(source, store, views, decoder, inp.scaling, inp.group, progress, show).run()
-        finally:
-            del codec, decoder
-            Accelerator(self.device).release()
+            HexViewPass(source, store, views, decoder, inp.scaling, inp.group, progress, show).run()
         return {"folder": str(inp.directory)}
 
     def _pictures(self, pictures: torch.Tensor, rebuilt: torch.Tensor, directory: Path) -> list[dict]:
@@ -99,7 +81,4 @@ class HexViewsNode(EngineNode):
         strip = torch.cat([torch.cat(list(pictures[picks]), dim=2), torch.cat(list(rebuilt[picks]), dim=2)], dim=1)
         image = Image(Recipe(prompt="decoded states | six-view reconstruction", width=strip.shape[-1], height=strip.shape[-2]), strip, {"picks": picks.tolist()})
         ImageStore(directory / "previews").save(image, stem="first_path")
-        if not self.context.env.has("artifacts"):
-            return []
-        path = self.context.env.service("artifacts").put(self.uid, [image])[0]
-        return [{"path": path, "seed": 0, "width": strip.shape[-1], "height": strip.shape[-2], "prompt": image.recipe.prompt}]
+        return card_pictures(self, [image])

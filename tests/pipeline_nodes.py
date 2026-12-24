@@ -33,6 +33,8 @@ FILE_ENV = "pipeline_nodes_file"
 
 
 class TinyCodec(FakeEncoder):
+    dtype = torch.float32
+
     def release(self) -> None:
         pass
 

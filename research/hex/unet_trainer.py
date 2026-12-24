@@ -14,6 +14,7 @@ from torch import Tensor
 
 from diffusion.flow import FlowObjective
 from diffusion.noise import seeded_noise
+from engine.conditioner import Conditioner
 from engine.generate.sampling import Euler, FlowDenoiser
 from engine.generate.scheme import FlowScheme
 from hardware.accelerator import autocast
@@ -81,6 +82,17 @@ class Order:
         order = list(range(self.count))
         random.Random(f"{self.seed}:{epoch}").shuffle(order)
         return epoch, [order[(k * self.batch + n) % self.count] for n in range(self.batch)]
+
+
+POOLED = 1280  # the pooled-text part of an SDXL conditioning's vector (the size embeddings after it are not used)
+
+
+def conditioner_text(conditioner: Conditioner, device: torch.device) -> Callable:
+    """``text(prompts) -> (tokens, pooled)`` for the U-Net, from an SDXL conditioner, on ``device``."""
+    def text(prompts):
+        encoded = conditioner.encode(list(prompts))
+        return encoded.ctx.to(device), encoded.y[:, :POOLED].to(device)
+    return text
 
 
 class HexTrainer(GridTrainer):

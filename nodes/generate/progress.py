@@ -5,8 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import torch
-
 from engine.generate.denoising import Denoising
 from engine.generate.grid import ImageGrid, SheetPainter
 from engine.generate.progress import ProgressSampler, Subject
@@ -20,6 +18,7 @@ from families.api.parts import VAEPart
 from graph import DisplayModule, EventIn, Inputs, Port
 from graph.events import RunStarted, StepFinished
 from nodes.base import EngineNode
+from storage.text import WORDS, items
 
 
 class TrainingSamplesNode(EngineNode):
@@ -57,12 +56,10 @@ class TrainingSamplesNode(EngineNode):
         denoising = Denoising(model.family, model.device, self.context.should_cancel)
         subjects = Subject.lineup(self._encodings(inp, model), self._template(inp.sampling, model, denoising), inp.seeds, self._strengths(inp.strengths))
         vae_part: VAEPart = inp.vae
-        vae_family = self.family(vae_part.family_id)
-        dtype = self.machine.dtype(vae_part.dtype, "precision.vae", torch.float32)
-        residency = getattr(self.context.runtime, "residency", None)
+        machine = self.machine
         artifacts = self.context.env.service("artifacts") if self.context.env.has("artifacts") else None
         self.model, self.every, self.baseline = model, inp.every, inp.baseline
-        self.sampler = ProgressSampler(denoising, subjects, lambda: vae_family.load_vae(vae_part, device=model.device, dtype=dtype), residency,
+        self.sampler = ProgressSampler(denoising, subjects, lambda: machine.load_vae(vae_part, model.device), machine.residency,
                                        say=lambda text: self.note("notes", text))
         self.grid, self.painter = ImageGrid([s.label for s in subjects], [s.title for s in subjects]), SheetPainter()
         self.files = RoundFiles(Path(inp.directory) / inp.name, artifacts, self.uid)
@@ -71,7 +68,7 @@ class TrainingSamplesNode(EngineNode):
 
     def _strengths(self, text: str) -> tuple[float | None, ...]:
         try:
-            values = tuple(float(word) for word in text.replace(",", " ").split())
+            values = items(text, float, WORDS)
         except ValueError as error:
             raise self.error(f"strengths are numbers separated by spaces, got {text!r}") from error
         if len(values) > 7:
@@ -88,13 +85,8 @@ class TrainingSamplesNode(EngineNode):
 
     def _template(self, sampling: SamplingSpec, model: TrainableDenoiser, denoising: Denoising) -> Recipe:
         template = sampling.template
-        multiple = model.family.latent_spec.pixel_multiple
-        if template.width % multiple or template.height % multiple:
-            raise self.error(f"the size {template.width}x{template.height} must be a multiple of {multiple} for this model")
-        try:
+        with self.refusing():
             denoising.check(template)
-        except ValueError as error:
-            raise self.error(str(error)) from error
         return template
 
     def on_start(self, event: RunStarted, _ctx) -> None:

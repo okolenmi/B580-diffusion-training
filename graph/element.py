@@ -6,6 +6,8 @@ from __future__ import annotations
 import inspect
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, ClassVar
 
 from .events import EventType
@@ -122,6 +124,14 @@ class GraphElement(ABC):
     def error(self, message: str) -> ValueError:
         """The exception for a problem the person can fix, named after this element: ``raise self.error("the size must ...")``."""
         return ValueError(f"{self.DISPLAY_NAME or type(self).__name__}: {message}")
+
+    @contextmanager
+    def refusing(self, *errors: type[Exception]) -> Iterator[None]:
+        """What inside raises one of ``errors`` (``ValueError`` without any) is this element refusing, said under its name."""
+        try:
+            yield
+        except errors or ValueError as error:
+            raise self.error(str(error)) from error
 
     def close(self) -> None:
         """Called once when the run ends, for elements the runtime retained."""

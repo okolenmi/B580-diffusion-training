@@ -1,7 +1,9 @@
-"""The run's shelf of kept denoisers, shared by the generation nodes (and, in a process that outlives its run, by the runs after it)."""
+"""The run's shelf of kept denoisers, shared by the nodes that sample or decode (and, in a process that outlives its run, by the runs after it)."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import torch
@@ -22,8 +24,9 @@ def shelf_of(context: Any, device: str) -> DenoiserShelf:
     return runtime.denoisers
 
 
-def borrow_denoiser(node: Any, part: Any) -> tuple[DenoiserShelf, tuple, Any]:
-    """``(shelf, key, denoiser)`` of a Load Model part with its adapter merges applied; the caller gives it back with ``shelf.done(key, denoiser)``."""
+@contextmanager
+def borrowed_denoiser(node: Any, part: Any) -> Iterator[Any]:
+    """The denoiser of a Load Model part with its adapter merges applied, for the block; the shelf may keep it for the next one."""
     family, device = node.family(part.family_id), node.device
     precision = node.machine.precision(part.dtype, "precision.denoiser")
     shelf = shelf_of(node.context, device)
@@ -37,4 +40,9 @@ def borrow_denoiser(node: Any, part: Any) -> tuple[DenoiserShelf, tuple, Any]:
         apply_merges(family, loaded, part.merges, lambda: node.context.env.service("models"), node.context.task)
         loaded.eval()
 
-    return shelf, key, shelf.acquire(key, load, prepare)
+    denoiser = shelf.acquire(key, load, prepare)
+    try:
+        yield denoiser
+    finally:
+        shelf.done(key, denoiser)
+        del denoiser

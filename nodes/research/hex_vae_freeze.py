@@ -8,6 +8,7 @@ from graph import DisplayModule, Group, Inputs, Port
 from graph.node import Node
 from research.hex.origin import WeightOrigin
 from research.hex.scales import UpdateScales
+from storage.text import WORDS, items
 
 
 class HexVAEFreezeNode(Node):
@@ -29,7 +30,7 @@ class HexVAEFreezeNode(Node):
     def make(self, inp: Inputs) -> dict[str, Any]:
         origin = inp.origin
         try:
-            values = [float(part) for part in inp.freeze.replace(",", " ").split()]
+            values = list(items(inp.freeze, float, WORDS))
         except ValueError as error:
             raise self.error(f"freeze: numbers between 0 and 1, oldest growth first (got {inp.freeze!r})") from error
         if not values or any(not 0.0 <= v <= 1.0 for v in values):

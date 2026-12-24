@@ -233,6 +233,9 @@ def nodes() -> None:
             return self
 
     class Codec:
+        def release(self):
+            pass
+
         def decode(self, latents):
             return ((F.interpolate(latents[:, :3], size=(64, 64)).tanh() + 1) * 127.5).round().to(torch.uint8)
 

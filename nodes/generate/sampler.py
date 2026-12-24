@@ -15,7 +15,7 @@ from engine.handles import Latents, PromptEncoding
 from families.api.parts import DenoiserPart
 from graph import AddonSlot, DisplayModule, Inputs, Port
 from nodes.base import EngineNode
-from .shelf_access import borrow_denoiser
+from nodes.shelf import borrowed_denoiser
 
 
 class SamplerNode(EngineNode):
@@ -42,25 +42,18 @@ class SamplerNode(EngineNode):
         if encoding.family is not family:
             raise self.error("the prompt was encoded for a different model family than the denoiser")
         template = inp.sampling.template
-        multiple = family.latent_spec.pixel_multiple
-        if template.width % multiple or template.height % multiple:
-            raise self.error(f"the size {template.width}x{template.height} must be a multiple of {multiple} for this model")
         recipes = tuple(replace(template, prompt=encoding.prompt, negative=encoding.negative_prompt, seed=template.seed + i) for i in range(inp.batch))
         first = recipes[0]
         denoising = Denoising(family, self.device, self.context.should_cancel)
-        try:
+        with self.refusing():
             denoising.check(first)
-        except ValueError as error:
-            raise self.error(str(error)) from error
         preview = self.addons.one("preview")
         if preview is not None:
             preview.begin(family)
-        shelf, key, denoiser = borrow_denoiser(self, part)
         try:
-            latents = self._sample(denoiser, encoding, recipes, denoising, preview)
+            with borrowed_denoiser(self, part) as denoiser:
+                latents = self._sample(denoiser, encoding, recipes, denoising, preview)
         finally:
-            shelf.done(key, denoiser)
-            del denoiser
             if preview is not None:
                 preview.finish()
         adapters = [{"file": m.file, "strength": m.strength} for m in part.merges]

@@ -44,10 +44,8 @@ class SaveAdapterNode(Node):
     def make(self, inp: Inputs) -> dict[str, Any]:
         self.session: TrainingSession = inp.session
         self.model = self.session.trainee
-        try:
+        with self.refusing():
             scheme = self.model.family.writing_scheme(self.model.kind, inp.format)
-        except ValueError as error:
-            raise self.error(str(error)) from error
         self.format, self.directory, self.stem, self.written = scheme.name, inp.directory, inp.name, []
         self.probe = None
         if inp.probe:

@@ -12,11 +12,11 @@ from data.pixels import to_uint8
 from engine.generate.recipe import Image, ImageStore, Recipe
 from graph import DisplayModule, Group, Inputs, Port
 from nodes.base import EngineNode
+from nodes.cards import card_pictures
+from nodes.datasets import dataset_of, datasets_of
 from research.hex.heximage import ConvertSpec, HexSet, HexStore
 from research.hex.lattice import PEAK_EFFICIENCY_DENSITY
-
-_SERVICE = "datasets"
-
+from storage.text import WORDS, items
 
 class HexImageConverterNode(EngineNode):
     """Converts a dataset's pictures once into stored hex pictures (the brick layout of ``research/hex``), under the
@@ -54,10 +54,9 @@ class HexImageConverterNode(EngineNode):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         images = inp.dataset
-        if not images.dataset:
-            raise self.error("the dataset port has no dataset name; wire it from Dataset Library")
+        dataset = dataset_of(self, images)
         spec = ConvertSpec(density=inp.density, base=inp.base, max_aspect=inp.max_aspect, refine=inp.refine)
-        store = HexStore(self.context.env.service(_SERVICE).hexes(images.dataset) / spec.key, spec)
+        store = HexStore(datasets_of(self.context).hexes(dataset) / spec.key, spec)
         with self.context.task("Converting pictures", total=len(images)) as task:
             stats = store.build(images, device=self.device, overwrite=inp.rebuild, make_preview=inp.preview,
                                 progress=lambda done, total: task.update(done, total),
@@ -72,7 +71,7 @@ class HexImageConverterNode(EngineNode):
         quality = hexes.psnr
         self.show_status(f"{stats.converted} converted, {stats.reused} reused, {hexes.cells / 1e6:.2f}M cells in {len(hexes)} pictures; "
                          f"conversion {quality['stored_mean']:.1f} dB mean (min {quality['stored_min']:.1f}) against the sources; "
-                         f"{self.context.env.service(_SERVICE).hexes(images.dataset) / spec.key}")
+                         f"{store.root}")
         return {"hexes": hexes}
 
 class HexImagePreviewNode(EngineNode):
@@ -98,9 +97,7 @@ class HexImagePreviewNode(EngineNode):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         hexes = inp.hexes
-        if not isinstance(hexes, HexSet):
-            raise self.error(f"hexes needs stored hex pictures, not {type(hexes).__name__}")
-        wanted = [part for part in inp.ids.replace(",", " ").split() if part] or list(hexes.ids[:inp.count])
+        wanted = list(items(inp.ids, separators=WORDS) or hexes.ids[:inp.count])
         missing = [i for i in wanted if i not in hexes.entries]
         if missing:
             raise self.error(f"no stored picture with id {missing[0]!r}; the folder has {len(hexes)} pictures (first: {hexes.ids[0]})")
@@ -116,10 +113,6 @@ class HexImagePreviewNode(EngineNode):
                                     {"hex": image_id, "cells": info.cells, "psnr_stored": info.psnr_stored, "source": info.source}))
         for k, image in enumerate(images):
             store.save(image, stem=f"{k:03d}_{images[k].meta['hex']}")
-        shown: list[dict] = []
-        if self.context.env.has("artifacts"):
-            paths = self.context.env.service("artifacts").put(self.uid, images)
-            shown = [{"path": path, "seed": 0, "width": image.pixels.shape[-1], "height": image.pixels.shape[-2], "prompt": image.recipe.prompt}
-                     for path, image in zip(paths, images, strict=True)]
+        shown = card_pictures(self, images)
         self.show_status(f"{len(images)} stored picture(s) read from {hexes.root}", images=shown)
         return {"folder": str(directory)}

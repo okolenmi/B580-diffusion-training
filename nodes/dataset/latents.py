@@ -15,10 +15,8 @@ from families.api.header import read_header
 from families.api.parts import VAEPart
 from graph import Group, Inputs, Port
 from nodes.base import EngineNode
+from nodes.datasets import dataset_of, datasets_of
 from .handles import ImageSet, LatentSet
-
-_SERVICE = "datasets"
-
 
 class LatentCacheNode(EngineNode):
     DISPLAY_NAME = "Latent Cache"
@@ -57,27 +55,19 @@ class LatentCacheNode(EngineNode):
         images: ImageSet = inp.dataset
         header = read_header(part.source.path)
         identity = vae_identity(header, part.source.prefix, spec)
-        cache = LatentCache(self.context.env.service(_SERVICE).caches(images.dataset), identity, spec,
+        cache = LatentCache(datasets_of(self.context).caches(dataset_of(self, images)), identity, spec,
                             label=f"{part.family_id} VAE {part.source.path.rsplit('/', 1)[-1]}")
         todo = cache.missing(images, policy)
         skipped = False
         if todo:
             device = _device(inp.device)
-            residency = getattr(self.context.runtime, "residency", None)
-            if residency is not None:
+            if (residency := self.machine.residency) is not None:
                 residency.ensure_started()
-            dtype = self.machine.dtype(part.dtype, "precision.vae", torch.float32)
-            with self.context.task("Loading the VAE"):
-                codec = family.load_vae(part, device=device, dtype=dtype)
             accelerator = Accelerator(device)
-            try:
-                with self.context.task("Encoding latents", total=len(todo)) as task:
-                    stats = cache.build(images, policy, codec, batch_size=fit_batch(inp.batch_size, policy.base, dtype, accelerator),
-                                        recover=accelerator.empty_cache, progress=lambda done, total: task.update(done, total),
-                                        should_stop=self.context.should_cancel)
-            finally:
-                codec.release()
-                accelerator.empty_cache()
+            with self.machine.vae(part, device) as codec, self.context.task("Encoding latents", total=len(todo)) as task:
+                stats = cache.build(images, policy, codec, batch_size=fit_batch(inp.batch_size, policy.base, codec.dtype, accelerator),
+                                    recover=accelerator.empty_cache, progress=lambda done, total: task.update(done, total),
+                                    should_stop=self.context.should_cancel)
             if stats.stopped:
                 raise RuntimeError("Latent Cache: stopped before every image was encoded; run again to continue")
             if stats.skipped:

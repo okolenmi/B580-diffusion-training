@@ -180,7 +180,7 @@ class DiffusionTrainerNode(EngineNode):
         accelerator = Accelerator(model.device)
         self._warn_slow_int8(model, inp)
         self._enable_speed_options(model, inp)
-        residency = getattr(self.context.runtime, "residency", None)
+        residency = self.machine.residency
         if residency is not None:
             self._claim_memory(residency, model, optimizer)
         checkpointing = self._checkpoint_choice(residency, model, accelerator, inp)
@@ -254,10 +254,8 @@ class DiffusionTrainerNode(EngineNode):
 
     def _weighting(self, inp: Inputs) -> LossWeighting:
         """The wired weighting for what the Noiser's objective has the network predict."""
-        try:
+        with self.refusing():
             return inp.weighting.for_prediction(inp.batches.noiser.objective.prediction)
-        except ValueError as error:
-            raise self.error(str(error)) from error
 
     def _attention_for_determinism(self, model: TrainableDenoiser, inp: Inputs):
         """Deterministic kernels leave the stock attention for one that materialises the whole score matrix, which does not

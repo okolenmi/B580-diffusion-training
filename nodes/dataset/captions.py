@@ -13,6 +13,7 @@ from data.library import CHANNELS
 from hardware.accelerator import Accelerator
 from graph import Group, Inputs, Port
 from nodes.base import EngineNode
+from nodes.datasets import dataset_of, library_of
 from .handles import ImageSet
 
 
@@ -20,24 +21,21 @@ def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict
     """The pass both nodes share: load the model, caption what is empty, release the model, hand back the images with the new captions."""
     images: ImageSet = inp.dataset
     channel, device = inp.channel, node.device
-    dataset = images.dataset
-    if not dataset:
-        raise node.error("the items do not say which dataset they came from; wire them from Dataset Library")
-    library = node.context.env.service("datasets").library(dataset)
+    dataset = dataset_of(node, images)
     captioner, notes = None, []
-    try:
-        with node.context.task("Loading the caption model"):
-            captioner = make_captioner(backend, device=device, **options)
-        notes = [*getattr(captioner, "notes", []), *card_note(device)]
-        with node.context.task("Captioning", total=len(images)) as task:
-            report = caption_images(library, images, captioner, channel=channel, overwrite=inp.overwrite, prefix=inp.prefix,
-                                    suffix=inp.suffix, lowercase=inp.lowercase, limit=inp.limit or None,
-                                    should_stop=node.context.should_cancel, progress=lambda done, total: task.update(done, total))
-    finally:
-        if captioner is not None:
-            captioner.close()
-        library.close()
-        Accelerator(device).release()
+    with library_of(node.context, dataset) as library:
+        try:
+            with node.context.task("Loading the caption model"):
+                captioner = make_captioner(backend, device=device, **options)
+            notes = [*getattr(captioner, "notes", []), *card_note(device)]
+            with node.context.task("Captioning", total=len(images)) as task:
+                report = caption_images(library, images, captioner, channel=channel, overwrite=inp.overwrite, prefix=inp.prefix,
+                                        suffix=inp.suffix, lowercase=inp.lowercase, limit=inp.limit or None,
+                                        should_stop=node.context.should_cancel, progress=lambda done, total: task.update(done, total))
+        finally:
+            if captioner is not None:
+                captioner.close()
+            Accelerator(device).release()
     summary = "; ".join([report.summary(), *notes])
     node.note("captions", summary=summary, errors=report.errors)
     captions = {**images.captions, channel: {**images.captions.get(channel, {}), **report.written}}

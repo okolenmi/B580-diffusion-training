@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -12,38 +11,25 @@ import torch
 from data.latent_cache import LatentSet
 from data.prompts import PromptTable
 from engine.conditioner import Conditioner
-from hardware.accelerator import Accelerator, mixed_precision
-from hardware.errors import is_out_of_memory
-from engine.savable import write
+from hardware.accelerator import mixed_precision
 from families.api.parts import VAEPart
 from graph import DisplayModule, Group, Inputs, Port
-from nodes.base import EngineNode
+from nodes.research.grid_training import GridTrainingNode
 from nodes.research.show import show_latents
 from research.hex.grid import SquareGrid
 from research.hex.lattice import PEAK_EFFICIENCY_DENSITY
 from research.hex.spec import GridSpec, NetSpec
 from research.hex.saved import HexModel
-from research.hex.unet_trainer import GridData, HexTrainer, TrainConfig
+from research.hex.unet_trainer import GridData, HexTrainer, TrainConfig, conditioner_text
+from storage.text import WORDS, items
 
-POOLED = 1280  # the pooled-text part of an SDXL conditioning's vector (the size embeddings after it are not used)
-
-
-def numbers(text: str, count: int | None = None) -> tuple[int, ...]:
-    values = tuple(int(part) for part in text.replace(",", " ").split())
-    if count is not None and len(values) != count:
-        raise ValueError(f"expected {count} numbers, got '{text}'")
-    return values
-
-
-class HexTrainerNode(EngineNode):
+class HexTrainerNode(GridTrainingNode):
     """Trains a small text-conditioned diffusion model (rectified flow) from scratch on the latents of a dataset, on a hexagonal lattice (``hex``) or on the
     ordinary square grid (``square``), and returns its averaged weights and writes sample pictures. The noise is drawn on the lattice itself and only the clean latents are
     converted (once, with the conversion's error reported), so the model never has to read white noise through an interpolation. Wire the same dataset, seed and
     settings to a ``square`` twin to compare. Text comes from the Conditioner (SDXL's encoders; its pooled vector and tokens are used)."""
 
     DISPLAY_NAME = "Hex Trainer"
-    CATEGORY = "Research"
-    RESEARCH = True
     READS_SETTINGS = ("device.default", "precision.vae", "precision.autocast")
     GROUPS = (Group("run", "Run"), Group("model", "Network"), Group("loop", "Training", collapsed=True), Group("samples", "Sample pictures", collapsed=True))
     INPUTS = {
@@ -85,20 +71,20 @@ class HexTrainerNode(EngineNode):
         shapes = Counter(inp.latents.shapes[s] for s in inp.latents.samples)
         (height, width), count = shapes.most_common(1)[0]
         samples = [s for s in inp.latents.samples if inp.latents.shapes[s] == (height, width)]
-        widths = numbers(inp.widths)
+        widths = items(inp.widths, int, WORDS)
         spec = GridSpec(inp.grid, height, width, inp.density, len(widths) - 1)
         grid = spec.build()
         with self.context.task("Putting the latents on the grid", total=1):
             data = GridData(grid, samples, inp.latents.get, device)
         floor = self._floor(grid, inp.latents, samples, device)
         torch.manual_seed(inp.seed)
-        net_spec = NetSpec(int(inp.latents.spec["channels"]), widths, inp.blocks, numbers(inp.attention_levels), groups=32 if min(widths) % 32 == 0 else 8)
+        net_spec = NetSpec(int(inp.latents.spec["channels"]), widths, inp.blocks, items(inp.attention_levels, int, WORDS), groups=32 if min(widths) % 32 == 0 else 8)
         net = net_spec.build(grid, inp.checkpointing)
         extra = {"grid": spec.as_dict(), "net": net_spec.as_dict(), "latent": [height, width]}
         config = TrainConfig(steps=inp.steps, batch=inp.batch_size, lr=inp.learning_rate, warmup=inp.warmup, ema=inp.ema, seed=inp.seed,
                              caption_dropout=inp.caption_dropout, shift=inp.shift, guidance=inp.guidance, sample_steps=inp.sample_steps)
         autocast = self.context.settings.get("precision.autocast")
-        trainer = HexTrainer(net, grid, data, lambda sample, epoch: inp.prompts.prompt_at(sample, epoch), self._text(inp.conditioner), config, device,
+        trainer = HexTrainer(net, grid, data, lambda sample, epoch: inp.prompts.prompt_at(sample, epoch), conditioner_text(inp.conditioner, device), config, device,
                              mixed_precision(autocast, device))
         inp.conditioner.warm(sorted({inp.prompts.prompt_at(s, 0) for s in samples} | {""}))
         directory = Path(inp.directory)
@@ -106,27 +92,20 @@ class HexTrainerNode(EngineNode):
         header = f"{inp.grid} {height}x{width} latents, {len(samples)} images ({len(inp.latents.samples) - len(samples)} left out), {parameters / 1e6:.0f}M parameters"
         self.show_status(f"{header}; {floor}")
         shown: list[dict] = []
-        started, losses, memory = time.time(), [], Accelerator(str(device))
-        memory.reset_peak()
-        with self.context.task("Training", total=inp.steps) as task:
-            for n in range(inp.steps):
-                if self.context.should_cancel():
-                    break
-                try:
-                    losses.append(trainer.step())
-                except Exception as error:  # noqa: BLE001 - only an out-of-memory is explained
-                    if not is_out_of_memory(error):
-                        raise
-                    raise RuntimeError(f"out of memory in step {n + 1} (batch {inp.batch_size}, latent {height}x{width}, {inp.grid}, density {inp.density}, checkpointing "
-                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size, attention_levels or widths, or density; the card said: {error}") from error
-                task.update(n + 1)
-                if (n + 1) % 20 == 0 or n + 1 == inp.steps:
-                    self.show_status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  {(n + 1) / (time.time() - started):.2f} it/s  peak {(memory.peak_mb() or 0) / 1024:.1f} GB  |  {header}; {floor}", images=shown)
-                if (inp.sample_every and (n + 1) % inp.sample_every == 0) or n + 1 == inp.steps:
-                    shown = self._samples(inp, trainer, samples, n + 1, directory)
-                    self.show_status(f"step {n + 1}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}  |  {header}; {floor}", images=shown)
-                if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
-                    write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
+        losses: list[float] = []
+
+        def report(step: int, loss: float, last: bool, speed: str) -> None:
+            losses.append(loss)
+            recent = f"step {step}/{inp.steps}  loss {sum(losses[-20:]) / len(losses[-20:]):.4f}"
+            if step % 20 == 0 or last:
+                self.show_status(f"{recent}  {speed}  |  {header}; {floor}", images=shown)
+            if (inp.sample_every and step % inp.sample_every == 0) or last:
+                shown[:] = self._samples(inp, trainer, samples, step, directory)
+                self.show_status(f"{recent}  |  {header}; {floor}", images=shown)
+
+        self.train(trainer, inp, directory, extra,
+                   running=f"batch {inp.batch_size}, latent {height}x{width}, {inp.grid}, density {inp.density}, checkpointing {'on' if inp.checkpointing else 'off'}",
+                   advice="lower batch_size, attention_levels or widths, or density", report=report)
         return {"model": trainer.export(extra)}
 
     def _floor(self, grid, latents: LatentSet, samples: list[str], device) -> str:
@@ -138,13 +117,6 @@ class HexTrainerNode(EngineNode):
             self.warn(f"Hex Trainer: one trip of your latents through the lattice loses {error:.1%} (relative RMS); "
                       f"a density of 1.75 or more keeps almost all of it")
         return f"conversion loses {error:.1%} of the latents' RMS"
-
-    @staticmethod
-    def _text(conditioner: Conditioner):
-        def encode(prompts):
-            c = conditioner.encode(list(prompts))
-            return c.ctx, c.y[:, :POOLED]
-        return encode
 
     def _samples(self, inp: Inputs, trainer: HexTrainer, samples: list[str], step: int, directory: Path) -> list[dict]:
         prompts = list(dict.fromkeys(inp.prompts.prompt_at(s, 0) for s in samples))[:inp.samples]

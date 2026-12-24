@@ -7,6 +7,9 @@ from collections.abc import Callable
 from typing import Any
 
 
+WORDS = ", \t\r\n"  # separators of a list of single words: numbers, ids
+
+
 def items(text: str | None, convert: Callable[[str], Any] = str, separators: str = ",\n") -> tuple:
     """The entries of ``text``: split at any of ``separators``, stripped, empty ones left out, each passed through ``convert``."""
     parts = (part.strip() for part in re.split(f"[{re.escape(separators)}]", text or ""))

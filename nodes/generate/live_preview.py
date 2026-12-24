@@ -7,7 +7,6 @@ from typing import Any
 
 import torch
 
-from hardware.accelerator import Accelerator
 from engine.generate.preview import LatentRGB, LivePreview, PreviewDecoder, PreviewUnavailable, VAEPreview
 from families.api.parts import VAEPart
 from graph import Addon, Group, Inputs, Port
@@ -65,14 +64,9 @@ class LivePreviewAddon(Addon):
         if part.family_id != family.id:
             raise PreviewUnavailable("the VAE belongs to another model family than the denoiser")
         machine = Machine(context)
-        device, dtype = machine.device, machine.dtype(part.dtype, "precision.vae", torch.float32)
 
         def load() -> Any:
             with context.task("Loading the VAE for the preview"):
-                return family.load_vae(part, device=device, dtype=dtype)
+                return machine.load_vae(part)
 
-        def release(codec: Any) -> None:
-            codec.release()
-            Accelerator(device).release()
-
-        return VAEPreview(size=size, spatial_factor=family.latent_spec.spatial_factor, load=load, release=release)
+        return VAEPreview(size=size, spatial_factor=family.latent_spec.spatial_factor, load=load, release=machine.drop_vae)

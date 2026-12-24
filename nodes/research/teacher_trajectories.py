@@ -13,7 +13,7 @@ from families.api.parts import DenoiserPart
 from graph import DisplayModule, Inputs, Port
 from nodes.base import EngineNode
 from nodes.dataset.handles import ImageSet
-from nodes.generate.shelf_access import borrow_denoiser
+from nodes.shelf import borrowed_denoiser
 from research.distill.plan import TrajectoryPlan
 from research.distill.shards import FolderMismatch, ShardStore
 from research.distill.teacher import KIND, TeacherPass, fingerprint
@@ -49,31 +49,19 @@ class TeacherTrajectoriesNode(EngineNode):
         family = self.family(part.family_id)
         template = inp.sampling.template
         denoising = Denoising(family, self.device, self.context.should_cancel)
-        try:
+        with self.refusing():
             denoising.check(template, traced=True)
-        except ValueError as error:
-            raise self.error(str(error)) from error
-        multiple = family.latent_spec.pixel_multiple
-        if template.width % multiple or template.height % multiple:
-            raise self.error(f"the size {template.width}x{template.height} must be a multiple of {multiple} for this model")
         captions = list(dict.fromkeys(c for c in (inp.dataset.caption(i, inp.channel).strip() for i in inp.dataset.ids) if c))
         if not captions:
             raise self.error(f"channel {inp.channel!r} has no caption in the dataset, so there are no prompts")
         plan = TrajectoryPlan(tuple(captions), inp.trajectories, template.seed, inp.shard)
         model = f"{Path(part.source.path).name}+{','.join(f'{m.file}@{m.strength:g}' for m in part.merges)}"
-        try:
+        with self.refusing(FolderMismatch):
             store = ShardStore(inp.directory, KIND, fingerprint(plan, template, model)).open({"states": template.steps + 1, "prompts": len(captions)})
-        except FolderMismatch as error:
-            raise self.error(str(error)) from error
-        shelf, key, denoiser = borrow_denoiser(self, part)
-        try:
-            with self.context.task("Teacher trajectories", total=plan.count) as task:
-                def progress(done: int, total: int) -> None:
-                    task.update(done)
-                    self.show_status(f"{done}/{total} trajectories, {len(store.done())} of {plan.shards} shards in {inp.directory}", done, total=total)
+        with borrowed_denoiser(self, part) as denoiser, self.context.task("Teacher trajectories", total=plan.count) as task:
+            def progress(done: int, total: int) -> None:
+                task.update(done)
+                self.show_status(f"{done}/{total} trajectories, {len(store.done())} of {plan.shards} shards in {inp.directory}", done, total=total)
 
-                TeacherPass(store, plan, template, denoising, denoiser, inp.conditioner, inp.batch, progress).run()
-        finally:
-            shelf.done(key, denoiser)
-            del denoiser
+            TeacherPass(store, plan, template, denoising, denoiser, inp.conditioner, inp.batch, progress).run()
         return {"folder": str(inp.directory)}

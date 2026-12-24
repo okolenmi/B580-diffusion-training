@@ -12,10 +12,9 @@ from hardware.accelerator import mixed_precision
 from families.api.parts import VAEPart
 from graph import DisplayModule, Inputs, Port
 from nodes.base import EngineNode
-from nodes.research.hex_trainer import POOLED
 from nodes.research.show import show_latents
 from research.hex.saved import HexModel
-from research.hex.unet_trainer import draw
+from research.hex.unet_trainer import conditioner_text, draw
 
 
 class HexSamplerNode(EngineNode):
@@ -41,17 +40,12 @@ class HexSamplerNode(EngineNode):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         model = inp.model
-        if not isinstance(model, HexModel):
-            raise self.error(f"this needs a Hex Trainer model, not {type(model).__name__}")
         device = torch.device(self.device)
         grid, net = model.network()
         net.to(device).eval()
         precision = mixed_precision(self.context.settings.get("precision.autocast"), device)
 
-        def text(prompts):
-            c = inp.conditioner.encode(list(prompts))
-            return c.ctx.to(device), c.y[:, :POOLED].to(device)
-
+        text = conditioner_text(inp.conditioner, device)
         prompts = [inp.prompt] * inp.count
         inp.conditioner.warm([inp.prompt, ""])
         with self.context.task("Drawing", total=1):

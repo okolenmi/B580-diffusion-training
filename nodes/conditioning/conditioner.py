@@ -18,6 +18,7 @@ from families.api.header import read_header
 from families.api.parts import ModelPart
 from graph import DynamicShape, EventIn, Group, Inputs, Port, Resolution
 from nodes.base import EngineNode
+from nodes.datasets import datasets_of
 from graph.settings import AUTO
 from graph.events import PromptsChanged
 from storage.digest import Digest
@@ -60,18 +61,13 @@ class ConditionerNode(EngineNode):
         return Resolution("ready", inputs, dict(cls.OUTPUTS))
 
     def make(self, inp: Inputs) -> dict[str, Any]:
-        parts = {p.role: p for p in inp.encoders}
-        families = {p.family_id for p in parts.values()}
-        if len(families) != 1:
-            raise self.error(f"the encoders come from different families ({sorted(families)})")
-        family_id = families.pop()
+        family_id, parts, dtype = self.encoder_parts(inp.encoders)
         family, device = self.family(family_id), self.device
-        dtype = {role: self.machine.dtype(p.dtype, "precision.encoders", torch.float16) for role, p in parts.items()}
         autocast = self.context.settings.get("precision.autocast")
         out = resolve_dtype(autocast, torch.bfloat16) if autocast != "off" else torch.float32
         self.encoder = family.load_text_encoder(parts, device="cpu", dtype=dtype, out_dtype=out)
         accelerator = Accelerator(device)
-        residency = getattr(self.context.runtime, "residency", None)
+        residency = self.machine.residency
         resident = ModulesResident(self.encoder.modules(), self.encoder.to, device)
         if residency is not None:
             residency.ensure_started()
@@ -83,7 +79,7 @@ class ConditionerNode(EngineNode):
         if inp.persist:
             if prompts is None or not prompts.dataset:
                 raise self.error("persist needs prompts wired from a dataset: the encodings are stored in that dataset's folder")
-            store = ConditioningStore(self.context.env.service("datasets").caches(prompts.dataset) / "conditioning",
+            store = ConditioningStore(datasets_of(self.context).caches(prompts.dataset) / "conditioning",
                                       self._identity(parts, dtype, out), self.kit, max_bytes=inp.max_disk_mb << 20)
         cache = ConditioningCache(self.kit, max_bytes=self._cache_mb(inp) << 20, store=store)
         self.conditioner = Conditioner(cache, device, out)

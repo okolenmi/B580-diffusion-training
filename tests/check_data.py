@@ -199,6 +199,9 @@ class FakeVAE:
 
     dtype = torch.float32
 
+    def release(self) -> None:
+        pass
+
     def decode(self, latents: torch.Tensor) -> torch.Tensor:
         grey = (latents[:, :1].clamp(0, 1) * 255).round().to(torch.uint8)
         return grey.repeat(1, 3, 1, 1).repeat_interleave(8, dim=2).repeat_interleave(8, dim=3)

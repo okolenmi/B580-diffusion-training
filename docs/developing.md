@@ -64,14 +64,18 @@ Rules every node follows:
 - **Read inputs as `inp.name`.** An optional port that was not given holds its declared `default`, so a node never restates a default (`inp.rank`, not
   `inputs.get("rank") or 16`, which also swallows a valid 0). Required, `multi` (a list) and `choices` are checked before `make` runs. A name the node does
   not declare raises, so a typo fails the first run. Ports that only exist once a dynamic node resolves are read with `inp["name"]` / `inp.as_dict()`.
-- **Fail with `raise self.error("...")`**: it names the node (`Sampler: the size must be ...`). No hand-written prefixes.
+- **Fail with `raise self.error("...")`**: it names the node (`Sampler: the size must be ...`). No hand-written prefixes. What an engine call refuses
+  with its own exception goes through `with self.refusing():` (`refusing(SaveError)` for another type).
 - **Report through the node**, never by building a frame: `self.show_status(text)` (the node's own line, with `images=` under it), `self.show(frame)` (its other
   displays), `self.warn(message)`, `self.note(stream, ...)` (a stream every node shares). They name and sign the frame.
 - **A text field that holds a list** is read with `storage.text.items(inp.field, float)`: commas or new lines, blanks skipped, the same everywhere.
 - **Model-facing nodes derive `EngineNode`** (`nodes/base.py`): `self.device`, `self.family(part.family_id)`, `self.machine.dtype(part.dtype, "precision.vae",
   torch.float16)` and `self.machine.precision(...)` replace the settings lookups each node used to repeat. Addons that need the same use `Machine(context)`.
+- **One way to each shared thing**: a VAE is held for a block (`with self.machine.vae(part)`, or `vae_decoder(part)` to make pictures), text encoders come
+  from `self.encoder_parts(inp.encoders)`, a denoiser from `nodes/shelf.borrowed_denoiser`, a dataset from `nodes/datasets` (`dataset_of`, `library_of`,
+  `datasets_of`), pictures reach the node's card through `nodes/cards.card_pictures`. Never load, release or list them by hand.
 - **Families of nodes share a base class** (`base=True`, or abstract): the optimizers (`OptimizerNode.algorithm`), prompt stages (`_StageNode.stage`),
-  constants, learning-rate schedules (`ScheduleNode.schedule`), the Trainer's addons (`TrainerPartAddon.part(TrainerSetup)`). A new member declares
+  constants, learning-rate schedules (`ScheduleNode.schedule`), the Trainer's addons (`TrainerPartAddon.part(TrainerSetup)`), the research trainers' loop (`GridTrainingNode.train`). A new member declares
   its ports and one hook.
 - **`diagnostics(self, inp)`** (advice while a node is being edited) gets the same `Inputs`, with defaults filled in but nothing refused: the params may be half-typed.
 - **`MEMORY_FIELDS`** lists the inputs that change the run's memory peak (the server fingerprints a run by them); a name that is not an input fails at import.

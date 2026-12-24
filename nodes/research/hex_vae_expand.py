@@ -6,10 +6,10 @@ from typing import Any
 
 from graph import DisplayModule, Group, Inputs, Port
 from graph.node import Node
-from nodes.research.hex_trainer import numbers
 from research.hex.expand import VAEExpander
 from research.hex.origin import WeightOrigin
 from research.hex.saved import HexVAEModel
+from storage.text import WORDS, items
 
 
 class HexVAEExpanderNode(Node):
@@ -35,13 +35,11 @@ class HexVAEExpanderNode(Node):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         model = inp.model
-        if not isinstance(model, HexVAEModel) or "vae" not in model.extra or "grid" not in model.extra:
+        if "vae" not in model.extra or "grid" not in model.extra:
             raise self.error("model needs a hex_vae file that says how its network is built (a Hex VAE Builder or Trainer output, or Load of one)")
-        widths = numbers(inp.widths) if inp.widths.strip() else None
-        try:
+        widths = items(inp.widths, int, WORDS) or None
+        with self.refusing():
             grown, origin = VAEExpander(widths, inp.blocks or None, inp.seed).expand(model, inp.origin)
-        except ValueError as error:
-            raise self.error(str(error)) from error
         old, new = model.spec, grown.spec
         count = lambda m: sum(v.numel() for v in m.state.values())  # noqa: E731
         self.show_status(f"widths {old.widths} -> {new.widths}, blocks {old.blocks} -> {new.blocks}: "

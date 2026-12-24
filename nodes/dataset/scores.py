@@ -11,6 +11,7 @@ from data.score_sources import MEASURES, FromTable, Measured, ScoreSource, Sidec
 from data.scores import NORMALISE, StrengthSpec, Strengths, check_channel
 from graph import Group, Inputs, Node, Port
 from storage.text import items
+from nodes.datasets import dataset_of, library_of
 from .handles import ImageSet
 
 SOURCES = ("measure", "file", "sidecar")
@@ -45,22 +46,16 @@ class ImageScoresNode(Node):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         images: ImageSet = inp.dataset
-        if not images.dataset:
-            raise self.error("the items do not say which dataset they came from; wire them from Dataset Library")
-        try:
+        dataset = dataset_of(self, images)
+        with self.refusing():
             check_channel(inp.channel)
             source = self._source(inp)
             with self.context.task("Scoring", total=len(images)) as task:
                 scores, problems = source.read(images, lambda done, total: task.update(done, total))
-        except ValueError as error:
-            raise self.error(str(error)) from error
         if not scores:
             raise self.error("no image got a score" + (f": {problems[0]}" if problems else ""))
-        library = self.context.env.service("datasets").library(images.dataset)
-        try:
+        with library_of(self.context, dataset) as library:
             library.set_scores(inp.channel, scores)
-        finally:
-            library.close()
         values = sorted(scores.values())
         summary = "; ".join([f"{len(scores)} of {len(images)} images scored in {inp.channel!r}, from {values[0]:.4g} to {values[-1]:.4g}", *problems[:3]])
         if problems:
@@ -103,14 +98,12 @@ class ScoreStrengthNode(Node):
     def make(self, inp: Inputs) -> dict[str, Any]:
         images: ImageSet = inp.dataset
         scores = images.scores.get(inp.channel, {})
-        try:
+        with self.refusing():
             reference = inp.reference.scores.get(inp.channel, {}) if inp.reference is not None else {}
             if inp.reference is not None and not reference:
                 raise ValueError(f"the reference pictures have no score in {inp.channel!r}; score them with Image Scores first")
             spec = StrengthSpec(inp.middle, inp.low, inp.high, inp.at_middle, inp.limit, inp.normalise, inp.balance)
             strengths = Strengths(scores, spec, inp.channel, reference.values())
-        except ValueError as error:
-            raise self.error(str(error)) from error
         scored, total = strengths.covered(images.ids)
         info = strengths.summary()
         text = (f"{scored} of {total} images have a score in {inp.channel!r}; low {info['low']:.4g}, middle {info['middle']:.4g}, high {info['high']:.4g} "
@@ -158,25 +151,18 @@ class ConceptStrengthNode(Node):
         ids = {"positive": [], "negative": []}
         sets = {"positive": inp.positive_set, "negative": inp.negative_set}
         if any(sets.values()):
-            if not images.dataset:
-                raise self.error("the items do not say which dataset they came from; wire them from Dataset Library")
-            library = self.context.env.service("datasets").library(images.dataset)
-            try:
+            with library_of(self.context, dataset_of(self, images)) as library:
                 for side, name in sets.items():
                     if name:
                         if name not in library.sets():
                             raise self.error(f"the dataset has no set {name!r}")
                         ids[side] = library.ids(name)
-            finally:
-                library.close()
         positive, negative = items(inp.positive), items(inp.negative)
         if not (positive or ids["positive"]) or not (negative or ids["negative"] or inp.rest == "negative"):
             raise self.error("name both sides: words or a set for the positive, and words, a set or rest = negative for the negative")
-        try:
+        with self.refusing():
             labelled = Sides(positive, negative, ids["positive"], ids["negative"], inp.rest).label(images, inp.channel)
             strengths = Strengths(labelled.scores, StrengthSpec(middle=0.0, low=-1.0, high=1.0, at_middle=0.0, limit=inp.limit, balance=inp.balance), "concept")
-        except ValueError as error:
-            raise self.error(str(error)) from error
         for side, count in (("positive", labelled.positive), ("negative", labelled.negative)):
             if not count:
                 raise self.error(f"no picture is on the {side} side; check the words and the caption channel {inp.channel!r}")

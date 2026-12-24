@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Any
 
 import torch
 
-from hardware.accelerator import Accelerator, mixed_precision
-from hardware.errors import is_out_of_memory
+from hardware.accelerator import mixed_precision
 from data.pixels import to_uint8
 from engine.generate.recipe import Image, ImageStore, Recipe
 from graph import DisplayModule, Group, Inputs, Port
-from nodes.base import EngineNode
-from engine.savable import write
+from nodes.cards import card_pictures
+from nodes.research.grid_training import GridTrainingNode
 from research.hex.frame import FrameTrainer
 from research.hex.grid import effective_param_count
 from research.hex.heximage import HexCrops, HexSet, cell_patch, square_size
@@ -27,7 +25,7 @@ from research.hex.saved import HexVAEModel
 from research.hex.vae_trainer import VAEConfig, VAETrainer
 
 
-class HexVAETrainerNode(EngineNode):
+class HexVAETrainerNode(GridTrainingNode):
     """Trains the autoencoder of ``model`` (from Hex VAE Builder, Hex VAE Expander, Load or an earlier run) on crops of stored hex pictures. The conversion happened once,
     when the folder was built; the encoder and decoder work on the lattice only, and the reconstruction loss is taken on the lattice. The status line reports, on pictures
     held out of training, the network's reconstruction in picture terms and the stored pictures' conversion loss against their sources, so what the lattice costs and what
@@ -36,8 +34,6 @@ class HexVAETrainerNode(EngineNode):
     compiler, and a backend that cannot run it leaves the run in eager mode with a note in the status line)."""
 
     DISPLAY_NAME = "Hex VAE Trainer"
-    CATEGORY = "Research"
-    RESEARCH = True
     READS_SETTINGS = ("device.default", "precision.autocast")
     GROUPS = (Group("run", "Run"), Group("loop", "Training", collapsed=True), Group("loss", "Loss", collapsed=True), Group("output", "Output", collapsed=True))
     INPUTS = {
@@ -88,9 +84,6 @@ class HexVAETrainerNode(EngineNode):
     def _specs(self, inp: Inputs) -> tuple[GridSpec, VAESpec, int, int]:
         """The tight grid the crops use, the network the model was made with, and its rows and columns of cells."""
         model = inp.model
-        if not isinstance(model, HexVAEModel):
-            raise self.error(f"model needs a hex_vae (HexVAEModel), not {type(model).__name__}: wire Hex VAE Builder, Hex VAE Expander, "
-                             "or Load holding a Hex VAE Trainer's file")
         if "grid" not in model.extra or "vae" not in model.extra:
             raise self.error("this VAE file does not say how its network is built, so it cannot be trained")
         saved, vae_spec = model.grid_spec, model.spec
@@ -109,8 +102,6 @@ class HexVAETrainerNode(EngineNode):
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         model, hexes = inp.model, inp.hexes
-        if not isinstance(hexes, HexSet):
-            raise self.error(f"hexes needs stored hex pictures (Hex Image Converter), not {type(hexes).__name__}")
         spec, vae_spec, rows, columns = self._specs(inp)
         device = torch.device(self.device)
         paths = [hexes.images.paths[i] for i in hexes.ids]
@@ -139,10 +130,8 @@ class HexVAETrainerNode(EngineNode):
             tie(sibling, net)
             siblings[(r, c) if spec.kind == "hex" else (other.height, other.width)] = sibling
         if inp.scales is not None:
-            try:
+            with self.refusing():
                 inp.scales.bind(net, device)
-            except ValueError as error:
-                raise self.error(str(error)) from error
         extra = {"grid": spec.as_dict(), "vae": vae_spec.as_dict()}
         autocast = self.context.settings.get("precision.autocast")
         feed = CropsAhead(train, inp.batch_size)
@@ -177,41 +166,29 @@ class HexVAETrainerNode(EngineNode):
 
     def _train(self, inp: Inputs, trainer: VAETrainer, train: HexCrops, fixed: torch.Tensor, header: str, grid: str, extra: dict, directory: Path) -> None:
         """The steps: report, evaluate, autosave and stop when asked; ``extra`` gets the latent scale at the end."""
-        memory, shown, scores, loss = Accelerator(str(trainer.device)), [], {}, {}
-        memory.reset_peak()
-        warmed, reported = 0.0, False
-        with self.context.task("Training", total=inp.steps) as task:
-            for n in range(inp.steps):
-                if self.context.should_cancel():
-                    break
-                try:
-                    loss = trainer.step()
-                except Exception as error:  # noqa: BLE001 - only an out-of-memory is explained
-                    if not is_out_of_memory(error):
-                        raise
-                    raise RuntimeError(f"out of memory in step {n + 1} ({header}, batch {inp.batch_size}, checkpointing "
-                                       f"{'on' if inp.checkpointing else 'off'}): lower batch_size or the crop patch, or turn checkpointing on; "
-                                       f"the card said: {error}") from error
-                if not warmed:
-                    warmed = time.time()  # the first step also paid for the compiler and the card's first kernels: speed counts the steps after it
-                task.update(n + 1)
-                if inp.autosave_every and (n + 1) % inp.autosave_every == 0:
-                    write(trainer.export(extra), directory, "autosave", overwrite=True, labelled=False)
-                last = n + 1 == inp.steps
-                if (inp.eval_every and (n + 1) % inp.eval_every == 0) or last:
-                    scores = trainer.evaluate(fixed)
-                    shown = self._pictures(trainer, fixed, n + 1, directory, grid)
-                if (n + 1) % 20 == 0 or last:
-                    single = f" ({scores['psnr_single']:.2f} dB, edges {scores['psnr_single_edge']:.2f}, from one latent pass)" if "psnr_single" in scores else ""
-                    held_out = (f"  held-out PSNR {scores['psnr']:.2f} dB, edges {scores['psnr_edge']:.2f} dB vs the stored pictures{single}, {int(scores['latent_samples'])} latent samples"
-                                if scores else "")
-                    fallback = ""
-                    if trainer.compile_error and not reported:
-                        fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True
-                    skipped = f"  |  skipped {len(train.unreadable)} unreadable" if train.unreadable else ""
-                    edge = f"  edge l1 {float(loss['edge']):.4f}" if "edge" in loss else ""
-                    self.show_status(f"step {n + 1}/{inp.steps}  l1 {float(loss['l1']):.4f}{edge}{held_out}  {n / max(time.time() - warmed, 1e-9):.2f} it/s  "
-                                     f"peak {(memory.peak_mb() or 0) / 1024:.1f} GB{fallback}{skipped}  |  {header}", images=shown)
+        shown: list[dict] = []
+        scores: dict = {}
+        reported = False
+
+        def report(step: int, loss: dict, last: bool, speed: str) -> None:
+            nonlocal reported
+            if (inp.eval_every and step % inp.eval_every == 0) or last:
+                scores.update(trainer.evaluate(fixed))
+                shown[:] = self._pictures(trainer, fixed, step, directory, grid)
+            if step % 20 != 0 and not last:
+                return
+            single = f" ({scores['psnr_single']:.2f} dB, edges {scores['psnr_single_edge']:.2f}, from one latent pass)" if "psnr_single" in scores else ""
+            held_out = (f"  held-out PSNR {scores['psnr']:.2f} dB, edges {scores['psnr_edge']:.2f} dB vs the stored pictures{single}, {int(scores['latent_samples'])} latent samples"
+                        if scores else "")
+            fallback = ""
+            if trainer.compile_error and not reported:
+                fallback, reported = f"  |  torch.compile failed, ran eager: {trainer.compile_error}", True
+            skipped = f"  |  skipped {len(train.unreadable)} unreadable" if train.unreadable else ""
+            edge = f"  edge l1 {float(loss['edge']):.4f}" if "edge" in loss else ""
+            self.show_status(f"step {step}/{inp.steps}  l1 {float(loss['l1']):.4f}{edge}{held_out}  {speed}{fallback}{skipped}  |  {header}", images=shown)
+
+        self.train(trainer, inp, directory, extra, running=f"{header}, batch {inp.batch_size}, checkpointing {'on' if inp.checkpointing else 'off'}",
+                   advice="lower batch_size or the crop patch, or turn checkpointing on", report=report)
         extra["latent_scale"] = trainer.latent_scale(fixed)
 
     @torch.no_grad()
@@ -228,7 +205,4 @@ class HexVAETrainerNode(EngineNode):
         store = ImageStore(directory / "reconstructions")
         for k, image in enumerate(images):
             store.save(image, stem=f"step{step:06d}_{k}")
-        if not self.context.env.has("artifacts"):
-            return []
-        paths = self.context.env.service("artifacts").put(self.uid, images)
-        return [{"path": p, "seed": 0, "width": i.pixels.shape[-1], "height": i.pixels.shape[-2], "prompt": i.recipe.prompt} for p, i in zip(paths, images, strict=True)]
+        return card_pictures(self, images)

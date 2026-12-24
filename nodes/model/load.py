@@ -67,9 +67,7 @@ class LoadNode(Node):
             expect = Savable.KINDS.get(inp.kind)
             if expect is None:
                 raise self.error(f"unknown kind {inp.kind!r}; known: {sorted(Savable.KINDS)}")
-        try:
+        with self.refusing(SaveError):
             item = read(inp.path, expect)
-        except SaveError as error:
-            raise self.error(str(error)) from error
         self.show_status(f"{item.KIND} from {inp.path}")
         return {"item": item}

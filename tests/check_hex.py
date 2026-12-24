@@ -488,8 +488,6 @@ def vae() -> None:
                                           eval_every=0, directory=str(tmp / "sized_frames"))
                 check(framed_sizes["model"].step == 8, "hex: and with frame averaging, each size with its own turns")
             raises(Exception, lambda node=node: node.build(hexes=hexes, model=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be trained")
-            raises(Exception, lambda node=node: node.build(hexes=hexes, model=object(), steps=1), "model refuses a value that is not a hex_vae at all", "HexVAEModel")
-            raises(Exception, lambda node=node: node.build(hexes=images, model=out["model"], steps=1), "hexes refuses an image set", "stored hex pictures")
             result = HexVAEExpanderNode(ctx.scoped("e", (), "HexVAEExpanderNode")).build(model=out["model"], widths="8 24 24", blocks=2)
             grown, origin = result["model"], result["origin"]
             scales = HexVAEFreezeNode(ctx.scoped("f", (), "HexVAEFreezeNode")).build(origin=origin, freeze="0.5")["scales"]

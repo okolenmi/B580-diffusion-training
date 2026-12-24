@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15 completed; next is R16).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16 completed; next is R17).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -72,7 +72,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R13 | engine: root (session, conditioner, adapters, handles, savable) | `engine/` | 456 | 8 | COMPLETED | |
 | R14 | research (hex, distill, cycle) | `research/` | 2997 | 31 | COMPLETED | `docs/status.md`. Left apart on purpose: `HexStore` (a catalogue of pictures) and `ShardStore` (numbered shards with a fingerprint). |
 | R15 | nodes: train, model, optimizer, primitive | `nodes/train/, nodes/model/, nodes/optimizer/, nodes/primitive/, nodes/base.py, nodes/family_lookup.py, nodes/__init__.py` | 1410 | 22 | COMPLETED | `docs/developing.md` ("Writing a node"). Left apart on purpose: the `_write` of Save Adapter (adapter files) and of the resume saver (restart points). |
-| R16 | nodes: dataset, conditioning, generate, research | `nodes/` | 2248 | 33 | PENDING | Dataset/generate nodes share handle patterns; check `base` use; `_StageNode` in `nodes/dataset/prompts.py`. |
+| R16 | nodes: dataset, conditioning, generate, research | `nodes/` | 2248 | 33 | COMPLETED | `docs/developing.md` ("Writing a node"). |
 | R17 | starters + root modules | `starters/, run.py, console.py, run_tests.py` | 1103 | 8 | PENDING | `starters/lora.py`: `sdxl_lora`, `sdxl_best`, `sdxl_fixed`, `anima_lora` have identical 7-line bodies; `run.py` parser; `console.NodeTrace` vs backend `_NodeDoneObserver` vs `graph.runtime.RunObserver` (same 3 methods). |
 | R18 | labs: perf | `perf/` | 2477 | 25 | PENDING | Three labs (perf, accept, lab) have parallel report / verdict / runner / `__main__` code: `markdown()` in 13 files, median/percentile helpers in 6 files, JSON writes (5 in lab/runner). Treat R18-R20 together as one design: a shared lab kernel. |
 | R19 | labs: accept | `accept/` | 2715 | 27 | PENDING | See R18. |

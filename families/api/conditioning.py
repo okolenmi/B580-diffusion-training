@@ -68,3 +68,9 @@ class SplitPrompt(str):
 
     def text_for(self, role: str) -> str:
         return self.parts[role]
+
+
+def prompt_line(prompt: str) -> str:
+    """A prompt as one line a person can read; the texts of a prompt per encoder are told apart by their role."""
+    parts = prompt.parts if isinstance(prompt, SplitPrompt) else None
+    return " | ".join(f"{role}: {text}" for role, text in parts.items()) if parts else str(prompt)

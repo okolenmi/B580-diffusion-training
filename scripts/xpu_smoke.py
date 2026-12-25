@@ -32,7 +32,7 @@ set_perf_env()
 import torch  # noqa: E402
 
 from families.api.adapters import TrainableSelection  # noqa: E402
-from families.api.library import ModelLibrary  # noqa: E402
+from families.api.library import ModelLibrary, folders_under  # noqa: E402
 from families.api.parts import make_part  # noqa: E402
 from families.registry import detect_file, get_family  # noqa: E402
 
@@ -122,8 +122,7 @@ def environment(dev: Device) -> None:
 
 @step("detect checkpoint")
 def detect(args) -> dict | None:
-    library = ModelLibrary({args.scope: [Path(args.models) / args.scope]} if (Path(args.models) / args.scope).is_dir()
-                           else {args.scope: [args.models]})
+    library = ModelLibrary({args.scope: folders_under(Path(args.models)).get(args.scope) or [args.models]})
     found = detect_file(library, args.scope, args.file)
     check(found.ok, "detection ok", found.message or "")
     if not found.ok:

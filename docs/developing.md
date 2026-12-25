@@ -132,9 +132,15 @@ explanation is needed to understand the code, simplify the code. `scripts/check_
 - Only `tests/check_card.py` uses the card (tiny models; its parts and switches are in its docstring: `engine` and `profile` by default, `graph` and `numerics` when named, `TESTS_CARD=off` skips it, `TESTS_CARD=cpu` tries it on the host). Everything else runs on the host stand-ins, in a pool, because several scripts at once would fight over the card's memory. A check that should also run on the card gets a `device` for `rig` in `check_engine.py` and a part in `check_card.py`, not a second copy of the script.
 - Every file's docstring says its purpose. A bug fix gets the test that fails without it. Remove tests that guard nothing.
 - Deterministic: seeded, no wall-clock assertions. Fixtures hold no weights; tiny random models are built in the test. Do not mock the layer under test.
-- `scripts/check_quality.py` holds ruff (and mypy, when installed) for `backend`, `graph`, `nodes`, `engine`, `data`, `families`, `lab`, `perf`, `accept`, `scripts`, `starters`, `run.py` and `console.py` to `scripts/quality_baseline.json`:
+- `scripts/check_quality.py` holds ruff (and mypy, when installed) for `backend`, every trainer package but `tests`, `scripts`, `run.py` and `console.py` to `scripts/quality_baseline.json` (the packages are listed once, `PACKAGES` in `scripts/check_imports.py`):
   a count may fall, never rise; re-record with `--update` only for a deliberate reason, named in the commit message.
 - Everything must run on CPU. A behaviour that needs the card goes into `TESTING.md` with how to check it, and is marked `untested` in `manual/`.
+
+## Writing a starter
+
+A starter is a `Starter` (`starters/builder.py`): a dataclass of its choices and a function that writes the graph from it with a `Builder`. The command
+line and the app's starter forms read the choices and their defaults from `starter.options`. The model files are loaded by `starters/models.py`
+(`sdxl_model`, `anima_model`), which also says where the encoders and the VAE come from. Extra parameters are applied with `Builder.override`.
 
 ## Changing a public contract
 

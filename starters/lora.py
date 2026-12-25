@@ -8,7 +8,8 @@ from graph import GraphDoc
 from storage.digest import Digest
 from storage.text import items
 
-from .builder import Builder
+from .builder import Builder, Starter
+from .models import LoadedModel, anima_model, sdxl_model
 
 
 @dataclass(frozen=True)
@@ -133,14 +134,9 @@ class _SdxlLora:
     BUCKET_MULTIPLE = 8  # latent px; 64px at SDXL's factor of 8
     WEIGHTING = "min_snr"
     SAMPLES_SAMPLER = "dpmpp_2m"
-    vae_node = "model"
 
-    def _load_models(self) -> None:
-        src_class, src_params = self.source or ("LoadModelNode", {"file": self.model})
-        self.b.add("model", src_class, **src_params)
-
-    def _encoder_wires(self) -> list[tuple[str, str, str, str]]:
-        return [("model", "clip_l", "conditioner", "encoders"), ("model", "clip_g", "conditioner", "encoders")]
+    def _load_models(self) -> LoadedModel:
+        return sdxl_model(self.b, self.model, self.source)
 
     def _noiser_params(self) -> dict:
         return {}
@@ -153,6 +149,11 @@ class _SdxlLora:
         if self.stages and options.clean:
             raise ValueError("--stage describes the cleanings of the run; it cannot be combined with --clean")
 
+    @classmethod
+    def graph(cls, options: SdxlLoraOptions, *, model: str, dataset: str, output: str, settings: dict | None = None,
+              source: tuple[str, dict] | None = None, overrides: dict[str, dict] | None = None) -> GraphDoc:
+        return cls(model, dataset, output, options, source).build(settings, overrides)
+
     def build(self, settings: dict | None, overrides: dict[str, dict] | None) -> GraphDoc:
         self._data()
         self._model_and_optimizer()
@@ -160,12 +161,12 @@ class _SdxlLora:
         self._extras()
         self._samples()
         self._resume(settings, overrides)
-        self._override(overrides or {})
+        self.b.override(overrides)
         return self.b.doc(settings or {})
 
     def _data(self) -> None:
         o, b, dataset = self.o, self.b, self.dataset
-        self._load_models()
+        self.loaded = self._load_models()
         b.add("images", "DatasetLibraryNode", dataset=dataset,
               **({"caption_required": o.caption_channel} if o.caption_channel else {}))
         b.add("latents", "LatentCacheNode", base=o.resolution, mode=o.latent_mode, **self.LATENT_STEP)
@@ -183,11 +184,11 @@ class _SdxlLora:
             else [("images", "dataset", "captions", "dataset")]
         if o.tag_swap:
             b.wires.append(("captions", "prompts", "tag_swap", "prompts"))
-        b.wires += [*captioned, (self.vae_node, "vae", "latents", "vae"), ("images", "dataset", "latents", "dataset"),
+        b.wires += [*captioned, (self.loaded.vae_node, "vae", "latents", "vae"), ("images", "dataset", "latents", "dataset"),
                     ("latents", "latents", "buckets", "latents"),
                     ("model", "denoiser", "noiser", "denoiser"), ("latents", "latents", "batcher", "latents"),
                     (self.prompts, "prompts", "batcher", "prompts"), ("noiser", "noiser", "batcher", "noiser"),
-                    ("buckets", "buckets", "batcher", "buckets"), *self._encoder_wires(), (self.prompts, "prompts", "conditioner", "prompts")]
+                    ("buckets", "buckets", "batcher", "buckets"), *self.loaded.encoder_wires("conditioner"), (self.prompts, "prompts", "conditioner", "prompts")]
         b.events.append(("batcher", "prompts_changed", "conditioner", "prompts_changed"))
 
     def _model_and_optimizer(self) -> None:
@@ -281,11 +282,11 @@ class _SdxlLora:
             raise ValueError("samples_every needs samples_prompts: what to draw, separated by |")
         b.add("sampling", "SamplingSettingsNode", steps=o.samples_steps, width=o.resolution, height=o.resolution, sampler=self.SAMPLES_SAMPLER)
         b.add("samples", "TrainingSamplesNode", every=o.samples_every, seeds=o.samples_seeds, directory=f"{self.output}/samples", name=o.name)
-        b.wires += [("trainer", "session", "samples", "session"), (self.vae_node, "vae", "samples", "vae"), ("sampling", "sampling", "samples", "sampling")]
+        b.wires += [("trainer", "session", "samples", "session"), (self.loaded.vae_node, "vae", "samples", "vae"), ("sampling", "sampling", "samples", "sampling")]
         for index, prompt in enumerate(prompts):
             uid = f"sample_prompt_{index}"
             b.add(uid, "EncodePromptNode", prompt=prompt, negative=o.samples_negative)
-            b.wires += [(source, port, uid, "encoders") for source, port, _, _ in self._encoder_wires()]
+            b.wires += self.loaded.encoder_wires(uid)
             b.wires.append((uid, "encoding", "samples", "encodings"))
 
     def _resume(self, settings: dict | None, overrides: dict[str, dict] | None) -> None:
@@ -302,18 +303,6 @@ class _SdxlLora:
                     ("resume", "start_step", "trainer", "start_step"), ("resume", "skip", "batcher", "skip")]
         b.events += [("trainer", "opening", "resume_saver", "opening"), ("trainer", "step_finished", "resume_saver", "step"),
                      ("trainer", "ended", "resume_saver", "checkpoint")]
-
-    def _override(self, overrides: dict[str, dict]) -> None:
-        names = [n for n, _, _ in self.b.nodes]
-        addons = [i for _, i, _, _ in self.b.addons]
-        for node, params in overrides.items():
-            if node in names:
-                next(p for n, _, p in self.b.nodes if n == node).update(params)
-            elif node in addons:
-                next(p for _, i, _, p in self.b.addons if i == node).update(params)
-            else:
-                raise ValueError(f"no node or addon called {node!r} in this graph (nodes: {', '.join(names)}; addons: {', '.join(addons)}); "
-                                 f"settings such as memory.vram_max_mb are not node parameters")
 
 
 @dataclass(frozen=True)
@@ -335,35 +324,12 @@ class _AnimaLora(_SdxlLora):
     BUCKET_MULTIPLE = 4
     WEIGHTING = "uniform"
     SAMPLES_SAMPLER = "euler"
-    vae_node = "vae"
 
-    def _load_models(self) -> None:
-        b, o = self.b, self.o
-        if self.source:
-            b.add("model", self.source[0], **self.source[1])
-            self.vae_node, self.text_node = "model", "model"
-            return
-        if not (o.text_encoder and o.vae):
-            raise ValueError("the Anima starter needs the text encoder (Qwen3) and VAE files beside the DiT")
-        b.add("model", "LoadModelNode", scope="diffusion_models", file=self.model)
-        b.add("text", "LoadModelNode", scope="text_encoders", file=o.text_encoder)
-        b.add("vae", "LoadModelNode", scope="vae", file=o.vae)
-        self.text_node = "text"
-
-    def _encoder_wires(self) -> list[tuple[str, str, str, str]]:
-        return [(self.text_node, "qwen3", "conditioner", "encoders")]
+    def _load_models(self) -> LoadedModel:
+        return anima_model(self.b, self.model, self.source, text_encoder=self.o.text_encoder, vae=self.o.vae)
 
     def _noiser_params(self) -> dict:
         return {"mode": self.o.sampler, **({"shift": self.o.shift} if self.o.shift else {})}
-
-
-def sdxl_lora(*, model: str, dataset: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
-              overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
-    """SDXL LoRA training: dataset, latent cache, prompts, buckets, conditioner, adapter, optimizer, trainer, saver.
-
-    ``options`` are the fields of ``SdxlLoraOptions``. ``source`` replaces Load Model (tests hand in a stand-in); ``overrides`` sets extra
-    parameters by node name."""
-    return _SdxlLora(model, dataset, output, SdxlLoraOptions(**options), source).build(settings, overrides)
 
 
 @dataclass(frozen=True)
@@ -379,12 +345,6 @@ class BestSoFarOptions(SdxlLoraOptions):
     lora_plus: float = 4.0
 
 
-def sdxl_best(*, model: str, dataset: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
-              overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
-    """``sdxl_lora`` with the defaults of ``BestSoFarOptions``: the same graph, every value of the combination an option that can be changed."""
-    return _SdxlLora(model, dataset, output, BestSoFarOptions(**options), source).build(settings, overrides)
-
-
 @dataclass(frozen=True)
 class FixedBucketOptions(SdxlLoraOptions):
     """The route verified against Kohya on the card (512px, fixed bucketing, fp32 LoRA path, uniform weighting, tags channel, samples every 250 steps)."""
@@ -397,15 +357,9 @@ class FixedBucketOptions(SdxlLoraOptions):
     samples_prompts: str = "1girl, solo, portrait, looking at viewer, detailed face, detailed eyes|scenery, sky, clouds, landscape, no humans"
 
 
-def sdxl_fixed(*, model: str, dataset: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
-               overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
-    """``sdxl_lora`` with the defaults of ``FixedBucketOptions``: the Kohya-verified fixed-bucketing route, every value changeable."""
-    return _SdxlLora(model, dataset, output, FixedBucketOptions(**options), source).build(settings, overrides)
-
-
-def anima_lora(*, model: str, dataset: str, output: str, settings: dict | None = None, source: tuple[str, dict] | None = None,
-               overrides: dict[str, dict] | None = None, **options) -> GraphDoc:
-    """Anima LoRA training: the SDXL starter's graph with Anima's three model files and its flow-matching noiser.
-
-    ``model`` is the DiT file; ``options`` (``text_encoder``, ``vae`` and the rest of ``AnimaLoraOptions``) as for ``sdxl_lora``."""
-    return _AnimaLora(model, dataset, output, AnimaLoraOptions(**options), source).build(settings, overrides)
+# Each takes ``model`` (the checkpoint; the DiT file for Anima), ``dataset``, ``output``, the fields of its options and, when wanted,
+# ``settings`` (graph settings), ``overrides`` (extra parameters by node or addon name) and ``source`` (in place of Load Model).
+sdxl_lora = Starter(SdxlLoraOptions, _SdxlLora.graph)  # dataset, latent cache, prompts, buckets, conditioner, adapter, optimizer, trainer, saver
+sdxl_best = Starter(BestSoFarOptions, _SdxlLora.graph)  # the same graph with the tested combination as its defaults
+sdxl_fixed = Starter(FixedBucketOptions, _SdxlLora.graph)  # the same graph on the Kohya-verified fixed-bucketing route
+anima_lora = Starter(AnimaLoraOptions, _AnimaLora.graph)  # Anima's three model files and its flow-matching noiser

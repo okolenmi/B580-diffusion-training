@@ -7,7 +7,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any
 from collections.abc import Callable
 
 from storage.record import Plain
@@ -53,10 +53,17 @@ class RunOutcome:
         return self.error is None
 
 
-class RunObserver(Protocol):
-    def node_state(self, uid: str, state: str, detail: dict) -> None: ...
-    def node_done(self, result: NodeResult) -> None: ...
-    def run(self, state: str, error: str | None) -> None: ...
+class RunObserver:
+    """What a runner tells whoever watches a run. Every method does nothing here: a watcher overrides the ones it needs."""
+
+    def node_state(self, uid: str, state: str, detail: dict) -> None:
+        """A node is now in ``state``."""
+
+    def node_done(self, result: NodeResult) -> None:
+        """A node has finished, well or not."""
+
+    def run(self, state: str, error: str | None) -> None:
+        """The run as a whole is now in ``state``."""
 
 
 def _default_releaser() -> None:

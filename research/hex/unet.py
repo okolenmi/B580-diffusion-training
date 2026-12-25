@@ -92,7 +92,7 @@ class GridUNet(nn.Module):
         self.mid1, self.mid_attn, self.mid2 = make(cin, cin, last), attend(cin, last) if last in attention else Attention(grid, cin, last, heads, context_dim, groups), make(cin, cin, last)
         self.up_blocks, self.up_attn, self.ups = nn.ModuleList(), nn.ModuleList(), nn.ModuleList()
         for level in reversed(range(len(widths))):
-            for k in range(blocks + 1):
+            for _ in range(blocks + 1):
                 self.up_blocks.append(make(cin + skips.pop(), widths[level], level))
                 self.up_attn.append(attend(widths[level], level))
                 cin = widths[level]
@@ -113,7 +113,7 @@ class GridUNet(nn.Module):
         context = context.to(x.dtype)
         h, saved, b = self.stem(x), [], len(self.down_blocks) // len(self.widths)
         saved.append(h)
-        for n, (block, attn) in enumerate(zip(self.down_blocks, self.down_attn)):
+        for n, (block, attn) in enumerate(zip(self.down_blocks, self.down_attn, strict=True)):
             h = self._unit(block, attn, h, emb, context)
             saved.append(h)
             if n % b == b - 1 and n // b < len(self.downs):
@@ -121,7 +121,7 @@ class GridUNet(nn.Module):
                 saved.append(h)
         h = self.mid2(self._unit(self.mid1, self.mid_attn, h, emb, context), emb)
         per = b + 1
-        for n, (block, attn) in enumerate(zip(self.up_blocks, self.up_attn)):
+        for n, (block, attn) in enumerate(zip(self.up_blocks, self.up_attn, strict=True)):
             h = self._unit(block, attn, torch.cat([h, saved.pop()], dim=1), emb, context)
             if n % per == per - 1 and n // per < len(self.ups):
                 up, conv = self.ups[n // per]

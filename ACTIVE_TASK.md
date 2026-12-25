@@ -42,12 +42,12 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16 completed; next is R17).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17 completed; next is R18).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
 - Report writers (`perf/`, `lab/`, `accept/`: `json.dumps` into `write_text`) are outputs, not state; the lab regions R18-R20 decide whether one shared report writer replaces them.
-- The package lists in `scripts/check_imports.py`, `scripts/check_quality.py` and `backend/tests/test_declared_dependencies.py` are three copies of one list; R17 makes one source.
+- Install ruff before running `scripts/check_quality.py` (without it the gate skips ruff silently enough to miss).
 - `lab/engines.psnr` repeats `data/pixels.psnr` (with infinity for equal pictures); R20 moves it over.
 - `backend/.../file_asset_store` writes uploads to `.part` files by hand (a streaming form of `storage.atomic.AtomicFile`), and `image_libraries` starts its own import thread; R21-R29 decide.
 - After a change to a shared primitive (`storage`, `hardware`, `background`) run every `tests/check_*.py`, not only the ones near the change: `check_optim` was broken by R01 and nothing selected it.
@@ -73,7 +73,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R14 | research (hex, distill, cycle) | `research/` | 2997 | 31 | COMPLETED | `docs/status.md`. Left apart on purpose: `HexStore` (a catalogue of pictures) and `ShardStore` (numbered shards with a fingerprint). |
 | R15 | nodes: train, model, optimizer, primitive | `nodes/train/, nodes/model/, nodes/optimizer/, nodes/primitive/, nodes/base.py, nodes/family_lookup.py, nodes/__init__.py` | 1410 | 22 | COMPLETED | `docs/developing.md` ("Writing a node"). Left apart on purpose: the `_write` of Save Adapter (adapter files) and of the resume saver (restart points). |
 | R16 | nodes: dataset, conditioning, generate, research | `nodes/` | 2248 | 33 | COMPLETED | `docs/developing.md` ("Writing a node"). |
-| R17 | starters + root modules | `starters/, run.py, console.py, run_tests.py` | 1103 | 8 | PENDING | `starters/lora.py`: `sdxl_lora`, `sdxl_best`, `sdxl_fixed`, `anima_lora` have identical 7-line bodies; `run.py` parser; `console.NodeTrace` vs backend `_NodeDoneObserver` vs `graph.runtime.RunObserver` (same 3 methods). |
+| R17 | starters + root modules | `starters/, run.py, console.py, run_tests.py` | 1103 | 8 | COMPLETED | `docs/developing.md` ("Writing a starter"). |
 | R18 | labs: perf | `perf/` | 2477 | 25 | PENDING | Three labs (perf, accept, lab) have parallel report / verdict / runner / `__main__` code: `markdown()` in 13 files, median/percentile helpers in 6 files, JSON writes (5 in lab/runner). Treat R18-R20 together as one design: a shared lab kernel. |
 | R19 | labs: accept | `accept/` | 2715 | 27 | PENDING | See R18. |
 | R20 | labs: lab | `lab/` | 1580 | 12 | PENDING | See R18. |
@@ -93,7 +93,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R34 | frontend: views, apps, root pages | `frontend/js/` | 2711 | 17 | PENDING | JS: see R30; `monitor.js` vs `graph/monitor.js` possible overlap (review 2026-11-30, not verified). |
 
 Tests: trainer-side `tests/` (about 9.7k lines), `backend/tests` and `frontend/tests` are not regions of their own; each region's tests are changed with it. After the last region,
-sweep the tests for duplicated helpers and old names, and rebuild the map to prove no parallel implementation is left.
+sweep the tests for duplicated helpers and old names, put `tests/` under ruff (pyflakes rules), and rebuild the map to prove no parallel implementation is left.
 
 ## Progress notes
 

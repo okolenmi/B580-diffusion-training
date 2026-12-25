@@ -26,14 +26,15 @@ from backend.application.ports.requirements_manifest import (  # noqa: E402
     REQUIREMENTS,
 )
 from backend.tests.support import check, finish  # noqa: E402
+from scripts.check_imports import MODULES, PACKAGES  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 
 #: This project's own packages, which are not dependencies of each other in
 #: any way an installer should be told about.
 LOCAL = frozenset({
-    "accept", "console", "data", "engine", "families", "graph", "hardware", "lab", "nodes", "perf", "research", "run", "starters", "storage", "background", "diffusion",
-    "backend", "paths", "run_tests", "monitor_bus", "tests",
+    *PACKAGES, *MODULES,
+    "backend", "run_tests",
     # `scripts` is this project's own measurement harness (hw_validate.py and
     # the sweep drivers), and the analysis scripts under "shapes diversity
     # problem 2" import it to reuse the harness rather than reimplement it.
@@ -54,8 +55,7 @@ LOCAL = frozenset({
 #: environment, which is the wrong dependency direction. The trainer
 #: reaches its training deps only through the manifest below.
 #: The trainer tree: what the backend is built on top of.
-TRAINER_PREFIXES = tuple(f"{d}/" for d in ("accept", "background", "data", "diffusion", "engine", "families", "graph", "hardware", "lab", "nodes", "perf", "research", "starters", "storage")) + (
-    "console.py", "run.py")
+TRAINER_PREFIXES = tuple(f"{d}/" for d in PACKAGES if d != "tests") + tuple(f"{m}.py" for m in MODULES)
 
 EXCLUDED_PREFIXES = (
     "archive",

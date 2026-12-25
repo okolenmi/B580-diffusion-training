@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import time
+from typing import override
 
 from hardware.accelerator import Accelerator, high_water_mb
 from engine.runtime.sampler import MemorySampler
+from graph.runtime import RunObserver
 
 
 class Console:
@@ -116,7 +118,7 @@ class Console:
             print(f"memory: {json.dumps(frame, default=str)}", flush=True)
 
 
-class NodeTrace:
+class NodeTrace(RunObserver):
     """One line per finished node: how long it took and where the card's memory stood, plus the sampler's label."""
 
     def __init__(self, doc, accelerator: Accelerator, sampler: MemorySampler | None):
@@ -124,10 +126,12 @@ class NodeTrace:
         self.accelerator, self.sampler = accelerator, sampler
         self.t0 = time.monotonic()
 
-    def node_state(self, uid: str, state: str, detail: dict) -> None:  # noqa: ARG002 -- the observer interface
+    @override
+    def node_state(self, uid: str, state: str, detail: dict) -> None:
         if self.sampler is not None:
             self.sampler.label = f"{self.names.get(uid, uid)} {state}"
 
+    @override
     def node_done(self, result) -> None:
         stats = self.accelerator.memory()
         peak = max(stats.get("peak_reserved", 0.0), stats.get("peak_allocated", 0.0), high_water_mb())
@@ -135,6 +139,3 @@ class NodeTrace:
                   f"allocator peak so far {peak:.0f} MB"
                   if "device_used" in stats and "allocated" in stats and "reserved" in stats else "")
         print(f"[{time.monotonic() - self.t0:6.1f}s] {self.names.get(result.uid, result.uid)}: {result.duration_ms / 1000:.1f}s{memory}", flush=True)
-
-    def run(self, state: str, error: str | None) -> None:
-        pass

@@ -6,7 +6,6 @@ how fast); every other option stays a parameter of a node, edited on the canvas 
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from ...application.errors import InvalidQueryError, StarterNotFoundError
@@ -40,8 +39,7 @@ class _Starter:
     doc: str
     fields: tuple
     required: tuple[str, ...]
-    options_class: type
-    build: Callable[..., dict]
+    build: tree.Starter
 
 
 _SDXL_FIELDS = (("model", "Checkpoint", "string", {"picker": "model_file", "scope": "checkpoints"}, "The SDXL checkpoint to train on."), *_COMMON)
@@ -49,7 +47,7 @@ _SDXL_FIELDS = (("model", "Checkpoint", "string", {"picker": "model_file", "scop
 _SDXL = _Starter(
     "sdxl-lora", "SDXL LoRA training",
     "Dataset, latent cache, prompts, buckets, conditioner, adapter, optimizer, trainer and saver, ready to run.",
-    _SDXL_FIELDS, ("model", "dataset", "output"), tree.SdxlLoraOptions, lambda values: tree.sdxl_lora(**values).as_dict())
+    _SDXL_FIELDS, ("model", "dataset", "output"), tree.sdxl_lora)
 
 _SDXL_BEST = _Starter(
     "sdxl-lora-best", "SDXL LoRA training: best so far",
@@ -61,7 +59,7 @@ _SDXL_BEST = _Starter(
      ("warmup", "Warmup steps", "int", {}, "Learning rate rising from zero over this many steps. 0 is none."),
      ("aligned_init", "Aligned start batches", "int", {}, "Before the first step the A factors are set to the main directions of the loss gradient of this many batches. 0 is a plain start."),
      ("lora_plus", "LoRA+ ratio", "float", {}, "How many times faster the up-projection matrices learn. 1 is the plain rate.")),
-    ("model", "dataset", "output"), tree.BestSoFarOptions, lambda values: tree.sdxl_best(**values).as_dict())
+    ("model", "dataset", "output"), tree.sdxl_best)
 
 _SDXL_FIXED = _Starter(
     "sdxl-lora-fixed", "SDXL LoRA training: fixed bucketing",
@@ -70,7 +68,7 @@ _SDXL_FIXED = _Starter(
      ("caption_channel", "Caption channel", "string", {"choices": ["text", "tags", "desc"]}, "Captions the training prompts are read from; images without a caption in this channel are skipped."),
      ("lora_compute", "LoRA precision", "string", {"choices": ["float32", "activation"]}, "float32 keeps the adapter math in full precision; activation runs the low-rank path in bf16 (faster)."),
      ("weighting", "Loss weighting", "string", {"choices": ["uniform", "min_snr", "p2"]}, "How each sample counts by its noise level.")),
-    ("model", "dataset", "output"), tree.FixedBucketOptions, lambda values: tree.sdxl_fixed(**values).as_dict())
+    ("model", "dataset", "output"), tree.sdxl_fixed)
 
 _ANIMA = _Starter(
     "anima-lora", "Anima LoRA training",
@@ -81,7 +79,7 @@ _ANIMA = _Starter(
      *_COMMON,
      ("sampler", "Timestep sampler", "string", {"choices": ["sigmoid", "logit_normal", "uniform", "cosmap"]}, "How training timesteps are drawn."),
      ("shift", "Shift", "float", {}, "Pushes timesteps toward noise; empty is the family's 3.0.")),
-    ("model", "text_encoder", "vae", "dataset", "output"), tree.AnimaLoraOptions, lambda values: tree.anima_lora(**values).as_dict())
+    ("model", "text_encoder", "vae", "dataset", "output"), tree.anima_lora)
 
 
 _IMAGE = _Starter(
@@ -99,7 +97,7 @@ _IMAGE = _Starter(
      ("width", "Width", "int", {}, "Pixels, a multiple of 8 (16 for Anima)."),
      ("height", "Height", "int", {}, "Pixels, a multiple of 8 (16 for Anima)."),
      ("batch", "Images", "int", {}, "How many images, seeds counting up from the first.")),
-    ("model", "output"), tree.SdxlImageOptions, lambda values: tree.sdxl_image(**values).as_dict())
+    ("model", "output"), tree.sdxl_image)
 
 
 _ANIMA_IMAGE = _Starter(
@@ -109,7 +107,7 @@ _ANIMA_IMAGE = _Starter(
      ("text_encoder", "Text encoder", "string", {"picker": "model_file", "scope": "text_encoders"}, "The Qwen3-0.6B file."),
      ("vae", "VAE", "string", {"picker": "model_file", "scope": "vae"}, "The Wan 2.1 / Qwen-Image VAE file."),
      *_IMAGE.fields[1:]),
-    ("model", "text_encoder", "vae", "output"), tree.AnimaImageOptions, lambda values: tree.anima_image(**values).as_dict())
+    ("model", "text_encoder", "vae", "output"), tree.anima_image)
 
 
 _CAPTIONS = _Starter(
@@ -129,7 +127,7 @@ _CAPTIONS = _Starter(
      ("describe_batch", "Describing batch", "int", {}, "Images described together; each takes about 0.16 GB of card memory."),
      ("max_new_tokens", "Longest description", "int", {}, "In tokens."),
      ("quantize_head", "Output layer in 6 bit", "bool", {}, "About 0.6 GB less card memory, with a small risk to the words chosen.")),
-    ("dataset",), tree.CaptionOptions, lambda values: tree.caption_dataset(**values).as_dict())
+    ("dataset",), tree.caption_dataset)
 
 
 class NextStarters(GraphStarters):
@@ -139,7 +137,7 @@ class NextStarters(GraphStarters):
     def starters(self) -> list[dict]:
         listed = []
         for starter in self._starters.values():
-            defaults = starter.options_class()
+            defaults = starter.build.options()
             options = []
             for name, label, kind, extra, doc in starter.fields:
                 entry = {"name": name, "label": label, "type": kind, "doc": doc, "required": name in starter.required, "advanced": False, **extra}
@@ -162,6 +160,6 @@ class NextStarters(GraphStarters):
         if missing:
             raise InvalidQueryError(f"the starter needs: {', '.join(missing)}")
         try:
-            return starter.build(kept)
+            return starter.build(**kept).as_dict()
         except (TypeError, ValueError) as err:
             raise InvalidQueryError(f"the starter refused these values: {err}") from err

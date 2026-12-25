@@ -17,18 +17,18 @@ class Feedback(nn.Module):
 
     def __init__(self, net: Denoiser):
         super().__init__()
-        self.decoders = nn.ModuleList([nn.Linear(l.out_features, l.in_features) for l in net.layers])
+        self.decoders = nn.ModuleList([nn.Linear(layer.out_features, layer.in_features) for layer in net.layers])
 
     def losses(self, ins: list[Tensor], outs: list[Tensor], detach: bool = True) -> list[Tensor]:
         result = []
-        for d, h_in, h_out in zip(self.decoders, ins, outs):
+        for d, h_in, h_out in zip(self.decoders, ins, outs, strict=True):
             h_in, h_out = (h_in.detach(), h_out.detach()) if detach else (h_in, h_out)
             result.append((d(h_out) - h_in.detach()).pow(2).mean() / (h_in.detach().pow(2).mean() + 1e-8))
         return result
 
     def input_error(self, ins: list[Tensor], outs: list[Tensor]) -> list[Tensor]:
         """Per sample: how badly the layer's output predicts the layer's input (relative to the input's size)."""
-        return [(d(o) - i).pow(2).sum(1).sqrt() / (i.pow(2).sum(1).sqrt() + 1e-8) for d, i, o in zip(self.decoders, ins, outs)]
+        return [(d(o) - i).pow(2).sum(1).sqrt() / (i.pow(2).sum(1).sqrt() + 1e-8) for d, i, o in zip(self.decoders, ins, outs, strict=True)]
 
 
 def forward(net: Denoiser, y: Tensor) -> tuple[Tensor, list[Tensor], list[Tensor]]:
@@ -51,7 +51,7 @@ class Run(ToyRun):
             return super().draw()
         return self.pool[torch.randint(0, len(self.pool), (self.batch,), generator=self.g)]
 
-    def train(self) -> "Run":
+    def train(self) -> Run:
         opt = torch.optim.Adam(self.net.parameters(), 1e-3)
         opt_f = torch.optim.Adam(self.feedback.parameters(), 1e-3)
         for _ in range(self.steps):
@@ -67,7 +67,7 @@ class Run(ToyRun):
             opt_f.step()
             if self.decay:
                 for k, layer in enumerate(self.net.layers[:2]):
-                    self.shrink(layer, lambda: (self.feedback.decoders[k + 1](outs[k + 1].detach()) - outs[k].detach()).abs().mean(0))
+                    self.shrink(layer, lambda k=k, outs=outs: (self.feedback.decoders[k + 1](outs[k + 1].detach()) - outs[k].detach()).abs().mean(0))
         return self
 
 

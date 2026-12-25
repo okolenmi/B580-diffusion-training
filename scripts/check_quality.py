@@ -34,11 +34,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from check_imports import MODULES, PACKAGES
+
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = ROOT / "scripts" / "quality_baseline.json"
-# The code this project owns outright; every finding in it is in the baseline. The measurement code (`perf`, `lab`, `accept`, `scripts`) is in too,
-# with its structural false alarms recorded as per-file ignores in pyproject.toml, not as baseline noise.
-RUFF_TARGETS = ["backend", "graph", "nodes", "engine", "data", "families", "hardware", "lab", "perf", "accept", "scripts", "starters", "storage", "background", "diffusion", "run.py", "console.py"]
+# The code this project owns outright; every finding in it is in the baseline. The measurement code (`perf`, `lab`, `accept`, `research`, `scripts`)
+# is in too, with its structural false alarms recorded as per-file ignores in pyproject.toml, not as baseline noise. The trainer's tests are not.
+RUFF_TARGETS = ["backend", *(package for package in PACKAGES if package != "tests"), "scripts", *(f"{module}.py" for module in MODULES)]
 
 
 def _run(cmd: list[str]) -> tuple[int, str]:

@@ -30,7 +30,7 @@ from hardware.env import set_perf_env
 from graph.settings import SettingsRegistry
 from engine.runtime.factory import make_runtime
 from engine.runtime.sampler import MemorySampler
-from families.api.library import ModelLibrary, comfy_folders
+from families.api.library import ModelLibrary, folders_under
 from graph import AddonError, GraphRunner, NodeRegistry, load_set, parse
 from graph.node import Environment
 
@@ -40,11 +40,7 @@ def _environment(args) -> Environment:
     if getattr(args, "datasets", None):
         services["datasets"] = DatasetStore(args.datasets)
     if getattr(args, "models", None):
-        root = Path(args.models)
-        folders = {"loras": [root / "loras"]} if (root / "loras").is_dir() else {}
-        folders.update(comfy_folders(root))
-        folders["checkpoints"] = [root / "checkpoints" if (root / "checkpoints").is_dir() else root]
-        services["models"] = ModelLibrary(folders)
+        services["models"] = ModelLibrary(folders_under(Path(args.models)))
     return Environment(services=services)
 
 
@@ -58,31 +54,28 @@ def _split_settings(pairs: list[str] | None) -> tuple[list[str], list[str]]:
     return settings, params
 
 
+def _value(raw: str):
+    """A value typed on the command line: JSON when it parses, the text itself otherwise."""
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
 def _overrides(pairs: list[str] | None) -> dict[str, dict]:
-    """``--param node.port=value`` pairs as ``{node: {port: value}}``; values are JSON when they parse, text otherwise."""
+    """``--param node.port=value`` pairs as ``{node: {port: value}}``."""
     out: dict[str, dict] = {}
     for pair in pairs or []:
         target, _, raw = pair.partition("=")
         node, _, port = target.partition(".")
         if not node or not port:
             raise SystemExit(f"--param wants node.port=value, got {pair!r}")
-        try:
-            value = json.loads(raw)
-        except ValueError:
-            value = raw
-        out.setdefault(node, {})[port] = value
+        out.setdefault(node, {})[port] = _value(raw)
     return out
 
 
 def _settings(pairs: list[str] | None) -> dict:
-    out = {}
-    for pair in pairs or []:
-        key, _, raw = pair.partition("=")
-        try:
-            out[key] = json.loads(raw)
-        except ValueError:
-            out[key] = raw
-    return out
+    return {key: _value(raw) for key, _, raw in (pair.partition("=") for pair in pairs or [])}
 
 
 def _run(doc, args) -> int:
@@ -110,15 +103,14 @@ DEFAULTS = SdxlLoraOptions()
 
 
 def _starter(args, settings: list[str], params: list[str]):
-    """The starter graph from the command line: every argument whose destination is a field of ``SdxlLoraOptions`` is passed on."""
-    anima = args.command == "anima-lora"
-    options = {k: v for k, v in vars(args).items() if k in {f.name for f in fields(AnimaLoraOptions if anima else SdxlLoraOptions)}}
+    """The starter graph from the command line: every argument whose destination is a field of the starter's options is passed on."""
+    starter = starters.anima_lora if args.command == "anima-lora" else starters.sdxl_lora
+    options = {k: v for k, v in vars(args).items() if k in {f.name for f in fields(starter.options)}}
     options["stages"] = tuple(args.stages or ())
     options["lr_regions"] = ",".join(args.lr_regions or ())
     options["steps"] = args.steps if args.steps is not None else (0 if args.epochs else DEFAULTS.steps)
-    build = starters.anima_lora if anima else starters.sdxl_lora
-    return build(model=args.file, dataset=args.dataset, output=args.output, **options,
-                              settings=_settings(settings), overrides=_overrides([*params, *(args.param or [])]))
+    return starter(model=args.file, dataset=args.dataset, output=args.output, **options,
+                   settings=_settings(settings), overrides=_overrides([*params, *(args.param or [])]))
 
 
 def _add_model_files(p: argparse.ArgumentParser, anima: bool) -> None:

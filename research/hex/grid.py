@@ -6,6 +6,7 @@ convolution, up-sampling, normalization, attention tokens. Cells outside the pic
 
 from __future__ import annotations
 
+from typing import override
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -92,21 +93,26 @@ class SquareGrid(Grid):
     def noise_shape(self, batch, channels, level=0):
         return (batch, channels, self.height >> level, self.width >> level)
 
+    @override
     def mask(self, level):
         return None
 
+    @override
     def conv(self, cin, cout, level):
         return nn.Conv2d(cin, cout, 3, padding=1)
 
+    @override
     def down(self, cin, cout, level):
         return nn.Conv2d(cin, cout, 3, stride=2, padding=1)
 
+    @override
     def up(self, level):
         return nn.Upsample(scale_factor=2, mode="nearest")
 
     def pointwise(self, cin, cout):
         return nn.Conv2d(cin, cout, 1)
 
+    @override
     def norm(self, channels, level, groups=32):
         return nn.GroupNorm(groups, channels)
 
@@ -244,17 +250,17 @@ def _up_arithmetic(CE: Tensor, CO: Tensor) -> Tensor:
     COr = torch.cat((CO[..., 1:], CO[..., -1:]), dim=-1)
     COd = torch.cat((CO[..., 1:, :], CO[..., -1:, :]), dim=-2)
     COdr = torch.cat((COd[..., 1:], COd[..., -1:]), dim=-1)
-    E = CE.new_zeros(*CE.shape[:2], 2 * CE.shape[2], 2 * CE.shape[3])
-    E[..., 0::2, 0::2] = CE
-    E[..., 0::2, 1::2] = CE * 0.5 + CEr * 0.5
-    E[..., 1::2, 0::2] = COd * 0.5 + COdr * 0.5
-    E[..., 1::2, 1::2] = COdr
-    O = torch.zeros_like(E)
-    O[..., 0::2, 0::2] = CE * 0.5 + CO * 0.5
-    O[..., 0::2, 1::2] = CE * 0.5 + COr * 0.5
-    O[..., 1::2, 0::2] = CE * 0.5 + COd * 0.5
-    O[..., 1::2, 1::2] = CE * 0.5 + COdr * 0.5
-    return torch.stack((E, O), dim=2)
+    even = CE.new_zeros(*CE.shape[:2], 2 * CE.shape[2], 2 * CE.shape[3])
+    even[..., 0::2, 0::2] = CE
+    even[..., 0::2, 1::2] = CE * 0.5 + CEr * 0.5
+    even[..., 1::2, 0::2] = COd * 0.5 + COdr * 0.5
+    even[..., 1::2, 1::2] = COdr
+    odd = torch.zeros_like(even)
+    odd[..., 0::2, 0::2] = CE * 0.5 + CO * 0.5
+    odd[..., 0::2, 1::2] = CE * 0.5 + COr * 0.5
+    odd[..., 1::2, 0::2] = CE * 0.5 + COd * 0.5
+    odd[..., 1::2, 1::2] = CE * 0.5 + COdr * 0.5
+    return torch.stack((even, odd), dim=2)
 
 
 class HexUp(nn.Module):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 
 import torch
 from torch import Tensor
@@ -29,6 +29,7 @@ class WeightOrigin(Savable):
     def parts(self) -> tuple[dict[str, Tensor], dict[str, Any]]:
         return self.generations, {"count": self.count}
 
+    @override
     @classmethod
     def from_parts(cls, tensors: dict[str, Tensor], settings: dict[str, Any]) -> WeightOrigin:
         return cls(tensors)

@@ -13,6 +13,7 @@ and ``E[1::2, 1::2]``), so down-sampling is exact.
 
 from __future__ import annotations
 
+from typing import override
 import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -217,9 +218,11 @@ class HexCells(BrickLattice):
         pitch = self.spacing * SQRT3_2
         return max(1, round(self.columns * self.spacing)), max(1, round(2 * self.rows * pitch))
 
+    @override
     def _inside(self, x: Tensor, y: Tensor) -> Tensor:
         return torch.ones_like(x)
 
+    @override
     def from_square(self, square: Tensor) -> Tensor:
         raise TypeError("a tight hex picture is already on the lattice; convert pictures with research.hex.heximage")
 

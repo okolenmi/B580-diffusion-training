@@ -28,6 +28,12 @@ def comfy_folders(models: Path) -> dict[str, list[Path]]:
     return found
 
 
+def folders_under(models: Path) -> dict[str, list[Path]]:
+    """The scopes of one ``models`` folder: its ComfyUI subfolders where they exist. Without a ``checkpoints`` subfolder the folder itself holds the checkpoints."""
+    checkpoints, loras = models / "checkpoints", models / "loras"
+    return {"checkpoints": [checkpoints if checkpoints.is_dir() else models], **({"loras": [loras]} if loras.is_dir() else {}), **comfy_folders(models)}
+
+
 class ModelLibrary:
     def __init__(self, folders: Mapping[str, Sequence[str | os.PathLike]], cache: HeaderCache | None = None):
         unknown = set(folders) - set(SCOPES)

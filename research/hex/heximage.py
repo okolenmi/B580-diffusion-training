@@ -302,7 +302,7 @@ class HexSet:
         return HexSet(self.root, self.images, self.spec, {i: self.entries[i] for i in ids})
 
 
-def crop_shape(columns: int, density: float, levels: int) -> tuple[int, int]:
+def crop_shape(columns: int, levels: int) -> tuple[int, int]:
     """Rows and columns of a patch whose pixel extent is about square. ``columns`` is the long side in cells.
 
     The columns are rounded to the patch unit first, and the rows follow from the rounded columns, so
@@ -361,7 +361,7 @@ class HexCrops:
         self.ids = tuple(ids) if ids is not None else images.ids
         if not self.ids:
             raise ValueError("no hex pictures to draw crops from")
-        self.rows, self.columns = crop_shape(columns, images.density, levels) if rows is None else cell_patch(rows, columns, levels)
+        self.rows, self.columns = crop_shape(columns, levels) if rows is None else cell_patch(rows, columns, levels)
         self.shapes = tuple(cell_patch(r, c, levels) for r, c in shapes) if shapes else ((self.rows, self.columns),)
         if len(self.shapes) > 1 and (self.rows, self.columns) not in self.shapes:
             raise ValueError("the sizes to draw must include the patch size (rows and columns), which the held-out crops use")

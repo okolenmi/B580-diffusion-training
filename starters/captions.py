@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from graph import GraphDoc
 
-from .builder import Builder
+from .builder import Builder, Starter
 
 
 @dataclass(frozen=True)
@@ -29,10 +29,10 @@ class CaptionOptions:
     quantize_head: bool = False
 
 
-def caption_dataset(*, settings: dict | None = None, **options) -> GraphDoc:
+def _caption_dataset(o: CaptionOptions, *, settings: dict | None = None) -> GraphDoc:
     """Dataset Library, then Auto Tag when ``tags_folder`` is given, then Auto Describe when ``describe_folder`` is: each fills its own caption channel
     and a model leaves the card before the next one loads."""
-    o, b = CaptionOptions(**options), Builder()
+    b = Builder()
     if not o.tags_folder.strip() and not o.describe_folder.strip():
         raise ValueError("give the folder of the tagger, of the describer, or both")
     b.add("library", "DatasetLibraryNode", dataset=o.dataset, set=o.set)
@@ -47,3 +47,6 @@ def caption_dataset(*, settings: dict | None = None, **options) -> GraphDoc:
               quantize_head=o.quantize_head, **common)
         b.wires.append((last, "dataset", "describe", "dataset"))
     return b.doc(settings or {})
+
+
+caption_dataset = Starter(CaptionOptions, _caption_dataset)

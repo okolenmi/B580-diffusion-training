@@ -14,7 +14,7 @@ import gc
 import logging
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, override
 
 from ...application.ports.graph_runtime import (
     GraphIssue,
@@ -64,21 +64,16 @@ def to_result(result: Any) -> NodeResult:
     )
 
 
-class _NodeDoneObserver:
+class _NodeDoneObserver(tree.RunObserver):
     """Hands each finished node to the caller; a skipped one never arrives here."""
 
     def __init__(self, callback: NodeDoneCallback | None) -> None:
         self._callback = callback
 
-    def node_state(self, uid: str, state: str, detail: dict) -> None:
-        pass
-
+    @override
     def node_done(self, result: Any) -> None:
         if self._callback is not None:
             self._callback(to_result(result))
-
-    def run(self, state: str, error: str | None) -> None:
-        pass
 
 
 class ContractGraphRuntime(GraphRuntime):

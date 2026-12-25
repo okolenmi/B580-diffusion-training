@@ -365,7 +365,7 @@ def vae() -> None:
         check(len(small.cache) == 1, "a crop cache over its budget keeps only the newest field")
         for name in ("square", "hex"):
             levels = 2
-            rows, columns = crop_shape(32, hexes.density, levels)
+            rows, columns = crop_shape(32, levels)
             if name == "hex":
                 grid_spec = GridSpec("hex", rows=rows, columns=columns, density=hexes.density, levels=levels, tight=True)
             else:

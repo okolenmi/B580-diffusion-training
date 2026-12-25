@@ -7,15 +7,13 @@ from pathlib import Path
 import torch
 
 from hardware.env import set_perf_env
-from families.api.library import ModelLibrary, comfy_folders
+from families.api.library import ModelLibrary, folders_under
 from families.api.parts import make_part
 from families.registry import detect_file, get_family
 
 
 def _library(models: str, scope: str) -> ModelLibrary:
-    root = Path(models) / scope
-    folders = comfy_folders(Path(models)).get(scope) or [root if root.is_dir() else Path(models)]
-    return ModelLibrary({scope: folders})
+    return ModelLibrary({scope: folders_under(Path(models)).get(scope) or [Path(models)]})
 
 
 def load_parts(models: str, file: str, scope: str = "checkpoints"):

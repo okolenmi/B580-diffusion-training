@@ -26,7 +26,7 @@ class Run(ToyRun):
     def __init__(self, seed: int, beta: float = 0.0, decay: float = 0.0, uniform: bool = False, steps: int = 3000, batch: int = 256):
         super().__init__(seed, steps, batch, beta, decay, uniform)
 
-    def train(self) -> "Run":
+    def train(self) -> Run:
         opt = torch.optim.Adam(self.net.parameters(), 1e-3)
         for _ in range(self.steps):
             x = self.draw()
@@ -34,13 +34,13 @@ class Run(ToyRun):
             out = self.net(self.source.noisy(x, SIGMA, self.g), kept)
             loss = (out - x).pow(2).mean()
             if self.beta:
-                loss = loss + self.beta * sum(c.loss(h) for c, h in zip(self.net.checks(), kept))
+                loss = loss + self.beta * sum(c.loss(h) for c, h in zip(self.net.checks(), kept, strict=True))
             opt.zero_grad()
             loss.backward()
             opt.step()
             if self.decay:
-                for check, h, layer in zip(self.net.checks(), kept, self.net.layers):
-                    self.shrink(layer, lambda: check.unit_error(h.detach()).abs().mean(0))
+                for check, h, layer in zip(self.net.checks(), kept, self.net.layers, strict=True):
+                    self.shrink(layer, lambda check=check, h=h: check.unit_error(h.detach()).abs().mean(0))
         return self
 
 
@@ -54,11 +54,11 @@ def detector(run: Run) -> None:
     for name, batch in (("clean structured", x), ("structured + noise (training input)", run.source.noisy(x, SIGMA, gen))):
         for per_sample in (False, True):
             scores = []
-            for label, data in (("structured", batch), ("noise", noise)):
+            for data in (batch, noise):
                 kept: list = []
                 with torch.no_grad():
                     run.net(data, kept)
-                    scores.append([c.unit_error(h, per_sample).pow(2).mean(1).sqrt() for c, h in zip(run.net.checks(), kept)])
+                    scores.append([c.unit_error(h, per_sample).pow(2).mean(1).sqrt() for c, h in zip(run.net.checks(), kept, strict=True)])
             row = "  ".join(f"layer {k}: {auc(scores[1][k], scores[0][k]):.2f}" for k in range(3))
             print(f"   {name:36s} {'per-sample' if per_sample else 'per-batch ':10s} {row}")
 
@@ -129,7 +129,7 @@ def pruning(run: Run) -> None:
         row = []
         for name, per_layer in scores.items():
             net = copy.deepcopy(run.net)
-            for layer, s in zip(net.layers, per_layer):
+            for layer, s in zip(net.layers, per_layer, strict=True):
                 cut = s.flatten().argsort()[: int(share * s.numel())]
                 layer.weight.data.view(-1)[cut] = 0
             with torch.no_grad():

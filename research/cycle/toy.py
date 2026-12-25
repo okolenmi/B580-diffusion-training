@@ -39,14 +39,14 @@ class Denoiser(nn.Module):
 
     def forward(self, y: Tensor, keep: list | None = None) -> Tensor:
         h = y
-        for layer, act in zip(self.layers, self.acts):
+        for layer, act in zip(self.layers, self.acts, strict=True):
             if keep is not None:
                 keep.append(h)
             h = act(layer(h))
         return h
 
     def checks(self) -> list[CycleCheck]:
-        return [CycleCheck(l.weight, l.bias, a) for l, a in zip(self.layers, self.acts)]
+        return [CycleCheck(layer.weight, layer.bias, act) for layer, act in zip(self.layers, self.acts, strict=True)]
 
 
 def mse(net: Denoiser, y: Tensor, x: Tensor) -> float:

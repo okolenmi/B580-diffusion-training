@@ -125,28 +125,15 @@ async def upload_asset(
             f"the cap is {MAX_UPLOAD_BYTES} bytes"
         )
 
-    # Reads happen here (on the loop); writes happen off it. The session
-    # is where every rule was already applied, so this only moves bytes.
-    session = services.assets.upload.begin(kind, relative_path, overwrite=overwrite)
+    # Reads happen here (on the loop); writes happen off it. Every rule was applied by ``begin``, so this only moves bytes; leaving the block
+    # for any reason, cancellation by a disconnected client included, removes the partial.
     total = 0
-    try:
+    with services.assets.upload.begin(kind, relative_path, overwrite=overwrite) as upload:
         async for chunk in request.stream():
             total += len(chunk)
             if total > MAX_UPLOAD_BYTES:
-                # Second, authoritative check: a chunked request has no
-                # length to check up front, so the running total is the
-                # only place the cap can actually be enforced. The
-                # writer enforces it too -- this one is here so the
-                # client is told before we write the offending chunk.
-                raise AssetTooLargeError(
-                    f"upload of {relative_path!r} exceeds the "
-                    f"{MAX_UPLOAD_BYTES}-byte cap"
-                )
-            await run_in_threadpool(session.write, chunk)
-        saved = await run_in_threadpool(session.finish)
-    except BaseException:
-        # Includes cancellation: a client that disconnects mid-upload
-        # must not leave a .part behind for the next run to append to.
-        session.abort()
-        raise
+                # A chunked request declares no length, so the running total is where the cap is enforced; refused before the chunk is written.
+                raise AssetTooLargeError(f"upload of {relative_path!r} exceeds the {MAX_UPLOAD_BYTES}-byte cap")
+            await run_in_threadpool(upload.write, chunk)
+        saved = await run_in_threadpool(upload.finish)
     return AssetPathOut(kind=kind, relative_path=relative_path, path=saved)

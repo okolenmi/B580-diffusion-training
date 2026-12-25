@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21 completed; next is R22).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22 completed; next is R23).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -78,10 +78,10 @@ The region table below was made with the same file lists. What the tool showed o
 | R19 | labs: accept | `accept/` | 2715 | 27 | COMPLETED | See R18. |
 | R20 | labs: lab | `lab/` | 1580 | 12 | COMPLETED | See R18. |
 | R21 | backend: domain | `backend/domain/` | 1386 | 12 | COMPLETED | `docs/developing.md` ("In the server too"). |
-| R22 | backend: application ports | `backend/application/ports/` | 1540 | 30 | PENDING | `AssetUploadWriter` (port) vs `UploadSession`; `MonitorBus` port. |
+| R22 | backend: application ports | `backend/application/ports/` | 1540 | 30 | COMPLETED | `NamedLibrary` for the two libraries; `AssetUploadWriter` is the upload session. |
 | R23 | backend: application use cases | `backend/application/use_cases/` | 2176 | 38 | PENDING | `UploadSession`; `install_packages` thread + snapshot; use-case boilerplate. |
 | R24 | backend: application core (services, admission, execution, memory) | `backend/application/` | 2891 | 23 | PENDING | `execution_admission` / `host_ram_admission` / `execution_watcher` `claim/check/release`; observers; `dto` vs presentation schemas (13-line clone with `presentation/schemas/memory.py`). |
-| R25 | backend: infrastructure stores + persistence | `backend/infrastructure/stores/, backend/infrastructure/persistence/` | 1630 | 15 | PENDING | CRUD parallels: `app_library`, `graph_library`, `graph_execution_repository` (get/save/add/update/remove), `settings_store`, `file_journal`, `image_libraries`, `file_asset_store._PartialUpload`, `file_artifact_store`; atomic writes (R01). `app_library` / `graph_library` stamp naive local time (`datetime.now()`), the rest of the server uses `Clock` (UTC). `WorkspacePaths.run_dir` / `log_path` serve the removed training runs. |
+| R25 | backend: infrastructure stores + persistence | `backend/infrastructure/stores/, backend/infrastructure/persistence/` | 1630 | 15 | PENDING | CRUD parallels: `app_library`, `graph_library`, `graph_execution_repository` (get/save/add/update/remove), `settings_store`, `file_journal`, `image_libraries`, `file_asset_store._PartialUpload`, `file_artifact_store`; atomic writes (R01). `WorkspacePaths.run_dir` / `log_path` serve the removed training runs. |
 | R26 | backend: infrastructure graph run + worker | `backend/infrastructure/graph_run/, backend/infrastructure/graph_worker/, backend/infrastructure/graph/` | 2078 | 26 | PENDING | `CommandInbox` and `MemoryTelemetry` both start/stop a loop thread; `standby_channel` / `execution_metrics` atomic writes (R01); import cycle `graph_run` <-> `graph_worker`; `_NodeDoneObserver` (see R17). |
 | R27 | backend: infrastructure rest (environment, events, monitor, clock) | `backend/infrastructure/` | 1352 | 20 | PENDING | `console_reveal.WindowApi` / `Win32Window`; `cached_probe` / `torch_probe` `report`; `monitor_bus`; `hub_tokenizer_files` atomic write (R01). |
 | R28 | backend: presentation | `backend/presentation/` | 2538 | 33 | PENDING | Schemas that repeat application DTO fields (see R24); route modules. |

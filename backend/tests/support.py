@@ -623,7 +623,7 @@ def build_services(
         if graph_executions is None:
             graph_executions = SqliteGraphExecutionRepository(graphs_db)
         if graph_library is None:
-            graph_library = SqliteGraphLibrary(graphs_db)
+            graph_library = SqliteGraphLibrary(graphs_db, clock)
     shared_probe = device_probe or FakeDeviceProbe()
     # The test twin of bootstrap's ledger wiring (MEM-03): the fake
     # probe always reports 12,216 MB, so with the ADR defaults capacity
@@ -668,7 +668,7 @@ def build_services(
     inspect_environment = InspectEnvironment(venv_inspector or FakeVenvInspector(), project_root)
     app_db = SqliteDatabase(project_root / "test-apps.db")
     app_db.initialize()
-    app_library = SqliteAppLibrary(app_db)
+    app_library = SqliteAppLibrary(app_db, clock)
     # One instance for the editor's Run and for running an app, as in
     # bootstrap: the single-active check lives under its lock.
     start_execution = StartGraphExecution(

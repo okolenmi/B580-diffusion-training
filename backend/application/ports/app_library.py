@@ -1,8 +1,6 @@
 """AppLibrary port -- named server-side app storage.
 
-Same posture as ``GraphLibrary`` and for the same reasons: the document (``doc``) is stored **verbatim** apart from the format stamp the
-use case adds, unknown keys survive a round trip, and the repository never raises for a missing row (``get`` answers None, ``delete``
-answers False).
+A ``NamedLibrary``; the use case adds a format stamp to the document before it is stored.
 
 An app carries a snapshot of its graph inside ``doc["graph"]`` rather than a foreign key into the graph library: deleting or editing a
 library graph must not break an app someone built on it, and "update from graph" is an explicit action (``source_graph`` remembers
@@ -12,26 +10,22 @@ which). ``version`` counts snapshots: it grows when a save changes the graph's h
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime
 
 from ...domain.board import iter_cards
+from .named_library import LibraryEntry, NamedLibrary
 
 __all__ = ["AppLibrary", "SavedApp"]
 
 
 @dataclass(frozen=True, slots=True)
-class SavedApp:
-    """One library row (``doc`` is the decoded stored document)."""
+class SavedApp(LibraryEntry):
+    """``doc`` is the decoded stored document."""
 
-    name: str
-    description: str
     version: int
     graph_hash: str
     doc: dict
-    created_at: datetime
-    updated_at: datetime
     #: What was set on the page since the last save (``{"nodes": ..., "memory": ...}``); a save makes the document the new baseline and empties it.
     values: dict = field(default_factory=dict)
 
@@ -47,7 +41,7 @@ class SavedApp:
         return len(nodes) if isinstance(nodes, list) else 0
 
 
-class AppLibrary(ABC):
+class AppLibrary(NamedLibrary[SavedApp]):
     @abstractmethod
     def save(self, name: str, doc: dict, *, graph_hash: str, description: str = "") -> tuple[SavedApp, bool]:
         """Upsert; ``(row, created)``. A first save is version 1; a replace keeps the version unless ``graph_hash`` changed."""
@@ -56,17 +50,4 @@ class AppLibrary(ABC):
     @abstractmethod
     def put_values(self, name: str, values: dict) -> bool:
         """Keep the page's current values beside the document (no version, no ``updated_at``); False when there is no such app."""
-        raise NotImplementedError
-
-    @abstractmethod
-    def get(self, name: str) -> SavedApp | None:
-        raise NotImplementedError
-
-    @abstractmethod
-    def list_apps(self) -> tuple[SavedApp, ...]:
-        """Most recently updated first."""
-        raise NotImplementedError
-
-    @abstractmethod
-    def delete(self, name: str) -> bool:
         raise NotImplementedError

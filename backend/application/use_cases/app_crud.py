@@ -80,7 +80,7 @@ class ListApps:
         self._library = library
 
     def execute(self) -> SavedAppListResult:
-        rows = tuple(to_saved_app_summary(saved) for saved in self._library.list_apps())
+        rows = tuple(to_saved_app_summary(saved) for saved in self._library.entries())
         return SavedAppListResult(apps=rows, count=len(rows))
 
 

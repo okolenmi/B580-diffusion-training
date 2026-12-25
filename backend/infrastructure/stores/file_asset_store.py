@@ -319,13 +319,3 @@ class _PartialUpload(AssetUploadWriter):
             self._partial.unlink()
         except OSError:
             pass  # the point is only "no .part remains"
-
-    def __enter__(self) -> _PartialUpload:
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> None:
-        # Never suppresses -- see UploadSession.__exit__ for why the
-        # return type is None rather than bool (mypy exit-return).
-        # Only the unhappy path: on success finish() has already run and
-        # this is a no-op, so `with` cannot double-commit.
-        self.abort()

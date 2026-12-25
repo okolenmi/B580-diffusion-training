@@ -138,8 +138,8 @@ class GraphKit:
         return cls(
             catalog=catalog,
             runtime=runtime,
-            graph_library=SqliteGraphLibrary(infra.database),
-            app_library=SqliteAppLibrary(infra.database),
+            graph_library=SqliteGraphLibrary(infra.database, infra.clock),
+            app_library=SqliteAppLibrary(infra.database, infra.clock),
             memory_ledger=memory_ledger,
             writer=writer,
             scratch_dir=scratch_dir,

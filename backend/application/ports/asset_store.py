@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Self
 
 from ..limits import MAX_UPLOAD_BYTES
 
@@ -67,15 +68,9 @@ class AssetCatalog:
 class AssetUploadWriter(ABC):
     """An open, in-progress upload.
 
-    Streaming in three calls so the caller can hand over one chunk at a
-    time and nothing ever holds the whole body: ``write`` appends,
-    ``finish`` makes the result visible at the final path, ``abort``
-    removes the partial. Exactly one of the last two must be called --
-    :meth:`abort` is idempotent, and the writer is also usable as a
-    context manager, which is how a caller guarantees the abort on an
-    exception without a try/finally of its own.
-
-    All three raise on failure and leave no partial behind.
+    Streamed so that nothing ever holds the whole body: ``write`` appends, ``finish`` makes the result visible at the final path, ``abort``
+    removes the partial. All three are blocking. Used as a context manager, so an exception on the way cannot leave a partial behind.
+    ``write`` and ``finish`` raise on failure and leave no partial.
     """
 
     @abstractmethod
@@ -90,8 +85,15 @@ class AssetUploadWriter(ABC):
 
     @abstractmethod
     def abort(self) -> None:
-        """Remove the partial. Never raises, never leaves a ``.part``."""
+        """Remove the partial; nothing after ``finish`` or an earlier ``abort``. Never raises."""
         raise NotImplementedError
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        # None, not False: this never suppresses an exception, and the type says so.
+        self.abort()
 
 
 @dataclass(frozen=True, slots=True)

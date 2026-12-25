@@ -100,7 +100,7 @@ class SpatialTransformer(nn.Module):
         if isinstance(context, list):
             if len(context) != len(self.transformer_blocks):
                 raise ValueError(f"expected {len(self.transformer_blocks)} context tensors, got {len(context)}")
-            pairs = list(zip(self.transformer_blocks, context))
+            pairs = list(zip(self.transformer_blocks, context, strict=True))
         else:
             pairs = [(block, context) for block in self.transformer_blocks]
         b, _, h, w = x.shape

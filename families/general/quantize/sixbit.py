@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import override
 from collections.abc import Sequence
 
 import torch
@@ -29,9 +30,11 @@ class SixbitFormat(FrozenWeight):
     def quantize(self, weight: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         return self.backend.quantize(weight, self.group)
 
+    @override
     def dense(self, tensors, shape, dtype: torch.dtype = torch.bfloat16) -> Tensor:
         return self.backend.dequant(*tensors, self.group, dtype)
 
+    @override
     def linear(self, x: Tensor, tensors, bias: Tensor | None, shape) -> Tensor:
         return self.backend.linear(x, *tensors, bias, self.group)
 

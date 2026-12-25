@@ -7,6 +7,7 @@ and the network sees ``x_t / sqrt(sigma^2 + 1)``. ``alpha`` is sqrt(alphas_cumpr
 
 from __future__ import annotations
 
+from typing import override
 import math
 import torch
 from torch import Tensor
@@ -76,6 +77,7 @@ class Parameterization:
 class EpsParameterization(Parameterization):
     name = "eps"
 
+    @override
     def target(self, x0, noise, sigma):
         return noise
 

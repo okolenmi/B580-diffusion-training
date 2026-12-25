@@ -9,6 +9,7 @@ the ``Noiser``). Thirds with no baseline yet stay neutral; nothing is made up fo
 
 from __future__ import annotations
 
+from typing import override
 import math
 
 import torch
@@ -45,13 +46,14 @@ class TimeBalance(RunPart):
         self._grad: dict[str, float] = {}  # gradient norm per third (what the step's gradient would be without this balance's weight)
         self._grad_seen: dict[str, int] = {}
 
+    @override
     def report(self, step: int, metrics) -> dict[str, float]:
         """Takes in the step's loss per third and returns the weights and draw chances that follow from it."""
         self.observe(metrics)
         out = {name.replace("loss_t_", "weight_t_"): w for name, w in self._weights.items()}
         shares = self.third_probabilities()
         if shares is not None:
-            out.update(zip(("draw_t_low", "draw_t_mid", "draw_t_high"), shares))
+            out.update(zip(("draw_t_low", "draw_t_mid", "draw_t_high"), shares, strict=True))
         return out
 
     @property

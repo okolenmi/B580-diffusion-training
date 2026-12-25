@@ -54,7 +54,7 @@ class TrainingSamplesNode(EngineNode):
     def make(self, inp: Inputs) -> dict[str, Any]:
         model: TrainableDenoiser = inp.session.trainee
         denoising = Denoising(model.family, model.device, self.context.should_cancel)
-        subjects = Subject.lineup(self._encodings(inp, model), self._template(inp.sampling, model, denoising), inp.seeds, self._strengths(inp.strengths))
+        subjects = Subject.lineup(self._encodings(inp, model), self._template(inp.sampling, denoising), inp.seeds, self._strengths(inp.strengths))
         vae_part: VAEPart = inp.vae
         machine = self.machine
         artifacts = self.context.env.service("artifacts") if self.context.env.has("artifacts") else None
@@ -83,7 +83,7 @@ class TrainingSamplesNode(EngineNode):
             raise self.error("a prompt was encoded for a different model family than the one that trains")
         return encodings
 
-    def _template(self, sampling: SamplingSpec, model: TrainableDenoiser, denoising: Denoising) -> Recipe:
+    def _template(self, sampling: SamplingSpec, denoising: Denoising) -> Recipe:
         template = sampling.template
         with self.refusing():
             denoising.check(template)

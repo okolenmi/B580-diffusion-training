@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import ClassVar
+from typing import ClassVar, override
 
 import torch
 from torch import Tensor
@@ -95,12 +95,15 @@ class FlowScheme(GenerationScheme):
         if recipe.eps_scale != 1.0:
             raise ValueError("epsilon scaling is for noise-prediction models; leave it at 1 for this one")
 
+    @override
     def sigmas(self, steps: int, scheduler: str = "normal") -> Tensor:
         return shift_sigma(torch.linspace(1.0, 0.0, steps + 1, dtype=torch.float64), self.shift).float()
 
+    @override
     def start(self, seed, shape, first_sigma):
         return seeded_noise(seed, shape)  # the path starts at pure noise (position 1)
 
+    @override
     def denoiser(self, network, cfg, recipe):
         return FlowDenoiser(network, cfg)
 

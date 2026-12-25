@@ -12,6 +12,7 @@ necessary, not sufficient (an adapter that memorises them looks fine here).
 
 from __future__ import annotations
 
+from typing import override
 from dataclasses import dataclass
 from collections.abc import Callable
 
@@ -68,6 +69,7 @@ class TimeProbe(RunPart):
         if self.ready:
             self._reference = self.run()
 
+    @override
     def report(self, step: int, metrics) -> dict[str, float]:
         reference, self._reference = self._reference, {}
         return reference or (self.run() if self.due(step) else {})

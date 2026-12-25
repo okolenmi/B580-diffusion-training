@@ -45,6 +45,7 @@ def extra_weights(inputs, balance=None) -> Tensor | None:
 class LossWeighting(ABC):
     def for_prediction(self, prediction: str) -> LossWeighting:
         """The weighting for a network that predicts ``prediction`` (an objective's name for it); ``ValueError`` when it has none."""
+        del prediction  # the default does not need it
         return self
 
     @abstractmethod

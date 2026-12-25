@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, override
 from collections.abc import Iterable, Iterator
 
 from torch import Tensor
@@ -38,6 +38,7 @@ class ExtraTerm(StepPhase, RunPart):
     def record(self, distance: Tensor) -> None:
         self._seen.append(float(distance.detach()))
 
+    @override
     def report(self, step: int, metrics) -> dict[str, float]:
         if not self._seen:
             return {}

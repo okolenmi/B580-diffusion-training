@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import override
 import warnings
 from collections.abc import Sequence
 
@@ -58,6 +59,7 @@ class Int8Format(FrozenWeight):
     def quantize(self, weight: Tensor) -> tuple[Tensor, Tensor]:
         return self.backend.prepare(weight)
 
+    @override
     def dense(self, tensors, shape, dtype: torch.dtype = torch.bfloat16) -> Tensor:
         return self.backend.dequant(*tensors).to(dtype)
 
@@ -71,6 +73,7 @@ class Int8Format(FrozenWeight):
             warnings.warn(f"int8 linear falls back to the dense weight: {problem}", stacklevel=3)
         return F.linear(x, self.dense(tensors, shape, x.dtype), None if bias is None else bias.to(x.dtype))
 
+    @override
     def read_bytes(self, element_bytes: int) -> float:
         return 1.0
 

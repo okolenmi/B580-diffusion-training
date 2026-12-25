@@ -152,7 +152,7 @@ class AdaptedLinear(AdaptedLayer):
         problem = store.shape_problem(self.base_weight.shape)
         if problem is not None:
             raise ValueError(problem)
-        for name, tensor in zip(BASE_TENSORS, store.quantize(self.base_weight)):
+        for name, tensor in zip(BASE_TENSORS[:len(store.NAMES)], store.quantize(self.base_weight), strict=True):
             setattr(self, name, tensor)
         self.store = store
 

@@ -26,7 +26,7 @@ import contextlib
 import math
 from dataclasses import dataclass
 from contextlib import AbstractContextManager
-from typing import Any
+from typing import Any, override
 from collections.abc import Callable
 
 import torch
@@ -86,6 +86,7 @@ class GraphedCompute(StepPhase, RunPart):
     def label(self) -> str:
         return "graphed_compute"
 
+    @override
     def report(self, step: int, metrics) -> dict[str, float]:
         return {"graph_replays": self.replays, "graphs": self.captures}
 

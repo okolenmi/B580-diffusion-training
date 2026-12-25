@@ -73,6 +73,7 @@ class Denoiser:
 
     def enable_fused_geglu(self, device) -> str:
         """Run the feed-forward activation as one fused kernel. Returns "" when on, otherwise why it stays off."""
+        del device  # the default does not need it
         return "this model family has no fused GEGLU"
 
     def runtime_facts(self) -> dict:

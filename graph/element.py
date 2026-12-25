@@ -128,10 +128,11 @@ class GraphElement(ABC):
     @contextmanager
     def refusing(self, *errors: type[Exception]) -> Iterator[None]:
         """What inside raises one of ``errors`` (``ValueError`` without any) is this element refusing, said under its name."""
+        caught = errors or (ValueError,)
         try:
             yield
-        except errors or ValueError as error:
+        except caught as error:
             raise self.error(str(error)) from error
 
-    def close(self) -> None:
+    def close(self) -> None:  # noqa: B027 - an optional hook: most elements hold nothing to release
         """Called once when the run ends, for elements the runtime retained."""

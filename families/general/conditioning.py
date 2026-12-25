@@ -48,7 +48,7 @@ class TensorConditioning(TensorGroup, ABC):
 
     @classmethod
     def stack(cls, items: Sequence[Self]) -> Self:
-        return cls(*(torch.cat(parts) for parts in zip(*(item.tensors() for item in cls._aligned(items)))))
+        return cls(*(torch.cat(parts) for parts in zip(*(item.tensors() for item in cls._aligned(items)), strict=True)))
 
     @classmethod
     def _aligned(cls, items: Sequence[Self]) -> Sequence[Self]:

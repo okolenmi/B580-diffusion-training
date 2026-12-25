@@ -36,6 +36,7 @@ class Int8Backend(KernelBackend):
 
     def call_problem(self, x: Tensor, w8: Tensor) -> str | None:
         """Why this one call needs the dense path (shape, device), or None."""
+        del x, w8  # the default needs none of them
         return None
 
     def prepare(self, weight: Tensor) -> tuple[Tensor, Tensor]:

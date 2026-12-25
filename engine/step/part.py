@@ -61,4 +61,5 @@ class RunPart:
 
     def report(self, step: int, metrics: Mapping[str, Any]) -> Mapping[str, float]:
         """The part's numbers for the step that just ran; ``metrics`` holds what is known so far."""
+        del step, metrics  # the default needs none of them
         return {}

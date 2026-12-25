@@ -34,6 +34,16 @@ from .probe import TimeProbe
 from .state import PassSum, StepState, add_timing, split_batch, split_regions
 
 
+def _unheard(message: str) -> None:
+    """Where messages go when nobody listens for them."""
+
+
+def _untitled(title: str) -> AbstractContextManager:
+    """The task of a run that shows no tasks."""
+    del title
+    return contextlib.nullcontext()
+
+
 @dataclass
 class RunResult:
     steps_done: int
@@ -81,8 +91,8 @@ class Trainer:
             raise ValueError("calibrating the regions' weights and trend weights belong to a gradient policy: none is given")
         self._regional = None if regional is None else RegionalWindow(regional, optimizer, device, self._region_pass, balance, calibrate_every, trend)
         self._warn, self._cache_monitor = warn, PrimitiveCacheMonitor()
-        self._say = say or (lambda message: None)
-        self._task = task or (lambda title: contextlib.nullcontext())
+        self._say = say or _unheard
+        self._task = task or _untitled
         self._fused = isinstance(optimizer, FusedOptimizer)
         self._batches = batches
         self._fetch = FetchBatch(batches)

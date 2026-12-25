@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from .planner import StepPlanner
 from .profiler import BlockCost, BlockProfiler
@@ -49,6 +49,7 @@ class CheckpointShare(CheckpointChoice):
     EVENT = "checkpoint_share"
     LEVELS = (1.0, 0.75, 0.5, 0.25, 0.0)
 
+    @override
     def choose(self, measure: Measure, floor_mb: float, units: int, probe_units: int, budget_mb: float) -> float:
         start = self.model.checkpoint_share
 
@@ -128,7 +129,7 @@ class BlockPlacement(CheckpointChoice):
     def described(self, choice: Sequence[bool]) -> dict:
         costs = self.profiler.costs()
         kept = [{"block": n, "mb": round(costs[n].activation_mb), "ms": round(costs[n].recompute_ms, 2)}
-                for n, on in zip(self.profiler.order, choice) if not on and n in costs]
+                for n, on in zip(self.profiler.order, choice, strict=True) if not on and n in costs]
         return {"checkpointed": sum(choice), "of": len(choice), "kept": kept}
 
     @staticmethod

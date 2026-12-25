@@ -12,6 +12,7 @@ the frontend are not read. ``layers`` needs ``grimp`` and ``networkx`` (``requir
 
 from __future__ import annotations
 
+from typing import override
 import argparse
 import ast
 import collections
@@ -172,6 +173,7 @@ class Anonymiser(ast.NodeTransformer):
     def visit_Name(self, node: ast.Name) -> ast.AST:
         return ast.copy_location(ast.Name(id="_", ctx=node.ctx), node)
 
+    @override
     def visit_arg(self, node: ast.arg) -> ast.AST:
         return ast.arg(arg="_", annotation=None)
 

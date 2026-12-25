@@ -133,9 +133,13 @@ class Accelerator:
         included; it is what runs out, so it is what predicts an out-of-memory error.
         Call it before ``empty_cache``, while the step's blocks are still held.
         """
-        out: dict[str, float] = {}
         if self.module is None:
-            return out
+            return {}
+        return {**self._allocator_memory(), **self._card_memory()}
+
+    def _allocator_memory(self) -> dict[str, float]:
+        """What the caching allocator says about this process's tensors."""
+        out: dict[str, float] = {}
         for key, name in (("peak_allocated", "max_memory_allocated"), ("peak_reserved", "max_memory_reserved"),
                           ("reserved", "memory_reserved"), ("allocated", "memory_allocated")):
             if hasattr(self.module, name):
@@ -151,14 +155,20 @@ class Accelerator:
                         out[key] = float(stats[name])
             except Exception:  # noqa: BLE001 - statistics are optional detail
                 pass
-        if hasattr(self.module, "mem_get_info"):
-            try:
-                free, total = self.module.mem_get_info()
-                out["device_used"] = round((total - free) / 2**20, 1)
-                out["device_total"] = round(total / 2**20, 1)
-            except Exception:  # noqa: BLE001 - older builds lack the call for some devices
-                pass
-            process = self._driver.resident_mb()
-            if process is not None and "device_used" in out:
-                out["process"] = min(process, out["device_used"])
+        return out
+
+    def _card_memory(self) -> dict[str, float]:
+        """What the driver says about the whole card, and this process's share of it."""
+        out: dict[str, float] = {}
+        if not hasattr(self.module, "mem_get_info"):
+            return out
+        try:
+            free, total = self.module.mem_get_info()
+            out["device_used"] = round((total - free) / 2**20, 1)
+            out["device_total"] = round(total / 2**20, 1)
+        except Exception:  # noqa: BLE001 - older builds lack the call for some devices
+            pass
+        process = self._driver.resident_mb()
+        if process is not None and "device_used" in out:
+            out["process"] = min(process, out["device_used"])
         return out

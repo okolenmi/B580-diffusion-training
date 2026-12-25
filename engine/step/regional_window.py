@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import override
 import gc
 from collections.abc import Callable
 
@@ -39,6 +40,7 @@ class RegionalWindow(RunPart):
         self._stream: RegionStream | None = None
         self.metrics: dict[str, float] = {}
 
+    @override
     def report(self, step: int, metrics) -> dict[str, float]:
         return self.metrics
 

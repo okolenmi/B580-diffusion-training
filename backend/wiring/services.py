@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import sys
 
+from ..application.dto import to_saved_app_dto, to_saved_app_summary, to_saved_graph_dto, to_saved_graph_summary
+from ..application.jobs import Jobs
 from ..application.services import JournalServices
 from ..application.use_cases.journal import ReadJournal, WriteJournal
-from ..application.use_cases.app_crud import DeleteApp, GetApp, ListApps, SaveApp, SaveAppGraph, SaveAppValues
+from ..application.use_cases.save_app import SaveApp, SaveAppGraph, SaveAppValues
 from ..application.use_cases.run_app import RunApp
 from ..application.services import (
     ApplicationServices,
@@ -26,10 +28,13 @@ from ..application.use_cases import (
     StartInstall,
     InspectEnvironment,
     TokenizerSetup,
-    DeleteGraph,
+    APPS,
+    GRAPHS,
+    DeleteEntry,
+    GetEntry,
+    ListEntries,
     DeleteGraphExecutions,
     DescribeRequirements,
-    GetGraph,
     GetExecutionLog,
     GetExecutionMetrics,
     GetGraphExecution,
@@ -37,7 +42,6 @@ from ..application.use_cases import (
     InspectAsset,
     ListAssets,
     ListGraphExecutions,
-    ListGraphs,
     MakeAssetFolder,
     NodeDiagnostics,
     ReconcileGraphExecutions,
@@ -96,9 +100,9 @@ def build_services(infra: Infrastructure, kit: GraphKit) -> ApplicationServices:
 def _installer(infra: Infrastructure, kit: GraphKit) -> InstallerServices:
     root = infra.settings.project_root
     inspect_environment = InspectEnvironment(LocalVenvInspector(), root)
-    # One job dict, shared: `install` writes it and `install_status` reads it. New environments are made with the
+    # Shared: `install` starts the jobs and `install_status` reads them. New environments are made with the
     # interpreter running the server, the only one known to work here.
-    install_jobs: dict[str, InstallJob] = {}
+    install_jobs: Jobs[InstallJob] = Jobs()
     return InstallerServices(
         devices=ListDevices(probe=infra.device_probe, ledger=kit.memory_ledger),
         apply=ApplyInstallation(settings=infra.settings_store, project_root=root, restarter=ExecServerRestarter()),
@@ -187,9 +191,9 @@ def _graphs(infra: Infrastructure, kit: GraphKit) -> GraphServices:
             memory_ledger=kit.memory_ledger,
         ),
         save_graph=SaveGraph(library=kit.graph_library),
-        get_graph=GetGraph(library=kit.graph_library),
-        list_graphs=ListGraphs(library=kit.graph_library),
-        delete_graph=DeleteGraph(library=kit.graph_library),
+        get_graph=GetEntry(kit.graph_library, GRAPHS, to_saved_graph_dto),
+        list_graphs=ListEntries(kit.graph_library, to_saved_graph_summary),
+        delete_graph=DeleteEntry(kit.graph_library, GRAPHS),
     )
 
 
@@ -199,9 +203,9 @@ def _apps(kit: GraphKit) -> AppServices:
         describe=kit.describe_modules,
         resolve=kit.resolve_board,
         save=SaveApp(library=library),
-        get=GetApp(library=library),
-        list=ListApps(library=library),
-        delete=DeleteApp(library=library),
+        get=GetEntry(library, APPS, to_saved_app_dto),
+        list=ListEntries(library, to_saved_app_summary),
+        delete=DeleteEntry(library, APPS),
         save_graph=SaveAppGraph(library=library, resolve=kit.resolve_board),
         save_values=SaveAppValues(library=library),
         run=RunApp(library=library, start=kit.start_execution),

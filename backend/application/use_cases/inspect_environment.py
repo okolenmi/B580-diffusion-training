@@ -12,6 +12,7 @@ from pathlib import Path
 from packaging.utils import canonicalize_name as canonicalize
 
 from ..ports.requirements_manifest import FULL_INSTALL, REQUIREMENTS, TIERS, total_approx_mb
+from ..ports.tokenizer_files import SETS, TokenizerFiles
 from ..ports.venv_inspection import VenvDevice, VenvInspector, find_interpreter
 
 
@@ -138,12 +139,10 @@ class DescribeRequirements:
 class TokenizerSetup:
     """Which tokenizer file sets are in place, and fetching the missing ones."""
 
-    def __init__(self, files) -> None:
+    def __init__(self, files: TokenizerFiles) -> None:
         self._files = files
 
     def status(self) -> list[dict[str, object]]:
-        from ..ports.tokenizer_files import SETS
-
         rows = []
         for item in SETS:
             present = self._files.present(item.key)

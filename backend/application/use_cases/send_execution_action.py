@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from ...domain.value_objects import GraphStatus
 from ..actions import action_states
-from ..errors import ActionNotFoundError, ActionUnavailableError, GraphExecutionNotActiveError, GraphExecutionNotFoundError
+from ..errors import ActionNotFoundError, ActionUnavailableError, GraphExecutionNotActiveError
 from ..ports.command_channel import CommandChannel
 from ..ports.graph_execution_repository import GraphExecutionRepository
 from ..ports.node_catalog import NodeCatalog
@@ -32,9 +32,7 @@ class SendExecutionAction:
         self._channel = channel
 
     def execute(self, execution_id: int, node: str, action: str) -> ActionQueued:
-        execution = self._executions.get(execution_id)
-        if execution is None:
-            raise GraphExecutionNotFoundError(f"execution {execution_id} does not exist")
+        execution = self._executions.require(execution_id)
         if execution.status is not GraphStatus.RUNNING:
             raise GraphExecutionNotActiveError(
                 f"execution {execution_id} is {execution.status.value}; actions need a running one",

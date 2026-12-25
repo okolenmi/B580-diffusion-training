@@ -81,7 +81,7 @@ def test_memory_settings_from_none():
 def test_device_is_carried_validated_and_not_overridable():
     """MEM-05 #2: the graph file names the device the child checks."""
     from backend.application.errors import InvalidQueryError
-    from backend.application.use_cases.save_graph import SaveGraph
+    from backend.application.use_cases.save_graph import normalize_graph_payload
     from backend.domain.memory_settings import _with_overrides
 
     # Default, tolerant decode, round trip: graphs saved before MEM-05
@@ -132,12 +132,12 @@ def test_device_is_carried_validated_and_not_overridable():
 
     # The save edge: device is a known setting, and its values are
     # checked like every budget before the block is stored verbatim.
-    kept = SaveGraph._payload(
+    kept = normalize_graph_payload(
         {"nodes": [], "edges": [], "settings": {"device.default": "cuda"}}
     )
     assert kept["settings"] == {"device.default": "cuda"}
     try:
-        SaveGraph._payload(
+        normalize_graph_payload(
             {"nodes": [], "edges": [], "settings": {"device.default": ""}}
         )
     except InvalidQueryError as exc:
@@ -240,12 +240,12 @@ def test_save_graph_rejects_bad_memory_setting():
     refused with a clear message instead of failing when the graph is run.
     """
     from backend.application.errors import InvalidQueryError
-    from backend.application.use_cases.save_graph import SaveGraph
+    from backend.application.use_cases.save_graph import normalize_graph_payload
 
-    kept = SaveGraph._payload({"nodes": [], "edges": [], "settings": {"memory.vram_max_mb": 4096.0}})
+    kept = normalize_graph_payload({"nodes": [], "edges": [], "settings": {"memory.vram_max_mb": 4096.0}})
     assert kept["settings"] == {"memory.vram_max_mb": 4096.0}
     try:
-        SaveGraph._payload({"nodes": [], "edges": [], "settings": {"memory.vram_max_mb": -5}})
+        normalize_graph_payload({"nodes": [], "edges": [], "settings": {"memory.vram_max_mb": -5}})
     except InvalidQueryError as exc:
         assert "memory.vram_max_mb" in str(exc) or "vram_max_mb" in str(exc), str(exc)
     else:
@@ -529,15 +529,15 @@ def test_domain_rejects_inverted_range():
 def test_save_graph_rejects_unusable_budget_values():
     """The save edge refuses bad values by name, verbatim storage intact."""
     from backend.application.errors import InvalidQueryError
-    from backend.application.use_cases.save_graph import SaveGraph
+    from backend.application.use_cases.save_graph import normalize_graph_payload
 
-    kept = SaveGraph._payload({
+    kept = normalize_graph_payload({
         "nodes": [], "edges": [], "settings": {"memory.vram_max_mb": 4096.0},
     })
     assert kept["settings"] == {"memory.vram_max_mb": 4096.0}  # still verbatim
     for value in (-9000, 0, float("nan"), True, "lots", 10**400):
         try:
-            SaveGraph._payload({
+            normalize_graph_payload({
                 "nodes": [], "edges": [], "settings": {"memory.vram_max_mb": value},
             })
         except InvalidQueryError as exc:
@@ -545,7 +545,7 @@ def test_save_graph_rejects_unusable_budget_values():
         else:
             raise AssertionError(f"vram_max_mb={value!r} was saved")
     try:
-        SaveGraph._payload({
+        normalize_graph_payload({
             "nodes": [], "edges": [],
             "settings": {"memory.vram_min_mb": 5000, "memory.vram_max_mb": 4096},
         })

@@ -15,7 +15,6 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from ...application.services import ApplicationServices
-from ...application.use_cases.install_packages import JobNotFound, InstallJobNotFound
 from ..deps import get_services
 from ..schemas import (
     InstallerApplyIn,
@@ -141,10 +140,7 @@ def start_install(body: InstallerInstallIn, services: ApplicationServices = Depe
 @router.get("/install/{job_id}", response_model=InstallerInstallOut)
 def get_install(job_id: str, services: ApplicationServices = Depends(get_services)) -> InstallerInstallOut:
     """One install's state. Cheap, safe to poll. Unknown id (never existed, or lost in a restart) is a 404, never a fabricated success."""
-    try:
-        return InstallerInstallOut(**services.installer.install_status.execute(job_id))
-    except JobNotFound as exc:
-        raise InstallJobNotFound(job_id) from exc
+    return InstallerInstallOut(**services.installer.install_status.execute(job_id))
 
 
 @router.get("/tokenizers", response_model=list[dict[str, Any]])

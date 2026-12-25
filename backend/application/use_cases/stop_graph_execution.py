@@ -15,10 +15,7 @@ winner -- never a silent mislabel.
 from __future__ import annotations
 
 from ..dto import GraphExecutionDTO, to_execution_dto
-from ..errors import (
-    GraphExecutionNotFoundError,
-    GraphExecutionNotActiveError,
-)
+from ..errors import GraphExecutionNotActiveError
 from ..ports.clock import Clock
 from ..ports.execution_launcher import ExecutionLauncher
 from ..lifecycle_writer import ExecutionLifecycleWriter
@@ -45,11 +42,7 @@ class StopGraphExecution:
         self._launcher.cancel(execution_id)  # signal, then claim
 
         for _ in range(_MAX_ATTEMPTS):
-            execution = self._executions.get(execution_id)
-            if execution is None:
-                raise GraphExecutionNotFoundError(
-                    f"execution {execution_id} does not exist"
-                )
+            execution = self._executions.require(execution_id)
             if execution.status.is_terminal:
                 raise GraphExecutionNotActiveError(
                     f"execution {execution_id} already {execution.status.value}",

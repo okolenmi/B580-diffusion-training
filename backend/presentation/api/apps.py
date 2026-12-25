@@ -70,7 +70,8 @@ def get_app(name: str, apps: AppServices = Depends(apps_of)):
 
 @router.delete("/{name}", response_model=DeleteAppOut, responses={404: _ERROR_404})
 def delete_app(name: str, apps: AppServices = Depends(apps_of)):
-    return DeleteAppOut(deleted=apps.delete.execute(name).deleted)
+    apps.delete.execute(name)
+    return DeleteAppOut(deleted=True)
 
 
 @router.put("/{name}/values", status_code=204, responses={404: _ERROR_404})

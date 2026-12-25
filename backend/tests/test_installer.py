@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from backend.application.errors import JobAlreadyRunningError
 from backend.application.ports.package_installer import InstallError, InstallRequest, PackageInstaller
 from backend.infrastructure.environment.pip_installer import PipInstaller
 from backend.application.ports.requirements_manifest import REQUIREMENTS, TORCH_INDEX_URL
@@ -33,14 +35,17 @@ def inventory(**versions: str) -> VenvInventory:
 
 
 class RecordingInstaller(PackageInstaller):
-    def __init__(self, fail: Exception | None = None) -> None:
+    def __init__(self, fail: Exception | None = None, hold: threading.Event | None = None) -> None:
         self.requests: list[InstallRequest] = []
         self.fail = fail
+        self.hold = hold
 
     def install(self, request, on_line=None):
         self.requests.append(request)
         if on_line:
             on_line("fake pip line")
+        if self.hold:
+            self.hold.wait(10)
         if self.fail:
             raise self.fail
 
@@ -147,6 +152,18 @@ check(snap["state"] == "failed" and "boom" in snap["error"], "any escape from th
 services, root = services_with({"/env": inventory()}, RecordingInstaller(fail=InstallError("pip exited 1")))
 snap = wait(services, services.installer.install.execute("existing", "/env").id)
 check(snap["state"] == "failed" and snap["error"] == "pip exited 1", "a pip failure is reported as the job's error")
+
+held = threading.Event()
+services, root = services_with({"/env": inventory()}, RecordingInstaller(hold=held))
+running = services.installer.install.execute("existing", "/env")
+try:
+    services.installer.install.execute("existing", "/env")
+    check(False, "a second install is refused while one runs")
+except JobAlreadyRunningError as exc:
+    check(exc.status_code == 409, "a second install is refused while one runs")
+check(services.installer.install.current().id == running.id, "a reloaded page finds the running install")
+held.set()
+check(wait(services, running.id)["state"] == "succeeded", "the first one is not disturbed")
 
 # ==========================================================================
 print("\n-- the pip command line --")

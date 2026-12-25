@@ -84,11 +84,11 @@ export class ImportDialog {
     this.drawResult(job);
     if (this.watching === job.id) {
       this.watching = null;
-      this.pill.className = `imp-pill ${job.state === "done" ? "ok" : "bad"}`;
-      this.pill.replaceChildren(icon(job.state === "done" ? "check" : "x", 13), job.state === "done" ? `${job.added} added` : "Import failed");
+      this.pill.className = `imp-pill ${job.state === "succeeded" ? "ok" : "bad"}`;
+      this.pill.replaceChildren(icon(job.state === "succeeded" ? "check" : "x", 13), job.state === "succeeded" ? `${job.added} added` : "Import failed");
       this.pill.hidden = false;
       this.fading = setTimeout(() => { this.pill.hidden = true; }, RESULT_MS);
-      this.state.note(job.state === "done" ? `Import finished: ${job.added} added, ${job.known} already known.` : `Import failed: ${job.error}`, job.state === "done" ? "success" : "error");
+      this.state.note(job.state === "succeeded" ? `Import finished: ${job.added} added, ${job.known} already known.` : `Import failed: ${job.error}`, job.state === "succeeded" ? "success" : "error");
       this.state.refresh();
     }
   }

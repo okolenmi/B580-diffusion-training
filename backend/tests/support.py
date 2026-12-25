@@ -45,6 +45,8 @@ from backend.application.event_publisher import EventPublisher
 from backend.application.lifecycle_writer import (
     ExecutionLifecycleWriter,
 )
+from backend.application.dto import to_saved_app_dto, to_saved_app_summary, to_saved_graph_dto, to_saved_graph_summary
+from backend.application.jobs import Jobs
 from backend.application.services import (
     ApplicationServices,
     AssetServices,
@@ -68,10 +70,13 @@ from backend.application.use_cases import (
     BrowseAssets,
     InspectEnvironment,
     TokenizerSetup,
-    DeleteGraph,
+    APPS,
+    GRAPHS,
+    DeleteEntry,
+    GetEntry,
+    ListEntries,
     DeleteGraphExecutions,
     DescribeRequirements,
-    GetGraph,
     GetExecutionLog,
     GetExecutionMetrics,
     GetGraphExecution,
@@ -79,7 +84,6 @@ from backend.application.use_cases import (
     InspectAsset,
     ListAssets,
     ListGraphExecutions,
-    ListGraphs,
     MakeAssetFolder,
     GetNodeCatalog,
     NodeDiagnostics,
@@ -134,10 +138,7 @@ from backend.application.use_cases.image_libraries import (
 from backend.infrastructure.stores.image_libraries import FsImageLibraries
 from backend.application.use_cases.graph_modules import DescribeGraphModules, ResolveBoard
 from backend.application.use_cases.run_app import RunApp
-from backend.application.use_cases.app_crud import (
-    DeleteApp,
-    GetApp,
-    ListApps,
+from backend.application.use_cases.save_app import (
     SaveApp,
     SaveAppGraph,
     SaveAppValues,
@@ -661,9 +662,9 @@ def build_services(
             scratch_dir=graph_scratch,
             make_tail=ExecutionEventTail,
         )
-    # One job dict, so a job created by a test can be polled through the
-    # same services object the route reads.
-    install_jobs: dict = {}
+    # Shared, so a job started by a test can be polled through the same
+    # services object the route reads.
+    install_jobs: Jobs = Jobs()
     refusing_installer = RefusingPackageInstaller()
     inspect_environment = InspectEnvironment(venv_inspector or FakeVenvInspector(), project_root)
     app_db = SqliteDatabase(project_root / "test-apps.db")
@@ -719,9 +720,9 @@ def build_services(
             describe=describe_modules,
             resolve=resolve_board,
             save=SaveApp(library=app_library),
-            get=GetApp(library=app_library),
-            list=ListApps(library=app_library),
-            delete=DeleteApp(library=app_library),
+            get=GetEntry(app_library, APPS, to_saved_app_dto),
+            list=ListEntries(app_library, to_saved_app_summary),
+            delete=DeleteEntry(app_library, APPS),
             save_graph=SaveAppGraph(library=app_library, resolve=resolve_board),
             save_values=SaveAppValues(library=app_library),
             run=RunApp(library=app_library, start=start_execution),
@@ -774,9 +775,9 @@ def build_services(
                 memory_ledger=memory_ledger,
             ),
             save_graph=SaveGraph(library=graph_library),
-            get_graph=GetGraph(library=graph_library),
-            list_graphs=ListGraphs(library=graph_library),
-            delete_graph=DeleteGraph(library=graph_library),
+            get_graph=GetEntry(graph_library, GRAPHS, to_saved_graph_dto),
+            list_graphs=ListEntries(graph_library, to_saved_graph_summary),
+            delete_graph=DeleteEntry(graph_library, GRAPHS),
         ),
         events=publisher,
         event_bus=events,

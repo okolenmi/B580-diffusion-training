@@ -6,47 +6,34 @@ share a SQLite connection. Thumbnails are made on first request and kept beside 
 
 from __future__ import annotations
 
-import threading
-import time
-import uuid
+from functools import partial
 from pathlib import Path
 
 from ...application.errors import DatasetAlreadyExistsError, DatasetFileNotFoundError, DatasetNotFoundError, InvalidQueryError
+from ...application.jobs import Job, Jobs
 from ...application.ports.image_libraries import ImageLibraries
 from ..graph import tree
 from .workspace import WorkspacePaths
 
 _MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".bmp": "image/bmp"}
-_KEPT_JOBS = 10
 
 
-class _Jobs:
-    """Import jobs of the running server; they are not kept across a restart."""
+class ImportJob(Job):
+    """One import of a folder into a library."""
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._by_library: dict[str, list[dict]] = {}
+        super().__init__()
+        self.done = self.total = self.added = self.known = 0
+        self.skipped: list[str] = []
 
-    def start(self, name: str) -> dict:
-        with self._lock:
-            jobs = self._by_library.setdefault(name, [])
-            if any(j["state"] == "running" for j in jobs):
-                raise InvalidQueryError(f"an import into {name!r} is already running")
-            job = {"id": uuid.uuid4().hex[:8], "state": "running", "done": 0, "total": 0, "added": 0, "known": 0,
-                   "skipped": [], "error": None, "started": time.time()}
-            jobs.insert(0, job)
-            del jobs[_KEPT_JOBS:]
-            return job
-
-    def list(self, name: str) -> list[dict]:
-        with self._lock:
-            return [dict(j) for j in self._by_library.get(name, [])]
+    def details(self) -> dict:
+        return {"done": self.done, "total": self.total, "added": self.added, "known": self.known, "skipped": list(self.skipped)}
 
 
 class FsImageLibraries(ImageLibraries):
     def __init__(self, layout: WorkspacePaths) -> None:
         self._layout = layout
-        self._jobs = _Jobs()
+        self._jobs: Jobs[ImportJob] = Jobs()
 
     @property
     def _store(self):
@@ -123,7 +110,7 @@ class FsImageLibraries(ImageLibraries):
 
     def repair(self, name: str, action: str, *, keys: list[str] | None, folder: str, deep: bool) -> dict:
         health = self._health(name)
-        if any(job["state"] == "running" for job in self._jobs.list(name)):
+        if self._jobs.running(name):
             raise InvalidQueryError(f"an import into {name!r} is running; repair it when that is done")
         result = health.repair(action, keys=keys, search=Path(folder).expanduser() if folder else None, deep=deep)
         return {"fixed": result.fixed, "failed": [{"key": key, "why": why} for key, why in result.failed]}
@@ -210,24 +197,20 @@ class FsImageLibraries(ImageLibraries):
         self._open(name).close()
         if not folder.is_dir():
             raise InvalidQueryError(f"{str(folder)!r} is not a folder on this machine")
-        job = self._jobs.start(name)
-        threading.Thread(target=self._run_import, args=(name, folder, recursive, set_name, job), name=f"import-{name}", daemon=True).start()
-        return dict(job)
+        work = partial(self._import, name=name, folder=folder, recursive=recursive, set_name=set_name)
+        return self._jobs.start(name, ImportJob(), work, busy=f"an import into {name!r} is already running").snapshot()
 
-    def _run_import(self, name: str, folder: Path, recursive: bool, set_name: str, job: dict) -> None:
+    def _import(self, job: ImportJob, *, name: str, folder: Path, recursive: bool, set_name: str) -> None:
         def progress(done: int, total: int) -> None:
-            job["done"], job["total"] = done, total
+            job.done, job.total = done, total
 
+        lib = self._open(name)
         try:
-            lib = self._open(name)
-            try:
-                result = lib.ingest(folder, set_name=set_name, recursive=recursive, progress=progress)
-            finally:
-                lib.close()
-            job.update(added=result.added, known=result.known, skipped=result.skipped[:50], state="done")
-        except Exception as exc:  # the job reports it; the server goes on
-            job.update(state="failed", error=f"{type(exc).__name__}: {exc}")
+            result = lib.ingest(folder, set_name=set_name, recursive=recursive, progress=progress)
+        finally:
+            lib.close()
+        job.added, job.known, job.skipped = result.added, result.known, result.skipped[:50]
 
     def imports(self, name: str) -> list[dict]:
         self._open(name).close()
-        return self._jobs.list(name)
+        return [job.snapshot() for job in self._jobs.of(name)]

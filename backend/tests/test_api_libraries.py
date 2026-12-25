@@ -39,13 +39,13 @@ def main() -> None:
     check(call("/ghost/images")[0] == 404, "an unknown dataset is a 404")
 
     status, job = call("/mine/imports", "POST", {"folder": str(pics)})
-    check(status == 202 and job["state"] in ("running", "done"), "an import starts in the background")
+    check(status == 202 and job["state"] in ("running", "succeeded"), "an import starts in the background")
     for _ in range(50):
         latest = call("/mine/imports")[1]["imports"][0]
         if latest["state"] != "running":
             break
         time.sleep(0.1)
-    check(latest["state"] == "done" and latest["added"] == 4 and latest["total"] == 4, "the import finishes and reports what it added")
+    check(latest["state"] == "succeeded" and latest["added"] == 4 and latest["total"] == 4, "the import finishes and reports what it added")
     check(call("/mine/imports", "POST", {"folder": str(root / "nowhere")})[0] == 422, "a folder that does not exist is refused")
 
     status, page = call("/mine/images?limit=2")

@@ -288,4 +288,5 @@ def get_library_graph(
 def delete_library_graph(
     name: str, services: ApplicationServices = Depends(get_services)
 ):
-    return DeleteGraphOut(deleted=services.graphs.delete_graph.execute(name).deleted)
+    services.graphs.delete_graph.execute(name)
+    return DeleteGraphOut(deleted=True)

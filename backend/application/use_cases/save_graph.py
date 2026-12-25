@@ -14,15 +14,12 @@ from __future__ import annotations
 
 from storage.record import is_int
 
-from ..limits import MAX_GRAPH_DESCRIPTION
 from ..dto import SaveGraphResult, to_saved_graph_dto
 from ..errors import InvalidQueryError
-from ..names import GRAPH_NAME
 from ..ports.graph_library import GraphLibrary
+from .library_entries import GRAPHS
 from ...domain.graph import GRAPH_FORMAT
 from ...domain.memory_settings import MemorySettings
-
-MAX_DESCRIPTION = MAX_GRAPH_DESCRIPTION
 
 
 class SaveGraph:
@@ -32,20 +29,12 @@ class SaveGraph:
     def execute(
         self, name: str, graph: dict, *, description: str = ""
     ) -> SaveGraphResult:
-        clean_name = GRAPH_NAME.require(name)
-        if len(description) > MAX_DESCRIPTION:
-            raise InvalidQueryError(
-                f"description must be at most {MAX_DESCRIPTION} characters"
-            )
-        payload = self._payload(graph)
+        clean_name = GRAPHS.names.require(name)
+        GRAPHS.require_description(description)
         saved, created = self._library.save(
-            clean_name, payload, description=description
+            clean_name, normalize_graph_payload(graph), description=description
         )
         return SaveGraphResult(graph=to_saved_graph_dto(saved), created=created)
-
-    @staticmethod
-    def _payload(graph: dict) -> dict:
-        return normalize_graph_payload(graph)
 
 
 def normalize_graph_payload(graph: dict) -> dict:

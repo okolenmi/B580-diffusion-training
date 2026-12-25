@@ -215,7 +215,7 @@ def to_saved_graph_dto(saved: SavedGraph) -> SavedGraphDTO:
     )
 
 
-def to_saved_graph_summary(saved) -> SavedGraphSummaryDTO:
+def to_saved_graph_summary(saved: SavedGraph) -> SavedGraphSummaryDTO:
     return SavedGraphSummaryDTO(
         name=saved.name,
         description=saved.description,
@@ -226,20 +226,9 @@ def to_saved_graph_summary(saved) -> SavedGraphSummaryDTO:
 
 
 @dataclass(frozen=True, slots=True)
-class SavedGraphListResult:
-    graphs: tuple[SavedGraphSummaryDTO, ...]
-    count: int
-
-
-@dataclass(frozen=True, slots=True)
 class SaveGraphResult:
     graph: SavedGraphDTO
     created: bool  # True on first save (201), False on replace (200)
-
-
-@dataclass(frozen=True, slots=True)
-class DeleteGraphResult:
-    deleted: bool
 
 
 # --------------------------------------------------------------------------
@@ -302,20 +291,9 @@ def to_saved_app_summary(saved: SavedApp) -> SavedAppSummaryDTO:
 
 
 @dataclass(frozen=True, slots=True)
-class SavedAppListResult:
-    apps: tuple[SavedAppSummaryDTO, ...]
-    count: int
-
-
-@dataclass(frozen=True, slots=True)
 class SaveAppResult:
     app: SavedAppDTO
     created: bool  # True on first save (201), False on replace (200)
-
-
-@dataclass(frozen=True, slots=True)
-class DeleteAppResult:
-    deleted: bool
 
 
 @dataclass(frozen=True, slots=True)

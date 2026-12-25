@@ -19,6 +19,7 @@ from abc import ABC, abstractmethod
 
 from ...domain.entities.graph_execution import GraphExecution
 from ...domain.value_objects import ExecutionId, GraphStatus
+from ..errors import GraphExecutionNotFoundError
 
 
 class GraphExecutionRepository(ABC):
@@ -37,6 +38,13 @@ class GraphExecutionRepository(ABC):
     def get(self, execution_id: ExecutionId) -> GraphExecution | None:
         """Fetch one execution, or ``None`` when it does not exist."""
         raise NotImplementedError
+
+    def require(self, execution_id: ExecutionId) -> GraphExecution:
+        """The execution a request names: ``graph_execution_not_found`` when there is none."""
+        execution = self.get(execution_id)
+        if execution is None:
+            raise GraphExecutionNotFoundError(f"execution {execution_id} does not exist")
+        return execution
 
     @abstractmethod
     def list_executions(self, *, limit: int = 50, app: str | None = None) -> list[GraphExecution]:

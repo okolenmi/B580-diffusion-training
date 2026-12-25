@@ -20,21 +20,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .dto import SavedAppDTO, SavedAppSummaryDTO, SavedGraphDTO, SavedGraphSummaryDTO
 from .event_publisher import EventPublisher
 from .memory_admission import LedgerSource
+from .ports.app_library import SavedApp
 from .ports.artifact_store import ArtifactStore
 from .ports.event_bus import EventBus
+from .ports.graph_library import SavedGraph
 from .use_cases.apply_installation import ApplyInstallation
 from .use_cases.browse_assets import BrowseAssets
 from .use_cases.install_packages import GetInstall, StartInstall
 from .use_cases.inspect_environment import DescribeRequirements, InspectEnvironment, TokenizerSetup
-from .use_cases.delete_graph import DeleteGraph
 from .use_cases.journal import ReadJournal, WriteJournal
-from .use_cases.app_crud import DeleteApp, GetApp, ListApps, SaveApp, SaveAppGraph, SaveAppValues
+from .use_cases.library_entries import DeleteEntry, GetEntry, ListEntries
+from .use_cases.save_app import SaveApp, SaveAppGraph, SaveAppValues
 from .use_cases.graph_modules import DescribeGraphModules, ResolveBoard
 from .use_cases.run_app import RunApp
 from .use_cases.delete_graph_executions import DeleteGraphExecutions
-from .use_cases.get_graph import GetGraph
 from .use_cases.get_execution_log import GetExecutionLog
 from .use_cases.get_execution_metrics import GetExecutionMetrics
 from .use_cases.get_graph_execution import GetGraphExecution
@@ -42,7 +44,6 @@ from .use_cases.get_settings import GetSettings
 from .use_cases.inspect_asset import InspectAsset
 from .use_cases.list_assets import ListAssets
 from .use_cases.list_graph_executions import ListGraphExecutions
-from .use_cases.list_graphs import ListGraphs
 from .use_cases.make_asset_folder import MakeAssetFolder
 from .use_cases.node_diagnostics import NodeDiagnostics
 from .use_cases.image_libraries import (
@@ -156,9 +157,9 @@ class GraphServices:
     delete_executions: DeleteGraphExecutions
     reconcile_executions: ReconcileGraphExecutions
     save_graph: SaveGraph
-    get_graph: GetGraph
-    list_graphs: ListGraphs
-    delete_graph: DeleteGraph
+    get_graph: GetEntry[SavedGraph, SavedGraphDTO]
+    list_graphs: ListEntries[SavedGraph, SavedGraphSummaryDTO]
+    delete_graph: DeleteEntry[SavedGraph]
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,9 +172,9 @@ class AppServices:
     #: Does a (possibly unsaved) board still bind to its graph, card by card.
     resolve: ResolveBoard
     save: SaveApp
-    get: GetApp
-    list: ListApps
-    delete: DeleteApp
+    get: GetEntry[SavedApp, SavedAppDTO]
+    list: ListEntries[SavedApp, SavedAppSummaryDTO]
+    delete: DeleteEntry[SavedApp]
     save_graph: SaveAppGraph
     save_values: SaveAppValues
     run: RunApp

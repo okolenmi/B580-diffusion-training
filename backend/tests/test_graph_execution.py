@@ -794,8 +794,8 @@ check(
 )
 again_save = graphs.save_graph.execute("my graph", payload, description="demo2")
 check(again_save.created is False, "replace answers 200")
-check(graphs.list_graphs.execute().count == 1, "list counts saved graphs")
-check(graphs.list_graphs.execute().graphs[0].description == "demo2",
+check(len(graphs.list_graphs.execute()) == 1, "list counts saved graphs")
+check(graphs.list_graphs.execute()[0].description == "demo2",
       "replace updates the description")
 
 # Saving never validates class names -- validation happens at run time.
@@ -822,7 +822,8 @@ try:
 except InvalidQueryError:
     check(True, "over-long name refused")
 
-check(graphs.delete_graph.execute("my graph").deleted is True, "delete removes it")
+graphs.delete_graph.execute("my graph")
+check(graphs.list_graphs.execute() == (), "delete removes it")
 try:
     graphs.delete_graph.execute("my graph")
     check(False, "deleting twice is 404")

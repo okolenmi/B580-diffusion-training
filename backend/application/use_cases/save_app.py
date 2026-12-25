@@ -1,9 +1,8 @@
-"""Save / get / list / delete apps, and replace the graph an app owns.
+"""The writes of the app library: save one, keep what was typed into its page, and replace the graph it owns.
 
-Small use cases in one file because they are one thing: the library of apps. The rules are the graph library's (trimmed 1..120-char
-names, upsert answering 201 vs 200, 404 for an unknown name) plus the shape check in ``domain/app.py``, which runs on save so a document
-the frontend cannot render never reaches the table -- while whether a card's *target* still exists is deliberately not checked here
-(an app whose snapshot changed must still be loadable; see ``ResolveBoard``).
+The shape check in ``domain/app.py`` runs on save, so a document the frontend cannot render never reaches the table -- while whether
+a card's *target* still exists is deliberately not checked here (an app whose snapshot changed must still be loadable; see
+``ResolveBoard``).
 """
 
 from __future__ import annotations
@@ -12,19 +11,15 @@ import json
 
 from ...domain.app import graph_hash, normalize_app_doc, validate_app_doc
 from ..dto import (
-    DeleteAppResult,
-    SavedAppDTO,
-    SavedAppListResult,
     SaveAppGraphResult,
     SaveAppResult,
     to_saved_app_dto,
-    to_saved_app_summary,
 )
-from ..errors import AppInvalidError, AppNotFoundError, InvalidQueryError
-from ..limits import MAX_APP_DESCRIPTION, MAX_APP_VALUES
-from ..names import APP_NAME
+from ..errors import AppInvalidError, InvalidQueryError
+from ..limits import MAX_APP_VALUES
 from ..ports.app_library import AppLibrary
 from .graph_modules import STATUS_OK, STATUS_WIRED, ResolveBoard
+from .library_entries import APPS
 from .save_graph import normalize_graph_payload
 
 
@@ -33,9 +28,8 @@ class SaveApp:
         self._library = library
 
     def execute(self, name: str, doc: dict, *, description: str = "") -> SaveAppResult:
-        clean = APP_NAME.require(name)
-        if len(description) > MAX_APP_DESCRIPTION:
-            raise InvalidQueryError(f"description must be at most {MAX_APP_DESCRIPTION} characters")
+        clean = APPS.names.require(name)
+        APPS.require_description(description)
         problems = validate_app_doc(doc)
         if problems:
             raise AppInvalidError(f"app has {len(problems)} problem(s)", details=problems)
@@ -53,46 +47,14 @@ class SaveAppValues:
         self._library = library
 
     def execute(self, name: str, values: dict) -> None:
-        clean = APP_NAME.require(name)
+        clean = APPS.names.require(name)
         unknown = [key for key in values if key not in ("nodes", "memory")]
         if unknown or any(not isinstance(values.get(key, {}), dict) for key in ("nodes", "memory")):
             raise InvalidQueryError("values must be {\"nodes\": {...}, \"memory\": {...}}")
         if len(json.dumps(values)) > MAX_APP_VALUES:
             raise InvalidQueryError(f"values must be at most {MAX_APP_VALUES} bytes")
         if not self._library.put_values(clean, values):
-            raise AppNotFoundError(f"no saved app named {clean!r}")
-
-
-class GetApp:
-    def __init__(self, library: AppLibrary) -> None:
-        self._library = library
-
-    def execute(self, name: str) -> SavedAppDTO:
-        clean = APP_NAME.require(name)
-        saved = self._library.get(clean)
-        if saved is None:
-            raise AppNotFoundError(f"no saved app named {clean!r}")
-        return to_saved_app_dto(saved)
-
-
-class ListApps:
-    def __init__(self, library: AppLibrary) -> None:
-        self._library = library
-
-    def execute(self) -> SavedAppListResult:
-        rows = tuple(to_saved_app_summary(saved) for saved in self._library.entries())
-        return SavedAppListResult(apps=rows, count=len(rows))
-
-
-class DeleteApp:
-    def __init__(self, library: AppLibrary) -> None:
-        self._library = library
-
-    def execute(self, name: str) -> DeleteAppResult:
-        clean = APP_NAME.require(name)
-        if not self._library.delete(clean):
-            raise AppNotFoundError(f"no saved app named {clean!r}")
-        return DeleteAppResult(deleted=True)
+            raise APPS.missing(clean)
 
 
 class SaveAppGraph:
@@ -108,13 +70,10 @@ class SaveAppGraph:
         self._resolve = resolve
 
     def execute(self, name: str, graph: dict) -> SaveAppGraphResult:
-        clean = APP_NAME.require(name)
-        saved = self._library.get(clean)
-        if saved is None:
-            raise AppNotFoundError(f"no saved app named {clean!r}")
+        saved = APPS.find(self._library, name)
         new = normalize_graph_payload(graph)
         doc = {**saved.doc, "graph": new}
-        stored, _ = self._library.save(clean, doc, graph_hash=graph_hash(new), description=saved.description)
+        stored, _ = self._library.save(saved.name, doc, graph_hash=graph_hash(new), description=saved.description)
         resolution = self._resolve.execute(doc, graph=new)
         return SaveAppGraphResult(
             app=to_saved_app_dto(stored),

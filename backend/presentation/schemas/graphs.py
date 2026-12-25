@@ -160,12 +160,9 @@ def saved_graph_summary_out(dto) -> SavedGraphSummaryOut:
     )
 
 
-def saved_graph_list_out(result) -> SavedGraphListOut:
-    """``result``: application ``SavedGraphListResult``."""
-    return SavedGraphListOut(
-        graphs=[saved_graph_summary_out(g) for g in result.graphs],
-        count=result.count,
-    )
+def saved_graph_list_out(rows) -> SavedGraphListOut:
+    """``rows``: application ``SavedGraphSummaryDTO``s."""
+    return SavedGraphListOut(graphs=[saved_graph_summary_out(g) for g in rows], count=len(rows))
 
 
 __all__ = ["GraphRunIn", "DiagnosticsIn", "DiagnosticsOut", "GraphIssueOut", "ValidateOut", "LibraryGraphIn", "SavedGraphOut", "SavedGraphSummaryOut", "SavedGraphListOut", "DeleteGraphOut", "graph_issue_out", "saved_graph_out", "saved_graph_summary_out", "saved_graph_list_out"]

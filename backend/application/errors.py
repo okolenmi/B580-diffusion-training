@@ -231,6 +231,20 @@ class AppsUnavailableError(ApplicationError):
     status_code = 503
 
 
+class JobAlreadyRunningError(ApplicationError):
+    """The same background work was asked for while it is still running."""
+
+    code = "job_already_running"
+    status_code = 409
+
+
+class InstallJobNotFoundError(ApplicationError):
+    """A job id this process does not know: it never existed, or was lost in a restart."""
+
+    code = "install_job_not_found"
+    status_code = 404
+
+
 class InstallerNotAllowedError(ApplicationError):
     """An installer write arrived while this installation is configured.
 

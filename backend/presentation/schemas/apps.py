@@ -130,16 +130,16 @@ def saved_app_out(dto) -> SavedAppOut:
     )
 
 
-def saved_app_list_out(result) -> SavedAppListOut:
+def saved_app_list_out(rows) -> SavedAppListOut:
     return SavedAppListOut(
         apps=[
             SavedAppSummaryOut(
                 name=a.name, description=a.description, version=a.version, card_count=a.card_count,
                 node_count=a.node_count, created_at=a.created_at, updated_at=a.updated_at,
             )
-            for a in result.apps
+            for a in rows
         ],
-        count=result.count,
+        count=len(rows),
     )
 
 

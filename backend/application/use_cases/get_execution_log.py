@@ -16,8 +16,7 @@ class GetExecutionLog:
         self._logs = logs
 
     def execute(self, execution_id: int) -> str:
-        if self._executions.get(execution_id) is None:
-            raise GraphExecutionNotFoundError(f"execution {execution_id} does not exist")
+        self._executions.require(execution_id)
         text = self._logs.tail(execution_id, self.MAX_BYTES)
         if text is None:
             raise GraphExecutionNotFoundError(f"execution {execution_id} has no log: a run that finished is not kept, only runs that failed or were stopped (the newest few)")

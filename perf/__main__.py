@@ -15,6 +15,7 @@ from .hardware import AllocatorProbe, HardwareReport
 from .hwcheck import HwCheck, TrainArguments
 from .ipc_probe import IpcProbe
 from .matrix import Matrix, MatrixSpec, SubprocessRunner
+from .output import write_result
 from .probe import EventsProbe
 from .report import ReportWriter
 
@@ -74,11 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "hardware":
         info = HardwareReport()
         data = info.collect()
-        folder = Path(args.out)
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "hardware.json").write_text(json.dumps(data, indent=1))
-        (folder / "hardware.md").write_text(info.markdown(data))
-        print(folder / "hardware.md")
+        print(write_result(args.out, "hardware", info.markdown(data), data))
         return 0
     if args.command == "allocator":
         print(json.dumps(AllocatorProbe(args.device, args.quick).run()))

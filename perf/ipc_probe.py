@@ -11,6 +11,8 @@ import traceback
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .output import write_result
+
 MB = 1 << 20
 PATTERN_MB = 256
 
@@ -216,8 +218,4 @@ class IpcProbe:
         return "\n".join(out) + "\n"
 
     def write(self, rows: list[Row], folder: str) -> Path:
-        out = Path(folder)
-        out.mkdir(parents=True, exist_ok=True)
-        (out / "ipc.json").write_text(json.dumps([asdict(r) for r in rows], indent=1))
-        (out / "ipc.md").write_text(self.markdown(rows))
-        return out / "ipc.md"
+        return write_result(folder, "ipc", self.markdown(rows), [asdict(r) for r in rows])

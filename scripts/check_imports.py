@@ -49,6 +49,7 @@ LAYERS: dict[str, tuple[set[str], bool]] = {
     "perf": ({"perf", "graph", "diffusion", "families.api", "families.registry", "families.general", "data", "engine"}, False),
     "accept": ({"accept", "perf", "graph", "diffusion", "families.<name>", "families.api", "families.registry", "families.general", "data", "engine"}, False),
     "research": ({"research", "graph", "families.api", "families.registry", "data", "engine", "diffusion"}, False),  # experiments: the product does not depend on them, except through nodes/research
+    "lab": ({"lab", "accept", "perf", "graph", "diffusion", "families.<name>", "families.api", "families.registry", "families.general", "data", "engine"}, False),
     "nodes": ({"nodes", "perf", "research", "graph", "families.api", "families.registry", "data", "engine"}, False),
     "starters": ({"starters", "graph"}, True),  # graphs are written with class names, so no node module is imported
     "tests": (set(), False),  # may import anything in the trainer tree

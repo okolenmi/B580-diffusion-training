@@ -8,6 +8,7 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from perf.process import training_command
 from storage.record import Record
 
 from .render import Grid
@@ -126,5 +127,6 @@ class Experiment:
                 "arms": [a.as_dict() for a in self.arms], "grid": self.grid.as_dict(), "resume_every": self.resume_every, "note": self.note}
 
     def train_command(self, arm: Arm, folder: Path, python: str) -> list[str]:
-        return [python, "-m", "run", "sdxl-lora", "--models", self.models, "--datasets", self.datasets, "--file", self.checkpoint, "--dataset", self.dataset,
-                "--output", str(folder), "--name", "lora", *(["--resume-every", str(self.resume_every)] if self.resume_every else []), *self.train_args, *arm.args]
+        return training_command("--models", self.models, "--datasets", self.datasets, "--file", self.checkpoint, "--dataset", self.dataset,
+                                "--output", str(folder), "--name", "lora", *(["--resume-every", str(self.resume_every)] if self.resume_every else []),
+                                *self.train_args, *arm.args, python=python)

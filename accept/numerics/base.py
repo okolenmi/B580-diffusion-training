@@ -7,7 +7,6 @@ variant): the numbers are shown, and only a difference far past what rounding ex
 
 from __future__ import annotations
 
-import json
 import traceback
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -15,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from perf.markdown import table
+from perf.output import write_result
 
 PASS, FAIL, WARN, INFO, SKIP = "PASS", "FAIL", "WARN", "INFO", "SKIP"
 ORDER = {FAIL: 0, WARN: 1, INFO: 2, PASS: 3, SKIP: 4}
@@ -96,9 +96,4 @@ def markdown(findings: list[Finding], header: str) -> str:
 
 
 def write(findings: list[Finding], folder: str | Path, header: str) -> Path:
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "numerics.json").write_text(json.dumps([f.__dict__ for f in findings], indent=1, default=str), encoding="utf8")
-    path = folder / "numerics.md"
-    path.write_text(markdown(findings, header), encoding="utf8")
-    return path
+    return write_result(folder, "numerics", markdown(findings, header), [f.__dict__ for f in findings])

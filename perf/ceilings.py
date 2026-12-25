@@ -11,6 +11,8 @@ import torch
 
 from storage.record import Record
 
+from .output import write_json
+
 
 @dataclass
 class Ceilings(Record):
@@ -96,6 +98,5 @@ def load_or_measure(path: str | Path, device: str = "cpu", quick: bool = False) 
         return Ceilings.from_dict(cache[key])
     measured = CeilingProbe(device, quick).run()
     cache[key] = measured.as_dict()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(cache, indent=1))
+    write_json(path, cache)
     return measured

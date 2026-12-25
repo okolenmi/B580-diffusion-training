@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from perf.markdown import table
+from perf.output import write_result
 
 from .artifacts import RunArtifacts
 from .checks import Result, Status
@@ -77,7 +77,6 @@ class Judge:
 
 def write_verdict(verdicts: list[SuiteVerdict], folder: str | Path) -> Path:
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
     total = {s: sum(v.count(s) for v in verdicts) for s in Status}
     out = ["# Acceptance verdict", "", f"{total[Status.PASS]} passed, {total[Status.FAIL]} failed, {total[Status.LOOK]} for your eyes, {total[Status.SKIP]} skipped.", "",
            *table(["suite", "TESTING", "result"], ([v.suite.title, v.suite.item, v.status.value] for v in verdicts)), ""]
@@ -86,7 +85,4 @@ def write_verdict(verdicts: list[SuiteVerdict], folder: str | Path) -> Path:
     looks = [(v.suite.title, r) for v in verdicts for r in v.results if r.status is Status.LOOK]
     if looks:
         out += ["## Needs your eyes", ""] + [f"- [ ] {title}: {r.name}. {r.message}" for title, r in looks]
-    (folder / "verdict.json").write_text(json.dumps([v.to_json() for v in verdicts], indent=1))
-    path = folder / "verdict.md"
-    path.write_text("\n".join(out) + "\n", encoding="utf8")
-    return path
+    return write_result(folder, "verdict", out, [v.to_json() for v in verdicts])

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from .budget import StepRecord, build_budget
 from .ceilings import Ceilings
 from .findings import findings_for
 from .markdown import table
+from .output import write_result
 from .modules import ModuleRecord
 from .rating import BACKWARD_FACTOR, Rating
 from .trace import TraceResult
@@ -157,10 +157,7 @@ class ReportWriter:
         self.folder = Path(folder)
 
     def write(self, report: dict) -> Path:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        (self.folder / "report.json").write_text(json.dumps(report, indent=1, default=str))
-        (self.folder / "report.md").write_text(self.markdown(report))
-        return self.folder / "report.md"
+        return write_result(self.folder, "report", self.markdown(report), report)
 
     @staticmethod
     def _provenance_markdown(report: dict) -> list[str]:

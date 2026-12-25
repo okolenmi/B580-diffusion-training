@@ -21,6 +21,7 @@ Layout and flow: `architecture.md`. What exists: `status.md`.
 | `families/general`, `families/<name>` | `families/api`, `graph`, `diffusion`, torch; a family only itself | other families, nodes, engine, backend |
 | `data`, `engine` | `graph`, `families/api`, `families/registry`; `engine` also `data` and `diffusion` | nodes, backend, a concrete family |
 | `nodes` | `graph`, `data`, `engine`, `families/api`, `families/registry`, `perf` | a concrete family, backend |
+| the labs `perf` ← `accept` ← `lab` | `engine`, `data`, `families`, `diffusion`, `graph`; each also the labs to its left | nodes, backend |
 | `backend` | its own layers (`domain` ← `application` ← `infrastructure`, `presentation`; `bootstrap` and `wiring` build the concrete objects and may import all of them; a route reaches an adapter only through a use case); `graph`, `families/api` | torch at import time |
 | `frontend` | itself; talks to `/api/v1` | anything Python by name |
 
@@ -135,6 +136,12 @@ explanation is needed to understand the code, simplify the code. `scripts/check_
 - `scripts/check_quality.py` holds ruff (and mypy, when installed) for `backend`, every trainer package but `tests`, `scripts`, `run.py` and `console.py` to `scripts/quality_baseline.json` (the packages are listed once, `PACKAGES` in `scripts/check_imports.py`):
   a count may fall, never rise; re-record with `--update` only for a deliberate reason, named in the commit message.
 - Everything must run on CPU. A behaviour that needs the card goes into `TESTING.md` with how to check it, and is marked `untested` in `manual/`.
+
+## Writing lab code
+
+The labs keep results through `perf/output.py` (`write_result` for a Markdown report with its JSON, `write_markdown`, `write_json`: whole files, UTF-8)
+and draw tables with `perf/markdown.py`. A child run is `perf/process.py`: `training_command` builds it, `run_logged` keeps its output, limits its time
+and checks its exit code.
 
 ## Writing a starter
 

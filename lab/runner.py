@@ -26,7 +26,9 @@ from pathlib import Path
 from hardware.accelerator import Accelerator
 from engine.generate.recipe import ImageStore
 from families.general.adapters.schemes import read_adapter
+from perf.output import write_json
 
+from storage.atomic import AtomicFile
 from storage.record import Record
 
 from .experiment import Arm, Experiment
@@ -126,7 +128,7 @@ class ArmTraining:
         lora = newest_adapter(output)
         seconds = sum(ms for _, _, ms in steps.values()) / 1000 if resumed else time.monotonic() - started  # a resumed arm's wall time includes the gaps
         result = Training(str(lora) if lora else "", max(steps, default=0), seconds, windows.all, [probes[k] for k in sorted(probes)], process.returncode, windows.last())
-        (self.folder / "train.json").write_text(json.dumps({"command": command, **result.as_dict(), "resumed": resumed}, indent=1), encoding="utf8")
+        write_json(self.folder / "train.json", {"command": command, **result.as_dict(), "resumed": resumed})
         if process.returncode == 0 and lora:
             shutil.rmtree(output / "resume", ignore_errors=True)  # the result is safe; the states were only for a cut
         return result
@@ -181,7 +183,7 @@ class Lab:
         self._train = trainer or (lambda exp, arm, folder: ArmTraining(exp, arm, folder).run(self.say))
         self.root = experiment.root
         self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / "experiment.json").write_text(json.dumps(experiment.as_dict(), indent=1), encoding="utf8")
+        write_json(self.root / "experiment.json", experiment.as_dict())
         for warning in self.warnings():
             self.say(warning)
 
@@ -243,9 +245,8 @@ class Lab:
         if not Path(arm.lora).exists():
             self.say(f"{arm.name}: the adapter file {arm.lora} does not exist")
             return
-        self.folder(arm).mkdir(parents=True, exist_ok=True)
-        (self.folder(arm) / "train.json").write_text(json.dumps({"command": [], "lora": str(Path(arm.lora).resolve()), "steps": 0, "seconds": 0.0, "losses": [], "probes": [], "returncode": 0,
-                                                                 "recent": None, "adopted": True}, indent=1), encoding="utf8")
+        write_json(self.folder(arm) / "train.json", {"command": [], "lora": str(Path(arm.lora).resolve()), "steps": 0, "seconds": 0.0, "losses": [], "probes": [],
+                                                     "returncode": 0, "recent": None, "adopted": True})
         self.say(f"{arm.name}: renders {arm.lora}")
 
     def _borrow(self, arm: Arm) -> None:
@@ -262,8 +263,7 @@ class Lab:
                 self.say(f"{arm.name}: {averaged.name} is not next to the adapter of {arm.reuse}: that arm was trained without `--ema {arm.ema:g}`")
                 return
             record = {**record, "lora": str(averaged), "ema": arm.ema}
-        self.folder(arm).mkdir(parents=True, exist_ok=True)
-        (self.folder(arm) / "train.json").write_text(json.dumps({**record, "reused": arm.reuse}, indent=1), encoding="utf8")
+        write_json(self.folder(arm) / "train.json", {**record, "reused": arm.reuse})
         self.say(f"{arm.name}: uses the {'averaged ' if arm.ema else ''}adapter of {arm.reuse}")
 
     def meta(self, arm: Arm | None, lora: str | None) -> dict:
@@ -310,9 +310,9 @@ class Lab:
         if arm is not None and (exp.train_images or exp.holdout_images):
             source = self.folder(arm.reuse) / "timestep_loss.json" if arm.reuse and not arm.ema else None
             if source is not None and source.exists():
-                (folder / "timestep_loss.json").write_text(source.read_text(), encoding="utf8")  # the same adapter: the same table
+                AtomicFile(folder / "timestep_loss.json").write_bytes(source.read_bytes())  # the same adapter: the same table
             else:
-                (folder / "timestep_loss.json").write_text(json.dumps(self._timestep_loss(backend), indent=1), encoding="utf8")
+                write_json(folder / "timestep_loss.json", self._timestep_loss(backend))
         del backend
         Accelerator(exp.device).release()
 

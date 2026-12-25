@@ -22,9 +22,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import os
-import subprocess
-import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +29,8 @@ from typing import Protocol
 
 from .comparison import Comparison
 from .markdown import table
+from .output import write_markdown
+from .process import run_logged
 
 
 @dataclass(frozen=True)
@@ -104,17 +103,9 @@ class SubprocessRunner:
     def run(self, scenario: Scenario, folder: Path) -> Outcome:
         folder.mkdir(parents=True, exist_ok=True)
         log = folder / "run.log"
-        started = time.monotonic()
         full = [*self.command, *(a.replace("{folder}", str(folder)) for a in scenario.args), "--perf", str(folder)]  # {folder}: per-scenario output paths
-        try:
-            with open(log, "w", encoding="utf8") as handle:
-                handle.write("$ " + " ".join(full) + "\n")
-                handle.flush()
-                done = subprocess.run(full, stdout=handle, stderr=subprocess.STDOUT, env={**os.environ, **dict(scenario.env)}, timeout=self.timeout_s, check=False)
-            error = "" if done.returncode == scenario.exit_code else f"exit code {done.returncode}, expected {scenario.exit_code}"
-        except subprocess.TimeoutExpired:
-            error = f"timed out after {self.timeout_s:.0f} s"
-        return Outcome(scenario, not error, time.monotonic() - started, folder, log, error)
+        done = run_logged(full, log, timeout_s=self.timeout_s, env=dict(scenario.env), expected=scenario.exit_code)
+        return Outcome(scenario, done.ok, done.seconds, folder, log, done.error)
 
 
 def load_report(folder: Path) -> dict | None:
@@ -147,9 +138,7 @@ class Matrix:
                 outcome.ok, outcome.error = False, "the run finished but wrote no report (it ended before the profiled window?)"
             self.say(f"    {'ok' if outcome.ok else 'FAILED: ' + outcome.error} in {outcome.seconds:.0f} s")
             self.outcomes.append(outcome)
-        path = self.folder / "summary.md"
-        path.write_text(self.summary(), encoding="utf8")
-        return path
+        return write_markdown(self.folder / "summary.md", self.summary())
 
     def summary(self) -> str:
         done = [o for o in self.outcomes if o.report]

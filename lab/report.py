@@ -15,6 +15,7 @@ from accept.visual import ImageSheet
 from engine.generate.recipe import Recipe
 from families.general.adapters.schemes import read_adapter
 from perf.markdown import table
+from perf.output import write_json, write_markdown
 
 from .experiment import Experiment
 from .metrics import Change, Detail, mean
@@ -55,7 +56,7 @@ class ImageMeasurements:
             if name != "reference" and reference.exists():
                 row.update(Change.between(pixels, read_pixels(reference)).__dict__)
             rows.append(row)
-        cache.write_text(json.dumps(rows), encoding="utf8")
+        write_json(cache, rows)
         return rows
 
     def by_strength(self, name: str) -> dict[float, dict[str, float]]:
@@ -205,9 +206,7 @@ class Report:
 
     def write(self) -> Path:
         sheets = self.sheets()
-        path = self.root / "report.md"
-        path.write_text(self.markdown(sheets), encoding="utf8")
-        return path
+        return write_markdown(self.root / "report.md", self.markdown(sheets))
 
     def pack(self, limit_mb: float = 25.0) -> Path:
         """``<experiment>-share.zip``: the report, every measurement and log, and the sheets (as JPEG, quality lowered until the zip fits)."""

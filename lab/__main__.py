@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from engine.generate.recipe import ImageStore
+from perf.output import write_markdown
 
 from . import setup as lab_setup
 from .experiment import Experiment
@@ -115,7 +116,7 @@ def engines(args) -> int:
                                   args.lora, args.comfy_dtype, args.comfy_device)
     comparison.render_theirs()
     text = comparison.markdown()
-    (out / "engines.md").write_text(text, encoding="utf8")
+    write_markdown(out / "engines.md", text)
     print(text)
     return 0
 

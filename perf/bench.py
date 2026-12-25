@@ -6,7 +6,6 @@ small kernels cost against one pass over the memory, what does a graph save per 
 
 from __future__ import annotations
 
-import json
 import time
 import traceback
 from collections.abc import Callable
@@ -22,6 +21,7 @@ from .ceilings import Ceilings, load_or_measure
 from .clock import DeviceClock
 from .cost import Cost
 from .markdown import table
+from .output import write_result
 from .rating import Rating
 
 
@@ -374,11 +374,7 @@ class BenchRunner:
         return report
 
     def write(self, report: BenchReport, folder: str | Path) -> Path:
-        folder = Path(folder)
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "bench.json").write_text(json.dumps(report.as_dict(), indent=1, default=str))
-        (folder / "bench.md").write_text(report.markdown())
-        return folder / "bench.md"
+        return write_result(folder, "bench", report.markdown(), report.as_dict())
 
 
 def context_for(device: str, quick: bool, folder: str | Path, batch: int = 2, size: int = 768, backend: str = "auto") -> BenchContext:

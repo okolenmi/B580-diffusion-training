@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 import torch
@@ -21,6 +20,7 @@ from families.general.quantize.int8_backends import make_int8_backend
 from families.general.quantize.nf4 import Nf4Format
 from families.general.quantize.nf4_backends import make_nf4_backend
 from perf.hwcheck import TrainArguments
+from perf.output import write_markdown, write_result
 
 from .acceptance import Acceptance, choose
 from .fixtures import DenoiserInputs
@@ -49,11 +49,17 @@ def quant_probe(args) -> int:
         inputs = DenoiserInputs(resolution=args.resolution, timesteps=args.timesteps, device=device, dtype=torch.bfloat16)
         quantizer = quantizer_for(args, device)
         result = QuantizationProbe(limit_mb=args.limit_mb).run(denoiser.module(), quantizer, lambda _, ready=inputs, model=denoiser: ready.run(model), precision=precision)
-        (out / f"quant-{precision}.md").write_text(result.markdown(), encoding="utf8")
-        (out / f"quant-{precision}.json").write_text(json.dumps(result.to_json(), indent=1), encoding="utf8")
+        write_result(out, f"quant-{precision}", result.markdown(), result.to_json())
         print(result.markdown(), flush=True)
         del denoiser
         getattr(torch, str(device).split(":")[0]).empty_cache()
+    return 0
+
+
+def _publish(path: str, text: str) -> int:
+    """Keeps a report and prints it."""
+    write_markdown(path, text)
+    print(text)
     return 0
 
 
@@ -83,11 +89,7 @@ def prompts(args) -> int:
     finally:
         library.close()
     text = PromptAudit(images, args.channel, tag_swap=args.tag_swap, epochs=args.epochs, seed=args.seed).markdown()
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf8")
-    print(text)
-    return 0
+    return _publish(args.out, text)
 
 
 def lora_map(args) -> int:
@@ -98,11 +100,7 @@ def lora_map(args) -> int:
         from .loading import checkpoint_path
         checkpoint = checkpoint_path(args.models, args.file)
     text = lora_map_report(args.lora, checkpoint)
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf8")
-    print(text)
-    return 0
+    return _publish(args.out, text)
 
 
 def save_probe(args) -> int:
@@ -110,11 +108,7 @@ def save_probe(args) -> int:
 
     device = str(resolve_device(args.device))
     text = SaveFidelity(args.probe, args.models, args.file, device, args.lora, args.comfy, args.comfy_python, args.comfy_dtype, args.comfy_device).run()
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf8")
-    print(text)
-    return 0
+    return _publish(args.out, text)
 
 
 def main(argv: list[str] | None = None) -> int:

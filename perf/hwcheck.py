@@ -3,7 +3,6 @@ one zip of text files to send back. A step that fails is recorded and the rest s
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -12,6 +11,8 @@ from pathlib import Path
 
 from .bundle import pack
 from .markdown import table
+from .output import write_markdown
+from .process import run_logged, training_command
 from .matrix import Matrix, MatrixSpec, Scenario, SubprocessRunner
 
 
@@ -68,17 +69,8 @@ class StepResult:
 
 
 def run_process(step: Step, log: Path) -> StepResult:
-    import os
-    started = time.monotonic()
-    try:
-        with open(log, "w", encoding="utf8") as handle:
-            handle.write("$ " + " ".join(step.command) + "\n")
-            handle.flush()
-            done = subprocess.run(step.command, stdout=handle, stderr=subprocess.STDOUT, timeout=step.timeout_s, check=False, env={**os.environ, **dict(step.env)})
-        error = "" if done.returncode == 0 else f"exit code {done.returncode}"
-    except subprocess.TimeoutExpired:
-        error = f"timed out after {step.timeout_s:.0f} s"
-    return StepResult(step.name, not error, time.monotonic() - started, error)
+    done = run_logged(step.command, log, timeout_s=step.timeout_s, env=dict(step.env))
+    return StepResult(step.name, done.ok, done.seconds, done.error)
 
 
 def default_scenarios(*, warmup: int, ceilings: str) -> list[Scenario]:
@@ -151,7 +143,7 @@ class HwCheck:
         return index
 
     def train_command(self) -> list[str]:
-        return [self.python, "-m", "run", "sdxl-lora", *self.train_args, "--steps", str(self.steps)]
+        return training_command(*self.train_args, "--steps", str(self.steps), python=self.python)
 
     def scenarios(self) -> list[Scenario]:
         """All of them, or those whose name or folder name was asked for (the first, the baseline, is always kept)."""
@@ -187,9 +179,7 @@ class HwCheck:
                 *table(["step", "result", "seconds"], ([r.name, "ok" if r.ok else "FAILED: " + r.error, f"{r.seconds:.0f}"] for r in self.results), "llr")]
         rows += ["", "Send `bundle.zip` (text files only), or these files: `hardware/hardware.md`, `bench/bench.md`, `matrix/summary.md`, the `report.md` inside each `matrix/<scenario>/` folder,",
                  "`verdict/verdict.md` (the acceptance lab's pass/fail per check) and `logs/` for anything that failed. The allocator steps print one JSON line each (in `logs/`): equal numbers between the two mean the allocator setting changes nothing."]
-        path = self.out / "README.md"
-        path.write_text("\n".join(rows) + "\n", encoding="utf8")
-        return path
+        return write_markdown(self.out / "README.md", rows)
 
     def _zip(self) -> Path:
         return pack(self.out)

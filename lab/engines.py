@@ -7,20 +7,15 @@ import subprocess
 from dataclasses import asdict
 from pathlib import Path
 
-import torch
 from PIL import Image
 
 from accept.visual import ImageSheet
+from data.pixels import psnr
 from engine.generate.recipe import Recipe
 from perf.markdown import table
 
 from .metrics import Change, Detail
 from .report import read_pixels
-
-
-def psnr(a: torch.Tensor, b: torch.Tensor) -> float:
-    error = (a.float() - b.float()).pow(2).mean()
-    return float("inf") if error == 0 else float(10 * torch.log10(255.0 ** 2 / error))
 
 
 class EngineComparison:
@@ -50,7 +45,7 @@ class EngineComparison:
                 continue
             a, b = read_pixels(mine), read_pixels(theirs)
             change = Change.between(a, b)
-            psnrs.append(psnr(a, b))
+            psnrs.append(psnr(a, b, peak=255.0))
             da, db = Detail.of(a), Detail.of(b)
             rows.append([f"{(recipe.prompt or '(empty)')[:30]} seed {recipe.seed} x{recipe.strength:g}", f"{psnrs[-1]:.1f} dB", f"{float((a.float() - b.float()).abs().mean()):.2f}",
                          f"{change.coarse:.4f}", f"{change.fine:.4f}", f"{1 / max(change.top_band_ratio, 1e-9):.2f}", f"{da.slope:.2f} / {db.slope:.2f}"])

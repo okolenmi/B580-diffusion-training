@@ -8,6 +8,7 @@ from pathlib import Path
 
 from perf.bundle import pack
 from perf.matrix import Matrix, MatrixSpec, Runner, Scenario, SubprocessRunner
+from perf.process import training_command
 
 from .suites import Suite, SuiteBook
 from .verdict import Judge, SuiteVerdict, write_verdict
@@ -19,7 +20,7 @@ class Acceptance:
     def __init__(self, suites: list[Suite], out: Path, train_args: list[str], *, steps: int = 28, python: str = sys.executable,
                  runner_for: Callable[[list[str]], Runner] | None = None, say: Callable[[str], None] = print):
         self.suites, self.out, self.say = suites, out, say
-        self.command = [python, "-m", "run", "sdxl-lora", *train_args, "--steps", str(steps)]
+        self.command = training_command(*train_args, "--steps", str(steps), python=python)
         self.runner = (runner_for or (lambda command: SubprocessRunner(command)))(self.command)
 
     def scenarios(self) -> list[Scenario]:

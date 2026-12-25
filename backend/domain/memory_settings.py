@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from storage.record import Record
+from storage.record import Record, is_number
 
 
 #: Sentinel for "use everything that is free".
@@ -39,7 +39,7 @@ def _budget(name: str, value, *, allow_auto: bool, zero_ok: bool) -> None:
             return
         suffix = f" or {AUTO!r}" if allow_auto else ""
         raise ValueError(f"{name}: {value!r} is not a number{suffix}")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not is_number(value):
         raise ValueError(f"{name}: {value!r} is not a number")
     try:
         number = float(value)

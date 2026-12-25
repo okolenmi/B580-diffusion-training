@@ -17,19 +17,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from ...domain.board import iter_cards
-from ..limits import MAX_APP_NAME
 
-__all__ = ["MAX_APP_NAME", "AppLibrary", "SavedApp", "normalize_app_name"]
-
-
-def normalize_app_name(raw: str) -> str:
-    """Trimmed, length-bounded app name (ValueError -> the use case turns it into ``invalid_query``)."""
-    name = raw.strip()
-    if not name:
-        raise ValueError("app name must not be empty")
-    if len(name) > MAX_APP_NAME:
-        raise ValueError(f"app name must be at most {MAX_APP_NAME} characters, got {len(name)}")
-    return name
+__all__ = ["AppLibrary", "SavedApp"]
 
 
 @dataclass(frozen=True, slots=True)

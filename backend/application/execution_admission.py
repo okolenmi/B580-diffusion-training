@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from storage.record import is_number
+
 from .errors import MemoryUnavailableError
 from .graph_peak_source import PeakSource
 from .host_ram_admission import HostRamAdmission
@@ -47,7 +49,7 @@ class ExecutionAdmission:
     def claim(self, memory: EffectiveMemory) -> Claim:
         """Reserve for a run with these settings, or raise ``MemoryUnavailableError`` with the breakdown."""
         ceiling = memory.ram_max_mb
-        if self._host_ram is not None and isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool):
+        if self._host_ram is not None and is_number(ceiling):
             self._host_ram.check(float(ceiling))  # nothing is held yet, so a refusal has nothing to hand back
         ledger = self._ledger()
         exploratory = memory.demand_source == "unknown"

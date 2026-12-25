@@ -5,9 +5,19 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Self, TypeGuard
 
 HIDDEN = {"plain": False}  # field metadata: the field is not part of the plain form
+
+
+def is_int(value: Any) -> TypeGuard[int]:
+    """A whole number that is not a truth value: ``True`` is an ``int`` to Python, never to a file or a caller."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_number(value: Any) -> TypeGuard[int | float]:
+    """``is_int`` or a float."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def short_repr(value: Any) -> str:

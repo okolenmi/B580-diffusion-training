@@ -18,33 +18,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 
-from ..limits import MAX_GRAPH_NAME
 
-__all__ = ["MAX_GRAPH_NAME", "GraphLibrary", "SavedGraph", "normalize_graph_name"]
+__all__ = ["GraphLibrary", "SavedGraph"]
 
-"""Longest accepted library name (validated by ``normalize_graph_name``).
-
-Re-exported from ``application/limits.py``, where every budget in this
-system lives: named here because this is the port that defines the
-policy, and a re-export is a pointer rather than a second copy of the
-number."""
-
-
-def normalize_graph_name(raw: str) -> str:
-    """Trimmed, length-bounded library name.
-
-    A ValueError here means "the use case turns it into
-    ``invalid_query``" -- the rule lives next to the port so save/get/
-    delete agree on what a name is.
-    """
-    name = raw.strip()
-    if not name:
-        raise ValueError("graph name must not be empty")
-    if len(name) > MAX_GRAPH_NAME:
-        raise ValueError(
-            f"graph name must be at most {MAX_GRAPH_NAME} characters, got {len(name)}"
-        )
-    return name
 
 
 @dataclass(frozen=True, slots=True)

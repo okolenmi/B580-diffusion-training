@@ -1,7 +1,6 @@
 {
   "mypy": {
     "backend/application/execution_admission.py|attr-defined": 1,
-    "backend/application/graph_supervisor.py|arg-type": 1,
     "backend/application/use_cases/inspect_environment.py|arg-type": 1,
     "backend/application/use_cases/inspect_environment.py|call-overload": 1,
     "backend/application/use_cases/inspect_environment.py|union-attr": 1,

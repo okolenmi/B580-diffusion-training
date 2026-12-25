@@ -22,16 +22,10 @@ from ..dto import (
 )
 from ..errors import AppInvalidError, AppNotFoundError, InvalidQueryError
 from ..limits import MAX_APP_DESCRIPTION, MAX_APP_VALUES
-from ..ports.app_library import AppLibrary, normalize_app_name
+from ..names import APP_NAME
+from ..ports.app_library import AppLibrary
 from .graph_modules import STATUS_OK, STATUS_WIRED, ResolveBoard
 from .save_graph import normalize_graph_payload
-
-
-def _clean_name(name: str) -> str:
-    try:
-        return normalize_app_name(name)
-    except ValueError as exc:
-        raise InvalidQueryError(str(exc)) from exc
 
 
 class SaveApp:
@@ -39,7 +33,7 @@ class SaveApp:
         self._library = library
 
     def execute(self, name: str, doc: dict, *, description: str = "") -> SaveAppResult:
-        clean = _clean_name(name)
+        clean = APP_NAME.require(name)
         if len(description) > MAX_APP_DESCRIPTION:
             raise InvalidQueryError(f"description must be at most {MAX_APP_DESCRIPTION} characters")
         problems = validate_app_doc(doc)
@@ -59,7 +53,7 @@ class SaveAppValues:
         self._library = library
 
     def execute(self, name: str, values: dict) -> None:
-        clean = _clean_name(name)
+        clean = APP_NAME.require(name)
         unknown = [key for key in values if key not in ("nodes", "memory")]
         if unknown or any(not isinstance(values.get(key, {}), dict) for key in ("nodes", "memory")):
             raise InvalidQueryError("values must be {\"nodes\": {...}, \"memory\": {...}}")
@@ -74,7 +68,7 @@ class GetApp:
         self._library = library
 
     def execute(self, name: str) -> SavedAppDTO:
-        clean = _clean_name(name)
+        clean = APP_NAME.require(name)
         saved = self._library.get(clean)
         if saved is None:
             raise AppNotFoundError(f"no saved app named {clean!r}")
@@ -95,7 +89,7 @@ class DeleteApp:
         self._library = library
 
     def execute(self, name: str) -> DeleteAppResult:
-        clean = _clean_name(name)
+        clean = APP_NAME.require(name)
         if not self._library.delete(clean):
             raise AppNotFoundError(f"no saved app named {clean!r}")
         return DeleteAppResult(deleted=True)
@@ -114,7 +108,7 @@ class SaveAppGraph:
         self._resolve = resolve
 
     def execute(self, name: str, graph: dict) -> SaveAppGraphResult:
-        clean = _clean_name(name)
+        clean = APP_NAME.require(name)
         saved = self._library.get(clean)
         if saved is None:
             raise AppNotFoundError(f"no saved app named {clean!r}")

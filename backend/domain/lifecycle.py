@@ -31,26 +31,16 @@ from .events import DomainEvent
 from .exceptions import DomainError, InvalidTransitionError
 
 S = TypeVar("S")
-# IdT, not I: ruff E741 flags a bare capital I as ambiguous
-# (confusable with l and 1), which it is on a line that also
-# carries entity_id.
-IdT = TypeVar("IdT")
 """A lifecycle status: a ``str``-valued enum member, compared by value."""
+# Not a bare ``I``: it reads as ``l`` or ``1``.
+IdT = TypeVar("IdT")
 
 
 class StatusMachine(Generic[S, IdT]):
     """Guards one aggregate's status, identity and event buffer.
 
-    ``label`` is what error messages call the aggregate ("run",
-    "execution") so the messages are the ones the API has always
-    returned.
-
-    Generic in the id type as well as the status. It was ``object``
-    before, which meant ``require_id() -> object`` and a
-    ``# type: ignore[return-value]`` at both aggregates' forwarding
-    methods -- the very ignores that were suppressing the ``Run.id is
-    RunId | None`` problem one layer up (docs 08 Q2). Two instantiations
-    exist, so the parameter costs nothing.
+    ``label`` is what error messages call the aggregate ("execution"). Generic in the id type as well as the status, so ``require_id`` returns the
+    aggregate's own id type.
     """
 
     def __init__(
@@ -156,5 +146,5 @@ class StatusMachine(Generic[S, IdT]):
 
 def _value(status: object) -> str:
     """The enum's value when there is one, so messages read ``created``
-    rather than ``RunStatus.CREATED``."""
+    rather than ``GraphStatus.QUEUED``."""
     return getattr(status, "value", str(status))

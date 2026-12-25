@@ -3,7 +3,7 @@
 Every non-2xx response, including unknown routes and method-not-allowed, uses one envelope (no bare `{"detail": ...}`):
 
 ```json
-{"error": {"code": "run_not_found", "message": "run 7 not found", "details": { ... }}}
+{"error": {"code": "graph_execution_not_found", "message": "execution 7 does not exist", "details": { ... }}}
 ```
 
 `details` is present only when the use case supplies it (the full issue list for `graph_invalid`, `{loc, msg, type}` entries for
@@ -19,11 +19,8 @@ and a state-changing method carrying an `Origin` must match this server's origin
 
 | Code | Status | Domain |
 |---|---|---|
-| `invalid_query` | 422 | runs/graphs (limit, status, name range) |
+| `invalid_query` | 422 | graphs (limit, status, name range) |
 | `forbidden_host`, `forbidden_origin` | 403 | requests (Host not served / cross-site state change) |
-| `run_not_found` | 404 | runs |
-| `run_directory_conflict` | 409 | runs (`runs/run_<id>/` already holds files) |
-| `training_launch_failed` | 500 | runs |
 | `settings_invalid` | 400 | settings |
 | `asset_too_large` | 413 | assets (upload body over the 8 GiB cap, or a declared `Content-Length` over it — the body is streamed, so the running total is the authoritative check) |
 | `asset_exists` | 409 | assets (the upload target already exists; pass `?overwrite=true` to replace it — a `PUT` never silently overwrites a checkpoint) |

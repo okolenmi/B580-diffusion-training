@@ -67,14 +67,19 @@ MAX_GRAPH_NAME = 120
 MAX_GRAPH_DESCRIPTION = 1000
 """Ceiling on a saved graph's description."""
 
+MAX_EXECUTION_NAME = 80
+"""A run's name is a label in the history; longer ones are cut."""
+
 # --- apps -----------------------------------------------------------------
 
 MAX_APP_NAME = 120
 """Ceiling on a saved app's name."""
 
 MAX_APP_DESCRIPTION = 1000
-MAX_APP_VALUES = 262_144
 """Ceiling on a saved app's description."""
+
+MAX_APP_VALUES = 262_144
+"""Ceiling on the values kept from an app's page."""
 
 
 # --- internal defaults, not part of the API contract ----------------------
@@ -84,14 +89,6 @@ MAX_APP_VALUES = 262_144
 # and its clients have to agree on, and moving them here does not make
 # them such -- it only makes them findable, which is a different and
 # weaker claim.
-
-DEFAULT_STOP_GRACE_SECONDS = 15.0
-"""How long a trainer gets to exit on SIGTERM before SIGKILL.
-
-Long enough for a checkpoint write to finish (which is the whole point
-of stopping rather than killing), short enough that a user does not
-think the button is broken.
-"""
 
 READINESS_CACHE_SECONDS = 30.0
 """How long a device probe's answer is reused before it is asked again.

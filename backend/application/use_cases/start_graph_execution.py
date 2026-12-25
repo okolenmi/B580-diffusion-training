@@ -22,13 +22,15 @@ from __future__ import annotations
 
 import threading
 
+from storage.record import is_number
+
 from ..dto import GraphExecutionSummaryDTO, to_execution_summary_dto
 from ..errors import GraphInvalidError, MemoryUnavailableError
 from ..execution_admission import ExecutionAdmission
 from ..host_ram_admission import HostRamAdmission
 from ..graph_peak_source import PeakSource
 from ..memory_admission import LedgerSource, graph_owner
-from .rename_graph_execution import clean_name
+from ..names import EXECUTION_NAME
 from ..ports.clock import Clock
 from ..ports.execution_launcher import ExecutionLauncher
 from ..ports.host_memory import HostMemory
@@ -103,7 +105,7 @@ class StartGraphExecution:
                     details=[issue_to_dict(issue) for issue in issues],
                 )
             memory = self._admission.memory_for(graph, memory_overrides)
-            name = clean_name(name)
+            name = EXECUTION_NAME.label(name)
             if mode == "queue" and self._anything_live_or_planned():
                 return self._plan(graph, memory, name, origin)
             if mode != "parallel" and self._executions.list_planned():
@@ -133,7 +135,7 @@ class StartGraphExecution:
         promised: dict[str, float] = {}
         for execution in self._executions.list_unfinished():
             ceiling = None if execution.memory is None else execution.memory.ram_max_mb
-            if isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool):
+            if is_number(ceiling):
                 promised[graph_owner(execution.require_id())] = float(ceiling)
         return promised
 

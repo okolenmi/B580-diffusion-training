@@ -35,6 +35,16 @@ def torch_requirement(choice: str) -> str:
     raise ValueError(f"'{choice}' is not a torch choice; use 'tested', 'latest' or a version such as {TORCH_TESTED_VERSION}")
 
 
+#: Distribution name -> the name code imports, where they differ.
+IMPORT_NAMES: dict[str, str] = {
+    "python-multipart": "multipart",
+    "pillow": "PIL",
+    "scikit-learn": "sklearn",
+    "opencv-python": "cv2",
+    "xpu-kernels": "xpu_kernels",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class Requirement:
     """``distribution`` is the pip name, which is also what ``importlib.metadata`` reports."""
@@ -46,8 +56,6 @@ class Requirement:
 
     @property
     def import_name(self) -> str:
-        from .environment import IMPORT_NAMES
-
         return IMPORT_NAMES.get(self.distribution, self.distribution)
 
 
@@ -76,10 +84,6 @@ if sys.platform.startswith("linux"):
 
 #: Every package a fresh environment gets.
 FULL_INSTALL: tuple[str, ...] = tuple(r.distribution for r in REQUIREMENTS)
-
-
-def by_tier(tier: str) -> tuple[Requirement, ...]:
-    return tuple(r for r in REQUIREMENTS if r.tier == tier)
 
 
 def total_approx_mb() -> int:

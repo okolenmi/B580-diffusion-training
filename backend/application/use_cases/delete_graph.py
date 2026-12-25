@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from ..dto import DeleteGraphResult
-from ..errors import GraphNotFoundError, InvalidQueryError
-from ..ports.graph_library import GraphLibrary, normalize_graph_name
+from ..errors import GraphNotFoundError
+from ..names import GRAPH_NAME
+from ..ports.graph_library import GraphLibrary
 
 
 class DeleteGraph:
@@ -12,10 +13,7 @@ class DeleteGraph:
         self._library = library
 
     def execute(self, name: str) -> DeleteGraphResult:
-        try:
-            clean_name = normalize_graph_name(name)
-        except ValueError as exc:
-            raise InvalidQueryError(str(exc)) from exc
+        clean_name = GRAPH_NAME.require(name)
         if not self._library.delete(clean_name):
             raise GraphNotFoundError(f"no saved graph named {clean_name!r}")
         return DeleteGraphResult(deleted=True)

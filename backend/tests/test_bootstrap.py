@@ -87,9 +87,9 @@ check(not any("torch" in p for p in bootstrap.SERVER_PACKAGES),
 
 # python-multipart is imported as `multipart`, and a check that got this
 # wrong would report a package as missing on a machine that has it.
-check(bootstrap._IMPORT_NAMES.get("python-multipart") == "multipart",
+check(bootstrap.IMPORT_NAMES.get("python-multipart") == "multipart",
       f"python-multipart maps to the module it actually imports as "
-      f"({bootstrap._IMPORT_NAMES})")
+      f"({bootstrap.IMPORT_NAMES})")
 
 missing = bootstrap.missing_server_packages()
 check(not missing,

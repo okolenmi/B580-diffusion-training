@@ -26,6 +26,8 @@ from pathlib import Path
 
 from storage.atomic import AtomicFile
 
+from storage.record import is_number
+
 from ..domain.graph import GraphDefinition, NodeResult
 from ..domain.value_objects import ExecutionId
 from .memory_admission import LedgerSource
@@ -156,7 +158,6 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         )
         vram_min_mb = float(effective.vram_min_mb) if effective is not None else 0.0
         ram_ceiling = None if effective is None else effective.ram_max_mb
-        is_number = isinstance(ram_ceiling, (int, float)) and not isinstance(ram_ceiling, bool)
         missing = [
             name
             for name, value in (("--memory-grant-mb", memory_grant_mb), ("--memory-budget-mb", memory_budget_mb))
@@ -177,7 +178,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
             memory_grant_mb=memory_grant_mb,
             memory_adaptive=memory_adaptive,
             vram_min_mb=vram_min_mb,
-            ram_max_mb=float(ram_ceiling) if is_number else None,
+            ram_max_mb=float(ram_ceiling) if is_number(ram_ceiling) else None,
             keep_warm_s=graph.keep_warm_s,
             device=graph.memory.device,
         )

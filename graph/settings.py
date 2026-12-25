@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 from collections.abc import Iterable, Mapping
 
-from storage.record import Record
+from storage.record import Record, is_number
 
 TYPES = ("bool", "int", "float", "str", "choice")
 AUTO = "auto"
@@ -58,7 +58,7 @@ class SettingSpec(Record):
         if self.type == "bool":
             return None if isinstance(value, bool) else "expected true or false"
         if self.type in ("int", "float"):
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
+            if not is_number(value):
                 return "expected a number"
             if self.type == "int" and int(value) != value:
                 return "expected a whole number"
@@ -190,8 +190,7 @@ class SettingsRegistry:
                 problems.append(("error", key, message))
         low = values.get("memory.vram_min_mb", self._specs["memory.vram_min_mb"].default)
         high = values.get("memory.vram_max_mb", AUTO)
-        if isinstance(low, (int, float)) and isinstance(high, (int, float)) \
-                and not isinstance(low, bool) and not isinstance(high, bool) and low > high:
+        if is_number(low) and is_number(high) and low > high:
             problems.append(("error", "memory.vram_min_mb", "floor is above the budget"))
         return problems
 

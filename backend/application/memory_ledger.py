@@ -22,6 +22,8 @@ import math
 import threading
 from dataclasses import dataclass
 
+from storage.record import is_number
+
 logger = logging.getLogger(__name__)
 
 
@@ -48,7 +50,7 @@ def _bad_demand_reason(demand_mb) -> str | None:
     look like it freed space; zero is not a claim. A demand is a size: a finite number, not a boolean, above
     zero. The reason always names the value (task rule 6).
     """
-    if isinstance(demand_mb, bool) or not isinstance(demand_mb, (int, float)):
+    if not is_number(demand_mb):
         return f"asked for {demand_mb!r}, which is not a number"
     try:
         number = float(demand_mb)
@@ -70,7 +72,7 @@ def _asked(demand_mb) -> float | str:
     409 was owed (the same 500 ``presentation/responses.py`` documents
     for a frame that carries one).
     """
-    if isinstance(demand_mb, bool) or not isinstance(demand_mb, (int, float)):
+    if not is_number(demand_mb):
         return repr(demand_mb)
     try:
         number = float(demand_mb)

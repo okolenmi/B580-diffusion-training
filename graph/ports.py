@@ -10,9 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from storage.record import Record
+from storage.record import Record, is_number
 
-NUMBER_TYPES = (int, float)
 FIELD_TYPES = (bool, int, float, str, Path, list, dict, tuple)
 SLOT_PREFIX = "slot:"  # a slot's socket on its host, so a wire can fill the slot like an addon would
 
@@ -65,7 +64,7 @@ class Port:
     def _check_numbers(self) -> None:
         for bound in ("minimum", "maximum", "step"):
             value = getattr(self, bound)
-            if value is not None and (isinstance(value, bool) or not isinstance(value, NUMBER_TYPES)):
+            if value is not None and not is_number(value):
                 raise TypeError(f"Port {self.name!r}: {bound} must be a number, got {value!r}")
         if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
             raise ValueError(f"Port {self.name!r}: minimum {self.minimum} exceeds maximum {self.maximum}")

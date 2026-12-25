@@ -8,6 +8,8 @@ from __future__ import annotations
 import logging
 import os
 
+from storage.record import is_int
+
 CACHE_VAR = "ONEDNN_PRIMITIVE_CACHE_CAPACITY"
 DEFAULT_CACHE_CAPACITY = 4096  # a ceiling, not an allocation: measured memory is identical from 1024 to 262144 entries
 PRIMITIVES_PER_SHAPE = 35  # upper end of the measured 29-35 range, so a dataset is never sized to the optimistic end
@@ -33,7 +35,7 @@ def set_perf_env(capacity: int | None = None) -> None:
 def capacity_for_shapes(distinct_shapes: int | None) -> int | None:
     """Capacity that holds the primitives of ``distinct_shapes`` latent shapes at up to ``BATCH_VARIANTS`` batch sizes each;
     None when the count is unknown."""
-    if not isinstance(distinct_shapes, int) or isinstance(distinct_shapes, bool) or distinct_shapes <= 0:
+    if not is_int(distinct_shapes) or distinct_shapes <= 0:
         return None
     return max(DEFAULT_CACHE_CAPACITY, distinct_shapes * PRIMITIVES_PER_SHAPE * BATCH_VARIANTS)
 

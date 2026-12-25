@@ -1,10 +1,7 @@
 """Environment port -- what this machine can actually do.
 
-Two questions that fail differently, so two contracts. `PackageInventory` is cheap, total and never raises: it answers
-"which packages are present" without importing them, because "is torch installed" must not cost a torch import.
-`DeviceProbe` needs torch, which can fail in several ways that are all data (not installed, no such backend, no card),
-so it returns a `DeviceReport` rather than raising. `pip` is reached through the package installer port: what is
-installed and what could be installed are different questions, and only the second has a subprocess in it.
+`DeviceProbe` needs torch, which can fail in several ways that are all data (not installed, no such backend, no card), so it returns a `DeviceReport`
+rather than raising. What is installed and what could be installed are the package installer port's questions.
 
 The implementations are in `backend.infrastructure.environment`.
 """
@@ -13,67 +10,6 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-
-#: Distribution name -> the name code imports, where they differ. Keyed by
-#: what `importlib.metadata` reports, because that is the only direction
-#: the inventory ever needs: it looks up by distribution name.
-#:
-#: The reverse mapping is derived from this one rather than written out again: two hand-kept tables drift apart.
-IMPORT_NAMES: dict[str, str] = {
-    "python-multipart": "multipart",
-    "pillow": "PIL",
-    "scikit-learn": "sklearn",
-    "opencv-python": "cv2",
-    "xpu-kernels": "xpu_kernels",
-}
-
-
-@dataclass(frozen=True, slots=True)
-class InstalledPackage:
-    """One distribution found in the running interpreter.
-
-    `distribution` is the pip name (`python-multipart`) and `import_name`
-    is what the code imports (`multipart`) -- they are not the same string,
-    and guessing wrong is how a dependency check reports a package missing
-    on a machine that has it.
-    """
-
-    distribution: str
-    import_name: str
-    version: str
-
-
-class PackageInventory(ABC):
-    """What is installed, read without importing anything."""
-
-    @abstractmethod
-    def installed(self) -> tuple[InstalledPackage, ...]:
-        """Every distribution visible to the running interpreter.
-
-        Total by contract: a package that cannot be read is absent from
-        the answer rather than an exception, because "I could not tell"
-        and "it is not there" lead to the same next step here -- install it
-        -- and one of them being an error would mean a single unreadable
-        distribution makes the whole installer unavailable.
-        """
-        raise NotImplementedError
-
-    @abstractmethod
-    def version_of(self, distribution: str) -> str | None:
-        """One package's version, or None if it is not installed."""
-        raise NotImplementedError
-
-    def import_name_for(self, distribution: str) -> str:
-        """The name code would import, given a distribution name."""
-        return IMPORT_NAMES.get(distribution, distribution)
-
-    def distribution_for(self, import_name: str) -> str:
-        """The pip name, given the name code imports. Derived, not stored."""
-        for dist, mod in IMPORT_NAMES.items():
-            if mod == import_name:
-                return dist
-        return import_name
-
 
 @dataclass(frozen=True, slots=True)
 class DeviceReport:

@@ -66,7 +66,7 @@ install, building the node catalog and resolving a node import the node modules,
 | `graph/` | the node tree as the server sees it: catalog, runtime, starters |
 | `admission/`, `persistence/`, `events/` | memory admission, SQLite repositories and migrations, the event bus |
 | `stores/` | the workspace paths (`WorkspacePaths`), settings, assets, artifacts, journal, image libraries, remembered peaks |
-| `environment/` | what this machine has and how to change it: probes, package inventory, pip, virtualenv inspection, tokenizer files, host memory, server restart |
+| `environment/` | what this machine has and how to change it: probes, pip, virtualenv inspection, tokenizer files, host memory, server restart |
 
 Backend layers: `domain` imports no other layer; `application` (use cases and one-file ports) imports `domain` only; `infrastructure` and `presentation` import
 `application` and `domain`; `wiring` composes them. `scripts/check_imports.py` enforces this.

@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20 completed; next is R21).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21 completed; next is R22).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read`, `data/ids.weights_identity` and `backend/.../resource_inspection` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -77,11 +77,11 @@ The region table below was made with the same file lists. What the tool showed o
 | R18 | labs: perf | `perf/` | 2477 | 25 | COMPLETED | `docs/developing.md` ("Writing lab code"). |
 | R19 | labs: accept | `accept/` | 2715 | 27 | COMPLETED | See R18. |
 | R20 | labs: lab | `lab/` | 1580 | 12 | COMPLETED | See R18. |
-| R21 | backend: domain | `backend/domain/` | 1386 | 12 | PENDING | `as_dict`/`from_dict` in memory_settings; entities; value objects; `board`, `app` documents. The use cases hold three rules for cleaning a name (`clean_name`, `_clean_name`, `normalize_graph_name`). |
-| R22 | backend: application ports | `backend/application/ports/` | 1540 | 30 | PENDING | `normalize_app_name` == `normalize_graph_name`; `AssetUploadWriter` (port) vs `UploadSession`; `MonitorBus` port. |
+| R21 | backend: domain | `backend/domain/` | 1386 | 12 | COMPLETED | `docs/developing.md` ("In the server too"). |
+| R22 | backend: application ports | `backend/application/ports/` | 1540 | 30 | PENDING | `AssetUploadWriter` (port) vs `UploadSession`; `MonitorBus` port. |
 | R23 | backend: application use cases | `backend/application/use_cases/` | 2176 | 38 | PENDING | `UploadSession`; `install_packages` thread + snapshot; use-case boilerplate. |
 | R24 | backend: application core (services, admission, execution, memory) | `backend/application/` | 2891 | 23 | PENDING | `execution_admission` / `host_ram_admission` / `execution_watcher` `claim/check/release`; observers; `dto` vs presentation schemas (13-line clone with `presentation/schemas/memory.py`). |
-| R25 | backend: infrastructure stores + persistence | `backend/infrastructure/stores/, backend/infrastructure/persistence/` | 1630 | 15 | PENDING | CRUD parallels: `app_library`, `graph_library`, `graph_execution_repository` (get/save/add/update/remove), `settings_store`, `file_journal`, `image_libraries`, `file_asset_store._PartialUpload`, `file_artifact_store`; atomic writes (R01). |
+| R25 | backend: infrastructure stores + persistence | `backend/infrastructure/stores/, backend/infrastructure/persistence/` | 1630 | 15 | PENDING | CRUD parallels: `app_library`, `graph_library`, `graph_execution_repository` (get/save/add/update/remove), `settings_store`, `file_journal`, `image_libraries`, `file_asset_store._PartialUpload`, `file_artifact_store`; atomic writes (R01). `app_library` / `graph_library` stamp naive local time (`datetime.now()`), the rest of the server uses `Clock` (UTC). `WorkspacePaths.run_dir` / `log_path` serve the removed training runs. |
 | R26 | backend: infrastructure graph run + worker | `backend/infrastructure/graph_run/, backend/infrastructure/graph_worker/, backend/infrastructure/graph/` | 2078 | 26 | PENDING | `CommandInbox` and `MemoryTelemetry` both start/stop a loop thread; `standby_channel` / `execution_metrics` atomic writes (R01); import cycle `graph_run` <-> `graph_worker`; `_NodeDoneObserver` (see R17). |
 | R27 | backend: infrastructure rest (environment, events, monitor, clock) | `backend/infrastructure/` | 1352 | 20 | PENDING | `console_reveal.WindowApi` / `Win32Window`; `cached_probe` / `torch_probe` `report`; `monitor_bus`; `hub_tokenizer_files` atomic write (R01). |
 | R28 | backend: presentation | `backend/presentation/` | 2538 | 33 | PENDING | Schemas that repeat application DTO fields (see R24); route modules. |
@@ -93,7 +93,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R34 | frontend: views, apps, root pages | `frontend/js/` | 2711 | 17 | PENDING | JS: see R30; `monitor.js` vs `graph/monitor.js` possible overlap (review 2026-11-30, not verified). |
 
 Tests: trainer-side `tests/` (about 9.7k lines), `backend/tests` and `frontend/tests` are not regions of their own; each region's tests are changed with it. After the last region,
-sweep the tests for duplicated helpers and old names, put `tests/` under ruff (pyflakes rules), and rebuild the map to prove no parallel implementation is left.
+sweep the tests for duplicated helpers and old names, put `tests/` under ruff (pyflakes rules), take the history comments out of `backend/` (AGENTS.md forbids them), look at `test_process_identity` and `test_api_libraries` (each failed once in a parallel run and passes alone), and rebuild the map to prove no parallel implementation is left.
 
 ## Progress notes
 

@@ -19,7 +19,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator
-from typing import Any, TypeGuard
+from typing import Any
+
+from storage.record import is_int
 
 from .modules import KINDS, SCOPES
 
@@ -41,10 +43,6 @@ MAX_OPTIONS_BYTES = 4096
 MAX_NODE_ID = 120
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-
-
-def _is_int(value: Any) -> TypeGuard[int]:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 class _Walk:
@@ -82,7 +80,7 @@ def validate_container(container: Any, where: str, problems: list[str]) -> None:
 
 
 def _columns(value: Any, where: str, problems: list[str]) -> int:
-    if not _is_int(value) or not MIN_COLUMNS <= value <= MAX_COLUMNS:
+    if not is_int(value) or not MIN_COLUMNS <= value <= MAX_COLUMNS:
         problems.append(f"{where}: must be an integer {MIN_COLUMNS}..{MAX_COLUMNS}, got {value!r}")
         return DEFAULT_COLUMNS
     return value
@@ -189,13 +187,13 @@ def _geometry(card: dict, where: str, columns: int, problems: list[str]) -> None
     """Where the card sits: x/y/w/h, the column grid, and the row caps."""
     for key, low in (("x", 0), ("y", 0), ("w", 1), ("h", 1)):
         value = card.get(key)
-        if not _is_int(value) or value < low:
+        if not is_int(value) or value < low:
             problems.append(f"{where}.{key}: must be an integer >= {low}, got {value!r}")
-    if _is_int(card.get("x")) and _is_int(card.get("w")) and card["x"] + card["w"] > columns:
+    if is_int(card.get("x")) and is_int(card.get("w")) and card["x"] + card["w"] > columns:
         problems.append(f"{where}: x + w = {card['x'] + card['w']} runs past the {columns}-column grid")
-    if _is_int(card.get("y")) and card["y"] > MAX_ROWS:
+    if is_int(card.get("y")) and card["y"] > MAX_ROWS:
         problems.append(f"{where}.y: at most {MAX_ROWS}")
-    if _is_int(card.get("h")) and card["h"] > MAX_BLOCK_ROWS:
+    if is_int(card.get("h")) and card["h"] > MAX_BLOCK_ROWS:
         problems.append(f"{where}.h: at most {MAX_BLOCK_ROWS}")
 
 

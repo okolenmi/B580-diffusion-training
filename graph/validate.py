@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from storage.record import Record
+from storage.record import Record, is_int, is_number
 
 from .addons import ADDON_ID, GRAPH, end_of, slot_sockets, slots_of, split_port
 from .document import UID_PATTERN, Edge, GraphDoc
@@ -57,9 +57,9 @@ def literal_mismatch(port_type: Any, value: Any) -> bool:
     if port_type not in _JSON_TYPES and port_type is not Path:
         return False
     if port_type is float:
-        return isinstance(value, bool) or not isinstance(value, (int, float))
+        return not is_number(value)
     if port_type is int:
-        return isinstance(value, bool) or not isinstance(value, int)
+        return not is_int(value)
     if port_type is bool:
         return not isinstance(value, bool)
     if port_type is str:
@@ -231,7 +231,7 @@ class _Validator:
             self.add(ERROR, "invalid_choice", f"{label}={value!r} is not one of {list(port.choices)}", **where)
         if literal_mismatch(port.type, value):
             self.add(ERROR, "type_mismatch", f"{label} expects {type_name(port.type)}, got {type(value).__name__}", **where)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if is_number(value):
             if port.minimum is not None and value < port.minimum:
                 self.add(ERROR, "out_of_range", f"{label}={value} is below {port.minimum}", **where)
             if port.maximum is not None and value > port.maximum:

@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.application.ports.environment import IMPORT_NAMES  # noqa: E402
+from backend.application.ports.requirements_manifest import IMPORT_NAMES  # noqa: E402
 from backend.application.ports.requirements_manifest import (  # noqa: E402
     FULL_INSTALL,
     REQUIREMENTS,

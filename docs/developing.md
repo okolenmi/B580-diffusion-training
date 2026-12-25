@@ -75,6 +75,8 @@ Rules every node follows:
 - **One way to each shared thing**: a VAE is held for a block (`with self.machine.vae(part)`, or `vae_decoder(part)` to make pictures), text encoders come
   from `self.encoder_parts(inp.encoders)`, a denoiser from `nodes/shelf.borrowed_denoiser`, a dataset from `nodes/datasets` (`dataset_of`, `library_of`,
   `datasets_of`), pictures reach the node's card through `nodes/cards.card_pictures`. Never load, release or list them by hand.
+- **In the server too**: a name a person gives is checked by its `NameRule` (`application/names.py`); "a real number, not `True`" is
+  `storage.record.is_number` / `is_int`, in every package.
 - **Families of nodes share a base class** (`base=True`, or abstract): the optimizers (`OptimizerNode.algorithm`), prompt stages (`_StageNode.stage`),
   constants, learning-rate schedules (`ScheduleNode.schedule`), the Trainer's addons (`TrainerPartAddon.part(TrainerSetup)`), the research trainers' loop (`GridTrainingNode.train`). A new member declares
   its ports and one hook.

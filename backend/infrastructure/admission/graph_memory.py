@@ -36,6 +36,8 @@ import math
 import threading
 from dataclasses import dataclass
 
+from storage.record import is_number
+
 #: Physical-check outcomes (MEM-05 #2). Three named states, not a
 #: bool: "unknown" is a thing that happened (and gets said), not the
 #: absence of an answer.
@@ -104,7 +106,7 @@ def _size(name: str, value) -> float | None:
     """
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not is_number(value):
         raise ValueError(f"{name}: {value!r} is not a number")
     try:
         number = float(value)

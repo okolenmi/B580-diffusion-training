@@ -28,14 +28,6 @@ SETTINGS_KEYS: tuple[str, ...] = (
     "models_dir",
 )
 
-RESOLVED_KEYS: tuple[str, ...] = (
-    "comfy_dir",
-    "venv_python",
-    "checkpoints_dir",
-    "loras_dir",
-    "models_dir",
-)
-
 
 @dataclass(frozen=True, slots=True)
 class SettingsView:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from storage.record import is_int
+
 from .ports import Port
 
 
@@ -29,7 +31,7 @@ class Inputs:
             elif port.multi:
                 if strict and not isinstance(value, list):
                     raise TypeError(f"{owner}.{name} is a multi port and must arrive as a list")
-            elif port.type is float and isinstance(value, int) and not isinstance(value, bool):
+            elif port.type is float and is_int(value):
                 value = float(value)
             if strict and port.choices is not None and value is not None and value not in port.choices:
                 raise ValueError(f"{owner}: {name}={value!r} is not one of {port.choices}")

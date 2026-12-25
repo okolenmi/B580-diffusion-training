@@ -68,6 +68,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from .application.ports.requirements_manifest import IMPORT_NAMES
+
 #: The packages the *server* needs -- exactly `requirements.txt`, read from
 #: it rather than copied, because a hand-maintained second copy of a
 #: requirements file is one that disagrees with it. The test asserts the
@@ -98,11 +100,6 @@ def _server_packages() -> tuple[str, ...]:
 
 SERVER_PACKAGES: tuple[str, ...] = _server_packages()
 
-#: Import name where pip and Python disagree. A missing-package check that
-#: imported `python_multipart` instead of `multipart` would report a
-#: package as absent on a machine that has it.
-_IMPORT_NAMES = {"python-multipart": "multipart"}
-
 #: Exit code distinguishing "could not bootstrap" from the server's own, so
 #: run_server_linux.sh can say something better than a traceback.
 EXIT_BOOTSTRAP_FAILED = 78  # EX_CONFIG, the closest portable choice
@@ -130,7 +127,7 @@ def missing_server_packages() -> list[str]:
 
     missing = []
     for distribution in SERVER_PACKAGES:
-        module = _IMPORT_NAMES.get(distribution, distribution)
+        module = IMPORT_NAMES.get(distribution, distribution)
         try:
             if importlib.util.find_spec(module) is None:
                 missing.append(distribution)
@@ -151,7 +148,7 @@ def missing_reasons(packages: list[str]) -> list[str]:
     """
     reasons = []
     for distribution in packages:
-        module = _IMPORT_NAMES.get(distribution, distribution)
+        module = IMPORT_NAMES.get(distribution, distribution)
         try:
             __import__(module)
             reasons.append(f"  {distribution}: installed, but importing it fails")
@@ -471,7 +468,7 @@ def can_serve(interpreter: str) -> bool:
     """Whether ``interpreter`` is new enough to run the server and can import every package it needs."""
     from .python_floor import MIN_PYTHON
 
-    imports = ", ".join(_IMPORT_NAMES.get(name, name) for name in SERVER_PACKAGES)
+    imports = ", ".join(IMPORT_NAMES.get(name, name) for name in SERVER_PACKAGES)
     script = f"import sys; assert sys.version_info >= {MIN_PYTHON!r}; import {imports}"
     try:
         done = subprocess.run([interpreter, "-I", "-c", script], capture_output=True, timeout=120)

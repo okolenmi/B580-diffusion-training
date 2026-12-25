@@ -34,13 +34,6 @@ class ApplicationError(Exception):
         self.details = details
 
 
-class RunNotFoundError(ApplicationError):
-    """No run exists under the requested id."""
-
-    code = "run_not_found"
-    status_code = 404
-
-
 class InvalidQueryError(ApplicationError):
     """The caller passed parameters no use case can honour."""
 
@@ -83,17 +76,6 @@ class MemoryUnavailableError(ApplicationError):
 
 
 
-class TrainingLaunchError(ApplicationError):
-    """The trainer subprocess could not be launched.
-
-    Raised through the ``TrainingGateway.spawn`` contract (the adapter
-    wraps all OS-level failures into this).
-    """
-
-    code = "training_launch_failed"
-    status_code = 500
-
-
 class SettingsInvalidError(ApplicationError):
     """One or more setting values are invalid for this filesystem.
 
@@ -124,21 +106,6 @@ class DatasetAlreadyExistsError(ApplicationError):
     """A dataset (image library) already occupies the requested name."""
 
     code = "dataset_exists"
-    status_code = 409
-
-
-class RunDirectoryCollisionError(ApplicationError):
-    """``runs/run_<id>/`` already holds another run's files.
-
-    The database handed out an id whose directory is occupied -- e.g. a
-    legacy run that predates this backend's table. Writing there would
-    truncate the old log (``spawn`` opens it with ``"w"``), so the start
-    is refused (docs 07 F-04). Startup seeds the id sequence above the
-    highest existing ``run_*`` directory, so this is the safety net for
-    anything that appeared after boot.
-    """
-
-    code = "run_directory_conflict"
     status_code = 409
 
 

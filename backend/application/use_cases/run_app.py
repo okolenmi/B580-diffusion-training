@@ -11,8 +11,9 @@ from __future__ import annotations
 from ...domain.graph import GraphDefinition
 from ..app_binding import apply_values
 from ..dto import GraphExecutionSummaryDTO
-from ..errors import AppInvalidError, AppNotFoundError, InvalidQueryError
-from ..ports.app_library import AppLibrary, normalize_app_name
+from ..errors import AppInvalidError, AppNotFoundError
+from ..names import APP_NAME
+from ..ports.app_library import AppLibrary
 from .save_graph import normalize_graph_payload
 from .start_graph_execution import StartGraphExecution
 
@@ -25,10 +26,7 @@ class RunApp:
     def execute(
         self, name: str, values: dict | None = None, *, memory_overrides: dict | None = None, mode: str = "auto"
     ) -> GraphExecutionSummaryDTO:
-        try:
-            clean = normalize_app_name(name)
-        except ValueError as exc:
-            raise InvalidQueryError(str(exc)) from exc
+        clean = APP_NAME.require(name)
         saved = self._library.get(clean)
         if saved is None:
             raise AppNotFoundError(f"no saved app named {clean!r}")

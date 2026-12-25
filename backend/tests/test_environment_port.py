@@ -1,10 +1,6 @@
-"""The environment port: what is installed, and what the card is.
+"""The environment port: what the card is.
 
-Two ports that fail differently, which is why they are two:
-`PackageInventory` is cheap, total and never raises, so "is torch
-installed" can be answered without loading torch. `DeviceProbe` imports
-torch, so it can fail in ways that are all *data* and returns a result
-object rather than raising.
+`DeviceProbe` imports torch, so it can fail in ways that are all *data* and returns a result object rather than raising.
 
 **The check this file exists for is the agreement between the two device
 probes.** `report()` asks about `current_device()`; `devices()` enumerates.
@@ -25,11 +21,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.application.ports.environment import IMPORT_NAMES, DeviceProbe, DeviceReport
+from backend.application.ports.environment import DeviceProbe, DeviceReport
 from backend.infrastructure.environment.torch_probe import _last_json_object
-from backend.infrastructure.environment.package_inventory import MetadataPackageInventory
 from backend.infrastructure.environment.torch_probe import TorchDeviceProbe
-from backend.application.ports.requirements_manifest import REQUIREMENTS  # noqa: E402
 from backend.tests.support import (  # noqa: E402
     FakeDeviceProbe,
     check,
@@ -61,47 +55,6 @@ check(_last_json_object('{"name": "x"}') is None,
 check(_last_json_object('{"ok": true}\n{"ok": false, "reason": "later"}')["reason"]
       == "later",
       "and when there are two, the last one is the answer")
-
-# ==========================================================================
-print("\n-- name maps, which is where a check silently goes wrong --")
-
-inventory = MetadataPackageInventory()
-
-# python-multipart is imported as multipart. A version lookup keyed the
-# wrong way reports a package missing on a machine that has it.
-check(inventory.import_name_for("python-multipart") == "multipart",
-      f"python-multipart imports as multipart "
-      f"({inventory.import_name_for('python-multipart')})")
-check(inventory.distribution_for("multipart") == "python-multipart",
-      f"and back again ({inventory.distribution_for('multipart')})")
-check(inventory.import_name_for("torch") == "torch",
-      "a package whose names agree maps to itself")
-
-# Round-tripping every mapped name must be lossless, or a lookup by import
-# name would find a package under a name pip does not use.
-roundtripped = {
-    dist: inventory.distribution_for(inventory.import_name_for(dist))
-    for dist in IMPORT_NAMES
-}
-check(all(roundtripped[dist] == dist for dist in IMPORT_NAMES),
-      f"every mapped name round-trips ({roundtripped})")
-
-# A name that is not in the map is its own distribution.
-check(inventory.distribution_for("nonexistent_module") == "nonexistent_module",
-      "an unmapped name is its own distribution")
-
-# Total by contract: a name that is absent is None, never an exception.
-check(inventory.version_of("definitely-not-installed-xyzzy") is None,
-      "an absent package is None, not a fault")
-
-# And the manifest's import names must come from the same map, or the
-# setup page and the training code could disagree about what
-# "installed" means for the same package.
-manifest_names = {r.distribution: r.import_name for r in REQUIREMENTS}
-check(all(
-    manifest_names[dist] == inventory.import_name_for(dist)
-    for dist in manifest_names
-), f"the manifest and the inventory agree on import names ({manifest_names})")
 
 # ==========================================================================
 print("\n-- the two device probes must agree about the same card --")

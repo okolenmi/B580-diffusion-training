@@ -12,10 +12,13 @@ compatibility, see the port's docstring).
 
 from __future__ import annotations
 
+from storage.record import is_int
+
 from ..limits import MAX_GRAPH_DESCRIPTION
 from ..dto import SaveGraphResult, to_saved_graph_dto
 from ..errors import InvalidQueryError
-from ..ports.graph_library import GraphLibrary, normalize_graph_name
+from ..names import GRAPH_NAME
+from ..ports.graph_library import GraphLibrary
 from ...domain.graph import GRAPH_FORMAT
 from ...domain.memory_settings import MemorySettings
 
@@ -29,10 +32,7 @@ class SaveGraph:
     def execute(
         self, name: str, graph: dict, *, description: str = ""
     ) -> SaveGraphResult:
-        try:
-            clean_name = normalize_graph_name(name)
-        except ValueError as exc:
-            raise InvalidQueryError(str(exc)) from exc
+        clean_name = GRAPH_NAME.require(name)
         if len(description) > MAX_DESCRIPTION:
             raise InvalidQueryError(
                 f"description must be at most {MAX_DESCRIPTION} characters"
@@ -77,6 +77,6 @@ def normalize_graph_payload(graph: dict) -> dict:
         except ValueError as exc:
             raise InvalidQueryError(f"graph.settings: {exc}") from exc
     stamp = payload.get("format")
-    if not isinstance(stamp, int) or isinstance(stamp, bool):
+    if not is_int(stamp):
         payload["format"] = GRAPH_FORMAT
     return payload

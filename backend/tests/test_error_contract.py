@@ -33,10 +33,7 @@ from backend.application.errors import (  # noqa: E402
     GraphExecutionNotActiveError,
     InvalidQueryError,
     NodeDiagnosticsError,
-    RunDirectoryCollisionError,
-    RunNotFoundError,
     SettingsInvalidError,
-    TrainingLaunchError,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -169,11 +166,8 @@ def test_handler_replies_with_the_declared_status() -> None:
 
     documented = documented_codes()
     for error in (
-        RunNotFoundError("run 7 not found"),
         InvalidQueryError("limit must be 1..500"),
-        RunDirectoryCollisionError("runs/run_1 has files"),
         SettingsInvalidError("venv_python is not executable"),
-        TrainingLaunchError("exec failed"),
         GraphExecutionNotActiveError("already finished"),
         NodeDiagnosticsError("bad params"),
     ):

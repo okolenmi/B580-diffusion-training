@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
 from ..domain.value_objects import ExecutionId, GraphStatus
+from .execution_scratch import ExecutionScratch
 from .memory_admission import LedgerSource, graph_owner, release
 from .lifecycle_writer import ExecutionLifecycleWriter
 from .ports.clock import Clock
 from .ports.graph_execution_repository import GraphExecutionRepository
-
-from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -20,21 +18,19 @@ class ExecutionFinisher:
     """Decides how a run ended and writes it, once, through the repository CAS."""
 
     def __init__(self, *, executions: GraphExecutionRepository, writer: ExecutionLifecycleWriter, clock: Clock,
-                 memory_ledger: LedgerSource | None, log_path_for: Callable[[ExecutionId], Path]) -> None:
+                 memory_ledger: LedgerSource | None, scratch: ExecutionScratch) -> None:
         self._executions = executions
         self._writer = writer
         self._clock = clock
         # None only where the container has no ledger at all, and then no claim can exist either.
         self._memory_ledger = memory_ledger
-        self._log_path_for = log_path_for
+        self._scratch = scratch
 
     def release_claim(self, execution_id: ExecutionId) -> None:
         """Hand the run's admission claim back; idempotent."""
         release(self._memory_ledger, graph_owner(execution_id))
 
-    #: How much of a crashed child's log is copied into its row. Four
-    #: kilobytes is a traceback and a bit; a full training log is megabytes
-    #: of progress lines, and a row is not a log file.
+    #: A traceback and a bit: a whole training log is megabytes of progress lines, and a row is not a log file.
     LOG_TAIL_BYTES = 4096
 
     def finish(
@@ -82,12 +78,7 @@ class ExecutionFinisher:
                 # stopped -- and that was running perfectly well -- is the
                 # wrong answer twice over: it sends the reader to the
                 # execution log for a crash that never happened.
-                #
-                # The log's tail goes INTO the row, not behind a "see the
-                # execution log" pointer: the startup sweep deletes that log, so
-                # the traceback of a crashed run would not survive the next
-                # server start. The row is what survives; the evidence belongs
-                # in it.
+
                 execution.mark_failed(
                     at=at,
                     error=self.with_log_tail(execution_id, (
@@ -116,36 +107,6 @@ class ExecutionFinisher:
             logger.exception("finalising graph execution %s failed", execution_id)
 
     def with_log_tail(self, execution_id: ExecutionId, error: str) -> str:
-        """`error` plus the end of the child's log, or just `error`.
-
-        Bounded, because a row is not a log file and the sweep's retention
-        counts rows. Read from the end: the tail is where a traceback is,
-        and a crashed process can have written a lot before dying.
-
-        Every failure here degrades to "no tail" rather than raising. This
-        runs inside the `finally` of a run that has already failed, and a
-        reader that throws while reporting an unrelated crash would replace
-        a real error message with an internal one. Decoded with
-        ``errors="replace"`` because a traceback from a dying process can
-        contain a partial line, and this must never be the thing that raises.
-        """
-        try:
-            log_path = self._log_path_for(execution_id)
-            size = log_path.stat().st_size
-            with log_path.open("rb") as handle:
-                if size > self.LOG_TAIL_BYTES:
-                    handle.seek(size - self.LOG_TAIL_BYTES)
-                raw = handle.read()
-        except Exception:  # noqa: BLE001 -- evidence is best-effort
-            logger.debug("could not read the log tail for execution %s",
-                         execution_id, exc_info=True)
-            return error
-
-        text = raw.decode("utf-8", errors="replace").strip()
-        if not text:
-            return error
-        return (
-            f"{error}\n\n"
-            f"--- last {min(size, self.LOG_TAIL_BYTES)} bytes of the "
-            f"execution log ---\n{text}"
-        )
+        """``error`` plus the end of the run's log, or just ``error``: the row outlives the log, so the evidence belongs in it."""
+        tail = (self._scratch.log_tail(execution_id, self.LOG_TAIL_BYTES) or "").strip()
+        return f"{error}\n\n--- end of the execution log ---\n{tail}" if tail else error

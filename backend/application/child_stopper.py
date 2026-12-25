@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import threading
 import time
 
 from ..domain.value_objects import ExecutionId
@@ -37,7 +36,7 @@ class ChildStopper:
         """Hard-kill a run that ignored a cooperative stop: one that went silent for the grace, or is still talking at the ceiling."""
         asked = time.monotonic()
         while True:
-            threading.Event().wait(min(0.25, self._stop_grace))
+            time.sleep(min(0.25, self._stop_grace))
             if not self._gateway.is_alive(pid):
                 return
             now = time.monotonic()
@@ -90,7 +89,7 @@ class ChildStopper:
             self._gateway.request_stop(pid)
         except Exception:  # noqa: BLE001 -- escalate regardless
             logger.exception("asking pid %s to stop failed", pid)
-        threading.Event().wait(self._stop_grace)
+        time.sleep(self._stop_grace)
         try:
             still_running = self._gateway.is_alive(pid)
         except Exception:  # noqa: BLE001 -- liveness is what failed

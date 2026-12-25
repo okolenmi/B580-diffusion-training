@@ -22,10 +22,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from pathlib import Path
 
 from storage.atomic import AtomicFile
-
 from storage.record import is_number
 
 from ..domain.graph import GraphDefinition, NodeResult
@@ -37,7 +35,8 @@ from .ports.peak_store import PeakStore
 from .child_stopper import ChildStopper
 from .event_publisher import EventPublisher
 from .execution_finisher import ExecutionFinisher
-from .execution_recorder import ExecutionRecorder
+from .execution_recorder import ExecutionRecorder, node_result
+from .execution_scratch import ExecutionScratch
 from .execution_watcher import ExecutionWatcher
 from .lifecycle_writer import ExecutionLifecycleWriter
 from .ports.clock import Clock
@@ -61,7 +60,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         peak_store: PeakStore | None = None,
         monitor_bus=None,
         journal: Journal | None = None,
-        scratch_dir: Path,
+        scratch: ExecutionScratch,
         poll_interval: float = 0.1,
         stop_grace: float = 15.0,
         make_tail=None,
@@ -72,7 +71,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         self._writer = writer
         self._gateway = gateway
         self._clock = clock
-        self._scratch_dir = scratch_dir
+        self._scratch = scratch
         # How to open a reader over a run's event file. Injected because "a file" is infrastructure and this is
         # application, which must not import infrastructure.
         self._make_tail = make_tail
@@ -82,8 +81,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         )
         self._stopper = ChildStopper(gateway=gateway, grace=stop_grace)
         self._finisher = ExecutionFinisher(
-            executions=executions, writer=writer, clock=clock, memory_ledger=memory_ledger,
-            log_path_for=lambda execution_id: self._paths_for(execution_id)["log"],
+            executions=executions, writer=writer, clock=clock, memory_ledger=memory_ledger, scratch=scratch,
         )
         self._watcher = ExecutionWatcher(
             executions=executions, writer=writer, clock=clock, gateway=gateway, recorder=self._recorder, stopper=self._stopper,
@@ -109,16 +107,16 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         before the child's first CAS -- otherwise the stop is delivered to
         a process that does not exist yet and the run starts anyway.
         """
-        paths = self._paths_for(execution_id)
-        paths["events"].parent.mkdir(parents=True, exist_ok=True)
-        AtomicFile(paths["graph"]).write_json(graph.as_dict())
+        events = self._scratch.events(execution_id)
+        events.parent.mkdir(parents=True, exist_ok=True)
+        AtomicFile(self._scratch.graph(execution_id)).write_json(graph.as_dict())
         # The event file starts empty every time, before the spawn. Records are appended, so a new run at a path that
         # still holds an old run's records would inherit them: row ids restart after a database reset, and the watcher
         # would then read more node records than the graph has nodes, which the domain refuses to load. Adoption never
         # comes through here, and is the one path that needs the old records kept.
-        paths["events"].write_text("", encoding="utf-8")
+        events.write_text("", encoding="utf-8")
         self._recorder.clear_streams(graph)
-        launch = self._launch_request(execution_id, paths, graph)
+        launch = self._launch_request(execution_id, graph)
         try:
             pid = self._gateway.spawn(launch)
         except Exception:
@@ -131,16 +129,16 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         with self._lock:
             self._pids[execution_id] = pid
         logger.info(
-            "graph execution %s running as pid %s (%s)", execution_id, pid, paths["events"],
+            "graph execution %s running as pid %s (%s)", execution_id, pid, events,
         )
         threading.Thread(
             target=self._watcher.watch,
-            args=(execution_id, pid, self._make_tail(paths["events"])),
+            args=(execution_id, pid, self._make_tail(events)),
             name=f"backend-graph-watch-{execution_id}",
             daemon=True,
         ).start()
 
-    def _launch_request(self, execution_id: ExecutionId, paths: dict[str, Path], graph: GraphDefinition) -> GraphTaskLaunch:
+    def _launch_request(self, execution_id: ExecutionId, graph: GraphDefinition) -> GraphTaskLaunch:
         """What the child is told, including its memory picture, read off the row (the only place it exists).
 
         Unknown is a named state, not a zero: the launch still proceeds, and the child warns instead of checking
@@ -170,10 +168,10 @@ class GraphExecutionSupervisor(ExecutionLauncher):
             )
         return GraphTaskLaunch(
             execution_id=execution_id,
-            graph_path=paths["graph"],
-            event_path=paths["events"],
-            log_path=paths["log"],
-            command_dir=paths.get("commands"),
+            graph_path=self._scratch.graph(execution_id),
+            event_path=self._scratch.events(execution_id),
+            log_path=self._scratch.log(execution_id),
+            command_dir=self._scratch.commands(execution_id),
             memory_budget_mb=memory_budget_mb,
             memory_grant_mb=memory_grant_mb,
             memory_adaptive=memory_adaptive,
@@ -182,15 +180,6 @@ class GraphExecutionSupervisor(ExecutionLauncher):
             keep_warm_s=graph.keep_warm_s,
             device=graph.memory.device,
         )
-
-    def _paths_for(self, execution_id: ExecutionId) -> dict[str, Path]:
-        base = self._scratch_dir / f"execution_{execution_id}"
-        return {
-            "graph": base.with_suffix(".graph.json"),
-            "events": base.with_suffix(".events.jsonl"),
-            "log": base.with_suffix(".log"),
-            "commands": base.with_suffix(".commands"),
-        }
 
     def recorded_outcome(self, execution_id: ExecutionId) -> RecordedOutcome | None:
         """Replay this run's event file and report what it said happened.
@@ -212,23 +201,14 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         is the ``None`` case, decided by the missing outcome rather than by
         the torn line.
         """
-        tail = self._make_tail(self._paths_for(execution_id)["events"])
+        tail = self._make_tail(self._scratch.events(execution_id))
         results: list[NodeResult] = []
         error: str | None = None
         said_how_it_ended = False
         while True:
             for event in tail.poll():
                 if event.kind is EventKind.NODE:
-                    payload = event.payload
-                    results.append(
-                        NodeResult(
-                            node_id=str(payload.get("node_id", "")),
-                            ok=bool(payload.get("ok")),
-                            outputs=dict(payload.get("outputs") or {}),
-                            error=payload.get("error"),
-                            duration_ms=float(payload.get("duration_ms") or 0.0),
-                        )
-                    )
+                    results.append(node_result(event.payload))
                 elif event.kind is EventKind.MEMORY:
                     # A run that finished while no server was watching
                     # still reported its peak; the reconcile drain files
@@ -303,20 +283,20 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         pid = self._gateway.find_running(execution_id)
         if pid is None:
             return None
-        paths = self._paths_for(execution_id)
-        if not paths["events"].exists():
+        events = self._scratch.events(execution_id)
+        if not events.exists():
             # A live child whose event file is missing means the scratch
             # was cleaned out from under it. Its output would go
             # nowhere, so the run is not observable and not adoptable.
             logger.warning(
                 "graph execution %s has a live child (pid %s) but no event "
-                "file at %s; not adopting", execution_id, pid, paths["events"],
+                "file at %s; not adopting", execution_id, pid, events,
             )
             return None
         with self._lock:
             self._pids[execution_id] = pid
             self._replaying.add(execution_id)
-        tail = self._make_tail(paths["events"])
+        tail = self._make_tail(events)
         tail.reset()  # from the top on purpose -- see the docstring
         logger.info(
             "adopted graph execution %s, still running as pid %s",

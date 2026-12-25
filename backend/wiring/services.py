@@ -57,7 +57,6 @@ from ..application.use_cases import (
 )
 from ..infrastructure.environment.server_restart import ExecServerRestarter
 from ..infrastructure.stores.file_artifact_store import FileArtifactStore
-from ..infrastructure.graph_run.execution_logs import FileExecutionLogs
 from ..infrastructure.graph_run.file_command_channel import FileCommandChannel
 from ..infrastructure.stores.image_libraries import FsImageLibraries
 from ..infrastructure.stores.file_asset_store import FileSystemAssetStore
@@ -169,10 +168,10 @@ def _graphs(infra: Infrastructure, kit: GraphKit) -> GraphServices:
         list_executions=ListGraphExecutions(executions=executions),
         get_execution=GetGraphExecution(executions=executions),
         execution_metrics=GetExecutionMetrics(executions=executions, metrics=kit.metrics),
-        execution_log=GetExecutionLog(executions=executions, logs=FileExecutionLogs(kit.scratch_dir)),
+        execution_log=GetExecutionLog(executions=executions, scratch=kit.scratch),
         rename_execution=RenameGraphExecution(executions=executions),
         send_action=SendExecutionAction(
-            executions=executions, catalog=catalog, channel=FileCommandChannel(kit.scratch_dir)
+            executions=executions, catalog=catalog, channel=FileCommandChannel(kit.scratch)
         ),
         stop_execution=StopGraphExecution(
             executions=executions, writer=kit.writer, launcher=kit.supervisor, clock=infra.clock

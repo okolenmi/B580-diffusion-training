@@ -7,7 +7,7 @@ progress reporting must never lose the run, because the final write carries the 
 from __future__ import annotations
 
 import logging
-import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -147,4 +147,4 @@ class ExecutionWatcher:
                 logger.warning("polling graph execution %s failed (%d in a row)", execution_id, consecutive_failures, exc_info=True)
                 if consecutive_failures >= self.max_poll_failures:
                     raise
-            threading.Event().wait(self._poll_interval)
+            time.sleep(self._poll_interval)

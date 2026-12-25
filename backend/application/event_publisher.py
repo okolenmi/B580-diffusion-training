@@ -1,20 +1,7 @@
 """EventPublisher -- "publish what this aggregate decided".
 
-Nine places across the application layer carried the same three lines::
-
-    for event in run.collect_events():
-        self._events.publish(event)
-
-The loop looks trivial, but it is the rule that keeps the event stream
-ordered and non-duplicated: entities buffer their domain events until
-a writer drains them exactly once, and only the writer that won the
-status compare-and-swap may publish. Spelling it out nine times is nine
-chances to publish from a writer that lost (docs 08 S-07).
-
-This collaborator owns it. It takes anything that can ``collect_events``
--- ``Run``, ``GraphExecution`` -- so a new aggregate gets the behaviour
-for free, and the use cases stop holding an ``EventBus`` only to drain
-a buffer.
+Entities buffer their domain events until a writer drains them exactly once; only the writer that won the status
+compare-and-swap may do so (``lifecycle_writer``).
 """
 
 from __future__ import annotations
@@ -51,7 +38,3 @@ class EventPublisher:
             self._events.publish(event)
             count += 1
         return count
-
-    def publish_all(self, *sources: EventSource) -> int:
-        """Publish several buffers in order (a start repairs two rows)."""
-        return sum(self.publish(source) for source in sources)

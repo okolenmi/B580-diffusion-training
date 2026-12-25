@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from backend.application.execution_scratch import ExecutionScratch
 from backend.application.use_cases import SweepExecutionScratch
 from backend.infrastructure.graph_run.execution_metrics import MAX_FRAMES, FileExecutionMetrics, thin
 from backend.infrastructure.graph_run.graph_event_stream import ExecutionEventWriter
@@ -55,8 +56,8 @@ check(status == 404, "an unknown run is 404")
 
 # -- the startup sweep: the event file goes, the curves stay ---------------------------
 events = scratch / f"execution_{run_id}.events.jsonl"
-metrics = FileExecutionMetrics(scratch)
-SweepExecutionScratch(executions=services.graphs.get_execution._executions, scratch_dir=scratch, metrics=metrics).execute()
+metrics = FileExecutionMetrics(ExecutionScratch(scratch))
+SweepExecutionScratch(executions=services.graphs.get_execution._executions, scratch=ExecutionScratch(scratch), metrics=metrics).execute()
 check(not events.exists(), "the sweep removed the event file")
 check((scratch / "metrics" / f"execution_{run_id}.json").is_file(), "its frames were archived first")
 status, _, body = asgi_request(app, f"{GRAPH}/executions/{run_id}/monitor/node:t1")

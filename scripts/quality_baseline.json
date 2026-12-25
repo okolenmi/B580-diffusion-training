@@ -21,7 +21,6 @@
     "backend/presentation/schemas/executions.py|arg-type": 1
   },
   "ruff": {
-    "backend/application/lifecycle_writer.py|UP046": 1,
     "backend/application/ports/graph_task_gateway.py|ARG002": 1,
     "backend/domain/lifecycle.py|UP046": 1,
     "backend/infrastructure/device_probe.py|UP037": 1,

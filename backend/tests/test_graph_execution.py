@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from backend.application.execution_scratch import ExecutionScratch
 from backend.application.event_publisher import EventPublisher
 from backend.application.graph_supervisor import GraphExecutionSupervisor
 from backend.application.execution_finisher import ExecutionFinisher
@@ -1030,11 +1031,11 @@ def _retry_case(where: str) -> list[str]:
     real_commit = writer.commit
     injected = {"done": False}
 
-    def commit(aggregate, *, expected, prior=()):
+    def commit(aggregate, *, expected):
         if where == "before" and not injected["done"]:
             injected["done"] = True
             raise RuntimeError("database is locked")
-        swapped = real_commit(aggregate, expected=expected, prior=prior)
+        swapped = real_commit(aggregate, expected=expected)
         if where == "after" and not injected["done"]:
             injected["done"] = True
             raise RuntimeError("publish failed after the row was written")
@@ -1045,7 +1046,7 @@ def _retry_case(where: str) -> list[str]:
         executions=case_repo, writer=writer, gateway=None,
         events=EventPublisher(events=CallbackEventBus()),
         clock=clock,
-        scratch_dir=Path(tempfile.mkdtemp(prefix="backend-retry-scratch-")),
+        scratch=ExecutionScratch(Path(tempfile.mkdtemp(prefix="backend-retry-scratch-"))),
     )
     for i in range(N_RETRY_NODES):
         supervisor._recorder.record_node(
@@ -1111,7 +1112,7 @@ live.mark_running(at=NOW)
 sweep_repo.update_if_status(live, expected=GraphStatus.QUEUED)
 live_files = _write_scratch(1)
 
-kept_result = SweepExecutionScratch(sweep_repo, sweep_dir).execute()
+kept_result = SweepExecutionScratch(sweep_repo, ExecutionScratch(sweep_dir)).execute()
 check(all(path.exists() for path in live_files),
       f"a running execution keeps all three of its files "
       f"(missing {[p.name for p in live_files if not p.exists()]})")
@@ -1125,7 +1126,7 @@ done = sweep_repo.get(live.id)
 done.mark_finished(at=NOW)
 sweep_repo.update_if_status(done, expected=GraphStatus.RUNNING)
 
-freed = SweepExecutionScratch(sweep_repo, sweep_dir).execute()
+freed = SweepExecutionScratch(sweep_repo, ExecutionScratch(sweep_dir)).execute()
 check(all(not path.exists() for path in live_files),
       f"a finished execution's files are all removed "
       f"(left {[p.name for p in live_files if p.exists()]})")
@@ -1135,7 +1136,7 @@ check(freed.runs == 1 and freed.files == 3 and freed.bytes > 0,
 # Orphaned: no row at all, which is what a replaced database leaves. These
 # have no way to be recognised as anything else, ever, by anyone.
 orphan_files = _write_scratch(2)
-orphan = SweepExecutionScratch(sweep_repo, sweep_dir).execute()
+orphan = SweepExecutionScratch(sweep_repo, ExecutionScratch(sweep_dir)).execute()
 check(all(not path.exists() for path in orphan_files),
       "a file whose row no longer exists is removed too -- it is the case "
       "that otherwise survives forever")
@@ -1148,7 +1149,7 @@ stranger = sweep_dir / "execution_1.events.jsonl.bak"
 stranger.write_bytes(b"not ours\n")
 also_not_ours = sweep_dir / "notes.txt"
 also_not_ours.write_bytes(b"not ours\n")
-SweepExecutionScratch(sweep_repo, sweep_dir).execute()
+SweepExecutionScratch(sweep_repo, ExecutionScratch(sweep_dir)).execute()
 check(stranger.exists() and also_not_ours.exists(),
       "files whose names are not one of the three the supervisor writes are "
       "left alone")
@@ -1156,7 +1157,7 @@ check(stranger.exists() and also_not_ours.exists(),
 # And a directory that has never run anything is not an error, and does not
 # get created just to be swept.
 absent = Path(tempfile.mkdtemp(prefix="backend-sweep-none-")) / "never"
-never = SweepExecutionScratch(sweep_repo, absent).execute()
+never = SweepExecutionScratch(sweep_repo, ExecutionScratch(absent)).execute()
 check(never.files == 0 and not absent.exists(),
       f"a scratch directory that does not exist is reported as nothing to "
       f"do, and is not conjured into being ({never})")
@@ -1209,7 +1210,7 @@ failed_row = crash_repo.get(crashed.id)
 failed_row.mark_failed(at=NOW, error="exited without reporting an outcome")
 crash_repo.update_if_status(failed_row, expected=GraphStatus.RUNNING)
 
-sweep = SweepExecutionScratch(crash_repo, crash_dir).execute()
+sweep = SweepExecutionScratch(crash_repo, ExecutionScratch(crash_dir)).execute()
 graph_path, events_path, log_path = failed_files
 check(not graph_path.exists(),
       "a failed run's graph.json is removed -- 38% of its bytes and read "
@@ -1238,7 +1239,7 @@ for run_id in range(1, 26):
     bulk_repo.update_if_status(row, expected=GraphStatus.RUNNING)
     bulk_logs.append(_write_scratch_into(bulk_dir, run_id))
 
-kept_bulk = SweepExecutionScratch(bulk_repo, bulk_dir, failed_log_keep=20).execute()
+kept_bulk = SweepExecutionScratch(bulk_repo, ExecutionScratch(bulk_dir), failed_log_keep=20).execute()
 surviving = [p for p in bulk_logs if p[2].exists()]
 check(len(surviving) == 20,
       f"25 failed runs keep the newest 20 logs ({len(surviving)})")
@@ -1253,7 +1254,7 @@ check(not any(p[0].exists() or p[1].exists() for p in bulk_logs),
 
 # A zero retention is honoured rather than treated as unlimited.
 all_gone = SweepExecutionScratch(
-    bulk_repo, bulk_dir, failed_log_keep=0).execute()
+    bulk_repo, ExecutionScratch(bulk_dir), failed_log_keep=0).execute()
 check(not any(p[2].exists() for p in bulk_logs),
       f"retention of 0 keeps nothing, rather than keeping all "
       f"({sum(1 for p in bulk_logs if p[2].exists())} left)")
@@ -1274,7 +1275,7 @@ binary_log = binary_dir / "execution_1.log"
 binary_log.write_bytes(b"\xff\xfe not utf-8 at all \x80\x81\n")
 for suffix in (".graph.json", ".events.jsonl"):
     (binary_dir / f"execution_1{suffix}").write_bytes(b"x\n")
-binary_sweep = SweepExecutionScratch(binary_repo, binary_dir).execute()
+binary_sweep = SweepExecutionScratch(binary_repo, ExecutionScratch(binary_dir)).execute()
 check(binary_sweep.files == 2 and binary_log.exists(),
       f"a log of invalid UTF-8 is kept and does not raise "
       f"(removed {binary_sweep.files}, log kept {binary_log.exists()})")
@@ -1298,7 +1299,7 @@ for suffix, body in ((".graph.json", b"{}"), (".events.jsonl", b"\n"),
     path = ok_dir / f"execution_1{suffix}"
     path.write_bytes(body)
     ok_files.append(path)
-SweepExecutionScratch(ok_repo, ok_dir).execute()
+SweepExecutionScratch(ok_repo, ExecutionScratch(ok_dir)).execute()
 check(not any(p.exists() for p in ok_files),
       f"a successful run loses all three, log included -- keeping it would "
       f"be keeping nothing ({[p.name for p in ok_files if p.exists()]})")
@@ -1316,7 +1317,7 @@ from backend.infrastructure.events.callback_event_bus import (  # noqa: E402
 tail_supervisor = GraphExecutionSupervisor(
     executions=tail_repo, writer=tail_repo, gateway=None,
     events=EventPublisher(events=CallbackEventBus()), clock=FakeClock(),
-    scratch_dir=tail_dir,
+    scratch=ExecutionScratch(tail_dir),
 )
 
 tail_row = GraphExecution.create(graph=VALID, created_at=NOW)
@@ -1324,8 +1325,8 @@ tail_repo.add(tail_row)
 tail_row.mark_running(at=NOW)
 tail_repo.update_if_status(tail_row, expected=GraphStatus.QUEUED)
 tail_row = tail_repo.get(tail_row.id)
-tail_paths = tail_supervisor._paths_for(tail_row.id)
-tail_paths["log"].write_text(
+tail_log = tail_supervisor._scratch.log(tail_row.id)
+tail_log.write_text(
     "starting\n" + "noise line\n" * 5000
     + "Traceback (most recent call last):\nRuntimeError: the card fell over\n",
     encoding="utf-8",
@@ -1338,11 +1339,11 @@ check("starting" not in tail,
       f"the *beginning* of the log is dropped -- a row is not a log file, "
       f"and the bound is what stops it becoming megabytes (tail is "
       f"{len(tail)} chars from a "
-      f"{tail_paths['log'].stat().st_size if tail_paths['log'].exists() else 0}"
+      f"{tail_log.stat().st_size if tail_log.exists() else 0}"
       f"-byte log)")
-check("bytes of the execution log" in tail,
-      "and it says which log and how much of it, so a reader knows the row "
-      "has been truncated rather than complete")
+check("end of the execution log" in tail and "[earlier output left out]" in tail,
+      "and it says which log it is and that the start was cut, so a reader knows the row "
+      "does not hold all of it")
 
 # Read from the end: a crash's traceback is at the bottom.
 check(tail.rstrip().endswith("RuntimeError: the card fell over"),
@@ -1351,18 +1352,18 @@ check(tail.rstrip().endswith("RuntimeError: the card fell over"),
 # Missing and unreadable degrade to the plain message. This runs in the
 # `finally` of a run that has already failed, so a reader that raised would
 # replace a real error with an internal one.
-tail_paths["log"].unlink()
+tail_log.unlink()
 check(tail_supervisor._finisher.with_log_tail(tail_row.id, "plain") == "plain",
       "a log that is not there degrades to the plain error rather than raising")
 
-tail_paths["log"].write_bytes(b"\xff\xfe\x80 not utf-8 \x81\n")
+tail_log.write_bytes(b"\xff\xfe\x80 not utf-8 \x81\n")
 binary_tail = tail_supervisor._finisher.with_log_tail(tail_row.id, "plain")
 check(binary_tail != "plain",
       "a log of invalid UTF-8 does not raise either -- a traceback from a "
       "dying process can contain a partial line")
 
 # And the size bound is a real bound.
-tail_paths["log"].write_text("x" * (ExecutionFinisher.LOG_TAIL_BYTES * 3),
+tail_log.write_text("x" * (ExecutionFinisher.LOG_TAIL_BYTES * 3),
                              encoding="utf-8")
 big = tail_supervisor._finisher.with_log_tail(tail_row.id, "plain")
 check(len(big) <= ExecutionFinisher.LOG_TAIL_BYTES + 400,
@@ -1408,7 +1409,7 @@ delete_files = _write_scratch_into(delete_dir, int(doomed.id))
 
 # Precondition: the log really is one the sweep would keep, or the rest of
 # this proves nothing.
-SweepExecutionScratch(delete_repo, delete_dir, failed_log_keep=20).execute()
+SweepExecutionScratch(delete_repo, ExecutionScratch(delete_dir), failed_log_keep=20).execute()
 check(delete_files[2].exists() and not delete_files[1].exists(),
       f"precondition: a plain sweep keeps that log and takes the events "
       f"(log kept {delete_files[2].exists()})")
@@ -1416,7 +1417,7 @@ check(delete_files[2].exists() and not delete_files[1].exists(),
 DeleteGraphExecutions(
     executions=delete_repo,
     events=EventPublisher(events=CallbackEventBus()),
-    scratch=SweepExecutionScratch(delete_repo, delete_dir),
+    scratch=SweepExecutionScratch(delete_repo, ExecutionScratch(delete_dir)),
 ).execute()
 check(not delete_files[2].exists(),
       "and an explicit delete removes the log the sweep was keeping -- "

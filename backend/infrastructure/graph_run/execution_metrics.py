@@ -14,6 +14,7 @@ from typing import Any
 
 from storage.atomic import AtomicFile
 
+from ...application.execution_scratch import ExecutionScratch
 from ...application.ports.graph_task_stream import EventKind
 from .graph_event_stream import ExecutionEventTail
 
@@ -35,18 +36,15 @@ def thin(frames: list[dict[str, Any]], limit: int = MAX_FRAMES) -> list[dict[str
 
 
 class FileExecutionMetrics:
-    def __init__(self, scratch_dir: Path) -> None:
-        self._scratch = scratch_dir
-        self._dir = scratch_dir / "metrics"
+    def __init__(self, scratch: ExecutionScratch) -> None:
+        self._scratch = scratch
+        self._dir = scratch.folder / "metrics"
 
     def _archive_path(self, execution_id: int) -> Path:
         return self._dir / f"execution_{execution_id}.json"
 
-    def _events_path(self, execution_id: int) -> Path:
-        return self._scratch / f"execution_{execution_id}.events.jsonl"
-
     def _from_events(self, execution_id: int) -> dict[str, list[dict[str, Any]]]:
-        path = self._events_path(execution_id)
+        path = self._scratch.events(execution_id)
         if not path.is_file():
             return {}
         frames: dict[str, list[dict[str, Any]]] = {}

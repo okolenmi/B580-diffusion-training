@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from backend.application.execution_scratch import ExecutionScratch
 from backend.application.event_publisher import EventPublisher
 from backend.application.graph_supervisor import GraphExecutionSupervisor
 from backend.application.ports.execution_launcher import ExecutionLauncher
@@ -227,7 +228,7 @@ def _supervisor(gateway, monitor_bus=None, poll: float = 0.02,
         events=EventPublisher(events=RecordingEventBus()),
         clock=FakeClock(),
         monitor_bus=monitor_bus,
-        scratch_dir=scratch_dir if scratch_dir is not None else TMP,
+        scratch=ExecutionScratch(scratch_dir if scratch_dir is not None else TMP),
         make_tail=ExecutionEventTail,
         poll_interval=poll,
         stop_grace=stop_grace,
@@ -281,7 +282,7 @@ def test_replay_skips_node_results_but_keeps_monitor_history() -> None:
 
     # Adoption resolves the event file from the execution id, so the gateway writes where the supervisor looks; a path of the test's own
     # choosing would find nothing, with the same result as a working adoption.
-    path = supervisor._paths_for(ExecutionId(1))["events"]
+    path = supervisor._scratch.events(ExecutionId(1))
     gateway.event_path = path
 
     # Two nodes and two reports already written -- the span the new
@@ -395,7 +396,7 @@ def test_a_real_child_that_cannot_be_adopted_is_still_reported_running() -> None
         GraphTaskLaunch(
             execution_id=ExecutionId(88),
             graph_path=graph,
-            # The name `_paths_for` will look for, so the deletion below is
+            # The name the scratch folder gives it, so the deletion below is
             # the real thing and not a mismatch that passes for one.
             event_path=scratch / "88.events.jsonl",
             log_path=scratch / "88.log",
@@ -470,7 +471,7 @@ def test_a_run_that_finishes_while_the_watcher_is_busy_is_not_a_crash() -> None:
     supervisor = _supervisor(gateway, executions=executions)
     gateway.found = 7777
     # Where the supervisor looks, as above.
-    gateway.event_path = supervisor._paths_for(ExecutionId(9))["events"]
+    gateway.event_path = supervisor._scratch.events(ExecutionId(9))
 
     # The part the watcher reads first: half the graph, no outcome.
     gateway.write(
@@ -567,12 +568,7 @@ def test_a_new_run_does_not_inherit_the_last_one_s_records() -> None:
             return 1
 
     gateway = _Recording(events)
-    supervisor = _supervisor(gateway)
-    supervisor._paths_for = lambda execution_id: {
-        "graph": scratch / "execution_1.graph.json",
-        "events": events,
-        "log": scratch / "execution_1.log",
-    }
+    supervisor = _supervisor(gateway, scratch_dir=scratch)
     # Written where launch says it will be, so the assertion is about the
     # real path rather than about a path the test substituted afterwards.
     scratch.joinpath("execution_1.graph.json").write_text("{}", encoding="utf-8")

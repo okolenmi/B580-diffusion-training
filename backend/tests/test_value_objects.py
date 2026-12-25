@@ -27,10 +27,7 @@ from backend.application.limits import (  # noqa: E402
     MAX_PAGE_SIZE,
 )
 from backend.application.requests import AssetRequest  # noqa: E402
-from backend.application.lifecycle_writer import (  # noqa: E402
-    ExecutionLifecycleWriter,
-    LifecycleWriter,
-)
+from backend.application.lifecycle_writer import ExecutionLifecycleWriter  # noqa: E402
 from backend.application.ports.graph_runtime import IssueSeverity  # noqa: E402
 from backend.domain.entities.graph_execution import GraphExecution  # noqa: E402
 from backend.domain.exceptions import DomainError  # noqa: E402
@@ -114,11 +111,6 @@ def test_event_publisher() -> None:
     publisher.emit(GraphExecutionStarted(execution_id=2))
     check(len(bus.published) == 3, "emit() sends one unbuffered event")
 
-    second = _Aggregate(GraphExecutionStarted(execution_id=3))
-    total = publisher.publish_all(first, second)
-    check(total == 1, "publish_all sums the buffers it drained")
-    check(bus.published[-1].execution_id == 3, "in argument order")
-
 
 # ---------------------------------------------------------------------------
 # S-08: one limits module, imported by use cases and routes alike
@@ -188,7 +180,7 @@ def test_asset_request() -> None:
 
 
 # ---------------------------------------------------------------------------
-# S-13b: LifecycleWriter -- compare-and-swap, then announce, winner only
+# S-13b: ExecutionLifecycleWriter -- compare-and-swap, then announce, winner only
 # ---------------------------------------------------------------------------
 
 
@@ -209,53 +201,27 @@ class _Repo:
 
 
 def test_lifecycle_writer() -> None:
-    print("\n== LifecycleWriter: CAS first, announce only if you won ==")
+    print("\n== ExecutionLifecycleWriter: CAS first, announce only if you won ==")
+
+    def writer_over(repo, bus):
+        return ExecutionLifecycleWriter(repository=repo, events=EventPublisher(events=bus), clock=FakeClock())
+
     bus = _Bus()
-    writer = LifecycleWriter(repository=_Repo(wins=True), events=EventPublisher(events=bus))
-
     first = _Aggregate(GraphExecutionStarted(execution_id=1))
-    check(writer.commit(first, expected="running") is True, "a won CAS reports success")
-    check(len(bus.published) == 1, "and the buffered events are announced")
+    repo = _Repo(wins=True)
+    check(writer_over(repo, bus).commit(first, expected="running") is True, "a won CAS reports success")
+    check(repo.calls == ["cas:running"] and len(bus.published) == 1, "the row was written and its events announced")
 
-    loser = LifecycleWriter(
-        repository=_Repo(wins=False), events=EventPublisher(events=bus)
-    )
     second = _Aggregate(GraphExecutionStarted(execution_id=2))
     check(
-        loser.commit(second, expected="running") is False,
+        writer_over(_Repo(wins=False), bus).commit(second, expected="running") is False,
         "a lost CAS reports failure",
     )
     check(len(bus.published) == 1, "and announces nothing -- the row is not ours")
 
-    # The order is the whole point: nothing is announced before the row
-    # is actually written, so the stream can never show a state the
-    # database does not hold.
-    bus2 = _Bus()
-    repo = _Repo(wins=True)
-    writer2 = LifecycleWriter(repository=repo, events=EventPublisher(events=bus2))
-    third = _Aggregate(GraphExecutionStarted(execution_id=3))
-    writer2.commit(third, expected="running")
+    stored = writer_over(_Repo(), bus).insert(_Aggregate(GraphExecutionStarted(execution_id=3)))
     check(
-        repo.calls == ["cas:running"] and len(bus2.published) == 1,
-        "the row was written before it was announced",
-    )
-
-    # ``prior`` exists for the start-that-failed repair: the launch
-    # entity still buffers RunCreated, and the stream must read
-    # created -> failed rather than failed -> created.
-    bus3 = _Bus()
-    writer3 = LifecycleWriter(repository=_Repo(), events=EventPublisher(events=bus3))
-    created = _Aggregate(GraphExecutionStarted(execution_id=4))
-    failed = _Aggregate(GraphExecutionStarted(execution_id=4))
-    writer3.commit(failed, expected="created", prior=(created,))
-    check(
-        [e.execution_id for e in bus3.published] == [4, 4],
-        "prior buffers are announced before the aggregate's own",
-    )
-
-    stored = writer3.insert(_Aggregate(GraphExecutionStarted(execution_id=5)))
-    check(
-        isinstance(stored, _Aggregate) and len(bus3.published) == 3,
+        isinstance(stored, _Aggregate) and len(bus.published) == 2,
         "insert persists and announces (nothing to race against)",
     )
 
@@ -263,9 +229,7 @@ def test_lifecycle_writer() -> None:
 def test_fail_if_unfinished() -> None:
     """The terminal-repair rule, pinned where it now lives.
 
-    Three callers share it (the supervisor's crash repair, the startup
-    sweep, and before 2026-10-02 the run supervisor), and each had its
-    own copy. What matters is not that it fails the row -- it is that it
+    The supervisor's launch repair and the startup sweep share it. What matters is not that it fails the row -- it is that it
     fails it *only when it was unfinished, and announces only if the CAS
     was won*.
     """

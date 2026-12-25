@@ -32,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
+from backend.application.execution_scratch import ExecutionScratch
 from backend.application.event_publisher import EventPublisher
 from backend.application.graph_peak_source import (
     ObservedPeak,
@@ -587,7 +588,7 @@ def test_child_reported_peaks_land_in_the_store() -> None:
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
         peak_store=store,
-        scratch_dir=root / "scratch",
+        scratch=ExecutionScratch(root / "scratch"),
         make_tail=ExecutionEventTail,
         poll_interval=0.02,
     )
@@ -644,7 +645,7 @@ def test_reconcile_drain_files_peaks() -> None:
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
         peak_store=store,
-        scratch_dir=root / "scratch",
+        scratch=ExecutionScratch(root / "scratch"),
         make_tail=ExecutionEventTail,
     )
     row = GraphExecution.create(
@@ -653,7 +654,7 @@ def test_reconcile_drain_files_peaks() -> None:
         memory=effective_memory(MemorySettings(), None, None, "fp-drain", 11192.0),
     )
     repo.add(row)
-    events_path = supervisor._paths_for(row.id)["events"]
+    events_path = supervisor._scratch.events(row.id)
     events_path.parent.mkdir(parents=True, exist_ok=True)
     writer = ExecutionEventWriter(events_path)
     writer.memory(
@@ -686,7 +687,7 @@ def test_peak_filing_guards() -> None:
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
         peak_store=store,
-        scratch_dir=root / "scratch",
+        scratch=ExecutionScratch(root / "scratch"),
         make_tail=ExecutionEventTail,
     )
     # A row whose fingerprint admission could not compute (also the shape
@@ -778,7 +779,7 @@ def test_peak_filing_guards() -> None:
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
         peak_store=_Exploding(),
-        scratch_dir=root / "scratch2",
+        scratch=ExecutionScratch(root / "scratch2"),
         make_tail=ExecutionEventTail,
     )
     boom._recorder.note_peak(keyed.id, {"peak_mb": 2000.0})
@@ -828,7 +829,7 @@ def _capturing_supervisor(root: Path, repo, clock, gateway) -> GraphExecutionSup
         gateway=gateway,
         events=EventPublisher(events=RecordingEventBus()),
         clock=clock,
-        scratch_dir=root / "scratch",
+        scratch=ExecutionScratch(root / "scratch"),
         make_tail=ExecutionEventTail,
         poll_interval=0.02,
     )

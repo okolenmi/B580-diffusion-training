@@ -32,10 +32,6 @@ _NAME = re.compile(r"^\d{20}-[0-9a-f]{8}\.json$")
 POLL_INTERVAL_S = 0.2
 
 
-def commands_dir_for(scratch_dir: Path, execution_id: int) -> Path:
-    return scratch_dir / f"execution_{execution_id}.commands"
-
-
 class CommandOutbox:
     def __init__(self, directory: Path) -> None:
         self._directory = directory

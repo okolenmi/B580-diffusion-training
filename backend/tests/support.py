@@ -24,6 +24,7 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from backend.application.execution_scratch import ExecutionScratch
 from backend.application.ports.environment import DeviceProbe, DeviceReport
 from backend.application.ports.graph_execution_repository import (
     GraphExecutionRepository,
@@ -118,7 +119,6 @@ from backend.infrastructure.graph.memory_fields import memory_fields_resolver
 from backend.domain.graph import GraphDefinition
 from backend.infrastructure.graph.runtime import ContractGraphRuntime
 from backend.infrastructure.graph_run.graph_event_stream import ExecutionEventTail
-from backend.infrastructure.graph_run.execution_logs import FileExecutionLogs
 from backend.infrastructure.graph_run.execution_metrics import FileExecutionMetrics
 from backend.infrastructure.graph_run.graph_task_gateway import InProcessGraphTaskGateway
 from backend.infrastructure.stores.memory_peak_store import SqlitePeakStore
@@ -601,7 +601,7 @@ def build_services(
     # unbound and the first use raised NameError).
     journal = FileJournal(project_root / "test-journal.jsonl")
     events.subscribe(JournalListener(journal))
-    graph_scratch = project_root / "test-graph-scratch"
+    graph_scratch = ExecutionScratch(project_root / "test-graph-scratch")
     execution_metrics = FileExecutionMetrics(graph_scratch)
     # The test twin of bootstrap's peak store (MEM-04 #2): one store per
     # composition, next to the databases this build already owns, shared
@@ -659,7 +659,7 @@ def build_services(
             peak_store=peak_store,
             monitor_bus=monitor_bus,
             journal=journal,
-            scratch_dir=graph_scratch,
+            scratch=graph_scratch,
             make_tail=ExecutionEventTail,
         )
     # Shared, so a job started by a test can be polled through the same
@@ -750,7 +750,7 @@ def build_services(
             list_executions=ListGraphExecutions(executions=graph_executions),
             get_execution=GetGraphExecution(executions=graph_executions),
             execution_metrics=GetExecutionMetrics(executions=graph_executions, metrics=execution_metrics),
-            execution_log=GetExecutionLog(executions=graph_executions, logs=FileExecutionLogs(graph_scratch)),
+            execution_log=GetExecutionLog(executions=graph_executions, scratch=graph_scratch),
             rename_execution=RenameGraphExecution(executions=graph_executions),
             send_action=SendExecutionAction(
                 executions=graph_executions, catalog=contract_catalog, channel=FileCommandChannel(graph_scratch)),
@@ -763,7 +763,7 @@ def build_services(
             delete_executions=DeleteGraphExecutions(
                 executions=graph_executions, events=publisher,
                 scratch=SweepExecutionScratch(
-                    executions=graph_executions, scratch_dir=graph_scratch, metrics=execution_metrics,
+                    executions=graph_executions, scratch=graph_scratch, metrics=execution_metrics,
                 ),
                 memory_ledger=memory_ledger,
             ),

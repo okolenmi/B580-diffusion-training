@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from ..application.graph_peak_source import GraphPeakSource
 from ..application.graph_supervisor import GraphExecutionSupervisor
+from ..application.execution_scratch import ExecutionScratch
 from ..application.lifecycle_writer import ExecutionLifecycleWriter
 from ..application.memory_admission import LedgerProvider
 from ..application.use_cases.graph_modules import DescribeGraphModules, ResolveBoard
@@ -41,7 +41,7 @@ class GraphKit:
     app_library: SqliteAppLibrary
     memory_ledger: LedgerProvider
     writer: ExecutionLifecycleWriter
-    scratch_dir: Path
+    scratch: ExecutionScratch
     metrics: FileExecutionMetrics
     sweep_scratch: SweepExecutionScratch
     supervisor: GraphExecutionSupervisor
@@ -77,8 +77,8 @@ class GraphKit:
 
         # Supervision scratch, next to the database rather than in the runs dir: these are per-execution working
         # files (the graph handed to the child, its event stream, its log), not run artifacts anyone collects.
-        scratch_dir = infra.database.path.parent / "graph_executions"
-        scratch_dir.mkdir(parents=True, exist_ok=True)
+        scratch = ExecutionScratch(infra.database.path.parent / "graph_executions")
+        scratch.folder.mkdir(parents=True, exist_ok=True)
         # The run happens somewhere other than here. Both gateways run the *same* producer
         # (graph_worker.execution.run_execution) and both report through the same event file, so choosing between them is
         # a choice of where the interpreter state lives and nothing else. The child gets no registry -- it discovers
@@ -91,8 +91,8 @@ class GraphKit:
         # Nothing else ever removed these files, so the directory grew by one run's worth forever while the UI
         # reported the history as cleared. What a run reported to its monitors outlives that scratch: the sweep
         # files it first.
-        metrics = FileExecutionMetrics(scratch_dir)
-        sweep_scratch = SweepExecutionScratch(executions=executions, scratch_dir=scratch_dir, metrics=metrics)
+        metrics = FileExecutionMetrics(scratch)
+        sweep_scratch = SweepExecutionScratch(executions=executions, scratch=scratch, metrics=metrics)
 
         # Remembered peaks per configuration (MEM-04), in their own file next to the database: one writer for
         # peaks, shared by admission (reads through it) and the watcher (files what a child reports). Self-creating
@@ -108,7 +108,7 @@ class GraphKit:
             peak_store=peak_store,
             monitor_bus=infra.monitor_bus,
             journal=infra.journal,
-            scratch_dir=scratch_dir,
+            scratch=scratch,
             make_tail=ExecutionEventTail,
         )
 
@@ -142,7 +142,7 @@ class GraphKit:
             app_library=SqliteAppLibrary(infra.database, infra.clock),
             memory_ledger=memory_ledger,
             writer=writer,
-            scratch_dir=scratch_dir,
+            scratch=scratch,
             metrics=metrics,
             sweep_scratch=sweep_scratch,
             supervisor=supervisor,

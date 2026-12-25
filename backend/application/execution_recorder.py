@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-import threading
+import time
 
 from ..domain.events import GraphExecutionProgressed
 from ..domain.graph import GraphDefinition, NodeResult
@@ -20,6 +20,17 @@ from .ports.graph_execution_repository import GraphExecutionRepository
 
 
 logger = logging.getLogger(__name__)
+
+
+def node_result(payload: dict) -> NodeResult:
+    """A child's ``node`` record as the row stores it."""
+    return NodeResult(
+        node_id=str(payload.get("node_id", "")),
+        ok=bool(payload.get("ok")),
+        outputs=dict(payload.get("outputs") or {}),
+        error=payload.get("error"),
+        duration_ms=float(payload.get("duration_ms") or 0.0),
+    )
 
 
 class ExecutionRecorder:
@@ -103,8 +114,8 @@ class ExecutionRecorder:
         result is already on it is what makes repeating safe -- and the
         event is emitted outside the retry for the same reason.
         """
-        node_id = str(payload.get("node_id", ""))
-        duration_ms = float(payload.get("duration_ms") or 0.0)
+        result = node_result(payload)
+        node_id = result.node_id
         committed = False
         already_stored = False
         failure: Exception | None = None
@@ -120,16 +131,7 @@ class ExecutionRecorder:
                     # duplicate node_id is never legitimate and skipping on sight is both the fix and the invariant.
                     already_stored = True
                     break
-                execution.record_result(
-                    NodeResult(
-                        node_id=node_id,
-                        ok=bool(payload.get("ok")),
-                        outputs=dict(payload.get("outputs") or {}),
-                        error=payload.get("error"),
-                        duration_ms=duration_ms,
-                    ),
-                    at=self._clock.now(),
-                )
+                execution.record_result(result, at=self._clock.now())
                 if not self._writer.commit(execution, expected=GraphStatus.RUNNING):
                     return  # terminal writer won between get and update
                 committed = True
@@ -143,7 +145,7 @@ class ExecutionRecorder:
                     type(exc).__name__, exc,
                 )
                 if attempt < self._max_record_attempts:
-                    threading.Event().wait(min(0.05 * attempt, 0.5))
+                    time.sleep(min(0.05 * attempt, 0.5))
 
         if not committed and not already_stored:
             # The one honest thing left: say which result is missing, loudly,
@@ -162,8 +164,8 @@ class ExecutionRecorder:
                 GraphExecutionProgressed(
                     execution_id=execution_id,
                     node_id=node_id,
-                    ok=bool(payload.get("ok")),
-                    duration_ms=duration_ms,
+                    ok=result.ok,
+                    duration_ms=result.duration_ms,
                     occurred_at=self._clock.now(),
                 )
             )

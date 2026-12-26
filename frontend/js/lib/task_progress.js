@@ -5,7 +5,7 @@
    are replayed to anyone who connects late, so the speed is taken from the node's own clock (`seconds`) and never from when a frame arrived.
    --------------------------------------------------------------------------- */
 
-import { fmtDuration } from "./format.js";
+import { fmtEstimate } from "./format.js";
 
 const WINDOW_S = 30;  // the speed is that of the last half minute: a slow first batch (kernels compiling) should not decide the estimate for the rest
 
@@ -44,15 +44,12 @@ export class TaskProgress {
   }
 }
 
-/* An estimate is not worth a second's precision once it is over a minute and a half. */
-const roughly = (seconds) => (seconds < 90 ? Math.round(seconds) : Math.round(seconds / 60) * 60);
-
 /** One line for a task in progress: "Tagging: 120 of 450 · 3.2 images/s · about 1 min left". */
 export function describe(progress, label) {
   if (!progress) return `${label}…`;
   if (!progress.total) return `${label}: ${progress.title.toLowerCase()}…`;
   const parts = [`${label}: ${progress.done} of ${progress.total}`];
   if (progress.rate) parts.push(progress.rate >= 1 ? `${progress.rate.toFixed(1)} images/s` : `${(1 / progress.rate).toFixed(1)} s per image`);
-  if (progress.left !== null && progress.state !== "finished") parts.push(`about ${fmtDuration(roughly(progress.left))} left`);
+  if (progress.left !== null && progress.state !== "finished") parts.push(`about ${fmtEstimate(progress.left)} left`);
   return parts.join(" · ");
 }

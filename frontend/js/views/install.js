@@ -14,7 +14,7 @@
    applies after that (`installer_not_allowed`), so a stale tab cannot re-point anything.
    --------------------------------------------------------------------------- */
 
-import { api, ApiError } from "../api.js";
+import { api, ApiError } from "../lib/api.js";
 import { el, h, mount, showMessage } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { log, logError } from "../lib/log.js";

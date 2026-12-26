@@ -1,5 +1,5 @@
 /* ---------------------------------------------------------------------------
-   graph/widgets.js -- the ONE place a port or a setting becomes a control.
+   lib/controls.js -- the ONE place a port or a setting becomes a control.
 
    `buildControl(spec, {value, onDraft, onCommit, options, note})`
      spec     a PortInfo (catalog.md) or a SettingSpec (settings.md: `key`
@@ -18,7 +18,7 @@
    --------------------------------------------------------------------------- */
 
 import { adapterListControl } from "./adapter_list.js";
-import { h } from "../lib/dom.js";
+import { h } from "./dom.js";
 
 const JSON_TYPES = new Set(["list", "dict", "tuple"]);
 

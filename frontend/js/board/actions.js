@@ -9,12 +9,7 @@
    it is still there after a reload (the stream replays).
    --------------------------------------------------------------------------- */
 
-const h = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
+import { h } from "../lib/dom.js";
 
 async function postAction(executionId, node, action) {
   const res = await fetch(`/api/v1/graphs/executions/${executionId}/actions`, {

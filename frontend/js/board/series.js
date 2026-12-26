@@ -22,6 +22,8 @@
    so tests drive it, and `decimate`/`progressOf` are plain functions.
    --------------------------------------------------------------------------- */
 
+import { fmtNum } from "../lib/format.js";
+
 /** Series colours for keys discovered at run time (stable per key). */
 export const PALETTE = [
   "#6c8cff", "#4caf50", "#ff9800", "#e0577d", "#26c6da",
@@ -219,27 +221,6 @@ export function decimate(rows, maxRows, keys) {
   return [...keep].sort((a, b) => a - b).map((i) => rows[i]);
 }
 
-/** Every record the stream holds as CSV (what the old Monitor page exported):
-    one row per report, a column per key in first-seen order, a missing or
-    non-finite value left EMPTY -- a gap stays a gap, it is never written as 0. */
-export function rowsToCsv(rows) {
-  const keys = [];
-  const seen = new Set();
-  for (const { frame } of rows) {
-    for (const k of Object.keys(frame)) {
-      if (!seen.has(k)) { seen.add(k); keys.push(k); }
-    }
-  }
-  const cell = (v) => {
-    if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
-    if (typeof v === "string") return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-    return "";
-  };
-  const lines = [keys.join(",")];
-  for (const { frame } of rows) lines.push(keys.map((k) => cell(frame[k])).join(","));
-  return lines.join("\n") + "\n";
-}
-
 /** Reference lines: the latest value of `reference_key`, if the stream has
     shown one. */
 export function referenceLines(module, state) {
@@ -294,7 +275,7 @@ export function resultOf(module, state) {
     if (last === undefined) continue;
     rows.push({
       key: series.key, label: series.label || series.key, unit: series.unit || "",
-      text: typeof last.value === "number" ? formatValue(last.value) : String(last.value),
+      text: typeof last.value === "number" ? fmtNum(last.value) : String(last.value),
     });
   }
   return rows;
@@ -334,27 +315,4 @@ export function progressOf(module, state, { window = 20 } = {}) {
     }
   }
   return out;
-}
-
-/** "1h 02m", "4m 05s", "12s" -- for an ETA or an elapsed time. */
-export function formatDuration(seconds) {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "—";
-  const s = Math.max(0, Math.round(seconds));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
-  if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
-  if (m) return `${m}m ${String(r).padStart(2, "0")}s`;
-  return `${r}s`;
-}
-
-/** A readable number for a scalar: integers plain, big values with
-    separators, small ones to 4 significant digits. */
-export function formatValue(v) {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-  const a = Math.abs(v);
-  if (Number.isInteger(v)) return v.toLocaleString("en-US");
-  if (a >= 100) return v.toFixed(1);
-  if (a >= 10) return v.toFixed(2);
-  if (a >= 1) return v.toFixed(3);
-  if (a === 0) return "0";
-  return v.toPrecision(3);
 }

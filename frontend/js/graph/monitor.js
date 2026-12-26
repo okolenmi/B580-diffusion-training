@@ -13,7 +13,7 @@ import { createDisplay } from "../board/displays.js";
 import { GROUPS, containerOf, flows, groupOf, inlineLabel, lookOf, monitorPx, sizeOf } from "../board/looks.js";
 import { LiveStreams } from "../board/live.js";
 import { StreamState } from "../board/series.js";
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 

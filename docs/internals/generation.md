@@ -73,7 +73,7 @@ in when the Sampler loads the denoiser.
 - **Wheel:** over anything that scrolls by itself (this picker, an overflowing text box) the mouse wheel scrolls it and the canvas does not zoom
   (`graph/wheel.js`).
 - **Reuse:** the same list control is used in the starter dialog and as an Apps field card; the picker and row layout are reusable parts:
-  `lib/search.js`, `graph/search_picker.js`, `graph/list_row.js`.
+  `lib/search.js`, `lib/search_picker.js`, `lib/list_row.js`.
 
 ## Checks
 

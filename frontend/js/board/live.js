@@ -28,7 +28,7 @@
    browser (frontend/tests/board_live.test.mjs).
    --------------------------------------------------------------------------- */
 
-import { sse } from "../api.js";
+import { sse } from "../lib/api.js";
 import { monitorsPath, parseFrame } from "../lib/monitor_stream.js";
 import { StreamState } from "./series.js";
 

@@ -1,15 +1,14 @@
-/** Rows as CSV: the columns are the union of the keys in first-seen order; a missing key is an empty cell, never filled in. */
-export function toCsv(rows) {
-  const cols = [];
-  for (const r of rows) {
-    for (const k of Object.keys(r)) if (!cols.includes(k)) cols.push(k);
-  }
-  const esc = (v) => {
-    if (v === undefined || v === null) return "";
-    const s = String(v);
-    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  };
-  const lines = [cols.join(",")];
-  for (const r of rows) lines.push(cols.map((c) => esc(r[c])).join(","));
-  return lines.join("\n");
+/** A cell: a finite number, a boolean or a text, quoted when it must be; anything else is left empty. */
+function cell(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+  if (typeof value === "boolean") return String(value);
+  if (typeof value !== "string") return "";
+  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/** Records as CSV: the columns are the union of their keys in first-seen order. A missing value stays empty, never 0. */
+export function toCsv(records) {
+  const keys = [...new Set(records.flatMap((record) => Object.keys(record)))];
+  const lines = [keys.join(","), ...records.map((record) => keys.map((key) => cell(record[key])).join(","))];
+  return `${lines.join("\n")}\n`;
 }

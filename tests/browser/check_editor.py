@@ -376,7 +376,7 @@ def adapter_list(server, browser):
     p = page.page
     p.wait_for_selector("#new-graph")
     p.evaluate("""async () => {
-      const { adapterListControl } = await import('/ui/js/graph/adapter_list.js');
+      const { adapterListControl } = await import('/ui/js/lib/adapter_list.js');
       const host = document.createElement('div');
       host.id = 'adl-host'; host.style.cssText = 'position:fixed;left:20px;top:20px;width:260px;z-index:99;background:var(--bg,#222)';
       document.body.append(host);

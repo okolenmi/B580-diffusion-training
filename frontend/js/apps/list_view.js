@@ -1,6 +1,6 @@
 /* The library of apps (/apps): the "new app" form (empty, or a copy of a saved graph) and the grid of existing apps. */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { el, showMessage } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { plural } from "../lib/format.js";

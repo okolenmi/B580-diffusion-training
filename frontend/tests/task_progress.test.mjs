@@ -45,5 +45,5 @@ test("a new task of the same node starts from zero and frames of other kinds are
 
 test("a long estimate is worded to the minute", () => {
   assert.equal(describe({ done: 1, total: 100, rate: 0.5, left: 197, state: "progress", title: "T" }, "Tagging"),
-    "Tagging: 1 of 100 · 2.0 s per image · about 3m left");
+    "Tagging: 1 of 100 · 2.0 s per image · about 3 min left");
 });

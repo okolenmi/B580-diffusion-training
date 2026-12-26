@@ -5,7 +5,7 @@
    follows the scroll position, and `/settings#environment` opens at that section (the start page links there).
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { h, mount } from "../lib/dom.js";
 import { checkEnvironment, venvFolder } from "../lib/environment_check.js";
 import { errText } from "../lib/errors.js";
@@ -14,6 +14,7 @@ import { nodeHealth } from "../lib/home_model.js";
 import { logError } from "../lib/log.js";
 import { followScroll } from "../lib/side_nav.js";
 import { SettingsForm } from "../lib/settings_form.js";
+import { isActive } from "../lib/run_status.js";
 
 const CONSOLE_KEY = "shell.console.v1";
 const quiet = (promise) => promise.catch((err) => { logError(err); return null; });
@@ -177,7 +178,7 @@ class MaintenanceSection {
   async load() {
     const [runs, graphs, datasets] = await Promise.all([
       quiet(api("/graphs/executions?limit=500")), quiet(api("/graphs/library")), quiet(api("/datasets"))]);
-    const active = runs ? runs.executions.filter((r) => ["planned", "queued", "running"].includes(r.status)).length : 0;
+    const active = runs ? runs.executions.filter((r) => isActive(r.status)).length : 0;
     const say = h("span", { class: "say", text: this.said });
     const wipe = h("button", { class: `btn ${this.armed ? "btn-danger" : "btn-secondary"}`, type: "button", disabled: !runs || !runs.count || active > 0, onclick: async () => {
       if (!this.armed) { this.armed = true; wipe.textContent = `Really delete ${runs.count} runs?`; wipe.classList.replace("btn-secondary", "btn-danger"); return; }

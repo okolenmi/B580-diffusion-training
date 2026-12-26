@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 globalThis.document = { addEventListener() {}, hidden: false, getElementById: () => null };
 globalThis.window = { dispatchEvent() {} };
 
-const { JournalClient } = await import("../js/console/journal_client.js");
+const { JournalClient } = await import("../js/lib/journal_client.js");
 const { visible, stamp, problemCount, asText } = await import("../js/console/journal_model.js");
 
 const row = (seq, level = "info", text = `line ${seq}`) => ({ seq, at: 1_700_000_000 + seq, level, source: "server", text });

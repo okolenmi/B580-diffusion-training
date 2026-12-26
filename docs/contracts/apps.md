@@ -28,7 +28,7 @@ Every card is a box with a compact **title tab** on its top-left corner (folder-
 (`blue teal green amber red violet gray`, absent = neutral) colours the tab and outlines the box in the same colour. `style` changes the box (`plain`,
 `outlined`, `accent`; `bare` has no frame and, in use mode, no tab).
 
-A **field card** draws the control the graph editor would draw for that port (`frontend/js/graph/widgets.js`, one place for both): a model file is chosen
+A **field card** draws the control the graph editor would draw for that port (`frontend/js/lib/controls.js`, one place for both): a model file is chosen
 from the server's list, a prompt is a text area, a number has its bounds. The backend sends each field with the port's `ui` hints so the page can choose.
 Its layout (`fieldLayout`, model.js): a one-line value **inside a box** is a *row*, "name: value" on one line without a tab (as in a form; a status
 sentence a node reports is a row too); a one-line value **on the page** has the title tab and the value in the box below; a text area or list is always the

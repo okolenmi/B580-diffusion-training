@@ -1,14 +1,14 @@
 /* ---------------------------------------------------------------------------
-   graph/adapter_list.js -- the control of a list of adapters (`ui.widget: "adapter_list"`): one row per adapter with an on/off box,
+   lib/adapter_list.js -- the control of a list of adapters (`ui.widget: "adapter_list"`): one row per adapter with an on/off box,
    its name, a strength and move/remove buttons, and an **Add** button that opens a SearchPicker over the files the server lists,
    so no file name is ever typed. The value is [{file, strength, on}] (lib/adapter_rows.js).
    The rows are `listRow`s: they keep the name readable at any width of the node.
    --------------------------------------------------------------------------- */
 
-import { addRow, moveBy, patchAt, removeAt, rowsOf, splitName } from "../lib/adapter_rows.js";
+import { addRow, moveBy, patchAt, removeAt, rowsOf, splitName } from "./adapter_rows.js";
 import { actionButton, listRow, numberField } from "./list_row.js";
 import { SearchPicker } from "./search_picker.js";
-import { h } from "../lib/dom.js";
+import { h } from "./dom.js";
 
 export function adapterListControl(spec, { value, onCommit, options, note }) {
   let rows = rowsOf(value);

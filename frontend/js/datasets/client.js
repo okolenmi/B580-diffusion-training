@@ -1,6 +1,6 @@
 /* datasets/client.js -- the Datasets page's calls to /api/v1/datasets, in one place. */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 
 const base = (name) => `/datasets/${encodeURIComponent(name)}`;
 const filters = ({ set = "all", q = "", missing = "" }) =>

@@ -8,17 +8,25 @@ const UNKNOWN = "—";
 const measured = (v) => typeof v === "number" && Number.isFinite(v);
 
 /**
- * A measured number (a loss, a chart value): fixed decimals while there is room, exponential when there is not.
+ * A measured number (a loss, a scalar, a chart value): whole numbers with separators, fewer decimals the larger it is, four
+ * significant digits below one, exponential below a thousandth.
  * @param {number|null|undefined} v
  */
 export function fmtNum(v) {
-  if (v === undefined || v === null) return UNKNOWN;
-  if (v >= 1000) return v.toFixed(1);
-  return v >= 1 ? v.toFixed(4) : v >= 0.001 ? v.toFixed(5) : v.toExponential(2);
+  if (!measured(v)) return UNKNOWN;
+  const n = /** @type {number} */ (v);
+  const size = Math.abs(n);
+  if (Number.isInteger(n)) return fmtCount(n);
+  if (size >= 100) return n.toFixed(1);
+  if (size >= 10) return n.toFixed(2);
+  if (size >= 1) return n.toFixed(3);
+  return size >= 0.001 ? n.toPrecision(4) : n.toExponential(2);
 }
 
+const two = (n) => String(n).padStart(2, "0");
+
 /**
- * A length of time, at the largest unit that still says something: "350ms", "1.2s", "45s", "2m 5s", "1h 05m", "2d 3h".
+ * A length of time, at the largest unit that still says something: "350ms", "1.2s", "45s", "2m 05s", "1h 05m", "2d 3h".
  * @param {number|null|undefined} seconds
  */
 export function fmtDuration(seconds) {
@@ -28,10 +36,16 @@ export function fmtDuration(seconds) {
   const s = Math.floor(seconds);
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
-  if (m < 60) return s % 60 ? `${m}m ${s % 60}s` : `${m}m`;
+  if (m < 60) return `${m}m ${two(s % 60)}s`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+  if (h < 24) return `${h}h ${two(m % 60)}m`;
   return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+/** An estimate of time left: not worth a second's precision once it is over a minute and a half. @param {number} seconds */
+export function fmtEstimate(seconds) {
+  if (seconds >= 90 && seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return fmtDuration(Math.round(seconds));
 }
 
 /**

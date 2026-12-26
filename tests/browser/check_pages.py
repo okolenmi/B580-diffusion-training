@@ -276,7 +276,7 @@ def console_is_kept(server, browser):
     other.page.click("#fconsole-clear")
     check("Nothing to show" in other.text("#console-output"), "Clear hides what is shown")
     other.page.route("**/api/v1/journal", lambda route: route.abort() if route.request.method == "POST" else route.continue_())
-    other.page.evaluate("import('/ui/js/console/journal_client.js').then((m) => m.journal.write('error', 'only-on-this-page'))")  # a line the journal cannot take stays on its page
+    other.page.evaluate("import('/ui/js/lib/journal_client.js').then((m) => m.journal.write('error', 'only-on-this-page'))")  # a line the journal cannot take stays on its page
     told = other.wait_text("#console-output", "only-on-this-page", 10000)
     check(told, "a line the journal could not take still shows on its page" + ("" if told else f" (page shows {other.text('#console-output')[-200:]!r})"))
     other.page.unroute("**/api/v1/journal")

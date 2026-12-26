@@ -8,7 +8,7 @@
    and can be put back with one click.
    --------------------------------------------------------------------------- */
 
-import { buildControl } from "./widgets.js";
+import { buildControl } from "../lib/controls.js";
 import { h } from "../lib/dom.js";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

@@ -6,7 +6,7 @@
    environment, so it takes seconds and is only ever run on request or once per page load.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "./api.js";
 import { errText } from "./errors.js";
 
 /**

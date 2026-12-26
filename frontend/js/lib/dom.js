@@ -60,6 +60,7 @@ export function showMessage(target, message) {
 export function h(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   if (typeof attrs === "string") attrs = { class: attrs };
+  attrs ||= {};
   for (const [key, value] of Object.entries(attrs)) {
     if (value === undefined || value === null) continue;
     if (key === "class") node.className = value;
@@ -70,6 +71,11 @@ export function h(tag, attrs = {}, ...children) {
   }
   for (const child of children.flat(3)) if (child != null && child !== false && child !== "") node.append(child);
   return node;
+}
+
+/** A button that shows only a glyph; `title` says what it does, to a pointer and to a screen reader. */
+export function iconButton(glyph, title, attrs = {}) {
+  return h("button", { type: "button", title, "aria-label": title, text: glyph, ...attrs });
 }
 
 /**

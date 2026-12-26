@@ -2,7 +2,7 @@
    lib/picker_options.js -- the names a picker control offers, for the graph editor and for the Apps page alike.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "./api.js";
 
 /** What a picker offers: model files of the node's `scope`, or the image libraries the nodes can open. */
 const PICKER_TTL_MS = 5000;

@@ -6,7 +6,7 @@
    stored override -- not from what is in use, which is shown as the placeholder.
    --------------------------------------------------------------------------- */
 
-import { api, ApiError } from "../api.js";
+import { api, ApiError } from "./api.js";
 import { h } from "./dom.js";
 import { errText } from "./errors.js";
 

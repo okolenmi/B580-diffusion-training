@@ -3,7 +3,7 @@
    A stream opens with `{"type": "connected"}` and replays what the bus holds, on every (re)connect: whoever keeps state from the
    frames drops it on that frame. */
 
-import { sse } from "../api.js";
+import { sse } from "./api.js";
 
 const BASE = "/monitor";
 

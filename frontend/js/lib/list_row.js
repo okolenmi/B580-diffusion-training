@@ -1,5 +1,5 @@
 /* ---------------------------------------------------------------------------
-   graph/list_row.js -- one row of a list control, laid out to stay readable in a narrow node.
+   lib/list_row.js -- one row of a list control, laid out to stay readable in a narrow node.
 
    A row has a lead (a switch), a title with a dimmer detail under it, fields (a strength) and actions (move, remove). The parts sit
    in a grid that keeps the title at the full width of the row whatever the width of the node: wide, the fields sit under the title
@@ -7,11 +7,11 @@
    Controls that list things (adapters now; layers, tags, prompts later) build their rows from this instead of laying out their own.
    --------------------------------------------------------------------------- */
 
-import { h } from "../lib/dom.js";
+import { h, iconButton } from "./dom.js";
 
 /** A small square button for a row's actions. */
 export function actionButton(glyph, title, onClick, { disabled = false } = {}) {
-  const button = h("button", { class: "lr-btn", type: "button", text: glyph, title, disabled });
+  const button = iconButton(glyph, title, { class: "lr-btn", disabled });
   button.setAttribute("aria-label", title);
   button.addEventListener("click", onClick);
   return button;

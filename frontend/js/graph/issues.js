@@ -5,7 +5,7 @@
    `tabOf` are the pure parts: which issues belong to which card, and which of its tabs holds the thing at fault.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { tabOfHidden } from "./node_tabs.js";
 
 /** `Map<uid, issue[]>`: errors first, so a card's first message is the worst one. */

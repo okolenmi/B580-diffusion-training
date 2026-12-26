@@ -4,7 +4,7 @@
    holds graph state of its own; each part listens to the document.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { pickerOptions } from "../lib/picker_options.js";
 import { el } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";

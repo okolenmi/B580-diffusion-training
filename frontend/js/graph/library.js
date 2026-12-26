@@ -6,7 +6,7 @@
    format 3 only -- there is no silent conversion.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 
 const button = (label, onClick, extra = "") => {

@@ -11,11 +11,11 @@
    ledger's breakdown for a memory refusal.
    --------------------------------------------------------------------------- */
 
-import { api, ApiError } from "../api.js";
+import { api, ApiError } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { fmtDuration } from "../lib/format.js";
+import { isActive } from "../lib/run_status.js";
 
-const ACTIVE = new Set(["planned", "queued", "running"]);
 const POLL_MS = 2500;
 
 
@@ -82,7 +82,7 @@ export class Runs {
     // open is what makes a missed node recover without a reload.
     if (this._statusRun !== null) await this._syncStatuses(this._statusRun);
     if (seq !== this._refreshSeq) return;
-    const active = this.items.some((e) => ACTIVE.has(e.status)) || this._statusActive;
+    const active = this.items.some((e) => isActive(e.status)) || this._statusActive;
     if (active || failed || this._statusFailed) this._timer = setTimeout(() => this.refresh(), POLL_MS);
     if (!failed) this.onRunState(active);
     this._announce();
@@ -110,7 +110,7 @@ export class Runs {
     }
     if (this._statusRun !== id) return null;
     this._statusFailed = false;
-    this._statusActive = ACTIVE.has(detail.status);
+    this._statusActive = isActive(detail.status);
     this._applyResults(detail);
     return detail;
   }
@@ -141,7 +141,7 @@ export class Runs {
       const detail = await this._request(`/graphs/executions/${id}`);
       if (this._statusRun !== id) return; // another run was picked meanwhile
       if (open) this.onOpen(detail);
-      this._statusActive = ACTIVE.has(detail.status);
+      this._statusActive = isActive(detail.status);
       this._announce();
       this._applyResults(detail);
       if (detail.error) this.onNote(`Run #${id}: ${detail.error}`, "error");
@@ -163,7 +163,7 @@ export class Runs {
       // results and keeps the poll going while it is active.
       this.selected = exec.execution_id;
       this._statusRun = exec.execution_id;
-      this._statusActive = ACTIVE.has(exec.status);
+      this._statusActive = isActive(exec.status);
       this._statusFailed = false;
       this._follow = true;
       this.canvas.clearStatuses();
@@ -292,7 +292,7 @@ export class Runs {
       const status = Object.assign(document.createElement("span"), { className: `exec-status st-${e.status}`, textContent: e.status + (e.error ? ` -- ${e.error}` : ""), title: e.error ? `${e.status} -- ${e.error}` : "" });
       const meta = Object.assign(document.createElement("span"), { className: "exec-meta", textContent: ago(e.created_at) });
       row.append(id, status, meta);
-      if (ACTIVE.has(e.status)) {
+      if (isActive(e.status)) {
         const label = e.status === "planned" ? "Cancel this planned run" : "Stop this run";
         const stop = Object.assign(document.createElement("button"), { className: "btn btn-danger btn-small exec-stop", type: "button", textContent: "\u25A0", title: label });
         stop.addEventListener("click", (ev) => { ev.stopPropagation(); this.stop(e.execution_id); });
@@ -314,8 +314,8 @@ export function stopTarget(items, selected) {
   if (selected !== null && status(selected) === "running") return selected;
   const running = items.find((e) => e.status === "running");
   if (running) return running.execution_id;
-  if (selected !== null && ACTIVE.has(status(selected))) return selected;
-  return items.find((e) => ACTIVE.has(e.status))?.execution_id ?? null;
+  if (selected !== null && isActive(status(selected))) return selected;
+  return items.find((e) => isActive(e.status))?.execution_id ?? null;
 }
 
 export function ago(iso, now = Date.now()) {

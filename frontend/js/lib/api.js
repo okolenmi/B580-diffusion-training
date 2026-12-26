@@ -1,5 +1,5 @@
 /* ---------------------------------------------------------------------------
-   api.js -- the ONE place fetch happens (03-migration-strategy.md §2).
+   lib/api.js -- the ONE place fetch happens.
 
    Every call goes through the backend's /api/v1 surface and decodes the
    single error envelope {"error": {code, message, details}} into a

@@ -9,7 +9,7 @@
    (`POST /boards/resolve`), re-asked after edits. Run is refused client-side only for the one reason the server would also
    refuse: the page shows a field the *saved* app does not expose. */
 
-import { ApiError } from "../api.js";
+import { ApiError } from "../lib/api.js";
 import { ContainerView } from "../board/container.js";
 import { History } from "../board/history.js";
 import { Inspector } from "../board/inspector.js";

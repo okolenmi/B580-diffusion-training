@@ -14,21 +14,9 @@
 
 import { Board } from "./board.js";
 import { addTab, MAX_TABS, moveTab, removeTab, renameTab, withColumns } from "./model.js";
+import { h, iconButton } from "../lib/dom.js";
 
-const h = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
-
-function tool(label, title) {
-  const b = h("button", "bd-tab-tool", label);
-  b.type = "button";
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  return b;
-}
+const tool = (label, title) => iconButton(label, title, { class: "bd-tab-tool" });
 
 export class ContainerView {
   /**

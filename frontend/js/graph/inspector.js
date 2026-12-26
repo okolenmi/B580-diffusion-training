@@ -6,7 +6,7 @@
    in typing; a failure shows as one line, never as a broken panel).
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 

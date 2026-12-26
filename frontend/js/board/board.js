@@ -45,6 +45,7 @@ import {
 import {
   addBlock, addContainerBlock, addNodeSection, addNoteBlock, collectIds, fieldLayout, findTarget, gridMetrics, patchBlock, removeBlock, titleFor,
 } from "./model.js";
+import { h, iconButton } from "../lib/dom.js";
 
 export const NARROW_PX = 640;
 
@@ -55,20 +56,7 @@ const STATUS_TEXT = {
   missing_module: "missing",
 };
 
-const h = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
-
-function button(label, title, cls = "") {
-  const b = h("button", `bd-tool ${cls}`.trim(), label);
-  b.type = "button";
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  return b;
-}
+const button = (label, title, cls = "") => iconButton(label, title, { class: `bd-tool ${cls}`.trim() });
 
 /** Every board on screen: a drag asks which of them the pointer is over. */
 const LIVE = new Set();

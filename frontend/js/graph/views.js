@@ -10,7 +10,7 @@
    write through `GraphDoc`, and a resolve call (`POST /boards/resolve`) that says which blocks still have a target.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { Board, settleLayout } from "../board/board.js";
 import { buildAvailable, planMonitor } from "../board/model.js";
 import { errText } from "../lib/errors.js";

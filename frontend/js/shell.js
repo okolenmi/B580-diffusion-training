@@ -22,7 +22,7 @@
 --------------------------------------------------------------------------- */
 
 import { ConsoleView } from "./console/console_view.js";
-import { CONSOLE_ATTENTION, journal } from "./console/journal_client.js";
+import { CONSOLE_ATTENTION, journal } from "./lib/journal_client.js";
 
 /* ---- icons (inline SVG: no font, no sprite fetch, no build step) -------- */
 

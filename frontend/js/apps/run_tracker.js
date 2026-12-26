@@ -2,10 +2,10 @@
 
    Run state is the executions API, polled; live numbers are the monitor streams (board/live.js), not this. */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
+import { isActive } from "../lib/run_status.js";
 
-const ACTIVE = new Set(["planned", "queued", "running"]);
 const enc = encodeURIComponent;
 
 export class RunTracker {
@@ -20,7 +20,7 @@ export class RunTracker {
     this.refreshTimer = 0; // while this app has a run waiting and none is followed: look again, the waiting run starts a moment after the last one ends
   }
 
-  get active() { return !!this.execution && ACTIVE.has(this.execution.status); }
+  get active() { return !!this.execution && isActive(this.execution.status); }
 
   /** Start a run; rejects with the server's refusal, which the page words. */
   async start(values, mode) {
@@ -84,7 +84,7 @@ export class RunTracker {
     try {
       const list = await api("/graphs/executions?limit=1");
       const latest = (list.executions || [])[0];
-      if (latest && ACTIVE.has(latest.status)) {
+      if (latest && isActive(latest.status)) {
         this.execution = { ...latest, done: 0, total: 0 };
         this.schedulePoll(0);
       } else if (latest && (!this.execution || this.execution.execution_id === latest.execution_id)) {

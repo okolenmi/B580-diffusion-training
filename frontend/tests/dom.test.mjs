@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ApiError } from "../js/api.js";
+import { ApiError } from "../js/lib/api.js";
 import { errText } from "../js/lib/errors.js";
 
 const { el, mount, showMessage } = await import("../js/lib/dom.js");

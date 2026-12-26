@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GraphDoc, GRAPH_FORMAT, endpointHost, newUid } from "../js/graph/doc.js";
-import { eventWireProblem, fieldValues, groupPorts, isVisible, portVisible, wireProblem } from "../js/graph/ports.js";
+import { eventWireProblem, fieldValues, groupPorts, isVisible, portVisible, wireProblem } from "../js/lib/ports.js";
 
 const port = (name, type, extra = {}) => ({ name, label: name, type, type_mro: [type, "object"], ...extra });
 const SHAPES = {

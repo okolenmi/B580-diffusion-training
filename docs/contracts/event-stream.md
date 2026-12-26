@@ -2,7 +2,7 @@
 
 Python: `backend/presentation/event_stream.py` (with `sse.py`, the framing it shares with the monitor streams),
 `backend/infrastructure/events/callback_event_bus.py`, `backend/application/ports/event_bus.py`, `backend/application/event_delivery.py`,
-`backend/application/subscriber_buffer.py`, `backend/domain/events.py`. Frontend: `frontend/js/api.js`, `frontend/js/lib/events.js`.
+`backend/application/subscriber_buffer.py`, `backend/domain/events.py`. Frontend: `frontend/js/lib/api.js`, `frontend/js/lib/events.js`.
 
 This is the **server-to-browser** stream, `GET /api/v1/events` (`text/event-stream`). The node-to-node event plane inside a run is a different
 thing (`events.md`); the two meet only in that the supervisor publishes a graph execution's lifecycle here.

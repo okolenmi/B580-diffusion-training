@@ -1,8 +1,7 @@
-/* The chart window (last N / freeze / slider) and the CSV export. */
+/* The chart window (last N, freeze, slider). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ViewWindow, rowsForWindow } from "../js/board/view.js";
-import { rowsToCsv } from "../js/board/series.js";
 
 const xs = (n) => Array.from({ length: n }, (_, i) => i * 10); // 0,10,20...
 
@@ -78,14 +77,6 @@ test("rowsForWindow keeps a margin before the range for the running mean", () =>
   const part = rowsForWindow(rows, { min: 500, max: 700 }, 5);
   assert.equal(part[0].x, 450);
   assert.equal(part.at(-1).x, 700);
-});
-
-test("CSV: a column per key, a gap stays empty, text is quoted", () => {
-  const csv = rowsToCsv([
-    { frame: { step: 1, loss: 0.5, note: 'a,"b"' } },
-    { frame: { step: 2, loss: null, extra: 7 } },
-  ]);
-  assert.equal(csv, 'step,loss,note,extra\n1,0.5,"a,""b""",\n2,,,7\n');
 });
 
 test("after a clear a stream has no series at all (what the chart must redraw as empty)", async () => {

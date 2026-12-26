@@ -6,22 +6,15 @@ import assert from "node:assert/strict";
 
 import { fmtBytes, fmtCount, fmtDuration, fmtNum, fmtRel, fmtTime, plural } from "../js/lib/format.js";
 
-test("fmtNum: fixed decimals when there is room, exponential when not", () => {
-  assert.equal(fmtNum(null), "—");
-  assert.equal(fmtNum(undefined), "—");
-  // 0 is below both fixed-decimal thresholds, so it takes the
-  // exponential branch -- pinned because it looks like a bug and is not.
-  assert.equal(fmtNum(0), "0.00e+0");
-  assert.equal(fmtNum(1), "1.0000");
-  assert.equal(fmtNum(0.001), "0.00100");
-  assert.equal(fmtNum(0.5), "0.50000");
-  assert.equal(fmtNum(0.0005), "5.00e-4");
-  assert.equal(fmtNum(9123.4568), "9123.5", "large magnitudes need no more decimals");
+test("fmtNum: whole numbers separated, fewer decimals for larger values, exponential for tiny ones", () => {
+  assert.deepEqual([0, 7, 1234567, 123.456, 12.345, 2.5, 0.12345, 0.001, 0.000123456].map(fmtNum),
+    ["0", "7", "1,234,567", "123.5", "12.35", "2.500", "0.1235", "0.001000", "1.23e-4"]);
+  for (const v of [null, undefined, NaN, Infinity]) assert.equal(fmtNum(v), "—");
 });
 
 test("fmtDuration: the largest unit that still says something, fractions only where they matter", () => {
   assert.deepEqual([0, 0.35, 1.23, 5, 45, 90, 120, 3600, 3700, 90_000].map(fmtDuration),
-    ["0s", "350ms", "1.2s", "5s", "45s", "1m 30s", "2m", "1h 00m", "1h 01m", "1d 1h"]);
+    ["0s", "350ms", "1.2s", "5s", "45s", "1m 30s", "2m 00s", "1h 00m", "1h 01m", "1d 1h"]);
 });
 
 test("fmtDuration: absent or nonsensical input is a dash, never a guess", () => {

@@ -7,17 +7,11 @@
    --------------------------------------------------------------------------- */
 
 import { TONES } from "./model.js";
+import { h } from "../lib/dom.js";
 
 const STYLES = [
   ["plain", "Plain"], ["outlined", "Outlined"], ["accent", "Accent"], ["bare", "No frame"],
 ];
-
-const h = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 function row(label, control) {
   const wrap = h("label", "bd-insp-row");

@@ -9,21 +9,11 @@
    A summary is the executions API's: {execution_id, status, name, started_at, finished_at, created_at, origin}.
    --------------------------------------------------------------------------- */
 
-import { formatDuration } from "./series.js";
+import { h } from "../lib/dom.js";
+import { fmtDuration } from "../lib/format.js";
+import { isActive, statusBadge } from "../lib/run_status.js";
 
-const STATUS_CLASS = {
-  planned: "status-idle", queued: "status-idle", running: "status-running", finished: "status-completed",
-  error: "status-failed", stopped: "status-cancelled",
-};
 const SHOWN = 30;
-const ACTIVE = new Set(["planned", "queued", "running"]);
-
-const h = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 /* ---- pure ------------------------------------------------------------------ */
 
@@ -84,7 +74,7 @@ export class HistoryCard {
     if (signature !== this.shown) { this.shown = signature; this._draw(runs, data === null); }
     for (const [id, span] of this.clocks) {
       const run = runs.find((r) => r.execution_id === id);
-      if (run) span.textContent = formatDuration(runSeconds(run));
+      if (run) span.textContent = fmtDuration(runSeconds(run));
     }
   }
 
@@ -101,15 +91,15 @@ export class HistoryCard {
     const canAgain = this.ctx.canRunAgain ? this.ctx.canRunAgain() : true;
     for (const run of runs) {
       const row = h("div", "bd-run");
-      const pill = h("span", `status-badge ${STATUS_CLASS[run.status] || "status-idle"}`, run.status);
+      const pill = statusBadge(run.status);
       const main = h("div", "bd-run-main");
       const head = h("div", "bd-run-head");
       head.append(h("span", "bd-run-id", label(run)), h("span", "bd-run-when", whenText(run.started_at || run.created_at)));
       const seconds = runSeconds(run);
       if (seconds !== null) {
-        const clock = h("span", "bd-run-time", formatDuration(seconds));
+        const clock = h("span", "bd-run-time", fmtDuration(seconds));
         head.append(clock);
-        if (ACTIVE.has(run.status)) this.clocks.set(run.execution_id, clock);
+        if (isActive(run.status)) this.clocks.set(run.execution_id, clock);
       }
       main.append(head);
       const values = describeValues(run.origin && run.origin.values);

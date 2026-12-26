@@ -5,7 +5,7 @@
    messages come from a running graph and are never markup.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { describeRefusal, panelModel } from "../lib/memory_panel.js";
 

@@ -5,13 +5,14 @@
    The PyTorch check imports torch in the chosen environment (seconds), so it runs once, after the page is already showing.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { h, mount } from "../lib/dom.js";
 import { checkEnvironment } from "../lib/environment_check.js";
 import { errText } from "../lib/errors.js";
 import { fmtDuration, fmtMb, fmtRel } from "../lib/format.js";
 import { checklist, memoryView, nodeHealth, remaining } from "../lib/home_model.js";
 import { logError } from "../lib/log.js";
+import { statusBadge } from "../lib/run_status.js";
 
 const root = document.getElementById("home-root");
 
@@ -20,7 +21,6 @@ const data = {
   env: /** @type {Awaited<ReturnType<typeof checkEnvironment>>|null} */ (null),
 };
 
-const BADGE = { finished: "completed", error: "failed", stopped: "cancelled", running: "running", queued: "idle", planned: "idle" };
 const quiet = (promise) => promise.catch((err) => { logError(err); return null; });
 
 /* ---- tiles --------------------------------------------------------------- */
@@ -107,7 +107,7 @@ function runRow(run) {
   const row = h("div", { class: "run-row" },
     h("span", { class: "run-name", title: label }, label),
     h("span", { class: "run-when" }, took ? `${took} · ${fmtRel(stamp)}` : fmtRel(stamp)),
-    h("span", { class: `status-badge status-${BADGE[run.status] || "idle"}` }, run.status));
+    statusBadge(run.status));
   if (run.status !== "error" && run.status !== "stopped") return row;
   // What went wrong stays one click away: the message the run ended with, and the process's own output while the server still keeps it.
   const logLink = h("a", { href: `/api/v1/graphs/executions/${run.execution_id}/log`, target: "_blank", rel: "noopener" }, "Full log");

@@ -20,6 +20,14 @@ Start, settings, help, the Apps list and the Datasets list share one reading col
 The graph editor, an app's own page and an open dataset use the whole width. The graph editor starts with its two side panels closed on a
 window narrower than 900 px, unless a choice is kept in the browser.
 
+## Code layout
+
+`frontend/js/` imports one way only: `lib/` imports nothing outside `lib/`; `board/` (monitor displays and boards) imports `lib/`; the
+editor, apps and datasets build on those; the page entry files sit on top (`frontend/tests/layers.test.mjs`). What more than one page
+does has one module in `lib/`: the server API (`api.js`), elements (`dom.js`), quantity wording (`format.js`), run status
+(`run_status.js`), monitor streams (`monitor_stream.js`), input controls (`controls.js`, `ports.js`), clipboard and downloads
+(`export.js`), word search (`search.js`), CSV (`csv.js`), the journal (`journal_client.js`, `log.js`).
+
 ## Graph editor
 
 - **Two sessions:** a free canvas kept in the browser, and `/graph?app=<name>`, which edits an app's own graph with a Save bar

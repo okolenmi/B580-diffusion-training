@@ -6,6 +6,7 @@
    --------------------------------------------------------------------------- */
 
 import { errText } from "../lib/errors.js";
+import { download } from "../lib/export.js";
 
 export class FileIO {
   constructor({ importBtn, exportBtn, input, nameInput }, doc, { onNote, onLoaded }) {
@@ -33,11 +34,6 @@ export class FileIO {
   write() {
     if (!this.doc.nodes.size) return this.onNote("Canvas is empty -- nothing to export.", "warn");
     const name = (this.nameInput.value.trim() || "graph").replace(/[^\w.-]+/g, "_");
-    const link = Object.assign(document.createElement("a"), {
-      href: URL.createObjectURL(new Blob([JSON.stringify(this.doc.toJSON(), null, 2)], { type: "application/json" })),
-      download: `${name}.json`,
-    });
-    link.click();
-    URL.revokeObjectURL(link.href);
+    download(`${name}.json`, JSON.stringify(this.doc.toJSON(), null, 2), "application/json");
   }
 }

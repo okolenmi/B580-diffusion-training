@@ -4,7 +4,7 @@
    `write` sends a line to the server and the line comes back through the next poll like everyone's; when the server cannot be reached the line is
    kept here, marked local, so a message about a failure is not lost to the failure. */
 
-import { api } from "../api.js";
+import { api } from "./api.js";
 
 /** Fired on `window` when an error entry that is new to this page arrives: the docked console listens and opens itself, so a failure is seen. */
 export const CONSOLE_ATTENTION = "console:attention";

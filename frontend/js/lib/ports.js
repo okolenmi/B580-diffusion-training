@@ -1,5 +1,5 @@
 /* ---------------------------------------------------------------------------
-   graph/ports.js -- what a port is, from the catalog's PortInfo
+   lib/ports.js -- what a port is, from the catalog's PortInfo
    (docs/contracts/catalog.md). Pure functions; no DOM, no state.
 
    The browser decides wire compatibility exactly as the server does: an

@@ -22,7 +22,7 @@ test("a result lists only the keys that were reported, numbers formatted and tex
   const module = { series: [{ key: "step", label: "steps done" }, { key: "file", label: "file" }, { key: "missing", label: "never" }, { key: "loss", label: "last loss", unit: "" }] };
   const s = fed({ step: 250, file: "adapter_step000250.safetensors", loss: 0.123456 });
   assert.deepEqual(resultOf(module, s).map((r) => [r.label, r.text]), [
-    ["steps done", "250"], ["file", "adapter_step000250.safetensors"], ["last loss", "0.123"],
+    ["steps done", "250"], ["file", "adapter_step000250.safetensors"], ["last loss", "0.1235"],
   ]);
 });
 

@@ -3,7 +3,7 @@
    The document is `{graph, root, style, source_graph, ...}` (docs/contracts/apps.md), saved with PUT. What a card can
    bind to is the backend's answer (`POST /boards/resolve`), never guessed here. */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { GRAPH_FORMAT } from "../graph/doc.js";
 import { autoPage, containerKey, leafCards, refineContainer, refKey } from "../board/model.js";
 

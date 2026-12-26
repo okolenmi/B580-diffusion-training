@@ -8,7 +8,7 @@
      Addons    the addons attached to the node, and the ones that fit
    --------------------------------------------------------------------------- */
 
-import { hasSocket, isField } from "./ports.js";
+import { hasSocket, isField } from "../lib/ports.js";
 
 /** Optional inputs that take a wire: not required, not a plain value field. */
 export function optionalSockets(inputs) {

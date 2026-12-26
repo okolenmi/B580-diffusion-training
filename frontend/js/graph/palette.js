@@ -5,7 +5,7 @@
    give that wire).
    --------------------------------------------------------------------------- */
 
-import { hasSocket, wireProblem } from "./ports.js";
+import { hasSocket, wireProblem } from "../lib/ports.js";
 import { h } from "../lib/dom.js";
 
 /**

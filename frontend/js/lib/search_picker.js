@@ -1,5 +1,5 @@
 /* ---------------------------------------------------------------------------
-   graph/search_picker.js -- pick one name out of a long list: a search box over a scrolling list of matches.
+   lib/search_picker.js -- pick one name out of a long list: a search box over a scrolling list of matches.
 
    Typing narrows the list to the names that hold every word (typed words are marked in the names); ↑ ↓ move along it, Enter picks,
    Esc closes. Only the first `limit` matches are drawn, and a line under the list says how many more there are, so a folder of
@@ -9,8 +9,8 @@
    and `pick(name)`. First user: the adapter list; any node that offers files can use it.
    --------------------------------------------------------------------------- */
 
-import { filterNames, wordsOf } from "../lib/search.js";
-import { h, highlighted } from "../lib/dom.js";
+import { filterNames, wordsOf } from "./search.js";
+import { h, highlighted } from "./dom.js";
 
 /** `text` with the typed words in <mark>. */
 function marked(text, words) {

@@ -3,6 +3,7 @@
 
 import { h } from "../lib/dom.js";
 import { DEFAULT_FILTER, FILTERS, asText, problemCount, stamp, visible } from "./journal_model.js";
+import { copyText } from "../lib/export.js";
 
 const MAX_DRAWN = 500;
 const STORE = "shell.console.view.v1";
@@ -79,10 +80,9 @@ export class ConsoleView {
     this.draw();
   }
 
-  #copy() {
+  async #copy() {
     const text = visible(this.entries, this.filter, this.clearedTo).map((e) => asText(e)).join("\n");
-    navigator.clipboard?.writeText(text).catch(() => {});
-    this.parts.copy.textContent = "Copied";
+    this.parts.copy.textContent = (await copyText(text)) ? "Copied" : "Not copied";
     setTimeout(() => { this.parts.copy.textContent = "Copy"; }, 1200);
   }
 

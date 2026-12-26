@@ -24,7 +24,7 @@
    (`{inputs, outputs, events_in, events_out}`) or null for an unknown class.
    --------------------------------------------------------------------------- */
 
-import { eventWireProblem, wireProblem } from "./ports.js";
+import { eventWireProblem, wireProblem } from "../lib/ports.js";
 
 export const GRAPH_FORMAT = 3;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";

@@ -320,7 +320,7 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
     .content-area { padding: 1.5rem; }
 }
 
-/* list rows (graph/list_row.js): the title gets the full width of the row (two lines, so the end of a long name is never cut off); under it
+/* list rows (lib/list_row.js): the title gets the full width of the row (two lines, so the end of a long name is never cut off); under it
    the detail on the left and the fields and actions on the right. When the list is narrow they drop below the detail. The list's own width
    decides, so a node and an app card are laid out alike. */
 .adl { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; container-type: inline-size; }
@@ -345,7 +345,7 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
     .lr { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "lead title title" ". detail detail" ". fields actions"; }
 }
 
-/* search picker (graph/search_picker.js): a search box over a list that scrolls instead of squeezing its items */
+/* search picker (lib/search_picker.js): a search box over a list that scrolls instead of squeezing its items */
 .sp { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .sp[hidden] { display: none; }
 .sp-list { max-height: 15rem; overflow-y: auto; display: flex; flex-direction: column; border: 1px solid var(--border, var(--text-dim)); border-radius: 6px; }

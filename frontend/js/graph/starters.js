@@ -6,9 +6,9 @@
    from the last one.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
-import { buildControl } from "./widgets.js";
+import { buildControl } from "../lib/controls.js";
 import { h } from "../lib/dom.js";
 
 const KEY = "g2.starter.v1";

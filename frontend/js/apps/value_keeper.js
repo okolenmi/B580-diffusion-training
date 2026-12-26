@@ -3,7 +3,7 @@
 
    A change is written a moment after the last one; closing the page writes what is waiting at once (a request that is allowed to outlive it). */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 
 const enc = encodeURIComponent;
 

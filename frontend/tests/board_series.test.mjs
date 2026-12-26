@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  StreamState, barsOf, chartRows, decimate, formatDuration, formatValue, globToRegExp,
+  StreamState, barsOf, chartRows, decimate, globToRegExp,
   progressOf, referenceLines, scalarOf, seriesFor, textOf, xOf,
 } from "../js/board/series.js";
 
@@ -180,18 +180,4 @@ test("progress: fraction, rate and ETA from arrival times; none from a single sa
   const t = new StreamState();
   t.applyFrame({ step: 5 }, 0);
   assert.deepEqual([progressOf(mod, t).total, progressOf(mod, t).fraction], [null, null]);
-});
-
-test("formatting", () => {
-  assert.equal(formatDuration(0), "0s");
-  assert.equal(formatDuration(65), "1m 05s");
-  assert.equal(formatDuration(3720), "1h 02m");
-  assert.equal(formatDuration(null), "—");
-  assert.equal(formatDuration(NaN), "—");
-  assert.equal(formatValue(1234567), "1,234,567");
-  assert.equal(formatValue(0.000123456), "0.000123");
-  assert.equal(formatValue(2.5), "2.500");
-  assert.equal(formatValue(123.456), "123.5");
-  assert.equal(formatValue(null), "—");
-  assert.equal(formatValue(Infinity), "—");
 });

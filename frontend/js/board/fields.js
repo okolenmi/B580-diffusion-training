@@ -2,7 +2,7 @@
    board/fields.js -- a *field* card: the name of one value and its control.
 
    A field card edits one value of the app's draft graph: a node's input port, or one of the graph's own settings. The control is the
-   graph editor's own (`graph/widgets.js` `buildControl`), built from the same port description the backend sent, so a model file is
+   graph editor's own (`lib/controls.js` `buildControl`), built from the same port description the backend sent, so a model file is
    chosen from the server's list, a prompt is a text area and a number has its bounds exactly as on the node.
 
    Layout (`fieldLayout`, pure, in model.js): `inline` is one row, the name at the left and the control at the right (what a
@@ -10,17 +10,11 @@
    `options.layout` overrides the automatic choice and `options.hideLabel` leaves the name out.
    --------------------------------------------------------------------------- */
 
-import { fieldValues, isVisible } from "../graph/ports.js";
-import { buildControl } from "../graph/widgets.js";
+import { fieldValues, isVisible } from "../lib/ports.js";
+import { buildControl } from "../lib/controls.js";
 import { pickerOptions } from "../lib/picker_options.js";
 import { fieldLayout, getFieldValue, setFieldValue } from "./model.js";
-
-const h = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
+import { h } from "../lib/dom.js";
 
 /**
  * @param {object} args

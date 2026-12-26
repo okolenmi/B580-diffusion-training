@@ -21,6 +21,7 @@ import { ViewWindow } from "./board/view.js";
 import { LossChart } from "./lib/loss_chart.js";
 import { nonfiniteText, setValue } from "./lib/value.js";
 import { el } from "./lib/dom.js";
+import { copyText, download } from "./lib/export.js";
 
 // The managed/main trainers' per-t loss diagnostics (nodes/train/loss.py's
 // t_bucket_losses keys) plotted alongside the total, one color per series:
@@ -387,16 +388,8 @@ class MonitorDashboard {
      of keys in first-seen order, missing keys empty -- never imputed. */
   exportCsv() {
     if (this.rawHistory.length === 0) return;
-    const blob = new Blob([toCsv(this.rawHistory)], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
     const lastStep = this.rawHistory[this.rawHistory.length - 1].step;
-    a.href = url;
-    a.download = `monitor_${this.monitorId}_step${lastStep}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    download(`monitor_${this.monitorId}_step${lastStep}.csv`, toCsv(this.rawHistory), "text/csv");
   }
 
   /* One bucket bar: width relative to this report's largest bucket, a
@@ -513,11 +506,12 @@ function boot() {
   const idEl = el("mon-id");
   idEl.textContent = "id: " + monitorId;
   idEl.addEventListener("click", () => {
-    navigator.clipboard.writeText(monitorId).then(() => {
+    copyText(monitorId).then((copied) => {
+      if (!copied) return;
       const original = idEl.textContent;
       idEl.textContent = "copied!";
       setTimeout(() => { idEl.textContent = original; }, 800);
-    }).catch(() => {});
+    });
   });
 
   const els = {

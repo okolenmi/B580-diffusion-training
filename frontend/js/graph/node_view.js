@@ -17,8 +17,8 @@
 import { pinOffsets, pinnedHeight } from "./geometry.js";
 import { tabOf } from "./issues.js";
 import { activeTab, addonChoices, optionalSockets, shownOptional, tabOfHidden, tabsOf } from "./node_tabs.js";
-import { fieldValues, groupPorts, groupVisible, hasSocket, isField, portVisible } from "./ports.js";
-import { buildControl, isBlockControl } from "./widgets.js";
+import { fieldValues, groupPorts, groupVisible, hasSocket, isField, portVisible } from "../lib/ports.js";
+import { buildControl, isBlockControl } from "../lib/controls.js";
 import { h } from "../lib/dom.js";
 
 /** Whether any of these ports or groups shows itself only for some value of the port `name`. */

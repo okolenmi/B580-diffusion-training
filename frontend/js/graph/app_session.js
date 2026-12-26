@@ -10,7 +10,7 @@
    Like the instance view this only coordinates: the document, canvas and draft saver are the editor's own.
    --------------------------------------------------------------------------- */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 
 const enc = encodeURIComponent;

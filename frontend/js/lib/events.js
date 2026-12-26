@@ -38,7 +38,7 @@
    and no DOM (frontend/tests/events.test.mjs).
    --------------------------------------------------------------------------- */
 
-import { sse } from "../api.js";
+import { sse } from "./api.js";
 
 /** How long to wait before repeating a notice about the same failure. */
 export const NOTICE_INTERVAL_MS = 5000;

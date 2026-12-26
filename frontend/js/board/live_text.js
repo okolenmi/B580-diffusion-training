@@ -4,23 +4,8 @@
    and a Copy button puts the newest text on the clipboard. The text reaches the DOM through textContent only.
    --------------------------------------------------------------------------- */
 
-/** Copies `text`; the clipboard API needs a secure page, so a hidden textarea is the fallback. Resolves to whether it worked. */
-export async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.cssText = "position:fixed;opacity:0;pointer-events:none";
-    document.body.append(area);
-    area.select();
-    let done = false;
-    try { done = document.execCommand("copy"); } catch { /* refused */ }
-    area.remove();
-    return done;
-  }
-}
+import { h } from "../lib/dom.js";
+import { copyText } from "../lib/export.js";
 
 /**
  * @param {string} className  class of the text element (it keeps the look the display had)
@@ -28,16 +13,9 @@ export async function copyText(text) {
  * @returns {{el: HTMLElement, text: HTMLElement, set(value: string): void, value(): string, destroy(): void}}
  */
 export function liveText(className, initial = "—") {
-  const el = document.createElement("div");
-  el.className = "bd-copyable";
-  const text = document.createElement("div");
-  text.className = className;
-  text.textContent = initial;
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.className = "bd-copy";
-  copy.textContent = "Copy";
-  copy.title = "Copy this text";
+  const text = h("div", className, initial);
+  const copy = h("button", { type: "button", class: "bd-copy", text: "Copy", title: "Copy this text" });
+  const el = h("div", "bd-copyable");
   el.append(text, copy);
 
   let shown = initial;

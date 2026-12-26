@@ -3,18 +3,18 @@
    the form, follows the run, and keeps a pill in the page header like the import's. Only images without that caption are captioned
    (unless "Replace" is on), so a stopped run is continued by running it again. */
 
-import { api } from "../api.js";
+import { api } from "../lib/api.js";
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { icon } from "./icons.js";
 import { TaskProgress, describe } from "../lib/task_progress.js";
 import { openMonitor } from "../lib/monitor_stream.js";
+import { isActive } from "../lib/run_status.js";
 
 const FORM_KEY = "ds.caption.form.v1";
 const RUN_KEY = "ds.caption.run.v1";
 const POLL_MS = 1500;
 const RESULT_MS = 20000;
-const ACTIVE = new Set(["planned", "queued", "running"]);
 const STEP_NAMES = { DatasetLibraryNode: "Reading the dataset", AutoTagNode: "Tagging", AutoDescribeNode: "Describing" };
 const STYLES = ["descriptive", "casual", "sd_prompt", "booru_tags"];
 
@@ -115,7 +115,7 @@ export class CaptionDialog {
     try { run = await api(`/graphs/executions/${id}`); } catch { store(RUN_KEY, {}); return; }
     const nodes = run.graph?.nodes ?? [];
     const finished = new Set((run.results ?? []).map((r) => r.node_id));
-    const active = ACTIVE.has(run.status);
+    const active = isActive(run.status);
     this.start.disabled = active;
     this.stop.hidden = !active;
     this.stop.disabled = false;

@@ -15,7 +15,7 @@
    (frontend/tests/errors.test.mjs).
    --------------------------------------------------------------------------- */
 
-import { ApiError } from "../api.js";
+import { ApiError } from "./api.js";
 
 /**
  * The one sentence to show for anything that failed.

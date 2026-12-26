@@ -15,8 +15,8 @@
 
 import { LossChart } from "../lib/loss_chart.js";
 import {
-  barsOf, chartRows, decimate, formatDuration, formatValue, lineOf, progressOf,
-  referenceLines, resultOf, rowsToCsv, scalarOf, seriesFor, textOf,
+  barsOf, chartRows, decimate, lineOf, progressOf,
+  referenceLines, resultOf, scalarOf, seriesFor, textOf,
 } from "./series.js";
 import { plotModel, readGrid } from "./compare_grid.js";
 import { XYPlot } from "../lib/xy_plot.js";
@@ -25,6 +25,10 @@ import { liveText } from "./live_text.js";
 import { PictureSwap } from "./picture_swap.js";
 import { COUNTS, ViewWindow, rowsForWindow } from "./view.js";
 import { h } from "../lib/dom.js";
+import { fmtDuration, fmtNum } from "../lib/format.js";
+import { toCsv } from "../lib/csv.js";
+import { download } from "../lib/export.js";
+import { badgeClass } from "../lib/run_status.js";
 
 /** Pictures up to this wide are shown at their own size (a grid of previews or reconstructions); larger ones are thumbnails of the grid's cell. */
 const NATURAL_MAX = 640;
@@ -40,29 +44,19 @@ function chartDisplay({ module, state }) {
 
   // ---- controls: the old Monitor page's window / freeze / export ----
   const bar = h("div", "bd-chart-bar");
-  const freeze = document.createElement("button");
-  freeze.type = "button";
-  freeze.className = "bd-btn bd-freeze";
-  freeze.textContent = "Freeze";
-  freeze.title = "Hold the picture where it is while the run continues";
+  const freeze = h("button", { type: "button", class: "bd-btn bd-freeze", text: "Freeze", title: "Hold the picture where it is while the run continues" });
   const counts = h("div", "bd-counts");
   const countButtons = COUNTS.map((value) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "bd-btn bd-count";
-    b.textContent = value === "all" ? "All" : String(value);
-    b.title = value === "all"
-      ? "Every record (no panning)" : `Window of the last ${value} records`;
-    b.addEventListener("click", () => { view.setCount(value, xs); update(); });
+    const b = h("button", {
+      type: "button", class: "bd-btn bd-count", text: value === "all" ? "All" : String(value),
+      title: value === "all" ? "Every record (no panning)" : `Window of the last ${value} records`,
+      onclick: () => { view.setCount(value, xs); update(); },
+    });
     counts.append(b);
     return [b, value];
   });
   const readout = h("div", "bd-window", "—");
-  const csv = document.createElement("button");
-  csv.type = "button";
-  csv.className = "bd-btn bd-csv";
-  csv.textContent = "CSV";
-  csv.title = "Download every record this view holds as CSV";
+  const csv = h("button", { type: "button", class: "bd-btn bd-csv", text: "CSV", title: "Download every record this view holds as CSV" });
   const AVERAGES = [["mean", 10], ["mean", 24], ["mean", 100], ["ema", 24], ["ema", 100], ["median", 25]];
   const AVERAGE_KEY = "bd.average";
   const label = ([method, window]) => `${method === "ema" ? "EMA" : method === "median" ? "Median" : "Mean"} ${window}`;
@@ -71,8 +65,7 @@ function chartDisplay({ module, state }) {
     const saved = localStorage.getItem(AVERAGE_KEY);
     average = AVERAGES.find((a) => label(a) === saved) || average;
   } catch { /* storage may be unavailable: the default stays */ }
-  const averageSelect = document.createElement("select");
-  averageSelect.className = "bd-btn bd-average";
+  const averageSelect = h("select", "bd-btn bd-average");
   averageSelect.title = "How the average line and the tooltip's average are taken (steps in the window)";
   averageSelect.setAttribute("aria-label", "Average");
   for (const a of AVERAGES) averageSelect.append(new Option(label(a), label(a)));
@@ -85,15 +78,14 @@ function chartDisplay({ module, state }) {
   bar.append(freeze, counts, readout, csv);
 
   const root = h("div", "bd-chart");
-  const canvas = document.createElement("canvas");
-  canvas.className = "bd-canvas";
+  const canvas = h("canvas", "bd-canvas");
   root.append(canvas);
 
-  const slider = document.createElement("input");
-  slider.type = "range";
-  slider.className = "bd-slider";
-  slider.min = "0"; slider.max = "0"; slider.value = "0"; slider.step = "1";
-  slider.title = "Scroll back through the run (needs a window size other than All)";
+  const slider = h("input", {
+    type: "range", class: "bd-slider", min: "0", max: "0", step: "1",
+    title: "Scroll back through the run (needs a window size other than All)",
+  });
+  slider.value = "0";
   wrap.append(bar, root, slider);
 
   const view = new ViewWindow();
@@ -137,8 +129,8 @@ function chartDisplay({ module, state }) {
     if (v.first === null) readout.textContent = "—";
     else {
       const unit = module.x === "t" ? "s" : "";
-      readout.textContent = `${module.x === "t" ? "t " : "steps "}${formatValue(v.first)}–${formatValue(v.last)}${unit}`
-        + (v.last < v.latest ? ` / ${formatValue(v.latest)}` : "");
+      readout.textContent = `${module.x === "t" ? "t " : "steps "}${fmtNum(v.first)}–${fmtNum(v.last)}${unit}`
+        + (v.last < v.latest ? ` / ${fmtNum(v.latest)}` : "");
     }
   };
 
@@ -185,14 +177,8 @@ function chartDisplay({ module, state }) {
   });
   csv.addEventListener("click", () => {
     if (!state.rows.length) return;
-    const blob = new Blob([rowsToCsv(state.rows)], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${module.name || "chart"}-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    download(`${module.name || "chart"}-${stamp}.csv`, toCsv(state.rows.map((r) => r.frame)), "text/csv");
   });
 
   return {
@@ -215,12 +201,12 @@ function scalarDisplay({ module, state }) {
     update() {
       const r = scalarOf(module, state);
       if (!r) { value.textContent = "—"; unit.textContent = ""; sub.textContent = "waiting for data"; return; }
-      value.textContent = formatValue(r.value);
+      value.textContent = fmtNum(r.value);
       unit.textContent = r.series.unit || "";
       const ref = referenceLines(module, state)[0];
-      const against = ref ? ` · of ${formatValue(ref.value)}${r.series.unit ? " " + r.series.unit : ""}` : "";
+      const against = ref ? ` · of ${fmtNum(ref.value)}${r.series.unit ? " " + r.series.unit : ""}` : "";
       sub.textContent = r.stale
-        ? `last seen at ${module.x === "t" ? formatDuration(r.x.t) : "step " + r.x.step}${against}`
+        ? `last seen at ${module.x === "t" ? fmtDuration(r.x.t) : "step " + r.x.step}${against}`
         : `${r.series.label}${against}`;
       root.classList.toggle("is-stale", r.stale);
     },
@@ -247,7 +233,7 @@ function barsDisplay({ module, state }) {
         fill.style.width = `${Math.max(0, (it.value / max) * 100)}%`;
         fill.style.background = it.color;
         track.append(fill);
-        const val = h("div", "bd-bar-value", `${formatValue(it.value)}${it.unit ? " " + it.unit : ""}`);
+        const val = h("div", "bd-bar-value", `${fmtNum(it.value)}${it.unit ? " " + it.unit : ""}`);
         row.append(label, track, val);
         root.append(row);
       }
@@ -289,12 +275,12 @@ function progressDisplay({ module, state }) {
       if (!p) { left.textContent = "waiting for data"; right.textContent = ""; fill.style.width = "0%"; return; }
       const pct = p.fraction === null ? null : Math.round(p.fraction * 1000) / 10;
       left.textContent = p.total
-        ? `${formatValue(p.value)} / ${formatValue(p.total)}${pct === null ? "" : ` · ${pct}%`}`
-        : formatValue(p.value);
+        ? `${fmtNum(p.value)} / ${fmtNum(p.total)}${pct === null ? "" : ` · ${pct}%`}`
+        : fmtNum(p.value);
       const bits = [];
       if (p.rate) bits.push(`${p.rate >= 10 ? p.rate.toFixed(0) : p.rate.toFixed(2)}/s`);
       if (p.done) bits.push(state.runEnd.cancelled ? "cancelled" : "finished");
-      else if (p.eta !== null) bits.push(`ETA ${formatDuration(p.eta)}`);
+      else if (p.eta !== null) bits.push(`ETA ${fmtDuration(p.eta)}`);
       right.textContent = bits.join(" · ");
       fill.style.width = `${p.fraction === null ? 0 : p.fraction * 100}%`;
       root.classList.toggle("is-done", p.done);
@@ -339,8 +325,7 @@ function imageDisplay({ module, state }) {
     if (single) return single;
     key = null;
     const frame = h("div", "bd-image bd-picture");
-    const img = document.createElement("img");
-    img.alt = "";
+    const img = h("img", { alt: "" });
     const chip = h("div", "bd-live");
     chip.hidden = true;
     const cap = h("div", "bd-image-cap");
@@ -384,16 +369,9 @@ function imageDisplay({ module, state }) {
     root.replaceChildren();
     root.classList.remove("is-single");
     for (const item of items) {
-      const link = document.createElement("a");
-      link.className = "bd-image";
-      link.href = artifactUrl(item);
-      link.target = "_blank";
-      link.rel = "noopener";
-      const img = document.createElement("img");
-      img.loading = "lazy";
-      img.src = link.href;
-      img.alt = `seed ${item.seed ?? ""}`;
-      link.append(img, h("div", "bd-image-cap", `${item.seed !== undefined ? `seed ${item.seed} · ` : ""}${item.width}\u00d7${item.height}`));
+      const img = h("img", { loading: "lazy", src: artifactUrl(item), alt: `seed ${item.seed ?? ""}` });
+      const link = h("a", { class: "bd-image", href: artifactUrl(item), target: "_blank", rel: "noopener" },
+        img, h("div", "bd-image-cap", `${item.seed !== undefined ? `seed ${item.seed} · ` : ""}${item.width}\u00d7${item.height}`));
       root.append(link);
     }
     fit();
@@ -463,19 +441,13 @@ function resultDisplay({ module, state }) {
 
 /* The run states the backend actually has (domain/value_objects.GraphStatus):
    planned, queued, running, finished, error, stopped. */
-const STATUS_CLASS = {
-  planned: "status-idle", queued: "status-idle", running: "status-running", finished: "status-completed",
-  error: "status-failed", stopped: "status-cancelled",
-};
 
 /** The run's state, from `ctx.execution()` -- polled by the page, since a
     run's lifecycle is persisted state rather than a monitor stream:
     `{execution_id, status, started_at, finished_at, error, done, total}`. */
 function statusDisplay({ ctx }) {
   const root = h("div", "bd-status");
-  const pill = document.createElement("span");
-  pill.className = "status-badge status-idle";
-  pill.textContent = "no run yet";
+  const pill = h("span", badgeClass(), "no run yet");
   const line = h("div", "bd-status-line");
   const err = h("div", "bd-status-error");
   err.hidden = true;
@@ -487,18 +459,18 @@ function statusDisplay({ ctx }) {
     update() {
       const e = ctx && ctx.execution ? ctx.execution() : null;
       if (!e) {
-        pill.className = "status-badge status-idle";
+        pill.className = badgeClass();
         pill.textContent = "no run yet";
         line.textContent = "Press Run to start.";
         err.hidden = true;
         return;
       }
-      pill.className = `status-badge ${STATUS_CLASS[e.status] || "status-idle"}`;
+      pill.className = badgeClass(e.status);
       pill.textContent = e.status;
       const bits = [`#${e.execution_id}`];
       if (e.started_at) {
         const end = e.finished_at ? Date.parse(e.finished_at) : Date.now();
-        bits.push(formatDuration((end - Date.parse(e.started_at)) / 1000));
+        bits.push(fmtDuration((end - Date.parse(e.started_at)) / 1000));
       }
       if (e.total) bits.push(`${e.done || 0} / ${e.total} nodes finished`);
       line.textContent = bits.join(" · ");
@@ -541,16 +513,8 @@ function compareDisplay({ module, state }) {
 /** One picture of the plot: the small one, a click opens the whole one. */
 function pictureCell(picture) {
   if (typeof picture?.path !== "string") return h("div", "bd-cell is-missing");
-  const link = document.createElement("a");
-  link.className = "bd-cell";
-  link.href = artifactUrl({ path: picture.full || picture.path });
-  link.target = "_blank";
-  link.rel = "noopener";
-  const img = document.createElement("img");
-  img.loading = "lazy";
-  img.src = artifactUrl({ path: picture.path });
-  img.alt = "";
-  link.append(img);
+  const link = h("a", { class: "bd-cell", href: artifactUrl({ path: picture.full || picture.path }), target: "_blank", rel: "noopener" },
+    h("img", { loading: "lazy", src: artifactUrl({ path: picture.path }), alt: "" }));
   return link;
 }
 

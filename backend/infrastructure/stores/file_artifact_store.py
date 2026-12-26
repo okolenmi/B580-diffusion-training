@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from storage.paths import inside
+
 from ...application.ports.artifact_store import ArtifactStore
 
 _SERVED = {".png", ".jpg"}
@@ -14,10 +16,8 @@ class FileArtifactStore(ArtifactStore):
         self._root = root
 
     def resolve(self, path: str) -> Path | None:
-        if not path or "\x00" in path:
+        try:
+            target = inside(self._root, path)
+        except ValueError:
             return None
-        root = self._root.resolve()
-        target = (root / path).resolve()
-        if root not in target.parents or target.suffix.lower() not in _SERVED or not target.is_file():
-            return None
-        return target
+        return target if target.suffix.lower() in _SERVED and target.is_file() else None

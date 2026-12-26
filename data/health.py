@@ -7,7 +7,6 @@ action to the problems it finds. Derived data is only ever deleted (the next run
 from __future__ import annotations
 
 import contextlib
-import os
 import shutil
 import sqlite3
 import time
@@ -19,6 +18,7 @@ from pathlib import Path
 from families.api.header import ModelFileError, read_header
 
 from storage.atomic import unfinished
+from storage.paths import plain_relative
 from storage.record import HIDDEN, Record
 
 from .cache_index import SHARDS, CacheIndex
@@ -261,9 +261,10 @@ class HexFolders(Check):
     @staticmethod
     def _inside(folder: Path, relative: str | None) -> Path | None:
         """The file an index entry names, or None for no name and for one that leaves the folder."""
-        if not relative or os.path.isabs(relative) or ".." in Path(relative).parts:
+        try:
+            return folder / plain_relative(relative or "")
+        except ValueError:
             return None
-        return folder / relative
 
     @staticmethod
     def _drop(index: HexIndex, image_id: str, files: list[Path]) -> None:

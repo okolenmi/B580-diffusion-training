@@ -3,9 +3,9 @@
 All SQL for graph executions lives here; the row <-> entity mapping is
 the only translation point (``graph`` JSON <-> ``GraphDefinition``,
 ``results`` JSON <-> ``NodeResult`` tuple). ``update_if_status`` is the
-CAS every terminal transition goes through, same semantics as the runs
-table: ``UPDATE ... WHERE id = ? AND status = ?`` means exactly one
-racing writer (supervisor, stop, reconcile, delete-and-lose) wins.
+only way a stored run changes: ``UPDATE ... WHERE id = ? AND status = ?``
+means exactly one racing writer (supervisor, stop, reconcile) wins, and
+``rowcount`` is the verdict.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from .cas import compare_and_swap_status
 from ...application.ports.graph_execution_repository import GraphExecutionRepository
 from ...domain.entities.graph_execution import GraphExecution
 from ...domain.exceptions import DomainError
@@ -172,37 +171,19 @@ class SqliteGraphExecutionRepository(GraphExecutionRepository):
             ).fetchall()
         return [_row_to_execution(row) for row in rows]
 
-    def update(self, execution: GraphExecution) -> bool:
-        if execution.id is None:
-            raise DomainError("cannot update an unpersisted execution (no id yet)")
-        assignments = ", ".join(f"{name} = ?" for name in _MUTABLE)
-        with self._db.connection() as conn:
-            cursor = conn.execute(
-                f"UPDATE graph_executions SET {assignments} WHERE id = ?",
-                (*self._mutable_values(execution), execution.id),
-            )
-        return cursor.rowcount > 0
-
     def update_if_status(
         self, execution: GraphExecution, expected: GraphStatus
     ) -> bool:
         if execution.id is None:
             raise DomainError("cannot update an unpersisted execution (no id yet)")
-        # _MUTABLE leads with "status" and the shared statement takes
-        # that one separately, so the two aggregates cannot disagree
-        # about where the new status goes. Read it from the entity
-        # rather than from the values tuple: same value, but typed, and
-        # it says where it came from.
-        _status, *rest = self._mutable_values(execution)
+        assignments = ", ".join(f"{name} = ?" for name in _MUTABLE)
         with self._db.connection() as conn:
-            return compare_and_swap_status(
-                conn,
-                table="graph_executions",
-                row_id=execution.id,
-                from_statuses=(expected.value,),
-                to_status=execution.status.value,
-                set_columns=dict(zip(_MUTABLE[1:], rest, strict=True)),
+            # One statement: reading first would leave a window for a second writer.
+            cursor = conn.execute(
+                f"UPDATE graph_executions SET {assignments} WHERE id = ? AND status = ?",
+                (*self._mutable_values(execution), execution.id, expected.value),
             )
+        return cursor.rowcount > 0
 
     def find_active(self) -> GraphExecution | None:
         with self._db.connection() as conn:

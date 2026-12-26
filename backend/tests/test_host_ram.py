@@ -26,6 +26,7 @@ from backend.application.ports.graph_task_gateway import GraphTaskLaunch
 from backend.application.ports.host_memory import HostMemory, HostRam
 from backend.domain.entities.graph_execution import GraphExecution
 from backend.domain.memory_settings import EffectiveMemory
+from backend.domain.value_objects import GraphStatus
 from backend.infrastructure.graph_worker.cli import build_parser
 from backend.infrastructure.graph_worker.execution import run_execution
 from backend.infrastructure.graph_worker.telemetry import MemoryTelemetry
@@ -136,7 +137,7 @@ live = GraphExecution.plan(graph=VALID, created_at=datetime(2026, 3, 1, tzinfo=U
                            memory=EffectiveMemory(ram_max_mb=20000.0, **settings), name=None, origin=None)
 live = repo.add(live)
 live.promote(at=datetime(2026, 3, 1, tzinfo=UTC), memory=live.memory, reserved_mb=0.0)
-repo.update(live)
+repo.update_if_status(live, expected=GraphStatus.PLANNED)
 promised = graphs.start_execution._promised_ram()
 check(promised == {f"graph:{live.id}": 20000.0}, f"a live run's ceiling is promised under its claim owner ({promised})")
 waiting = graphs.start_execution.execute(VALID, memory_overrides={"ram_max_mb": 16000}, mode="auto")

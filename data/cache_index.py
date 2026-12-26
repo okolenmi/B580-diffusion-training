@@ -41,9 +41,8 @@ class CacheIndex(SqliteFile):
 
     def describe(self, values: Mapping[str, str]) -> None:
         """Record what the cache holds; done once, when it is made."""
-        with self._lock:
-            self._db.executemany("insert into meta values(?,?)", list(values.items()))
-            self._db.commit()
+        with self.transaction() as db:
+            db.executemany("insert into meta values(?,?)", list(values.items()))
 
     def done(self, policy: str) -> set[str]:
         """The images whose every crop is stored for ``policy``."""
@@ -61,16 +60,15 @@ class CacheIndex(SqliteFile):
         by_image: dict[str, int] = {}
         for sample in shapes:
             by_image[image_of(sample)] = by_image.get(image_of(sample), 0) + 1
-        with self._lock:
-            self._db.executemany("insert or replace into entries values(?,?,?,?,?)",
-                                 [(sample, policy, shard, h, w) for sample, (h, w) in shapes.items()])
+        with self.transaction() as db:
+            db.executemany("insert or replace into entries values(?,?,?,?,?)",
+                           [(sample, policy, shard, h, w) for sample, (h, w) in shapes.items()])
             # An image counts as done only when all of its crops landed in the index.
             for image, count in by_image.items():
-                stored = self._db.execute("select count(*) from entries where policy=? and (sample=? or sample like ?)",
-                                          (policy, image, image + "#%")).fetchone()[0]
+                stored = db.execute("select count(*) from entries where policy=? and (sample=? or sample like ?)",
+                                    (policy, image, image + "#%")).fetchone()[0]
                 if stored >= crops_of.get(image, count):
-                    self._db.execute("insert or replace into done values(?,?,?)", (image, policy, stored))
-            self._db.commit()
+                    db.execute("insert or replace into done values(?,?,?)", (image, policy, stored))
 
     def entries(self) -> list[tuple[str, str, str]]:
         """``(sample, policy, shard)`` of every stored latent."""
@@ -86,10 +84,9 @@ class CacheIndex(SqliteFile):
     def forget(self, samples: Iterable[tuple[str, str]]) -> None:
         """Remove ``(sample, policy)`` entries and the "done" mark of their images, so the next build encodes them again."""
         rows = list(samples)
-        with self._lock:
-            self._db.executemany("delete from entries where sample=? and policy=?", rows)
-            self._db.executemany("delete from done where image=? and policy=?", {(image_of(sample), policy) for sample, policy in rows})
-            self._db.commit()
+        with self.transaction() as db:
+            db.executemany("delete from entries where sample=? and policy=?", rows)
+            db.executemany("delete from done where image=? and policy=?", {(image_of(sample), policy) for sample, policy in rows})
 
 
 def cache_label(folder: str | Path) -> str:

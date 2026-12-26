@@ -17,7 +17,7 @@ Tier order, deliberate:
 it and raise the same way rather than invent ``<project>/checkpoints``: a directory nobody chose reads as configured when nothing is. Callers
 that merely benefit from a ComfyUI checkout use ``comfy_dir_or_none``.
 
-``runs_dir=`` moves the run artifacts (tests). ``dirs=`` pins directories in code, see :class:`WorkspaceDirs`.
+``dirs=`` pins directories in code, see :class:`WorkspaceDirs`.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ class WorkspaceDirs:
 
     This app reads and writes inside another project's layout (ComfyUI's ``models/``) and the repository's ``datasets/``. Anything that is not
     that layout (a mounted volume, a container) names the directories here in one call instead of knowing three setting keys and how they
-    relate. ``comfy`` is the trainer's working directory and is coupled to the rest the same way. Run artifacts are ours alone: ``runs_dir=``.
+    relate. ``comfy`` is the trainer's working directory and is coupled to the rest the same way.
     """
 
     comfy: Path | None = None
@@ -50,14 +50,12 @@ class WorkspacePaths:
         self,
         project_root: Path,
         *,
-        runs_dir: Path | None = None,
         settings_kv: GetSetting | None = None,
         dirs: WorkspaceDirs | None = None,
         env: Mapping[str, str] | None = None,
         cwd: Path | None = None,
     ) -> None:
         self._root = project_root
-        self._runs_dir = runs_dir
         self._settings_kv = settings_kv
         self._dirs = dirs or WorkspaceDirs()
         self._env = os.environ if env is None else env  # the live process environment unless a caller gives its own
@@ -153,17 +151,3 @@ class WorkspacePaths:
     def artifacts_dir(self) -> Path:
         """The pictures nodes leave for pages."""
         return self._root / "artifacts"
-
-    # -- run artifacts ---------------------------------------------------
-
-    @property
-    def runs_dir(self) -> Path:
-        return self._runs_dir if self._runs_dir is not None else self._root / "runs"
-
-    def run_dir(self, run_id: int) -> Path:
-        return self.runs_dir / f"run_{run_id}"
-
-    def log_path(self, run_id: int) -> Path:
-        path = self.run_dir(run_id) / "log.txt"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        return path

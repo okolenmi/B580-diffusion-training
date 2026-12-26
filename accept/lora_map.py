@@ -11,7 +11,8 @@ from safetensors import safe_open
 from torch import Tensor
 
 from families.general.adapters.layers import FACTORS
-from families.general.adapters.schemes import ALPHA, SCHEMES, KeyScheme, read_adapter
+from families.api.adapter_keys import ALPHA, PEFT
+from families.general.adapters.schemes import SCHEMES, KeyScheme, read_adapter
 from perf.markdown import table
 
 _REGION = re.compile(r"(input_blocks|middle_block|output_blocks)(?:[._](\d+))?")
@@ -59,7 +60,7 @@ class Update:
 
 
 # what diffusers' PEFT writes, read here so that a file from another trainer can be compared with ours
-_PEFT = KeyScheme("peft", {"lora_A": ".lora_A.weight", "lora_B": ".lora_B.weight", ALPHA: ".alpha"})
+_PEFT = KeyScheme("peft", PEFT)
 
 
 def read_updates(path: str) -> dict[str, Update]:

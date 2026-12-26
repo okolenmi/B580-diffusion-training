@@ -146,6 +146,5 @@ print("\n-- pinned directories --")
 pinned = WorkspacePaths(root, dirs=WorkspaceDirs(comfy=elsewhere), env={}, cwd=root)
 check(pinned.comfy_dir == elsewhere and pinned.checkpoints_dir == elsewhere / "models" / "checkpoints",
       "a pinned comfy directory is the one the model directories derive from")
-check(pinned.run_dir(7) == root / "runs" / "run_7" and pinned.log_path(7).parent.is_dir(), "run artifacts live in <project>/runs/run_<id>, created on demand")
 
 finish()

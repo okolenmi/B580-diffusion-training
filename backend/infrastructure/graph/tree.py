@@ -9,8 +9,11 @@ from data.health import DatasetHealth
 from data.images import to_rgb
 from data.library import report as library_report
 from data.store import DatasetStore
+from families.api.adapter_keys import summarize as summarize_adapter
+from families.api.detection import detect
+from families.api.header import ModelFileError, read_header
 from families.api.library import ModelLibrary, comfy_folders
-from families.registry import list_families
+from families.registry import list_families, matchers
 from graph.catalog import build_catalog
 from graph.node import Environment
 from graph.registry import NodeRegistry
@@ -19,8 +22,8 @@ from graph.runtime import GraphRunner, RunObserver
 from engine.generate.artifacts import ArtifactFolder
 from starters import Starter, CaptionOptions, caption_dataset, AnimaImageOptions, AnimaLoraOptions, BestSoFarOptions, FixedBucketOptions, SdxlImageOptions, SdxlLoraOptions, anima_image, anima_lora, sdxl_best, sdxl_fixed, sdxl_image, sdxl_lora
 
-__all__ = ["Starter", "CaptionOptions", "caption_dataset", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "ArtifactFolder", "DatasetHealth", "DatasetStore", "Environment", "GraphRunner", "KohyaExport", "ModelLibrary", "NodeRegistry", "RunObserver", "to_rgb", "SdxlImageOptions", "SdxlLoraOptions", "anima_image", "anima_lora",
-           "build_catalog", "comfy_folders", "diagnose_node", "library_report", "list_families", "make_runtime", "resolve_node", "sdxl_best", "sdxl_fixed", "sdxl_image", "sdxl_lora"]
+__all__ = ["Starter", "CaptionOptions", "caption_dataset", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "ArtifactFolder", "DatasetHealth", "DatasetStore", "Environment", "GraphRunner", "KohyaExport", "ModelFileError", "ModelLibrary", "NodeRegistry", "RunObserver", "to_rgb", "SdxlImageOptions", "SdxlLoraOptions", "anima_image", "anima_lora",
+           "build_catalog", "comfy_folders", "detect", "matchers", "read_header", "summarize_adapter", "diagnose_node", "library_report", "list_families", "make_runtime", "resolve_node", "sdxl_best", "sdxl_fixed", "sdxl_image", "sdxl_lora"]
 
 
 def make_runtime(context, warm=None):

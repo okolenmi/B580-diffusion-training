@@ -17,12 +17,10 @@ from torch import Tensor
 
 from storage.tensors import TensorFile, host_copy
 
+from ...api.adapter_keys import ALPHA, KOHYA, NATIVE
 from ...api.parts import AdapterWeights
 from .inject import AdaptedPart
 from .layers import FACTORS
-
-ALPHA = "alpha"
-
 
 @dataclass(frozen=True)
 class LoadReport:
@@ -104,8 +102,8 @@ class KeyScheme:
 
 # kohya: the names ComfyUI reads, LoRA only. native: this project's own, which also hold a DoRA magnitude.
 SCHEMES: Mapping[str, KeyScheme] = {
-    "kohya": KeyScheme("kohya", {"lora_A": ".lora_down.weight", "lora_B": ".lora_up.weight", ALPHA: ".alpha"}, "lora_unet_", flat_paths=True),
-    "native": KeyScheme("native", {"lora_A": ".lora_A", "lora_B": ".lora_B", "magnitude": ".magnitude", ALPHA: ".alpha"}),
+    "kohya": KeyScheme("kohya", KOHYA, "lora_unet_", flat_paths=True),
+    "native": KeyScheme("native", NATIVE),
 }
 
 

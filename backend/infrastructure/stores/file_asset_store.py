@@ -1,36 +1,22 @@
 """FileSystemAssetStore -- model files under the resolved base dirs.
 
-Security posture: every relative path a client sends is untrusted.
-The sandboxed resolver below (ported semantics: no absolute paths,
-no ``..``, no backslash tricks, final target must stay inside the
-kind's base directory) is the *only* way a client path becomes a
-filesystem path -- this module never string-joins its way out of the
-base dir. The API is meant to be reachable from another machine; a
-path gets the same treatment a public web app gives an upload
-filename.
+Every relative path a client sends is untrusted: it becomes a filesystem path only through ``storage.paths.inside``, since the
+API is meant to be reachable from another machine.
 
-``inspect`` imports the safetensors header reader lazily (it pulls in
-torch, which has no business being loaded by catalog/browse calls)
-and returns the fixed per-kind contract, never a raw header dump.
+``inspect`` reads headers only (no torch in the server) and returns a fixed per-kind contract, never a raw header dump.
 
-Uploads are policy-checked before any write: ``.safetensors`` names
-only (``UPLOAD_SUFFIXES``), an existing target is refused unless the
-caller explicitly asked to overwrite, capped at ``max_upload_bytes``
-*while writing*, and written to a ``.part`` sibling that is renamed on
-commit -- so a rejected, oversized, overwritten-by-accident or
-interrupted upload leaves nothing behind.
-
-The write is streamed chunk by chunk (``begin_upload`` returning a
-writer) rather than handed a finished ``bytes``. At this app's 8 GiB
-cap, buffering the body and then joining the chunks would hold about twice
-the file in RAM and stall the event loop for the duration.
+Uploads are checked before any write (``.safetensors`` names only, an existing target refused unless overwriting was asked),
+capped *while writing*, and streamed into an ``AtomicFile``, so a refused, oversized or interrupted upload leaves nothing under
+the target's name.
 """
 
 from __future__ import annotations
 
-import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
+
+from storage.atomic import AtomicFile, PendingFile
+from storage.paths import inside
 
 from ...application.errors import (
     AssetExistsError,
@@ -46,6 +32,7 @@ from ...application.ports.asset_store import (
     AssetStore,
     AssetUploadWriter,
 )
+from ..graph import tree
 from .workspace import WorkspacePaths
 
 KINDS = ("checkpoint", "lora")
@@ -109,36 +96,18 @@ class FileSystemAssetStore(AssetStore):
                 f"uploads must end in {', '.join(UPLOAD_SUFFIXES)}: {relative_path!r}"
             )
         # Refuse to clobber an existing checkpoint unless asked (N-14).
-        # Checked here, before the .part is created, so a refusal leaves
+        # Checked here, before the temporary file is created, so a refusal leaves
         # nothing at all behind -- including no directory.
         if resolved.exists() and not overwrite:
             raise AssetExistsError(
                 f"{relative_path!r} already exists; pass overwrite=true to "
                 f"replace it"
             )
-        resolved.parent.mkdir(parents=True, exist_ok=True)
-        # write beside the target, then rename: an interrupted or failed
-        # write never leaves a partial file at the final path (.part is
-        # invisible to pickers -- they list *.safetensors only)
-        partial = resolved.with_name(resolved.name + ".part")
-        # A stale .part from a killed process would be silently
-        # truncated-and-appended by a plain "ab"; start from nothing so a
-        # resumed write can never splice two uploads together.
         try:
-            # No context manager: this handle is the writer's, and it
-            # outlives this function -- write()/finish()/abort() all use
-            # it, and finish() is what closes it (or abort() does, on the
-            # failure path). A `with` here would close it before the
-            # first chunk.
-            handle = open(partial, "wb")  # noqa: SIM115 -- see above
+            pending = AtomicFile(resolved, durable=True).open()
         except OSError as exc:
             raise InvalidQueryError(f"cannot write {relative_path!r}: {exc}") from exc
-        return _PartialUpload(
-            writer=handle,
-            partial=partial,
-            final=resolved,
-            max_bytes=self.max_upload_bytes,
-        )
+        return _CappedUpload(pending, self.max_upload_bytes)
 
     def inspect(self, kind: str, relative_path: str) -> dict[str, Any]:
         self._base(kind)  # kind whitelist (checkpoint/lora only)
@@ -147,50 +116,17 @@ class FileSystemAssetStore(AssetStore):
             raise InvalidQueryError(f"no such file: {relative_path!r}")
         if not resolved.is_file():
             raise InvalidQueryError(f"not a file: {relative_path!r}")
-
         try:
-            from .resource_inspection import (  # imports torch, so only when asked
-                dtype_to_str,
-                inspect_checkpoint_dtypes,
-                inspect_lora,
-            )
-        except ImportError as exc:  # pragma: no cover - env breakage
-            raise InvalidQueryError(f"resource inspection unavailable: {exc}") from exc
-
-        if kind == "checkpoint":
-            try:
-                per_component = inspect_checkpoint_dtypes(resolved)
-            except Exception as exc:
-                raise InvalidQueryError(
-                    f"{relative_path!r} doesn't look like a valid safetensors "
-                    f"file ({exc})"
-                ) from exc
-            return {
-                "kind": kind,
-                "path": relative_path,
-                "components": {
-                    name: {
-                        "dtype": dtype_to_str(info.dtype),
-                        "key_count": info.key_count,
-                    }
-                    for name, info in per_component.items()
-                },
-            }
-
-        try:
-            info = inspect_lora(resolved)
-        except Exception as exc:
-            raise InvalidQueryError(
-                f"{relative_path!r} doesn't look like a valid LoRA safetensors "
-                f"file ({exc})"
-            ) from exc
-        return {
-            "kind": kind,
-            "path": relative_path,
-            "dtype": dtype_to_str(info.dtype),
-            "rank": info.rank,
-            "key_count": info.key_count,
-        }
+            header = tree.read_header(resolved)
+        except tree.ModelFileError as exc:
+            raise InvalidQueryError(f"{relative_path!r} cannot be read as a model file ({exc})") from exc
+        answer: dict[str, Any] = {"kind": kind, "path": relative_path}
+        if kind == "lora":
+            adapter = tree.summarize_adapter(header)
+            return answer | {"dtype": adapter.dtype, "rank": adapter.rank, "key_count": adapter.layers}
+        found = tree.detect(header, tree.matchers())
+        parts = {part.role: {"dtype": part.dtype, "key_count": part.key_count} for part in found.parts}
+        return answer | {"family": found.family_id, "summary": found.summary(), "components": parts}
 
     # -- internals ------------------------------------------------------
 
@@ -206,34 +142,12 @@ class FileSystemAssetStore(AssetStore):
     def _safe_resolve(self, kind: str, relative: str) -> Path:
         """Untrusted relative path -> absolute target inside the base dir."""
         base = self._base(kind)
-        if not relative or relative != relative.strip():
-            raise InvalidQueryError("path must not be empty or have surrounding whitespace")
-        normalized = relative.replace("\\", "/")
-        parsed = PurePosixPath(normalized)
-        if parsed.is_absolute() or ".." in parsed.parts or "" in parsed.parts:
-            raise InvalidQueryError(f"invalid relative path: {relative!r}")
-        base_resolved = base.resolve()
+        if relative != relative.strip():
+            raise InvalidQueryError("path must not have surrounding whitespace")
         try:
-            resolved = (base_resolved / Path(*parsed.parts)).resolve()
-        except (OSError, ValueError, RuntimeError) as exc:
-            # A path this store cannot turn into a real path is refused,
-            # not raised. The one that matters is an embedded NUL:
-            # ``a\x00b`` passes every check above (not absolute, no "..",
-            # no empty part) and then blows up inside pathlib with
-            # "embedded null character in path", which reached a route as
-            # an unhandled ValueError -- a 500 for a request that should be
-            # a 422, on an API documented as reachable from another machine
-            # (found by the property test, docs 08 Q5).
-            #
-            # RuntimeError is here because resolve() reports a symlink loop
-            # that way. All three mean the same thing: this path cannot be
-            # resolved, so there is nothing safe to return.
-            raise InvalidQueryError(
-                f"invalid relative path: {relative!r} ({exc})"
-            ) from exc
-        if resolved != base_resolved and not resolved.is_relative_to(base_resolved):
-            raise InvalidQueryError(f"path escapes the {kind} directory: {relative!r}")
-        return resolved
+            return inside(base, relative)
+        except ValueError as exc:
+            raise InvalidQueryError(f"invalid relative path for {kind}: {exc}") from exc
 
     @staticmethod
     def _list_model_files(base: Path) -> list[str]:
@@ -257,65 +171,22 @@ class FileSystemAssetStore(AssetStore):
         return results
 
 
-class _PartialUpload(AssetUploadWriter):
-    """One in-progress upload: chunks into ``partial``, then renamed.
+class _CappedUpload(AssetUploadWriter):
+    """One upload in progress. The cap is on the running total, not a declared length: a chunked request has none to trust."""
 
-    The cap is enforced *here*, on the running total, not from a
-    declared length: a chunked request has no content-length to trust,
-    and the whole point of this class is that a body cannot decide how
-    much it costs.
-    """
-
-    def __init__(self, writer, partial: Path, final: Path, max_bytes: int) -> None:
-        self._writer = writer
-        self._partial = partial
-        self._final = final
+    def __init__(self, pending: PendingFile, max_bytes: int) -> None:
+        self._pending = pending
         self._max_bytes = max_bytes
-        self._written = 0
-        self._settled = False  # finish() or abort() has run
 
     def write(self, chunk: bytes) -> None:
-        if self._settled:
-            raise RuntimeError("write() after finish()/abort()")
-        # Check before appending, so an over-cap upload never puts the
-        # offending bytes on disk either.
-        if self._written + len(chunk) > self._max_bytes:
+        # Checked before writing, so the bytes over the cap never reach the disk.
+        if self._pending.size + len(chunk) > self._max_bytes:
             self.abort()
-            raise AssetTooLargeError(
-                f"{self._final.name!r} exceeds the "
-                f"{self._max_bytes}-byte cap"
-            )
-        self._writer.write(chunk)
-        self._written += len(chunk)
+            raise AssetTooLargeError(f"{self._pending.path.name!r} exceeds the {self._max_bytes}-byte cap")
+        self._pending.write(chunk)
 
     def finish(self) -> str:
-        if self._settled:
-            raise RuntimeError("finish() called twice")
-        self._settled = True
-        try:
-            self._writer.flush()
-            os.fsync(self._writer.fileno())
-            self._writer.close()
-            self._partial.replace(self._final)
-        except BaseException:
-            # Includes KeyboardInterrupt/CancelledError: a torn upload
-            # must not leave a partial the next run would append to.
-            self._cleanup()
-            raise
-        return str(self._final)
+        return str(self._pending.commit())
 
     def abort(self) -> None:
-        if self._settled:
-            return
-        self._settled = True
-        self._cleanup()
-
-    def _cleanup(self) -> None:
-        try:
-            self._writer.close()
-        except OSError:
-            pass  # already closed, or never opened: nothing to undo
-        try:
-            self._partial.unlink()
-        except OSError:
-            pass  # the point is only "no .part remains"
+        self._pending.discard()

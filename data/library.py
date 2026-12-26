@@ -153,8 +153,8 @@ class ImageLibrary(SqliteFile):
         check_channel(channel)
         known = {i for i, in self._db.execute("select id from images")}
         rows = [(i, channel, float(v)) for i, v in values.items() if i in known]
-        self._db.executemany("insert into scores values(?,?,?) on conflict(id, channel) do update set value=excluded.value", rows)
-        self._db.commit()
+        with self.transaction() as db:
+            db.executemany("insert into scores values(?,?,?) on conflict(id, channel) do update set value=excluded.value", rows)
         return len(rows)
 
     def commit(self) -> None:
@@ -207,14 +207,15 @@ class ImageLibrary(SqliteFile):
         scale, takes it away. Returns how many images were touched."""
         ids = list(ids)
         if low is None or (low <= 0.0 and (high is None or high >= 1.0)):
-            self._db.executemany("delete from ranges where id=?", [(i,) for i in ids])
+            with self.transaction() as db:
+                db.executemany("delete from ranges where id=?", [(i,) for i in ids])
         else:
             high = 1.0 if high is None else high
             if not 0.0 <= low < high <= 1.0:
                 raise ValueError(f"a noise range needs 0 <= low < high <= 1, got {low} and {high}")
-            self._db.executemany("insert into ranges values(?,?,?) on conflict(id) do update set low=excluded.low, high=excluded.high",
-                                 [(i, low, high) for i in ids])
-        self._db.commit()
+            with self.transaction() as db:
+                db.executemany("insert into ranges values(?,?,?) on conflict(id) do update set low=excluded.low, high=excluded.high",
+                               [(i, low, high) for i in ids])
         return len(ids)
 
     def noise_coverage(self, set_name: str = DEFAULT_SET) -> dict:
@@ -232,8 +233,8 @@ class ImageLibrary(SqliteFile):
 
     def relocate(self, image_id: str, path: str | Path) -> None:
         """Point an image at another file holding the same content."""
-        self._db.execute("update images set path=? where id=?", (str(path), image_id))
-        self._db.commit()
+        with self.transaction() as db:
+            db.execute("update images set path=? where id=?", (str(path), image_id))
 
     def replace_content(self, image_id: str) -> str:
         """The file at an image's path was changed: register what it holds now under its own id, with the old image's captions, noise
@@ -247,7 +248,7 @@ class ImageLibrary(SqliteFile):
         if new_id == image_id:
             return new_id
         width, height = image_size(path)
-        with self._db:
+        with self.transaction():
             added = self._db.execute("insert or ignore into images select ?, path, ?, ?, ?, added from images where id=?",
                                      (new_id, width, height, Path(path).stat().st_size, image_id)).rowcount
             if added:
@@ -327,24 +328,24 @@ class ImageLibrary(SqliteFile):
     def remove(self, ids: Iterable[str], set_name: str | None = None) -> int:
         """Take images out of one set, or out of the library when ``set_name`` is None (their files stay on disk)."""
         ids = list(ids)
-        if set_name in (None, DEFAULT_SET):
-            self._db.executemany("delete from images where id=?", [(i,) for i in ids])
-        else:
-            self._db.executemany("delete from members where set_name=? and id=?", [(set_name, i) for i in ids])
-        self._db.commit()
+        with self.transaction() as db:
+            if set_name in (None, DEFAULT_SET):
+                db.executemany("delete from images where id=?", [(i,) for i in ids])
+            else:
+                db.executemany("delete from members where set_name=? and id=?", [(set_name, i) for i in ids])
         return len(ids)
 
     def add_to_set(self, set_name: str, ids: Iterable[str]) -> int:
-        self._db.execute("insert or ignore into sets(name) values(?)", (set_name,))
-        self._db.executemany("insert or ignore into members values(?,?)", [(set_name, i) for i in ids])
-        self._db.commit()
+        with self.transaction() as db:
+            db.execute("insert or ignore into sets(name) values(?)", (set_name,))
+            db.executemany("insert or ignore into members values(?,?)", [(set_name, i) for i in ids])
         return self._db.execute("select count(*) from members where set_name=?", (set_name,)).fetchone()[0]
 
     def delete_set(self, set_name: str) -> None:
         if set_name == DEFAULT_SET:
             raise ValueError(f"the {DEFAULT_SET!r} set holds every image and cannot be deleted")
-        self._db.execute("delete from sets where name=?", (set_name,))
-        self._db.commit()
+        with self.transaction() as db:
+            db.execute("delete from sets where name=?", (set_name,))
 
     def snapshot(self, set_name: str = DEFAULT_SET, *, min_side: int = 0, caption_required: str | None = None) -> ImageSet:
         """An immutable ``ImageSet`` of one set, optionally filtered by size or by a required caption channel."""

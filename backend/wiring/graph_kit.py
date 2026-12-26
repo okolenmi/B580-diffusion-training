@@ -75,8 +75,7 @@ class GraphKit:
         )
         writer = ExecutionLifecycleWriter(clock=infra.clock, repository=executions, events=infra.publisher)
 
-        # Supervision scratch, next to the database rather than in the runs dir: these are per-execution working
-        # files (the graph handed to the child, its event stream, its log), not run artifacts anyone collects.
+        # Per-execution working files (the graph handed to the child, its event stream, its log), kept next to the database.
         scratch = ExecutionScratch(infra.database.path.parent / "graph_executions")
         scratch.folder.mkdir(parents=True, exist_ok=True)
         # The run happens somewhere other than here. Both gateways run the *same* producer

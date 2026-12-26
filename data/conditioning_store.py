@@ -48,15 +48,14 @@ class ConditioningStore(SqliteFile):
     def put_many(self, items: list[tuple[str, Any]]) -> int:
         """Write encodings that are not stored yet; returns how many were written."""
         written = 0
-        with self._lock:
+        with self.transaction() as db:
             for prompt, text in items:
                 data = save_tensors({k: v.contiguous() for k, v in self.kit.dump_text(text).items()})
                 if self._bytes + len(data) > self.max_bytes:
                     self.full = True
                     break
-                cursor = self._db.execute("INSERT OR IGNORE INTO entries (key, data) VALUES (?, ?)", (self._key(prompt), data))
+                cursor = db.execute("INSERT OR IGNORE INTO entries (key, data) VALUES (?, ?)", (self._key(prompt), data))
                 if cursor.rowcount:
                     self._bytes += len(data)
                     written += 1
-            self._db.commit()
         return written

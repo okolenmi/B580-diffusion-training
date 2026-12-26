@@ -1,10 +1,9 @@
 """GraphExecutionRepository port -- persistence for GraphExecution rows.
 
-Same contract as ``RunRepository``: the CAS (``update_if_status``) is
-the primitive every status transition goes through, so the supervisor
-thread, a stop request, and startup reconciliation can race to finalise
-one execution and exactly one writer wins; losers see ``False`` and
-discard their outcome.
+A stored run changes only through the compare-and-swap ``update_if_status``,
+so the supervisor thread, a stop request and startup reconciliation can race
+to finalise one execution and exactly one writer wins; losers see ``False``
+and discard their outcome.
 
 Statuses: ``queued`` (row inserted, thread not yet claimed it) ->
 ``running`` -> exactly one of ``finished`` | ``error`` | ``stopped``.
@@ -52,11 +51,6 @@ class GraphExecutionRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def update(self, execution: GraphExecution) -> bool:
-        """Persist mutations; ``False`` when no row matched."""
-        raise NotImplementedError
-
-    @abstractmethod
     def update_if_status(
         self, execution: GraphExecution, expected: GraphStatus
     ) -> bool:
@@ -92,8 +86,7 @@ class GraphExecutionRepository(ABC):
     def delete_all(self) -> int:
         """Wipe execution history; returns the number of rows removed.
 
-        Deletes even active rows (mirrors ``RunRepository.delete_all``):
-        a worker that loses its row just loses every subsequent CAS and
-        exits quietly.
+        Deletes even active rows: a worker that loses its row just loses
+        every subsequent CAS and exits quietly.
         """
         raise NotImplementedError

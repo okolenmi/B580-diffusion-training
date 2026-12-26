@@ -5,14 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from collections.abc import Callable, Iterable
 
+from .adapter_keys import looks_like_adapter
 from .header import HeaderIndex
 from .parts import ROLE_LABELS, PartInfo
 
 Matcher = Callable[[HeaderIndex], "Match | None"]
-
-_ADAPTER_SUFFIXES = (".lora_down.weight", ".lora_up.weight", ".lora_A.weight", ".lora_B.weight", ".alpha",
-                     ".lora_A.default.weight", ".lora_B.default.weight")
-
 
 class Rejected(Exception):
     """A matcher's way to say 'this is not mine, and here is why', for the error message."""
@@ -62,14 +59,6 @@ class Detection:
         size = f"{self.file_size / 1e9:.1f} GB" if self.file_size >= 1e8 else f"{self.file_size / 1e6:.1f} MB"
         bits = [self.family_label or self.family_id or "", names, dtype.lower() if dtype else "", size]
         return ", ".join(b for b in bits if b)
-
-
-def looks_like_adapter(index: HeaderIndex) -> bool:
-    """A LoRA-style file: most keys are low-rank factors or alphas."""
-    if not len(index):
-        return False
-    hits = sum(1 for k in index.entries if k.endswith(_ADAPTER_SUFFIXES))
-    return hits / len(index) > 0.5
 
 
 def _dedupe(parts: Iterable[PartInfo]) -> tuple[tuple[PartInfo, ...], tuple[str, ...]]:

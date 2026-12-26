@@ -174,11 +174,11 @@ def main() -> None:
         # -- layout reads the store's tier (env stays cleared here) ----------
         view = store.update(SettingsChanges(checkpoints_dir=str(ckpt),
                                             venv_python=sys.executable))
-        layout = WorkspacePaths(root, runs_dir=root / "runs", settings_kv=store.get)
+        layout = WorkspacePaths(root, settings_kv=store.get)
         check(layout.checkpoints_dir == ckpt, "layout honors stored checkpoints override")
         check(layout.venv_python == sys.executable, "layout honors stored venv_python")
 
-        plain = WorkspacePaths(root, runs_dir=root / "runs")  # no kv: env + defaults
+        plain = WorkspacePaths(root)  # no kv: env + defaults
         check(plain.checkpoints_dir != ckpt,
               "layout without settings_kv ignores overrides")
     finally:
@@ -267,14 +267,13 @@ def main() -> None:
     check(stored(models_dir=str(root / "nope")).models_dir is None, "a missing models_dir is not accepted: a typo cannot silently point the app somewhere empty")
 
     # -- the code seam: WorkspaceDirs -------------------------------------
-    layout = WorkspacePaths(root, runs_dir=root / "runs")
+    layout = WorkspacePaths(root)
     check(layout.checkpoints_dir != models_root / "checkpoints",
           "with no WorkspaceDirs nothing is redirected")
 
     elsewhere = root / "elsewhere"
     pinned = WorkspacePaths(
         root,
-        runs_dir=root / "runs",
         dirs=WorkspaceDirs(
             comfy=elsewhere,
             checkpoints=models_root / "checkpoints",
@@ -286,12 +285,10 @@ def main() -> None:
     check(pinned.loras_dir == models_root / "loras", "loras redirected")
     check(pinned.comfy_dir == elsewhere, "the trainer's cwd with it")
     check(pinned.datasets_dir == elsewhere / "datasets", "and datasets")
-    check(pinned.runs_dir == root / "runs",
-          "run artifacts are unaffected -- they are ours, not borrowed")
 
     # One field is enough; the rest still resolve as usual.
-    partial = WorkspacePaths(root, runs_dir=root / "runs",
-                              dirs=WorkspaceDirs(loras=elsewhere / "l"))
+    partial = WorkspacePaths(root,
+                             dirs=WorkspaceDirs(loras=elsewhere / "l"))
     check(partial.loras_dir == elsewhere / "l", "the named directory is used")
     check(partial.checkpoints_dir != elsewhere / "l",
           "and the unnamed ones still resolve normally")

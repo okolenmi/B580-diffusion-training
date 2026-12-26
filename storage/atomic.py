@@ -28,10 +28,24 @@ class AtomicFile:
 
     def write_with(self, writer: Callable[[Path], None]) -> Path:
         """``writer`` fills the temporary file it is given (it may read it back, for example to digest it); the file is moved into place when it returns."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_name(f"{self.path.name}.{os.getpid()}.{next(_SEQUENCE)}{_SUFFIX}")
+        temporary = self._temporary()
         try:
             writer(temporary)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+        return self._publish(temporary)
+
+    def open(self) -> PendingFile:
+        """For content that arrives piece by piece."""
+        return PendingFile(self)
+
+    def _temporary(self) -> Path:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        return self.path.with_name(f"{self.path.name}.{os.getpid()}.{next(_SEQUENCE)}{_SUFFIX}")
+
+    def _publish(self, temporary: Path) -> Path:
+        try:
             if self.durable:
                 _flush_file(temporary)
             os.replace(temporary, self.path)
@@ -51,6 +65,48 @@ class AtomicFile:
     def write_json(self, value: Any, **dumps: Any) -> Path:
         """``dumps`` goes to ``json.dumps`` (``indent``, ``sort_keys``, ``separators``, ``allow_nan``)."""
         return self.write_text(json.dumps(value, **dumps))
+
+
+class PendingFile:
+    """An ``AtomicFile`` being written: nothing appears under the target's name until ``commit``; ``discard`` leaves nothing behind.
+
+    Used as a context manager it discards what was not committed.
+    """
+
+    def __init__(self, target: AtomicFile) -> None:
+        self.path = target.path
+        self.size = 0
+        self._target = target
+        self._temporary = target._temporary()
+        self._handle = open(self._temporary, "xb")  # noqa: SIM115 -- open until commit or discard
+
+    def write(self, data: bytes) -> None:
+        self._handle.write(data)
+        self.size += len(data)
+
+    def commit(self) -> Path:
+        if self._handle.closed:
+            raise ValueError(f"{self.path.name}: already committed or discarded")
+        try:
+            self._handle.close()
+        except BaseException:
+            self.discard()
+            raise
+        return self._target._publish(self._temporary)
+
+    def discard(self) -> None:
+        """Safe to call at any time, also after ``commit``."""
+        try:
+            self._handle.close()
+        except OSError:
+            pass  # the file is going away anyway
+        self._temporary.unlink(missing_ok=True)
+
+    def __enter__(self) -> PendingFile:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.discard()
 
 
 def unfinished(folder: str | os.PathLike) -> list[Path]:

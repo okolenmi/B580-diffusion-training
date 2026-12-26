@@ -80,7 +80,7 @@ Stress results (2026-12-15): the backend acceptance files run six at a time, fou
 | scoped | backend | `test_config_defaults` | 60 | verified | moved out of `test_graph_adoption`: default execution mode is the child, memory constants from the environment |
 | scoped | backend | `test_memory_floor` | 259 | verified | split out of `test_memory_wiring`; checks refusal, breakdown, admit, stated demand, remembered demand, unknown-total precedence |
 | scoped | backend | `test_memory_ledger` | 528 | todo | |
-| scoped | backend | `test_memory_peak_store` | 495 | todo | |
+| scoped | backend | `test_memory_peak_store` | 291 | done | kept the contract (peaks only rise, keys separate, concurrent processes, damaged and empty files, connections closed). Removed with their subjects the `known` / `reservation_mb` checks, and the samples-counter check of a column nothing reads |
 | scoped | backend | `test_installer` | 469 | todo | |
 | scoped | backend | `test_assets` | 444 | todo | |
 | scoped | backend | `test_value_objects` | 434 | todo | |

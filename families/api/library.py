@@ -7,8 +7,10 @@ scope's folder; absolute paths, '..' and symlinks that leave the folder are refu
 from __future__ import annotations
 
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from collections.abc import Mapping, Sequence
+
+from storage.paths import inside, plain_relative
 
 from .header import HeaderCache, HeaderIndex, ModelFileError
 
@@ -69,22 +71,20 @@ class ModelLibrary:
             raise ModelFileError("bad_scope", f"unknown scope {scope!r}")
         if not isinstance(relative, str) or not relative.strip():
             raise ModelFileError("no_file", "no file chosen")
-        pure = PurePosixPath(relative.replace("\\", "/"))
-        if pure.is_absolute() or any(part in ("..", "") for part in pure.parts) or ":" in pure.parts[0]:
-            raise ModelFileError("outside_scope", f"{relative!r} is not a name inside the {scope} folder")
+        try:
+            plain_relative(relative)
+        except ValueError:
+            raise ModelFileError("outside_scope", f"{relative!r} is not a name inside the {scope} folder") from None
         roots = self.folders(scope)
         if not roots:
             raise ModelFileError("no_folder", f"no folder is configured for {scope}")
         for root in roots:
-            candidate = root / Path(*pure.parts)
-            if not candidate.exists():
-                continue
-            real = candidate.resolve()
             try:
-                real.relative_to(root.resolve())
+                real = inside(root, relative)
             except ValueError:
                 raise ModelFileError("outside_scope", f"{relative!r} leaves the {scope} folder") from None
-            return real
+            if real.exists():
+                return real
         raise ModelFileError("not_found", f"{relative}: not found in the {scope} folder")
 
     def header(self, scope: str, relative: str) -> HeaderIndex:

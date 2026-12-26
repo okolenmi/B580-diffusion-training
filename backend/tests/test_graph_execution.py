@@ -289,7 +289,7 @@ check(repo.find_active() is None, "no active row when everything is terminal")
 
 unpersisted = GraphExecution.create(graph=VALID, created_at=NOW)
 try:
-    repo.update(unpersisted)
+    repo.update_if_status(unpersisted, expected=GraphStatus.QUEUED)
     check(False, "updating an unpersisted row is refused")
 except DomainError:
     check(True, "updating an unpersisted row is refused")
@@ -313,12 +313,11 @@ check(
     mem_repo.get(with_memory.id).memory == admitted,
     "effective memory round-trips through memory_json",
 )
-# The migration comment promises "written once at INSERT, never
-# updated": a status update through the same row must leave the
-# admitted values alone, or a restart would re-derive a drifted total.
+# A status change writes the admitted values back as they were, or a restart
+# would re-derive a drifted total.
 with_memory.mark_running(at=NOW)
 check(
-    mem_repo.update(with_memory)
+    mem_repo.update_if_status(with_memory, expected=GraphStatus.QUEUED)
     and mem_repo.get(with_memory.id).memory == admitted,
     "a status update leaves memory_json untouched",
 )

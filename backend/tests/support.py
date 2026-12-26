@@ -536,7 +536,6 @@ def build_services(
     events: RecordingEventBus | None = None,
     clock: FakeClock | None = None,
     project_root: Path | None = None,
-    runs_dir: Path | None = None,
     poll_interval: float = 0.05,
     settings_store: SqliteSettingsStore | None = None,
     assets: FileSystemAssetStore | None = None,
@@ -570,16 +569,11 @@ def build_services(
     project_root = project_root if project_root is not None else Path(
         tempfile.mkdtemp(prefix="backend-project-")
     )
-    runs_dir = runs_dir if runs_dir is not None else Path(
-        tempfile.mkdtemp(prefix="backend-runs-")
-    )
     if settings_store is None:
         database = SqliteDatabase(project_root / "test-settings.db")
         database.initialize()
         settings_store = SqliteSettingsStore(database, project_root)
-    layout = WorkspacePaths(
-        project_root, runs_dir=runs_dir, settings_kv=settings_store.get
-    )
+    layout = WorkspacePaths(project_root, settings_kv=settings_store.get)
     image_libraries = FsImageLibraries(layout)
     if assets is None:
         assets = FileSystemAssetStore(layout)

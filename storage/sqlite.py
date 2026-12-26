@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Self
 
@@ -15,7 +17,7 @@ class SqliteFile:
 
     A file that is up to date is opened without writing, so it opens while another connection writes. A file opened with
     ``create=False`` has to exist and is left as it is. ``THREADED`` lets other threads use the connection; the subclass
-    then holds ``self._lock`` around each use.
+    then holds ``self._lock`` around each read and writes inside ``transaction``.
     """
 
     SCHEMA = ""
@@ -30,17 +32,27 @@ class SqliteFile:
             raise sqlite3.OperationalError(f"{self.path} does not exist")
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, timeout=BUSY_SECONDS, check_same_thread=not self.THREADED)
-        self._configure()
-        if create and self._db.execute("pragma user_version").fetchone()[0] < self.VERSION:
-            self._upgrade()
-            self._db.execute(f"pragma user_version = {int(self.VERSION)}")
-            self._db.commit()
+        try:
+            self._configure()
+            if create and self._db.execute("pragma user_version").fetchone()[0] < self.VERSION:
+                self._upgrade()
+                self._db.execute(f"pragma user_version = {int(self.VERSION)}")
+                self._db.commit()
+        except BaseException:
+            self._db.close()
+            raise
 
     def _configure(self) -> None:
         """Settings that belong to the connection, set each time the file is opened."""
 
     def _upgrade(self) -> None:
         self._db.executescript(self.SCHEMA)
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """The connection for one unit of work: committed when the block ends, rolled back when it raises."""
+        with self._lock, self._db:
+            yield self._db
 
     def close(self) -> None:
         with self._lock:

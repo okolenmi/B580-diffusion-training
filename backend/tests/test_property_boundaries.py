@@ -261,7 +261,6 @@ def _store(root: Path):
     return FileSystemAssetStore(
         WorkspacePaths(
             root,
-            runs_dir=root / "runs",
             dirs=WorkspaceDirs(
                 comfy=comfy,
                 checkpoints=comfy / "models" / "checkpoints",

@@ -13,7 +13,10 @@ import logging
 import threading
 import time
 from collections import deque
+from dataclasses import asdict
 from pathlib import Path
+
+from storage.atomic import AtomicFile
 
 from ...application.ports.journal import LEVELS, Journal, JournalEntry
 
@@ -34,16 +37,18 @@ class FileJournal(Journal):
 
     def _load(self) -> None:
         try:
-            lines = self._path.read_text(encoding="utf-8").splitlines()
+            text = self._path.read_text(encoding="utf-8")
         except OSError:
             return
-        self._lines_on_disk = len(lines)
+        lines = text.splitlines()
+        # A file that ends mid-line is rewritten at the next entry: appending would glue that entry to the torn one and lose both.
+        self._lines_on_disk = len(lines) if not text or text.endswith("\n") else 2 * self._keep
         for line in lines:
             try:
                 raw = json.loads(line)
                 self._entries.append(JournalEntry(int(raw["seq"]), float(raw["at"]), str(raw["level"]), str(raw["source"]), str(raw["text"])))
             except (ValueError, KeyError, TypeError):
-                continue  # a torn last line from a power cut costs that line only
+                continue  # a torn line from a power cut costs that line only
         if self._entries:
             self._seq = self._entries[-1].seq
 
@@ -57,15 +62,14 @@ class FileJournal(Journal):
         return entry
 
     def _append(self, entry: JournalEntry) -> None:
-        record = json.dumps({"seq": entry.seq, "at": entry.at, "level": entry.level, "source": entry.source, "text": entry.text})
         try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
             if self._lines_on_disk >= 2 * self._keep:
-                self._path.write_text("".join(self._record(e) + "\n" for e in self._entries), encoding="utf-8")
+                AtomicFile(self._path).write_text("".join(map(self._line, self._entries)))
                 self._lines_on_disk = len(self._entries)
                 return
+            self._path.parent.mkdir(parents=True, exist_ok=True)
             with open(self._path, "a", encoding="utf-8") as handle:
-                handle.write(record + "\n")
+                handle.write(self._line(entry))
             self._lines_on_disk += 1
         except OSError as error:
             # Not logged through ``logging``: the journal listens to it, and a failing disk would then write about itself without end.
@@ -73,8 +77,8 @@ class FileJournal(Journal):
             print(f"journal: could not write {self._path}: {error}")
 
     @staticmethod
-    def _record(entry: JournalEntry) -> str:
-        return json.dumps({"seq": entry.seq, "at": entry.at, "level": entry.level, "source": entry.source, "text": entry.text})
+    def _line(entry: JournalEntry) -> str:
+        return json.dumps(asdict(entry)) + "\n"
 
     def after(self, seq: int, limit: int) -> tuple[JournalEntry, ...]:
         with self._lock:

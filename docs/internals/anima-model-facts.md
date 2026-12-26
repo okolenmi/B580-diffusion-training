@@ -94,7 +94,7 @@ Qwen3-0.6B encoder (R): HuggingFace layout `model.embed_tokens.weight`,
 Qwen-Image VAE (R): Wan-2.1 style keys (`encoder.downsamples.*`,
 `decoder.upsamples.*`, `encoder.middle`, `conv1`, `conv2`, `gamma` tensors).
 
-SDXL single file (V from this repo's code, `resource_inspection.py`):
+SDXL single file (V from this repo's code, `families/sdxl/fingerprint.py`):
 `model.diffusion_model.`, `first_stage_model.`,
 `conditioner.embedders.0.` (CLIP-L) and `conditioner.embedders.1.` (OpenCLIP-G).
 

@@ -30,17 +30,9 @@ from backend.tests.support import asgi_request, build_services, check, finish
 
 
 def _layout(root: Path, ckpt: Path, loras: Path) -> WorkspacePaths:
-    """Model directories pinned to this test's own, via WorkspaceDirs.
-
-    Same shape as this helper's earlier version but naming directories
-    instead of settings keys: the keys were two strings whose meaning
-    ("which directory do checkpoints live in") had to be known
-    separately, and a test that set one of them would silently fall
-    through to the developer's real ComfyUI for the other.
-    """
+    """Both model directories pinned to this test's own, so neither falls through to a real ComfyUI."""
     return WorkspacePaths(
         root,
-        runs_dir=root / "runs",
         dirs=WorkspaceDirs(checkpoints=ckpt, loras=loras),
     )
 
@@ -144,8 +136,8 @@ def main() -> None:
         pass
     check(not (loras / "boom.safetensors").exists(),
           "an aborted upload leaves no final file")
-    check(not (loras / "boom.safetensors.part").exists(),
-          "and no .part either")
+    check(not list(loras.rglob("*.tmp")),
+          "and no temporary file either")
 
     for bad in ("../evil.safetensors", "/abs.safetensors"):
         try:
@@ -173,8 +165,8 @@ def main() -> None:
         check(True, "upload refuses an existing target by default")
     check((loras / "keepme.safetensors").read_bytes() == b"original",
           "the refused upload did not touch the existing bytes")
-    check(not (loras / "keepme.safetensors.part").exists(),
-          "and left no .part behind")
+    check(not list(loras.rglob("*.tmp")),
+          "and left no temporary file behind")
 
     forced = store.begin_upload("lora", "keepme.safetensors", overwrite=True)
     forced.write(b"replacement")
@@ -191,22 +183,26 @@ def main() -> None:
     except AssetTooLargeError:
         check(True, "upload enforces the size cap mid-stream")
     store.max_upload_bytes = MAX_UPLOAD_BYTES
-    check(
-        not (loras / "big.safetensors").exists()
-        and not (loras / "big.safetensors.part").exists(),
-        "size-rejected upload leaves no file and no .part",
-    )
-    check(not list(loras.rglob("*.part")), "successful upload leaves no .part behind")
+    check(not (loras / "big.safetensors").exists(), "size-rejected upload leaves no file")
+    check(not list(loras.rglob("*.tmp")), "no upload, finished or rejected, leaves a temporary file behind")
 
     # -- inspect -----------------------------------------------------------
     good = ckpt / "good.safetensors"
-    _write_safetensors(good, {"model.diffusion_model.blocks.0.weight": [[1.0, 2.0]]})
+    unet = "model.diffusion_model."
+    _write_safetensors(good, {
+        unet + "input_blocks.0.0.weight": [[1.0]],
+        unet + "label_emb.0.0.weight": [[0.0] * 2816],
+        unet + "input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight": [[0.0] * 2048],
+    })
     info = store.inspect("checkpoint", "good.safetensors")
-    check(info["kind"] == "checkpoint", "inspect contract: kind")
-    check(info["path"] == "good.safetensors", "inspect contract: path as sent")
-    unet = info["components"]["unet"]
-    check(unet["key_count"] == 1 and unet["dtype"] == "float32",
-          "inspect reports component dtype + key count from the header")
+    check(info["kind"] == "checkpoint" and info["path"] == "good.safetensors", "inspect contract: kind, path as sent")
+    check(info["family"] == "sdxl" and info["components"] == {"denoiser": {"dtype": "F32", "key_count": 3}},
+          f"inspect reports the family and each part's dtype + key count from the header ({info})")
+
+    _write_safetensors(ckpt / "odd.safetensors", {"some.weight": [[1.0]]})
+    odd = store.inspect("checkpoint", "odd.safetensors")
+    check(odd["family"] is None and odd["components"] == {} and odd["summary"],
+          "a file no family recognises says so instead of failing")
 
     corrupt = ckpt / "corrupt.safetensors"
     corrupt.write_bytes(b"not a safetensors file at all")
@@ -238,7 +234,7 @@ def main() -> None:
         lora_info["kind"] == "lora"
         and lora_info["rank"] == 2
         and lora_info["key_count"] == 1
-        and lora_info["dtype"] == "float32",
+        and lora_info["dtype"] == "F32",
         "LoRA inspect reports dtype/rank/key_count",
     )
 
@@ -260,7 +256,7 @@ def main() -> None:
     check(status == 200 and body["kind"] == "checkpoint", "GET assets catalog 200")
     check(
         body["files"]
-        == ["a.safetensors", "corrupt.safetensors", "good.safetensors", "sub/b.safetensors"],
+        == ["a.safetensors", "corrupt.safetensors", "good.safetensors", "odd.safetensors", "sub/b.safetensors"],
         "catalog files exposed for pickers",
     )
     check(body["base_dir"] == str(ckpt), "catalog base_dir reflects stored override")
@@ -279,7 +275,7 @@ def main() -> None:
     status, _, body = asgi_request(
         app, "/api/v1/assets/checkpoint/inspect?path=good.safetensors"
     )
-    check(status == 200 and body["components"]["unet"]["key_count"] == 1,
+    check(status == 200 and body["components"]["denoiser"]["key_count"] == 3,
           "GET inspect 200")
 
     status, _, body = asgi_request(
@@ -437,7 +433,7 @@ def _streaming_upload_checks(app, ckpt: Path) -> None:
                   "and it was served 200, not queued behind the write")
 
     asyncio.run(scenario())
-    check(not list(ckpt.rglob("*.part")), "no .part left by either streamed upload")
+    check(not list(ckpt.rglob("*.tmp")), "no temporary file left by either streamed upload")
 
 
 if __name__ == "__main__":

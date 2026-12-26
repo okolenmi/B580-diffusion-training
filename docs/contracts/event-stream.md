@@ -1,7 +1,8 @@
 # Contract: event stream
 
-Python: `backend/presentation/sse.py`, `backend/infrastructure/events/callback_event_bus.py`, `backend/application/ports/event_bus.py`,
-`backend/application/event_delivery.py`, `backend/domain/events.py`. Frontend: `frontend/js/api.js`, `frontend/js/lib/events.js`.
+Python: `backend/presentation/event_stream.py` (with `sse.py`, the framing it shares with the monitor streams),
+`backend/infrastructure/events/callback_event_bus.py`, `backend/application/ports/event_bus.py`, `backend/application/event_delivery.py`,
+`backend/application/subscriber_buffer.py`, `backend/domain/events.py`. Frontend: `frontend/js/api.js`, `frontend/js/lib/events.js`.
 
 This is the **server-to-browser** stream, `GET /api/v1/events` (`text/event-stream`). The node-to-node event plane inside a run is a different
 thing (`events.md`); the two meet only in that the supervisor publishes a graph execution's lifecycle here.
@@ -12,8 +13,8 @@ Each frame is one JSON object in `data:`. Fields come from the event's dataclass
 
 | Key | Added by | Meaning |
 |---|---|---|
-| `type` | `sse.serialize_event` | the event's wire name (`graph_execution_started`, ...) |
-| `seq` | `sse.serialize_event` | position in this process's stream, from 1 |
+| `type` | `event_stream.serialize_event` | the event's wire name (`graph_execution_started`, ...) |
+| `seq` | `event_stream.serialize_event` | position in this process's stream, from 1 |
 | `nonfinite` | `json_safe.sanitize` | only when a payload held a non-finite float: the value is `null` and `{key: "nan" \| "inf" \| "-inf"}` says what it was |
 
 Events today: `graph_execution_queued`, `_started`, `_progressed`, `_finished`, `_failed`, `_stopped`, `graph_executions_deleted`.
@@ -53,21 +54,21 @@ harmless by construction.
 
 ## Delivery classes
 
-`delivery_class(event_type)` (`event_delivery.py`) is the single answer, used by the bus (what to ring-buffer) and by the per-client buffer
-(what may be dropped).
+`is_lifecycle(event_type)` (`event_delivery.py`) is the single answer, used by the bus (what to ring-buffer) and by the client's buffer
+(what may be dropped first).
 
 | Class | Members | Policy |
 |---|---|---|
-| lifecycle | everything not listed below | never coalesced, never dropped for a newer event of another kind |
-| delta | `graph_execution_progressed` | only meaningful in order: never coalesced, never evicted |
-| state | none today | a newer sample for the same key supersedes a queued one |
+| lifecycle | everything not listed below | replayed; dropped for a slow client only when nothing less important is queued |
+| delta | `graph_execution_progressed` | never replayed; the first to be dropped |
 
-Unlisted kinds are lifecycle on purpose: wrongly treating an event as coalescible loses a terminal event, the other mistake costs one frame.
+Unlisted kinds are lifecycle on purpose: losing a terminal event is the expensive mistake.
 
-Each client has a bounded buffer (`SSE_QUEUE_MAX`, 256). Only when it is full and nothing can be coalesced is the oldest frame dropped, whatever
-its class; every drop is counted and logged. `lib/events.js` refetches the lifecycle rows when `stream_opened.resync_required` is not `false`;
-the graph editor also re-reads the run whose results are on the cards on every (re)open, and polls that run while it is active, because the
-ring never replays a `graph_execution_progressed` delta. The dashboard polls slowly. Together they close the gap.
+Each client has a bounded buffer (`SSE_QUEUE_MAX`, 256; `SubscriberBuffer`, which the monitor streams use too). When it is full the oldest
+frame of the least important class present is dropped, the arriving one included, and the rest keep their order. `lib/events.js` refetches the
+lifecycle rows when `stream_opened.resync_required` is not `false`; the graph editor also re-reads the run whose results are on the cards on
+every (re)open, and polls that run while it is active, because the ring never replays a `graph_execution_progressed` delta. The dashboard
+polls slowly. Together they close the gap.
 
 ## The schema test
 

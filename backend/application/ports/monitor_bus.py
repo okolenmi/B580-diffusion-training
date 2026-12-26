@@ -1,25 +1,21 @@
-"""MonitorBus port -- live monitor-node telemetry, one stream per id.
+"""MonitorBus port: live monitor-node telemetry, one stream per id, with replay.
 
-Payloads and replay semantics are the contract the dashboard depends on:
+``report`` and ``clear`` are called from any thread (a trainer's step loop) and never need the event loop; ``subscribe`` is called from a
+running one and hands out a buffer with the stored history already in it, so a dashboard opened mid-run restores its chart.
 
-* ``report``/``clear`` are called from graph-executor *worker threads*
-  (a trainer's step loop) -- implementations must be thread-safe and
-  must never require the event loop;
-* ``subscribe`` must be called from a running event loop and **replays
-  the buffered history into the new queue first** -- a dashboard opened
-  mid-run (or reloaded) restores its chart instead of starting empty;
-* frames are pre-rendered SSE strings (``data: {json}\\n\\n``), not
-  dicts: the history buffer *is* the wire format.
-
-asyncio appears in this port deliberately: the consumer is an SSE
-response, and the replay-before-first-frame ordering only exists at
-that level. Pushing the queue anywhere else would just misplace it.
+Each id in a buffer starts with ``{"type": "connected"}`` ("drop what you hold for this id"), and its history follows at once: a page that
+rebuilds on the first must get the second before it draws again.
 """
 
 from __future__ import annotations
 
-import asyncio
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
+
+from ..subscriber_buffer import SubscriberBuffer
+
+#: A monitor id and one report as JSON object text.
+MonitorFrame = tuple[str, str]
 
 
 class MonitorBus(ABC):
@@ -27,24 +23,20 @@ class MonitorBus(ABC):
 
     @abstractmethod
     def report(self, monitor_id: str, data: dict) -> None:
-        """Buffer ``data`` (unwrapped) and fan it out to subscribers."""
+        """Keep ``data`` in the id's history and hand it to the subscribers."""
         raise NotImplementedError
 
     @abstractmethod
     def clear(self, monitor_id: str) -> None:
-        """Drop ``monitor_id``'s history and broadcast a clear frame."""
+        """Drop ``monitor_id``'s history and tell its subscribers to reset (``{"type": "clear"}``)."""
         raise NotImplementedError
 
     @abstractmethod
-    def subscribe(self, monitor_id: str) -> asyncio.Queue:
-        """New subscriber queue, history replayed into it first.
-
-        Only legal from a running event loop (it captures the loop to
-        marshal cross-thread reports onto it).
-        """
+    def subscribe(self, monitor_ids: Sequence[str]) -> SubscriberBuffer[MonitorFrame]:
+        """One buffer fed by all these ids, each id's opener and history first. Only from a running event loop."""
         raise NotImplementedError
 
     @abstractmethod
-    def unsubscribe(self, monitor_id: str, queue: asyncio.Queue) -> None:
-        """Detach ``queue``; idempotent for an already-detached one."""
+    def unsubscribe(self, buffer: SubscriberBuffer[MonitorFrame]) -> None:
+        """Stop feeding ``buffer``; safe to repeat."""
         raise NotImplementedError

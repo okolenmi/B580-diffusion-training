@@ -26,8 +26,7 @@ from ..schemas import (
     InstallerInstallOut,
     InstallerStateOut,
     InstallerVerifyOut,
-    environment_out,
-    state_out,
+    settings_out,
 )
 
 router = APIRouter(prefix="/api/v1/installer", tags=["installer"])
@@ -40,7 +39,7 @@ _ERROR_409 = {"description": "already configured, or an install is running"}
 def get_installer_state(services: ApplicationServices = Depends(get_services)) -> InstallerStateOut:
     """Whether setup still has anything to do. Cheap: settings reads, no subprocess."""
     job = services.installer.install.current()
-    return state_out(services.installer.apply.execute(), job.snapshot() if job else None)
+    return installer_state(services).model_copy(update={"install_id": job.id if job else None})
 
 
 @router.post("/apply", response_model=InstallerApplyOut, responses={400: _ERROR_400, 409: _ERROR_409})
@@ -55,14 +54,13 @@ def restart_server(services: ApplicationServices = Depends(get_services)) -> Ins
     return apply_out(services, services.installer.apply.restart())
 
 
+def installer_state(services: ApplicationServices) -> InstallerStateOut:
+    return InstallerStateOut.model_validate(services.installer.apply.execute())
+
+
 def apply_out(services: ApplicationServices, result) -> InstallerApplyOut:
-    view = result.view
-    return InstallerApplyOut(
-        restarting=result.restarting,
-        restart_note=result.restart_note,
-        settings={"stored": dict(view.stored), "resolved": dict(view.resolved)},
-        state=state_out(services.installer.apply.execute()).model_dump(),
-    )
+    return InstallerApplyOut(restarting=result.restarting, restart_note=result.restart_note,
+                             settings=settings_out(result.view), state=installer_state(services))
 
 
 @router.get("/devices", response_model=InstallerDevicesOut)
@@ -113,16 +111,15 @@ def inspect_environment(body: InstallerInstallIn, services: ApplicationServices 
     ``new`` is the project's own venv folder (nothing installed yet unless one is already there); ``existing`` needs ``venv_dir``.
     Reads package metadata through that environment's own interpreter; never writes.
     """
-    return environment_out(services.installer.inspect.for_target(body.target, body.venv_dir))
+    return InstallerEnvironmentOut.model_validate(services.installer.inspect.for_target(body.target, body.venv_dir))
 
 
 @router.post("/environment/verify", response_model=InstallerVerifyOut)
 def verify_environment(body: InstallerInstallIn, services: ApplicationServices = Depends(get_services)) -> InstallerVerifyOut:
     """Whether torch in that environment sees the Intel GPU. Imports torch there, so it takes seconds."""
     interpreter, device = services.installer.inspect.verify(body.target, body.venv_dir)
-    return InstallerVerifyOut(present=device.present, name=device.name, total_memory_mb=device.total_memory_mb,
-                              torch_version=device.torch_version, reason=device.reason,
-                              server_in_environment=services.installer.apply.server_runs_in(interpreter))
+    return InstallerVerifyOut.model_validate(device).model_copy(
+        update={"server_in_environment": services.installer.apply.server_runs_in(interpreter)})
 
 
 @router.post("/install", response_model=InstallerInstallOut, responses={400: _ERROR_400, 409: _ERROR_409})

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from .base import WireModel
 
 
 
-class HealthOut(BaseModel):
+class HealthOut(WireModel):
     status: str
     version: str
     #: The admission ledger's snapshot (MEM-03): capacity, holders and

@@ -317,11 +317,13 @@ const artifactUrl = (item) => `/api/v1/artifacts/${item.path.split("/").map(enco
  * The pictures of the newest frame: `module.value_key` holds `[{path, seed, width, height, v?}]`, paths relative to /api/v1/artifacts.
  * A frame with `live: true` is a preview of a picture still forming (`step` of `total`): one file rewritten for each frame, told apart by `v`.
  * The finished images arrive in the same stream and take the place of the preview. One picture is one <img> kept for good and fed through
- * a PictureSwap, so a stream of previews never rebuilds the DOM or reloads a picture that is already loading.
+ * a PictureSwap, so a stream of previews never rebuilds the DOM or reloads a picture that is already loading. With nothing to show it is
+ * only hidden: a stream that reconnects empties its state and fills it again from the replay, and the element must survive that.
  */
 function imageDisplay({ module, state }) {
   const root = div("bd-images");
-  let single = null; // {frame, img, chip, swap} while one picture is shown
+  const none = div("bd-empty", "No pictures yet");
+  let single = null; // {frame, img, chip, swap} once one picture has been shown
   let key = null;    // what the grid shows, to leave it alone when nothing changed
   let shape = null;  // {count, aspect}: what the grid has to fit into a box of its own
 
@@ -341,7 +343,6 @@ function imageDisplay({ module, state }) {
 
   const asSingle = () => {
     if (single) return single;
-    root.replaceChildren();
     key = null;
     const frame = div("bd-image bd-picture");
     const img = document.createElement("img");
@@ -350,7 +351,7 @@ function imageDisplay({ module, state }) {
     chip.hidden = true;
     const cap = div("bd-image-cap");
     frame.append(img, chip, cap);
-    root.append(frame);
+    root.replaceChildren(none, frame);
     root.classList.add("is-single");
     shape = null;
     root.classList.remove("is-fit");
@@ -361,6 +362,8 @@ function imageDisplay({ module, state }) {
 
   const showOne = (item, frame) => {
     const one = asSingle();
+    one.frame.hidden = false;
+    none.hidden = true;
     const live = frame.live === true;
     if (item.width && item.height) one.img.style.aspectRatio = `${item.width} / ${item.height}`;
     one.frame.classList.toggle("is-live", live);
@@ -409,7 +412,9 @@ function imageDisplay({ module, state }) {
       const list = frame[module.value_key];
       const items = Array.isArray(list) ? list.filter((i) => i && typeof i.path === "string") : [];
       if (!items.length) {
-        if (single || key !== "") { single?.swap.destroy(); single = null; shape = null; key = ""; root.classList.remove("is-single"); root.replaceChildren(div("bd-empty", "No pictures yet")); }
+        none.hidden = false;
+        if (single) single.frame.hidden = true;
+        else if (key !== "") { shape = null; key = ""; root.replaceChildren(none); }
         return;
       }
       if (items.length === 1) showOne(items[0], frame);

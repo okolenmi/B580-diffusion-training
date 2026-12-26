@@ -21,22 +21,19 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response
 
-from ...application.errors import AppsUnavailableError
-from ...application.services import ApplicationServices, AppServices
-from ..deps import get_services
+from ...application.services import AppServices
+from ..deps import get_apps
 from ..schemas import (
     AppGraphIn,
     AppGraphOut,
     AppIn,
     AppRunIn,
     AppValuesIn,
-    DeleteAppOut,
+    DeletedOut,
     ExecutionSummaryOut,
     SavedAppListOut,
     SavedAppOut,
-    execution_summary_out,
-    saved_app_list_out,
-    saved_app_out,
+    SavedAppSummaryOut,
 )
 
 router = APIRouter(prefix="/api/v1/apps", tags=["apps"])
@@ -44,48 +41,42 @@ router = APIRouter(prefix="/api/v1/apps", tags=["apps"])
 _ERROR_404 = {"description": "app not found"}
 
 
-def apps_of(services: ApplicationServices = Depends(get_services)) -> AppServices:
-    if services.apps is None:
-        raise AppsUnavailableError("this server was started without app support")
-    return services.apps
-
-
 @router.get("", response_model=SavedAppListOut)
-def list_apps(apps: AppServices = Depends(apps_of)):
-    return saved_app_list_out(apps.list.execute())
+def list_apps(apps: AppServices = Depends(get_apps)):
+    rows = apps.list.execute()
+    return SavedAppListOut(apps=[SavedAppSummaryOut.model_validate(row) for row in rows], count=len(rows))
 
 
 @router.put("/{name}", response_model=SavedAppOut, responses={422: {"description": "app_invalid / invalid_query"}})
-def save_app(name: str, body: AppIn, response: Response, apps: AppServices = Depends(apps_of)):
+def save_app(name: str, body: AppIn, response: Response, apps: AppServices = Depends(get_apps)):
     """Upsert: 201 first save, 200 replace."""
     result = apps.save.execute(name, body.doc, description=body.description)
     response.status_code = 201 if result.created else 200
-    return saved_app_out(result.app)
+    return SavedAppOut.model_validate(result.app)
 
 
 @router.get("/{name}", response_model=SavedAppOut, responses={404: _ERROR_404})
-def get_app(name: str, apps: AppServices = Depends(apps_of)):
-    return saved_app_out(apps.get.execute(name))
+def get_app(name: str, apps: AppServices = Depends(get_apps)):
+    return SavedAppOut.model_validate(apps.get.execute(name))
 
 
-@router.delete("/{name}", response_model=DeleteAppOut, responses={404: _ERROR_404})
-def delete_app(name: str, apps: AppServices = Depends(apps_of)):
+@router.delete("/{name}", response_model=DeletedOut, responses={404: _ERROR_404})
+def delete_app(name: str, apps: AppServices = Depends(get_apps)):
     apps.delete.execute(name)
-    return DeleteAppOut(deleted=True)
+    return DeletedOut(deleted=True)
 
 
 @router.put("/{name}/values", status_code=204, responses={404: _ERROR_404})
-def save_app_values(name: str, body: AppValuesIn, apps: AppServices = Depends(apps_of)):
+def save_app_values(name: str, body: AppValuesIn, apps: AppServices = Depends(get_apps)):
     """What the page holds right now; the app's document and version stay as they are."""
     apps.save_values.execute(name, body.values)
     return Response(status_code=204)
 
 
 @router.put("/{name}/graph", response_model=AppGraphOut, responses={404: _ERROR_404, 422: {"description": "invalid_query"}})
-def save_app_graph(name: str, body: AppGraphIn, apps: AppServices = Depends(apps_of)):
+def save_app_graph(name: str, body: AppGraphIn, apps: AppServices = Depends(get_apps)):
     """The app's own graph, replaced; the cards that lost their target are listed."""
-    result = apps.save_graph.execute(name, body.graph)
-    return AppGraphOut(app=saved_app_out(result.app), orphaned_cards=list(result.orphaned_cards))
+    return AppGraphOut.model_validate(apps.save_graph.execute(name, body.graph))
 
 
 @router.post(
@@ -94,9 +85,9 @@ def save_app_graph(name: str, body: AppGraphIn, apps: AppServices = Depends(apps
                409: {"description": "an execution is active / memory unavailable"},
                422: {"description": "app_invalid (a value the app does not expose) / graph_invalid"}},
 )
-def run_app(name: str, body: AppRunIn, apps: AppServices = Depends(apps_of)):
+def run_app(name: str, body: AppRunIn, apps: AppServices = Depends(get_apps)):
     """Run the app's graph with these values."""
-    return execution_summary_out(
+    return ExecutionSummaryOut.model_validate(
         apps.run.execute(
             name, body.values,
             memory_overrides=body.memory_overrides.as_overrides() if body.memory_overrides else None,

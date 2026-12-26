@@ -11,18 +11,12 @@ The bodies are the contract's documents, passed through as they are.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
 
 from ...application.services import ApplicationServices
 from ..deps import get_services
+from ..schemas import ResolveNodeIn, StarterIn
 
 router = APIRouter(prefix="/api/v1", tags=["catalog"])
-
-
-class ResolveIn(BaseModel):
-    params: dict = Field(default_factory=dict)
-    settings: dict = Field(default_factory=dict)
-    wired: dict = Field(default_factory=dict)  # input name -> output-port names of the wires feeding it
 
 
 @router.get("/catalog")
@@ -42,10 +36,6 @@ def list_image_libraries(services: ApplicationServices = Depends(get_services)) 
     return {"names": services.graphs.image_libraries.execute()}
 
 
-class StarterIn(BaseModel):
-    options: dict = Field(default_factory=dict)
-
-
 @router.get("/starters")
 def list_starters(services: ApplicationServices = Depends(get_services)) -> dict:
     return {"starters": services.graphs.list_starters.execute()}
@@ -58,5 +48,5 @@ def build_starter(name: str, body: StarterIn, services: ApplicationServices = De
 
 
 @router.post("/graphs/nodes/{class_name}/resolve", responses={404: {"description": "unknown node class"}})
-def resolve_node(class_name: str, body: ResolveIn, services: ApplicationServices = Depends(get_services)) -> dict:
+def resolve_node(class_name: str, body: ResolveNodeIn, services: ApplicationServices = Depends(get_services)) -> dict:
     return services.graphs.resolve_node.execute(class_name, body.params, body.settings, body.wired)

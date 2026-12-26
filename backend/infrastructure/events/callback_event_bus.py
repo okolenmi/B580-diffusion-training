@@ -12,9 +12,8 @@ reconnects can ask for what it missed
 (`docs/contracts/event-stream.md`). Two consequences worth
 stating:
 
-* the ring holds **lifecycle** events only. Deltas are coalesced per
-  client anyway, and the value of an old progress sample is negative --
-  so buffering them would cost memory for nothing.
+* the ring holds **lifecycle** events only. A client reads progress again from
+  the stored rows, so buffering it would cost memory for nothing.
 * sequence numbers are **process-local**. They start at 1 in every
   process, so they are not comparable across a restart on their own.
   What travels to a client is therefore an `EventCursor` -- the number

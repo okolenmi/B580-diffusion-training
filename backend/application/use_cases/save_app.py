@@ -10,11 +10,7 @@ from __future__ import annotations
 import json
 
 from ...domain.app import graph_hash, normalize_app_doc, validate_app_doc
-from ..dto import (
-    SaveAppGraphResult,
-    SaveAppResult,
-    to_saved_app_dto,
-)
+from ..dto import SaveAppGraphResult, SaveAppResult
 from ..errors import AppInvalidError, InvalidQueryError
 from ..limits import MAX_APP_VALUES
 from ..ports.app_library import AppLibrary
@@ -37,7 +33,7 @@ class SaveApp:
         # The snapshot obeys the library's own rules (format stamp, memory block checked by value): one definition of a storable graph.
         stored["graph"] = normalize_graph_payload(stored["graph"])
         saved, created = self._library.save(clean, stored, graph_hash=graph_hash(stored["graph"]), description=description)
-        return SaveAppResult(app=to_saved_app_dto(saved), created=created)
+        return SaveAppResult(app=saved, created=created)
 
 
 class SaveAppValues:
@@ -76,6 +72,6 @@ class SaveAppGraph:
         stored, _ = self._library.save(saved.name, doc, graph_hash=graph_hash(new), description=saved.description)
         resolution = self._resolve.execute(doc, graph=new)
         return SaveAppGraphResult(
-            app=to_saved_app_dto(stored),
+            app=stored,
             orphaned_cards=tuple(b["id"] for b in resolution.blocks if b["status"] not in (STATUS_OK, STATUS_WIRED)),
         )

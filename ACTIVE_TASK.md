@@ -42,13 +42,15 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27 completed; next is R28).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28 completed; next is R29).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read` and `data/ids.weights_identity` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
 - Report writers (`perf/`, `lab/`, `accept/`: `json.dumps` into `write_text`) are outputs, not state; the lab regions R18-R20 decide whether one shared report writer replaces them.
 - Install ruff before running `scripts/check_quality.py` (without it the gate skips ruff silently enough to miss).
 - `lab/engines.psnr` repeats `data/pixels.psnr` (with infinity for equal pictures); R20 moves it over.
+- The frontend handles `run_end` monitor frames that nothing sends any more (`board/series.js`, `monitor.js`): R31 and R34 decide.
+- Browser checks of the editor can be flaky on a slow machine where the page redraws between two server frames; a failure that also shows on the untouched tree now and then is a page race to fix, not to rerun away.
 - After a change to a shared primitive (`storage`, `hardware`, `background`) run every `tests/check_*.py`, not only the ones near the change: `check_optim` was broken by R01 and nothing selected it.
 
 ## Regions (work order = deepest first; tests follow the code of their region)
@@ -83,7 +85,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R25 | backend: infrastructure stores + persistence | `backend/infrastructure/stores/, backend/infrastructure/persistence/` | 1630 | 15 | COMPLETED | notes in `docs/status.md`. |
 | R26 | backend: infrastructure graph run + worker | `backend/infrastructure/graph_protocol/, graph_run/, graph_worker/, graph/` | 2078 | 26 | COMPLETED | notes in `docs/status.md`. |
 | R27 | backend: infrastructure rest (environment, events, monitor, clock) | `backend/infrastructure/` | 1352 | 20 | COMPLETED | notes in `docs/status.md`. |
-| R28 | backend: presentation | `backend/presentation/` | 2538 | 33 | PENDING | Schemas that repeat application DTO fields (see R24); route modules; does `presentation/sse.py` keep a second bounded subscriber queue beside `monitor_bus` (R27)? |
+| R28 | backend: presentation | `backend/presentation/` | 2538 | 33 | COMPLETED | notes in `docs/status.md`. |
 | R29 | backend: wiring, bootstrap, cli, root | `backend/` | 1172 | 12 | PENDING | Composition root (`graph_kit`, `infrastructure`, `services`); `bootstrap`, `cli`, `config`. |
 | R30 | frontend: lib + console | `frontend/js/lib/, frontend/js/console/` | 1997 | 23 | PENDING | JS: no analysis yet. Plan: `npx jscpd` for clones, `npx madge` for the import graph. |
 | R31 | frontend: board | `frontend/js/board/` | 3644 | 27 | PENDING | JS: see R30; board card kinds are the likely 'many similar objects'. |

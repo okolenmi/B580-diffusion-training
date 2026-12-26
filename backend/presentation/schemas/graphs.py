@@ -7,8 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ...application.ports.graph_runtime import GraphIssue
 from ...domain.graph import GRAPH_FORMAT, GraphDefinition
+from .base import WireModel
 from .memory import MemoryOverridesIn
 
 
@@ -62,7 +62,7 @@ class DiagnosticsOut(BaseModel):
     messages: dict[str, list[str]]
 
 
-class GraphIssueOut(BaseModel):
+class GraphIssueOut(WireModel):
     severity: str
     code: str
     message: str
@@ -72,7 +72,7 @@ class GraphIssueOut(BaseModel):
     plane: str = "data"
 
 
-class ValidateOut(BaseModel):
+class ValidateOut(WireModel):
     """Always 200: ``ok=false`` means the run endpoint would reject
     this submission (422 with these same issues)."""
 
@@ -100,69 +100,21 @@ class LibraryGraphIn(BaseModel):
         return payload
 
 
-class SavedGraphOut(BaseModel):
+class SavedGraphSummaryOut(WireModel):
     name: str
     description: str = ""
+    node_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class SavedGraphOut(SavedGraphSummaryOut):
     graph: dict[str, Any]
-    node_count: int
-    created_at: datetime
-    updated_at: datetime
 
 
-class SavedGraphSummaryOut(BaseModel):
-    name: str
-    description: str = ""
-    node_count: int
-    created_at: datetime
-    updated_at: datetime
-
-
-class SavedGraphListOut(BaseModel):
+class SavedGraphListOut(WireModel):
     graphs: list[SavedGraphSummaryOut]
     count: int
 
 
-class DeleteGraphOut(BaseModel):
-    deleted: bool
-
-
-def graph_issue_out(issue: GraphIssue) -> GraphIssueOut:
-    return GraphIssueOut(
-        severity=issue.severity,
-        code=issue.code,
-        message=issue.message,
-        node_id=issue.node_id,
-        edge_index=issue.edge_index,
-        param=issue.param,
-        plane=issue.plane,
-    )
-
-
-def saved_graph_out(dto) -> SavedGraphOut:
-    """``dto``: application ``SavedGraphDTO``."""
-    return SavedGraphOut(
-        name=dto.name,
-        description=dto.description,
-        graph=dict(dto.graph),
-        node_count=dto.node_count,
-        created_at=dto.created_at,
-        updated_at=dto.updated_at,
-    )
-
-
-def saved_graph_summary_out(dto) -> SavedGraphSummaryOut:
-    return SavedGraphSummaryOut(
-        name=dto.name,
-        description=dto.description,
-        node_count=dto.node_count,
-        created_at=dto.created_at,
-        updated_at=dto.updated_at,
-    )
-
-
-def saved_graph_list_out(rows) -> SavedGraphListOut:
-    """``rows``: application ``SavedGraphSummaryDTO``s."""
-    return SavedGraphListOut(graphs=[saved_graph_summary_out(g) for g in rows], count=len(rows))
-
-
-__all__ = ["GraphRunIn", "DiagnosticsIn", "DiagnosticsOut", "GraphIssueOut", "ValidateOut", "LibraryGraphIn", "SavedGraphOut", "SavedGraphSummaryOut", "SavedGraphListOut", "DeleteGraphOut", "graph_issue_out", "saved_graph_out", "saved_graph_summary_out", "saved_graph_list_out"]
+__all__ = ["GraphRunIn", "DiagnosticsIn", "DiagnosticsOut", "GraphIssueOut", "ValidateOut", "LibraryGraphIn", "SavedGraphOut", "SavedGraphSummaryOut", "SavedGraphListOut"]

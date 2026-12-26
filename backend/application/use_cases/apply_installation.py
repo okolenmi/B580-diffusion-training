@@ -40,7 +40,7 @@ class InstallationState:
     missing_environment: str | None = None
 
     @property
-    def open(self) -> bool:
+    def setup_open(self) -> bool:
         """Whether the installer accepts writes."""
         return not self.configured or self.missing_environment is not None
 
@@ -99,7 +99,7 @@ class ApplyInstallation:
 
     def require_open(self) -> None:
         state = self._state_of(self._settings.read())
-        if not state.open:
+        if not state.setup_open:
             raise InstallerNotAllowedError(
                 "this installation is already configured "
                 f"(checkpoints in {state.resolved_checkpoints_dir}); change the folders from Settings instead")

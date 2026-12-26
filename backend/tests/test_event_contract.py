@@ -61,7 +61,7 @@ from backend.presentation.event_schema import (  # noqa: E402
     validate,
     wire_field_names,
 )
-from backend.presentation.sse import serialize_event  # noqa: E402
+from backend.presentation.event_stream import serialize_event  # noqa: E402
 from backend.tests.support import check, finish  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

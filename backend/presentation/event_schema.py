@@ -14,7 +14,7 @@ The schema describes the frame a client actually receives, which is the
 dataclass's own fields plus three keys no dataclass declares:
 
 ``type``
-    Added by ``sse.serialize_event`` from ``DomainEvent.event_type``.
+    Added by ``event_stream.serialize_event`` from ``DomainEvent.event_type``.
 ``seq``
     The stream position, added by the same function (docs 09).
 ``nonfinite``

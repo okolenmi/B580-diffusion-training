@@ -32,7 +32,7 @@ cannot parse.
 
 Used at the three serialization boundaries:
 ``presentation.responses.SanitizingJSONResponse`` (app-wide REST
-default), ``presentation.sse.serialize_event`` (domain events) and
+default), ``presentation.event_stream.serialize_event`` (domain events) and
 ``infrastructure.monitor_bus.SharedMonitorBus.report`` (node
 telemetry frames).
 

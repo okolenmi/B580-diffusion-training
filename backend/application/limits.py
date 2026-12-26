@@ -40,17 +40,11 @@ cheaper and always correct (docs 09 event contract).
 
 Not a byte budget and not a promise of durability: it is a ring in memory,
 lost on restart, and only lifecycle events are kept -- deltas are
-coalesced per client anyway.
+the first thing a slow client loses anyway.
 """
 
 SSE_QUEUE_MAX = 256
-"""Frames buffered per subscriber before the slowest one loses frames.
-
-The buffer holds *lifecycle* events, which are never dropped for
-coalescing (see presentation/sse.py): a missed run_completed is a row
-that stays `running` forever. Deltas coalesce instead, so this ceiling
-only bites a client that has stopped reading altogether.
-"""
+"""Events buffered per subscriber before it loses some (see ``subscriber_buffer``): only a client that has stopped reading gets there."""
 
 SSE_HEARTBEAT_SECONDS = 15.0
 """Interval between keep-alive comments on an idle stream.
@@ -58,6 +52,15 @@ SSE_HEARTBEAT_SECONDS = 15.0
 Sits under the typical 60s idle timeout of whatever sits in front, so a
 stream that is genuinely quiet is not mistaken for a dead one.
 """
+
+# --- monitor streams -----------------------------------------------------
+
+MONITOR_HISTORY = 100_000
+"""Reports kept per monitor stream and replayed to a (re)connecting dashboard. It equals the dashboard's own record cap: a page reload
+must restore what the chart would have kept, and a shorter replay silently truncates the chart and its elapsed readout."""
+
+MONITOR_BACKLOG = 512
+"""Frames a dashboard may fall behind, beyond the replay, before its oldest step reports are dropped."""
 
 # --- graphs ---------------------------------------------------------------
 

@@ -1,43 +1,23 @@
-"""SubscribeMonitor -- open a monitor_id's telemetry stream.
-
-Presentation does not call the bus directly: that would make the
-application aggregate a partially-open service locator. This use case is
-the front door.
-
-The frames are still the bus's pre-rendered SSE strings -- that is
-``MonitorBus``'s documented shape and a separate port-design question
-(docs 08 S-19, deferred). What changes here is *who decides to open a
-stream*: an application service, with a name and a subscription handle,
-instead of a route handler reaching into infrastructure.
-"""
+"""SubscribeMonitor: follow monitor streams for as long as a client listens."""
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 
-from ..ports.monitor_bus import MonitorBus
+from ..ports.monitor_bus import MonitorBus, MonitorFrame
+from ..subscriber_buffer import SubscriberBuffer
 
 
 class SubscribeMonitor:
     def __init__(self, *, bus: MonitorBus) -> None:
         self._bus = bus
 
-    @asynccontextmanager
-    async def open(self, monitor_id: str) -> AsyncIterator[AsyncIterator[str]]:
-        """Subscribe for the duration of the block; always unsubscribe.
-
-        Yields an async iterator of frames, so a caller streams without
-        ever holding the queue or remembering the unsubscribe.
-        """
-        queue = self._bus.subscribe(monitor_id)
+    @contextmanager
+    def open(self, monitor_ids: Sequence[str]) -> Iterator[SubscriberBuffer[MonitorFrame]]:
+        """The buffer of these streams for the duration of the block; always unsubscribed after it."""
+        buffer = self._bus.subscribe(monitor_ids)
         try:
-            yield self._frames(queue)
+            yield buffer
         finally:
-            self._bus.unsubscribe(monitor_id, queue)
-
-    @staticmethod
-    async def _frames(queue: asyncio.Queue[str]) -> AsyncIterator[str]:
-        while True:
-            yield await queue.get()
+            self._bus.unsubscribe(buffer)

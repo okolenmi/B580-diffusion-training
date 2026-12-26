@@ -6,7 +6,6 @@ is answered is its ``EntryKind``.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..errors import ApplicationError, AppNotFoundError, GraphNotFoundError, InvalidQueryError
@@ -43,25 +42,23 @@ GRAPHS = EntryKind("graph", GRAPH_NAME, GraphNotFoundError, MAX_GRAPH_DESCRIPTIO
 APPS = EntryKind("app", APP_NAME, AppNotFoundError, MAX_APP_DESCRIPTION)
 
 
-class GetEntry[E: LibraryEntry, D]:
-    def __init__(self, library: NamedLibrary[E], kind: EntryKind, present: Callable[[E], D]) -> None:
+class GetEntry[E: LibraryEntry]:
+    def __init__(self, library: NamedLibrary[E], kind: EntryKind) -> None:
         self._library = library
         self._kind = kind
-        self._present = present
 
-    def execute(self, name: str) -> D:
-        return self._present(self._kind.find(self._library, name))
+    def execute(self, name: str) -> E:
+        return self._kind.find(self._library, name)
 
 
-class ListEntries[E: LibraryEntry, S]:
-    """Summaries without the documents, most recently updated first: what a picker shows before anything is opened."""
+class ListEntries[E: LibraryEntry]:
+    """Every entry, most recently updated first."""
 
-    def __init__(self, library: NamedLibrary[E], present: Callable[[E], S]) -> None:
+    def __init__(self, library: NamedLibrary[E]) -> None:
         self._library = library
-        self._present = present
 
-    def execute(self) -> tuple[S, ...]:
-        return tuple(map(self._present, self._library.entries()))
+    def execute(self) -> tuple[E, ...]:
+        return self._library.entries()
 
 
 class DeleteEntry[E: LibraryEntry]:

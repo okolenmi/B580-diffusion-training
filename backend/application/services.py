@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .dto import SavedAppDTO, SavedAppSummaryDTO, SavedGraphDTO, SavedGraphSummaryDTO
 from .event_publisher import EventPublisher
 from .memory_admission import LedgerSource
 from .ports.app_library import SavedApp
@@ -157,8 +156,8 @@ class GraphServices:
     delete_executions: DeleteGraphExecutions
     reconcile_executions: ReconcileGraphExecutions
     save_graph: SaveGraph
-    get_graph: GetEntry[SavedGraph, SavedGraphDTO]
-    list_graphs: ListEntries[SavedGraph, SavedGraphSummaryDTO]
+    get_graph: GetEntry[SavedGraph]
+    list_graphs: ListEntries[SavedGraph]
     delete_graph: DeleteEntry[SavedGraph]
 
 
@@ -172,8 +171,8 @@ class AppServices:
     #: Does a (possibly unsaved) board still bind to its graph, card by card.
     resolve: ResolveBoard
     save: SaveApp
-    get: GetEntry[SavedApp, SavedAppDTO]
-    list: ListEntries[SavedApp, SavedAppSummaryDTO]
+    get: GetEntry[SavedApp]
+    list: ListEntries[SavedApp]
     delete: DeleteEntry[SavedApp]
     save_graph: SaveAppGraph
     save_values: SaveAppValues

@@ -2,53 +2,37 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import computed_field
 
-from ...application.ports.asset_store import AssetCatalog, AssetBrowse
+from .base import WireModel
 
 
-class AssetOptionOut(BaseModel):
+class AssetOptionOut(WireModel):
     value: str
     label: str
 
 
-class AssetCatalogOut(BaseModel):
+class AssetCatalogOut(WireModel):
     kind: str
     base_dir: str
-    files: list[str]
     options: list[AssetOptionOut]
     upload_supported: bool
     browse_supported: bool
 
-
-def asset_catalog_out(dto: AssetCatalog) -> AssetCatalogOut:
-    return AssetCatalogOut(
-        kind=dto.kind,
-        base_dir=dto.base_dir,
-        files=[option.value for option in dto.options],
-        options=[AssetOptionOut(value=o.value, label=o.label) for o in dto.options],
-        upload_supported=dto.upload_supported,
-        browse_supported=dto.browse_supported,
-    )
+    @computed_field  # type: ignore[prop-decorator]  # mypy does not follow pydantic's decorator
+    @property
+    def files(self) -> list[str]:
+        return [option.value for option in self.options]
 
 
-class AssetBrowseOut(BaseModel):
+class AssetBrowseOut(WireModel):
     kind: str
     path: str
     folders: list[str]
     files: list[str]
 
 
-def asset_browse_out(dto: AssetBrowse) -> AssetBrowseOut:
-    return AssetBrowseOut(
-        kind=dto.kind,
-        path=dto.path,
-        folders=list(dto.folders),
-        files=list(dto.files),
-    )
-
-
-class AssetPathOut(BaseModel):
+class AssetPathOut(WireModel):
     """Where a write landed (absolute path) for the client that sent
     a relative one."""
 
@@ -57,4 +41,4 @@ class AssetPathOut(BaseModel):
     path: str
 
 
-__all__ = ["AssetOptionOut", "AssetCatalogOut", "asset_catalog_out", "AssetBrowseOut", "asset_browse_out", "AssetPathOut"]
+__all__ = ["AssetOptionOut", "AssetCatalogOut", "AssetBrowseOut", "AssetPathOut"]

@@ -11,27 +11,20 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from ...application.errors import AppsUnavailableError
-from ...application.services import ApplicationServices, AppServices
-from ..deps import get_services
-from ..schemas import GraphModulesOut, ModulesIn, ResolveIn, ResolveOut, graph_modules_out, resolve_out
+from ...application.services import AppServices
+from ..deps import get_apps
+from ..schemas import GraphModulesOut, ModulesIn, ResolveIn, ResolveOut
 
 router = APIRouter(prefix="/api/v1/boards", tags=["boards"])
 
 
-def apps_of(services: ApplicationServices = Depends(get_services)) -> AppServices:
-    if services.apps is None:
-        raise AppsUnavailableError("this server was started without app support")
-    return services.apps
-
-
 @router.post("/modules", response_model=GraphModulesOut)
-def describe_modules(body: ModulesIn, apps: AppServices = Depends(apps_of)):
+def describe_modules(body: ModulesIn, apps: AppServices = Depends(get_apps)):
     """Fields and live displays a graph offers a board."""
-    return graph_modules_out(apps.describe.execute(body.to_definition()))
+    return GraphModulesOut.model_validate(apps.describe.execute(body.to_definition()))
 
 
 @router.post("/resolve", response_model=ResolveOut, responses={422: {"description": "board_invalid: the document's shape"}})
-def resolve_board(body: ResolveIn, apps: AppServices = Depends(apps_of)):
+def resolve_board(body: ResolveIn, apps: AppServices = Depends(get_apps)):
     """Card-by-card binding status of a draft board."""
-    return resolve_out(apps.resolve.execute(body.doc, graph=body.graph))
+    return ResolveOut.model_validate(apps.resolve.execute(body.doc, graph=body.graph))

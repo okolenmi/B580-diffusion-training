@@ -2,74 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, Field
 
 from ...application.services import ApplicationServices
 from ..deps import get_services
+from ..schemas import CaptionEditIn, CreateIn, ExportIn, IdsIn, ImportIn, LookUpIn, RangeIn, RepairIn, SetIn
 
 router = APIRouter(prefix="/api/v1/datasets", tags=["datasets"])
-
-
-class CreateIn(BaseModel):
-    name: str
-
-
-class CaptionEditIn(BaseModel):
-    """Change one caption channel. ``ids`` null means everything the set and query select."""
-
-    ids: list[str] | None = None
-    set: str = "all"
-    query: str = ""
-    channel: str = "text"
-    mode: str = Field(description="set | prepend | append | replace | clear")
-    text: str = ""
-    find: str = ""
-
-
-class RangeIn(BaseModel):
-    """A noise range for images, as the clean fraction: 0 is pure noise, 1 a clean image. ``low`` null (or the whole scale) takes it away."""
-
-    ids: list[str]
-    low: float | None = Field(None, ge=0.0, le=1.0)
-    high: float | None = Field(None, ge=0.0, le=1.0)
-
-
-class IdsIn(BaseModel):
-    ids: list[str]
-    set: str | None = None
-
-
-class SetIn(BaseModel):
-    name: str
-    ids: list[str]
-
-
-class RepairIn(BaseModel):
-    """Mend problems ``/health`` reported. ``keys`` null means every problem that offers the action; ``folder`` is where "relink" looks for moved files."""
-
-    action: Literal["relink", "adopt", "remove", "clean"]
-    keys: list[str] | None = None
-    folder: str = ""
-    deep: bool = False
-
-
-class ExportIn(BaseModel):
-    folder: str
-    name: str = "dataset"
-    set: str = "all"
-    channel: str = "text"
-    repeats: int = 1
-    resolution: int = 1024
-    link: bool = False
-
-
-class ImportIn(BaseModel):
-    folder: str
-    recursive: bool = True
-    set: str = "all"
 
 
 @router.get("")
@@ -100,10 +39,6 @@ def list_image_shapes(name: str, set: str = "all", q: str = "", missing: str = "
     """Every image the filters select, as ``ids`` and ``ratios`` (width / height): a whole set can be laid out, and "select all" can
     reach every id, before any picture is loaded."""
     return services.libraries.image_shapes.execute(name, set_name=set, query=q, missing=missing)
-
-
-class LookUpIn(BaseModel):
-    ids: list[str] = Field(max_length=300)
 
 
 @router.post("/{name}/images/lookup")

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 
-from ..application.dto import to_saved_app_dto, to_saved_app_summary, to_saved_graph_dto, to_saved_graph_summary
 from ..application.jobs import Jobs
 from ..application.services import JournalServices
 from ..application.use_cases.journal import ReadJournal, WriteJournal
@@ -190,8 +189,8 @@ def _graphs(infra: Infrastructure, kit: GraphKit) -> GraphServices:
             memory_ledger=kit.memory_ledger,
         ),
         save_graph=SaveGraph(library=kit.graph_library),
-        get_graph=GetEntry(kit.graph_library, GRAPHS, to_saved_graph_dto),
-        list_graphs=ListEntries(kit.graph_library, to_saved_graph_summary),
+        get_graph=GetEntry(kit.graph_library, GRAPHS),
+        list_graphs=ListEntries(kit.graph_library),
         delete_graph=DeleteEntry(kit.graph_library, GRAPHS),
     )
 
@@ -202,8 +201,8 @@ def _apps(kit: GraphKit) -> AppServices:
         describe=kit.describe_modules,
         resolve=kit.resolve_board,
         save=SaveApp(library=library),
-        get=GetEntry(library, APPS, to_saved_app_dto),
-        list=ListEntries(library, to_saved_app_summary),
+        get=GetEntry(library, APPS),
+        list=ListEntries(library),
         delete=DeleteEntry(library, APPS),
         save_graph=SaveAppGraph(library=library, resolve=kit.resolve_board),
         save_values=SaveAppValues(library=library),

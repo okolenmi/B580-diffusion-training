@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ...domain.memory_settings import AUTO
+from .base import WireModel
 
 
 class MemoryOverridesIn(BaseModel):
@@ -94,7 +95,7 @@ class MemoryOverridesIn(BaseModel):
         }
 
 
-class MemoryPreviewOut(BaseModel):
+class MemoryPreviewOut(WireModel):
     """What a run of this graph would need, and whether it fits now.
 
     Always 200 -- a preview never refuses anything, it reports. The

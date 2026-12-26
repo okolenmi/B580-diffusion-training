@@ -46,7 +46,6 @@ from backend.application.event_publisher import EventPublisher
 from backend.application.lifecycle_writer import (
     ExecutionLifecycleWriter,
 )
-from backend.application.dto import to_saved_app_dto, to_saved_app_summary, to_saved_graph_dto, to_saved_graph_summary
 from backend.application.jobs import Jobs
 from backend.application.services import (
     ApplicationServices,
@@ -413,10 +412,10 @@ class RecordingMonitorBus(MonitorBusPort):
     def clear(self, monitor_id: str) -> None:
         self.cleared.append(monitor_id)
 
-    def subscribe(self, monitor_id: str):  # pragma: no cover - not loop-bound
+    def subscribe(self, monitor_ids):  # pragma: no cover - not loop-bound
         raise NotImplementedError("RecordingMonitorBus has no subscriber side")
 
-    def unsubscribe(self, monitor_id: str, queue) -> None:  # pragma: no cover
+    def unsubscribe(self, buffer) -> None:  # pragma: no cover
         raise NotImplementedError("RecordingMonitorBus has no subscriber side")
 
 
@@ -715,8 +714,8 @@ def build_services(
             describe=describe_modules,
             resolve=resolve_board,
             save=SaveApp(library=app_library),
-            get=GetEntry(app_library, APPS, to_saved_app_dto),
-            list=ListEntries(app_library, to_saved_app_summary),
+            get=GetEntry(app_library, APPS),
+            list=ListEntries(app_library),
             delete=DeleteEntry(app_library, APPS),
             save_graph=SaveAppGraph(library=app_library, resolve=resolve_board),
             save_values=SaveAppValues(library=app_library),
@@ -770,8 +769,8 @@ def build_services(
                 memory_ledger=memory_ledger,
             ),
             save_graph=SaveGraph(library=graph_library),
-            get_graph=GetEntry(graph_library, GRAPHS, to_saved_graph_dto),
-            list_graphs=ListEntries(graph_library, to_saved_graph_summary),
+            get_graph=GetEntry(graph_library, GRAPHS),
+            list_graphs=ListEntries(graph_library),
             delete_graph=DeleteEntry(graph_library, GRAPHS),
         ),
         events=publisher,
@@ -861,6 +860,42 @@ async def _asgi_call(
     await app(scope, receive, send)
     resp_headers = {k.decode().lower(): v.decode() for k, v in start.get("headers", [])}
     return start.get("status"), resp_headers, b"".join(chunks)
+
+
+def sse_request(app, path: str, until, *, query: bytes = b"", headers=()) -> tuple[dict, bytes]:
+    """GET an event stream until ``until(body so far)`` is true, then disconnect, which cancels it as a real server's disconnect does.
+
+    ``until`` may publish what it is waiting for. A stream that never gets there, or does not shut down, raises TimeoutError. Returns
+    the response start message and the body."""
+    start: dict = {}
+    chunks: list[bytes] = []
+
+    async def run() -> None:
+        done = asyncio.Event()
+
+        async def receive():
+            await done.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                start.update(message)
+            elif message["type"] == "http.response.body":
+                chunks.append(message.get("body", b""))
+                if until(b"".join(chunks)):
+                    done.set()
+
+        scope = {
+            "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": "GET", "scheme": "http",
+            "path": path, "raw_path": path.encode(), "query_string": query, "root_path": "",
+            "headers": [(b"host", b"localhost"), (b"accept", b"text/event-stream"), *headers],
+            "client": ("1.2.3.4", 1234), "server": ("localhost", 8766),
+        }
+        async with asyncio.timeout(5.0):
+            await app(scope, receive, send)
+
+    asyncio.run(run())
+    return start, b"".join(chunks)
 
 
 def asgi_request(

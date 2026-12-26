@@ -7,11 +7,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ...application.dto import GraphExecutionDTO, GraphExecutionSummaryDTO
 from ...domain.value_objects import GraphStatus
+from .base import WireModel
 
 
-class NodeResultOut(BaseModel):
+class NodeResultOut(WireModel):
     node_id: str
     ok: bool
     outputs: dict[str, Any] = Field(default_factory=dict)
@@ -19,7 +19,7 @@ class NodeResultOut(BaseModel):
     duration_ms: float = 0.0
 
 
-class ExecutionSummaryOut(BaseModel):
+class ExecutionSummaryOut(WireModel):
     execution_id: int
     status: GraphStatus
     error: str | None = None
@@ -45,7 +45,7 @@ class ActionIn(BaseModel):
     action: str = Field(min_length=1, max_length=64)
 
 
-class ActionQueuedOut(BaseModel):
+class ActionQueuedOut(WireModel):
     command_id: str
     node: str
     action: str
@@ -57,7 +57,7 @@ class ExecutionRenameIn(BaseModel):
     name: str | None = Field(default=None, max_length=200)
 
 
-class ExecutionListOut(BaseModel):
+class ExecutionListOut(WireModel):
     executions: list[ExecutionSummaryOut]
     count: int
 
@@ -71,42 +71,8 @@ class ExecutionFramesOut(BaseModel):
     frames: list[dict[str, Any]]
 
 
-class DeleteExecutionsOut(BaseModel):
+class DeleteExecutionsOut(WireModel):
     deleted: int
 
 
-def execution_summary_out(dto: GraphExecutionSummaryDTO) -> ExecutionSummaryOut:
-    return ExecutionSummaryOut(
-        execution_id=dto.execution_id,
-        status=dto.status,
-        error=dto.error,
-        name=dto.name,
-        created_at=dto.created_at,
-        updated_at=dto.updated_at,
-        started_at=dto.started_at,
-        finished_at=dto.finished_at,
-        origin=None if dto.origin is None else dict(dto.origin),
-    )
-
-
-def execution_out(dto: GraphExecutionDTO) -> ExecutionOut:
-    return ExecutionOut(
-        **execution_summary_out(dto).model_dump(),
-        results=[
-            NodeResultOut(**result.as_dict())
-            for result in dto.results
-        ],
-        graph=dict(dto.graph),
-        memory=None if dto.memory is None else dict(dto.memory),
-    )
-
-
-def execution_list_out(result) -> ExecutionListOut:
-    """``result``: application ``ExecutionListResult``."""
-    return ExecutionListOut(
-        executions=[execution_summary_out(e) for e in result.executions],
-        count=result.count,
-    )
-
-
-__all__ = ["NodeResultOut", "ExecutionSummaryOut", "ExecutionOut", "ActionIn", "ActionQueuedOut", "ExecutionRenameIn", "ExecutionListOut", "ExecutionStreamsOut", "ExecutionFramesOut", "DeleteExecutionsOut", "execution_summary_out", "execution_out", "execution_list_out"]
+__all__ = ["NodeResultOut", "ExecutionSummaryOut", "ExecutionOut", "ActionIn", "ActionQueuedOut", "ExecutionRenameIn", "ExecutionListOut", "ExecutionStreamsOut", "ExecutionFramesOut", "DeleteExecutionsOut"]

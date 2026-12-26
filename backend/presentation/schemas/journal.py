@@ -6,8 +6,10 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .base import WireModel
 
-class JournalEntryOut(BaseModel):
+
+class JournalEntryOut(WireModel):
     seq: int
     at: float
     level: Literal["info", "success", "warn", "error"]
@@ -15,7 +17,7 @@ class JournalEntryOut(BaseModel):
     text: str
 
 
-class JournalOut(BaseModel):
+class JournalOut(WireModel):
     entries: list[JournalEntryOut]
     #: The number of the newest entry there is; equal to the page's cursor when nothing new came.
     last: int
@@ -26,8 +28,4 @@ class JournalLineIn(BaseModel):
     text: str
 
 
-def journal_out(entries, last: int) -> JournalOut:
-    return JournalOut(entries=[JournalEntryOut(seq=e.seq, at=e.at, level=e.level, source=e.source, text=e.text) for e in entries], last=last)
-
-
-__all__ = ["JournalEntryOut", "JournalOut", "JournalLineIn", "journal_out"]
+__all__ = ["JournalEntryOut", "JournalOut", "JournalLineIn"]

@@ -1,8 +1,8 @@
 """DTOs -- the data shapes use cases accept and return.
 
-Use cases never hand domain entities to presentation: entities carry
-behaviour and an event buffer that must not leak across the boundary.
-The mapping functions here are the single, symmetric conversion point.
+Use cases never hand domain entities to presentation: entities carry behaviour and an event buffer that must not leak across the
+boundary. The mapping functions here are the single conversion point. Frozen port rows (saved graphs, saved apps) carry neither and go out
+as they are.
 """
 
 from __future__ import annotations
@@ -53,76 +53,60 @@ class ReconcileResult:
 # --------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class GraphExecutionDTO:
-    """Full projection of one execution: identity, lifecycle, per-node
-    results, and the graph snapshot of what actually ran."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GraphExecutionSummaryDTO:
+    """List-page projection: identity and lifecycle, no results, no graph snapshot."""
 
     execution_id: int
     status: GraphStatus
     error: str | None
     name: str | None
-    results: tuple[NodeResult, ...]
-    graph: dict  # {"format": 1, "nodes": [...], "edges": [...]}
     created_at: datetime
     updated_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
-    #: What admission decided for this run (effective settings, demand and where it came from) and what it holds in
-    #: the ledger; None for a row that predates the columns.
-    memory: dict | None = None
     #: What started the run when it was not the editor's Run: ``{app, version, values}``.
     origin: dict | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class GraphExecutionSummaryDTO:
-    """List-page projection: no results, no graph snapshot."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GraphExecutionDTO(GraphExecutionSummaryDTO):
+    """One whole run: also the per-node results and the graph snapshot of what actually ran."""
 
-    execution_id: int
-    status: GraphStatus
-    error: str | None
-    name: str | None
-    created_at: datetime
-    updated_at: datetime
-    started_at: datetime | None
-    finished_at: datetime | None
-    origin: dict | None = None
+    results: tuple[NodeResult, ...]
+    graph: dict  # {"format": 1, "nodes": [...], "edges": [...]}
+    #: What admission decided for this run (effective settings, demand and where it came from) and what it holds in
+    #: the ledger; None for a row that predates the columns.
+    memory: dict | None = None
+
+
+def _summary_fields(execution: GraphExecution) -> dict:
+    if execution.id is None:
+        raise ValueError("cannot project an unpersisted execution (no id yet)")
+    return {
+        "execution_id": execution.id,
+        "status": execution.status,
+        "error": execution.error,
+        "name": execution.name,
+        "created_at": execution.created_at,
+        "updated_at": execution.updated_at,
+        "started_at": execution.started_at,
+        "finished_at": execution.finished_at,
+        "origin": execution.origin,
+    }
+
+
+def to_execution_summary_dto(execution: GraphExecution) -> GraphExecutionSummaryDTO:
+    return GraphExecutionSummaryDTO(**_summary_fields(execution))
 
 
 def to_execution_dto(execution: GraphExecution) -> GraphExecutionDTO:
     """Map a domain entity to its full read-side projection."""
-    if execution.id is None:
-        raise ValueError("cannot project an unpersisted execution (no id yet)")
     return GraphExecutionDTO(
-        execution_id=execution.id,
-        status=execution.status,
-        error=execution.error,
-        name=execution.name,
+        **_summary_fields(execution),
         results=execution.results,
         graph=execution.graph.as_dict(),
-        created_at=execution.created_at,
-        updated_at=execution.updated_at,
-        started_at=execution.started_at,
-        finished_at=execution.finished_at,
         memory=None if execution.memory is None else {**execution.memory.as_dict(), "reserved_mb": execution.reserved_mb},
-        origin=execution.origin,
-    )
-
-
-def to_execution_summary_dto(execution: GraphExecution) -> GraphExecutionSummaryDTO:
-    if execution.id is None:
-        raise ValueError("cannot project an unpersisted execution (no id yet)")
-    return GraphExecutionSummaryDTO(
-        execution_id=execution.id,
-        status=execution.status,
-        error=execution.error,
-        name=execution.name,
-        created_at=execution.created_at,
-        updated_at=execution.updated_at,
-        started_at=execution.started_at,
-        finished_at=execution.finished_at,
-        origin=execution.origin,
     )
 
 
@@ -181,53 +165,8 @@ class DeleteGraphExecutionsResult:
 
 
 @dataclass(frozen=True, slots=True)
-class SavedGraphDTO:
-    """One library row on the wire (``graph`` verbatim as stored)."""
-
-    name: str
-    description: str
-    graph: dict
-    node_count: int
-    created_at: datetime
-    updated_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class SavedGraphSummaryDTO:
-    """List-page projection (no payload)."""
-
-    name: str
-    description: str
-    node_count: int
-    created_at: datetime
-    updated_at: datetime
-
-
-def to_saved_graph_dto(saved: SavedGraph) -> SavedGraphDTO:
-    """Map a ``SavedGraph`` port row to its projection."""
-    return SavedGraphDTO(
-        name=saved.name,
-        description=saved.description,
-        graph=dict(saved.graph),
-        node_count=saved.node_count,
-        created_at=saved.created_at,
-        updated_at=saved.updated_at,
-    )
-
-
-def to_saved_graph_summary(saved: SavedGraph) -> SavedGraphSummaryDTO:
-    return SavedGraphSummaryDTO(
-        name=saved.name,
-        description=saved.description,
-        node_count=saved.node_count,
-        created_at=saved.created_at,
-        updated_at=saved.updated_at,
-    )
-
-
-@dataclass(frozen=True, slots=True)
 class SaveGraphResult:
-    graph: SavedGraphDTO
+    graph: SavedGraph
     created: bool  # True on first save (201), False on replace (200)
 
 
@@ -235,68 +174,12 @@ class SaveGraphResult:
 # Apps (published pages over a frozen graph)
 
 @dataclass(frozen=True, slots=True)
-class SavedAppDTO:
-    """One app row on the wire (``doc`` verbatim as stored)."""
-
-    name: str
-    description: str
-    version: int
-    graph_hash: str
-    doc: dict
-    card_count: int
-    node_count: int
-    created_at: datetime
-    updated_at: datetime
-    values: dict
-
-
-@dataclass(frozen=True, slots=True)
-class SavedAppSummaryDTO:
-    """List projection (no document)."""
-
-    name: str
-    description: str
-    version: int
-    card_count: int
-    node_count: int
-    created_at: datetime
-    updated_at: datetime
-
-
-def to_saved_app_dto(saved: SavedApp) -> SavedAppDTO:
-    return SavedAppDTO(
-        name=saved.name,
-        description=saved.description,
-        version=saved.version,
-        graph_hash=saved.graph_hash,
-        doc=dict(saved.doc),
-        card_count=saved.card_count,
-        node_count=saved.node_count,
-        created_at=saved.created_at,
-        updated_at=saved.updated_at,
-        values=dict(saved.values),
-    )
-
-
-def to_saved_app_summary(saved: SavedApp) -> SavedAppSummaryDTO:
-    return SavedAppSummaryDTO(
-        name=saved.name,
-        description=saved.description,
-        version=saved.version,
-        card_count=saved.card_count,
-        node_count=saved.node_count,
-        created_at=saved.created_at,
-        updated_at=saved.updated_at,
-    )
-
-
-@dataclass(frozen=True, slots=True)
 class SaveAppResult:
-    app: SavedAppDTO
+    app: SavedApp
     created: bool  # True on first save (201), False on replace (200)
 
 
 @dataclass(frozen=True, slots=True)
 class SaveAppGraphResult:
-    app: SavedAppDTO
+    app: SavedApp
     orphaned_cards: tuple[str, ...]  # cards whose target the new graph no longer has (they stay, shown as orphans)

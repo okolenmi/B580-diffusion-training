@@ -7,7 +7,6 @@ Run directly: python backend/tests/test_api.py
 
 from __future__ import annotations
 
-import asyncio
 import sys
 import tempfile
 from pathlib import Path
@@ -17,7 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.bootstrap import Container, build_container
 from backend.config import Settings
 from backend.presentation.app import create_app
+from backend.domain.events import GraphExecutionFinished
 from backend.tests.support import (
+    sse_request,
     asgi_request,
     check,
     finish,
@@ -50,62 +51,15 @@ def test_sse_stream() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         container, app = _build(tmp)
 
-        async def stream() -> tuple[dict, list[bytes]]:
-            start: dict = {}
-            chunks: list[bytes] = []
-            first_seen = asyncio.Event()
-            disconnect = asyncio.Event()
+        published = []
 
-            async def receive():
-                if disconnect.is_set():
-                    return {"type": "http.disconnect"}
-                await asyncio.sleep(3600)  # cancellable; the request's
-                # is_disconnected() peek runs it inside a cancelled scope
-                return {"type": "http.disconnect"}
+        def until(body: bytes) -> bool:
+            if b"stream_opened" in body and not published:  # the first frame is out, so the bus subscription exists
+                published.append(True)
+                container.services.event_bus.publish(GraphExecutionFinished(execution_id=1, nodes=5))
+            return b"graph_execution_finished" in body
 
-            async def send(message):
-                if message["type"] == "http.response.start":
-                    start.update(message)
-                elif message["type"] == "http.response.body":
-                    chunks.append(message.get("body", b""))
-                    so_far = b"".join(chunks)
-                    if b"stream_opened" in so_far:
-                        first_seen.set()
-                    if b"graph_execution_finished" in so_far:
-                        disconnect.set()
-
-            async def publisher():
-                # First frame is out => the bus subscription exists.
-                await first_seen.wait()
-                from backend.domain.events import GraphExecutionFinished
-
-                container.services.event_bus.publish(
-                    GraphExecutionFinished(execution_id=1, nodes=5)
-                )
-
-            scope = {
-                "type": "http",
-                "asgi": {"version": "3.0", "spec_version": "2.3"},
-                "http_version": "1.1",
-                "method": "GET",
-                "scheme": "http",
-                "path": "/api/v1/events",
-                "raw_path": b"/api/v1/events",
-                "query_string": b"",
-                "root_path": "",
-                "headers": [(b"host", b"localhost"), (b"accept", b"text/event-stream")],
-                "client": ("1.2.3.4", 1234),
-                "server": ("localhost", 8766),
-            }
-            pub = asyncio.create_task(publisher())
-            # A deadlock (loop hop, subscription, disconnect detection)
-            # surfaces here as TimeoutError instead of a silent hang.
-            await asyncio.wait_for(app(scope, receive, send), timeout=5.0)
-            pub.cancel()
-            return start, chunks
-
-        start, chunks = asyncio.run(stream())
-        body = b"".join(chunks)
+        start, body = sse_request(app, "/api/v1/events", until)
         headers = {k.decode().lower(): v.decode() for k, v in start.get("headers", [])}
 
         check(start.get("status") == 200, f"stream status 200 (got {start.get('status')})")

@@ -21,8 +21,6 @@ Every error leaves as the one envelope; see ``presentation/errors.py``.
 
 from __future__ import annotations
 
-from dataclasses import asdict
-
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import PlainTextResponse
 
@@ -33,7 +31,7 @@ from ..schemas import (
     ActionIn,
     ActionQueuedOut,
     DeleteExecutionsOut,
-    DeleteGraphOut,
+    DeletedOut,
     MemoryPreviewOut,
     DiagnosticsIn,
     DiagnosticsOut,
@@ -47,13 +45,8 @@ from ..schemas import (
     LibraryGraphIn,
     SavedGraphListOut,
     SavedGraphOut,
+    SavedGraphSummaryOut,
     ValidateOut,
-    execution_list_out,
-    execution_out,
-    execution_summary_out,
-    graph_issue_out,
-    saved_graph_list_out,
-    saved_graph_out,
 )
 
 router = APIRouter(prefix="/api/v1/graphs", tags=["graphs"])
@@ -90,8 +83,7 @@ def preview_graph_memory(
     "will it fit" cannot promise something the run endpoint would then
     refuse. Always 200: a preview reports, it never rejects.
     """
-    result = services.graphs.preview_memory.execute(body.to_definition())
-    return MemoryPreviewOut(**asdict(result))
+    return MemoryPreviewOut.model_validate(services.graphs.preview_memory.execute(body.to_definition()))
 
 
 @router.post("/validate", response_model=ValidateOut)
@@ -99,10 +91,7 @@ def validate_graph(
     body: GraphRunIn, services: ApplicationServices = Depends(get_services)
 ):
     """Complete issue list (errors block a run; warnings never do)."""
-    result = services.graphs.validate.execute(body.to_definition())
-    return ValidateOut(
-        ok=result.ok, issues=[graph_issue_out(issue) for issue in result.issues]
-    )
+    return ValidateOut.model_validate(services.graphs.validate.execute(body.to_definition()))
 
 
 @router.post(
@@ -118,7 +107,7 @@ def run_graph(
     ``queued``), or, when there is no room and ``mode`` allows waiting, store it as ``planned`` (201); ``parallel``
     refuses instead (409 ``memory_unavailable``). ``memory_overrides`` are this run's overrides of the graph's memory
     settings; the effective values land on the execution row."""
-    return execution_summary_out(
+    return ExecutionSummaryOut.model_validate(
         services.graphs.start_execution.execute(
             body.to_definition(),
             memory_overrides=(
@@ -138,15 +127,13 @@ def list_executions(
     services: ApplicationServices = Depends(get_services),
 ):
     """Newest-first page; ``limit`` must be 1..500 (else 422)."""
-    return execution_list_out(services.graphs.list_executions.execute(limit=limit, app=app))
+    return ExecutionListOut.model_validate(services.graphs.list_executions.execute(limit=limit, app=app))
 
 
 @router.delete("/executions", response_model=DeleteExecutionsOut)
 def delete_executions(services: ApplicationServices = Depends(get_services)):
     """Wipe execution history (active rows lose their CAS and stop)."""
-    return DeleteExecutionsOut(
-        deleted=services.graphs.delete_executions.execute().deleted
-    )
+    return DeleteExecutionsOut.model_validate(services.graphs.delete_executions.execute())
 
 
 @router.patch(
@@ -160,7 +147,7 @@ def rename_execution(
     services: ApplicationServices = Depends(get_services),
 ):
     """Name (or, with a blank name, unname) a run; allowed in any status."""
-    return execution_summary_out(services.graphs.rename_execution.execute(execution_id, body.name))
+    return ExecutionSummaryOut.model_validate(services.graphs.rename_execution.execute(execution_id, body.name))
 
 
 @router.get(
@@ -173,7 +160,7 @@ def get_execution(
     services: ApplicationServices = Depends(get_services),
 ):
     """Full row: lifecycle, per-node results, submission snapshot."""
-    return execution_out(services.graphs.get_execution.execute(execution_id))
+    return ExecutionOut.model_validate(services.graphs.get_execution.execute(execution_id))
 
 
 @router.get(
@@ -227,7 +214,7 @@ def stop_execution(
 ):
     """Request cancel, then CAS to ``stopped`` (409 if it already
     reached a terminal state, whose status rides in the envelope)."""
-    return execution_out(services.graphs.stop_execution.execute(execution_id))
+    return ExecutionOut.model_validate(services.graphs.stop_execution.execute(execution_id))
 
 
 @router.post(
@@ -243,14 +230,14 @@ def send_action(
 ):
     """Ask a node of a running execution to do something it declared (an ``ActionModule``), e.g. ``save_now`` on the trainer.
     202: queued in the run's command inbox; the node's own frames say whether it was delivered."""
-    queued = services.graphs.send_action.execute(execution_id, body.node, body.action)
-    return ActionQueuedOut(command_id=queued.command_id, node=queued.node, action=queued.action)
+    return ActionQueuedOut.model_validate(services.graphs.send_action.execute(execution_id, body.node, body.action))
 
 
 @router.get("/library", response_model=SavedGraphListOut)
 def list_library(services: ApplicationServices = Depends(get_services)):
     """Saved graphs, most recently updated first."""
-    return saved_graph_list_out(services.graphs.list_graphs.execute())
+    graphs = services.graphs.list_graphs.execute()
+    return SavedGraphListOut(graphs=[SavedGraphSummaryOut.model_validate(g) for g in graphs], count=len(graphs))
 
 
 @router.put(
@@ -270,7 +257,7 @@ def save_library_graph(
         name, body.to_payload(), description=body.description
     )
     response.status_code = 201 if result.created else 200
-    return saved_graph_out(result.graph)
+    return SavedGraphOut.model_validate(result.graph)
 
 
 @router.get(
@@ -279,14 +266,14 @@ def save_library_graph(
 def get_library_graph(
     name: str, services: ApplicationServices = Depends(get_services)
 ):
-    return saved_graph_out(services.graphs.get_graph.execute(name))
+    return SavedGraphOut.model_validate(services.graphs.get_graph.execute(name))
 
 
 @router.delete(
-    "/library/{name}", response_model=DeleteGraphOut, responses={404: _ERROR_404}
+    "/library/{name}", response_model=DeletedOut, responses={404: _ERROR_404}
 )
 def delete_library_graph(
     name: str, services: ApplicationServices = Depends(get_services)
 ):
     services.graphs.delete_graph.execute(name)
-    return DeleteGraphOut(deleted=True)
+    return DeletedOut(deleted=True)

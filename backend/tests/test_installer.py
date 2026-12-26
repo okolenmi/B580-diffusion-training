@@ -358,7 +358,7 @@ store = FreshMachine(SqliteSettingsStore(database, root))
 restarter = FakeRestarter()
 case = ApplyInstallation(store, root, restarter)
 case.apply(SettingsChanges(models_dir=str(root / "m"), venv_python=chosen))
-check(case.execute().configured and not case.execute().open, "a configured installation with a working environment is closed")
+check(case.execute().configured and not case.execute().setup_open, "a configured installation with a working environment is closed")
 try:
     case.require_open()
     refused = False
@@ -367,16 +367,16 @@ except InstallerNotAllowedError:
 check(refused, "and the installer refuses writes there")
 Path(chosen).unlink()
 state = case.execute()
-check(state.configured and state.open and state.missing_environment == chosen, "the environment being gone reopens setup, naming it")
+check(state.configured and state.setup_open and state.missing_environment == chosen, "the environment being gone reopens setup, naming it")
 case.require_open()
 own_venv_again = Path(chosen)
 own_venv_again.write_text("#!/bin/sh\n")
 own_venv_again.chmod(0o755)
-check(case.execute().open, "setup stays open once the folder is rebuilt, until the server restarts")
+check(case.execute().setup_open, "setup stays open once the folder is rebuilt, until the server restarts")
 restarter.restarted.clear()
 check(case.apply(SettingsChanges(venv_python=chosen), restart=True).restarting and restarter.restarted == [chosen],
       "the rebuilt environment can be stored and the server restarted into it")
-check(not ApplyInstallation(store, root, FakeRestarter()).execute().open, "the restarted server finds a working environment and closes setup")
+check(not ApplyInstallation(store, root, FakeRestarter()).execute().setup_open, "the restarted server finds a working environment and closes setup")
 
 # A server started through the bootstrap has VENV_PYTHON pointing at its own temporary environment, and that variable outranks the stored
 # choice when paths resolve. The restart has to go to what was chosen, or it re-launches the temporary environment and nothing changes.

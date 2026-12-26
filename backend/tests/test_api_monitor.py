@@ -12,65 +12,24 @@ Run directly: python backend/tests/test_api_monitor.py
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from backend.application.limits import MONITOR_BACKLOG
 from backend.bootstrap import Container, build_container
 from backend.config import Settings
 from backend.presentation.app import create_app
-from backend.tests.support import asgi_request, check, finish
+from backend.tests.support import asgi_request, check, finish, sse_request
 
 
 def _build(tmp: str) -> tuple[Container, object]:
     settings = Settings(project_root=Path(tmp), db_path=Path(tmp) / "backend.db")
     container = build_container(settings)
     return container, create_app(container.services)
-
-
-def _sse(app, path: str, query: bytes, react) -> tuple[dict, bytes]:
-    """GET an event stream through the ASGI app until ``react(body_so_far)`` returns True, then disconnect.
-
-    ``receive`` waits on an event instead of sleeping, so the disconnect arrives as soon as the last frame is in; a deadlock (loop capture, replay,
-    disconnect detection) surfaces as TimeoutError instead of a hang."""
-
-    async def run() -> tuple[dict, bytes]:
-        start: dict = {}
-        chunks: list[bytes] = []
-        done = asyncio.Event()
-
-        async def receive():
-            await done.wait()
-            return {"type": "http.disconnect"}
-
-        async def send(message):
-            if message["type"] == "http.response.start":
-                start.update(message)
-            elif message["type"] == "http.response.body":
-                chunks.append(message.get("body", b""))
-                if react(b"".join(chunks)):
-                    done.set()
-
-        scope = {
-            "type": "http",
-            "asgi": {"version": "3.0", "spec_version": "2.3"},
-            "http_version": "1.1",
-            "method": "GET",
-            "scheme": "http",
-            "path": path,
-            "raw_path": path.encode(),
-            "query_string": query,
-            "root_path": "",
-            "headers": [(b"host", b"localhost"), (b"accept", b"text/event-stream")],
-            "client": ("1.2.3.4", 1234),
-            "server": ("localhost", 8766),
-        }
-        await asyncio.wait_for(app(scope, receive, send), timeout=5.0)
-        return start, b"".join(chunks)
-
-    return asyncio.run(run())
 
 
 def test_monitor_stream() -> None:
@@ -82,7 +41,10 @@ def test_monitor_stream() -> None:
         bus.report("mon-e2e", {"step": 1, "loss": 0.5})
         stage = {"n": 0}  # 0 wait for the opener -> 1 live report sent -> 2 clear sent
 
+        first: list[bytes] = []
+
         def react(body: bytes) -> bool:
+            first.append(body)
             if stage["n"] == 0 and b'"connected"' in body:
                 stage["n"] = 1
                 bus.report("mon-e2e", {"step": 2, "loss": 0.4})  # the opener is out, so the subscription exists
@@ -91,7 +53,7 @@ def test_monitor_stream() -> None:
                 bus.clear("mon-e2e")
             return stage["n"] == 2 and b'"clear"' in body
 
-        start, body = _sse(app, "/api/v1/monitor/mon-e2e/stream", b"", react)
+        start, body = sse_request(app, "/api/v1/monitor/mon-e2e/stream", react)
         headers = {k.decode().lower(): v.decode() for k, v in start.get("headers", [])}
 
         check(start.get("status") == 200, f"status 200 (got {start.get('status')})")
@@ -101,9 +63,10 @@ def test_monitor_stream() -> None:
         check(body.startswith(b'data: {"type": "connected"}'), "opener frame first")
         check(b'"step": 1' in body, "pre-connect history replayed")
         check(body.index(b'"step": 1') > body.index(b'"connected"'), "replay follows the opener")
+        check(b'"step": 1' in first[0], "and in the same send, so a page never shows the emptied state between them")
         check(b'"step": 2' in body, "live report arrived")
         check(b'"type": "clear"' in body, "clear frame broadcast")
-        # Returning from _sse at all is the last check: the stream shut down on disconnect without a deadlock.
+        # Returning from sse_request at all is the last check: the stream shut down on disconnect without a deadlock.
 
 
 def test_api_miss_keeps_error_envelope() -> None:
@@ -125,40 +88,27 @@ def test_api_miss_keeps_error_envelope() -> None:
 
 
 def test_subscriber_backlog_is_bounded() -> None:
-    # A subscriber that stops consuming must not grow the
-    # process's memory forever. Telemetry frames are dropped oldest-first;
-    # the state frames (clear / run_end) are kept.
-    print("\n== monitor bus: a stalled subscriber's queue stays bounded ==")
+    # A subscriber that stops consuming must not grow the process's memory: step reports are dropped oldest-first, changes are kept.
+    print("\n== monitor bus: a stalled subscriber's backlog stays bounded ==")
     with tempfile.TemporaryDirectory() as tmp:
         container, _ = _build(tmp)
         bus = container.monitor_bus
 
         async def scenario() -> None:
-            queue = bus.subscribe("mon-bound")
+            buffer = bus.subscribe(["mon-bound", "mon-other"])
+            bus.clear("mon-other")
             for step in range(1, 1500):
                 bus.report("mon-bound", {"step": step, "loss": 0.5})
             await asyncio.sleep(0)  # let the loop-drained callbacks land
-            check(
-                queue.qsize() <= 512,
-                f"the backlog is capped (got {queue.qsize()} frames)",
-            )
-            frames = [queue.get_nowait() for _ in range(queue.qsize())]
-            check(
-                any('"step": 1499' in frame for frame in frames),
-                "the newest report is still in there",
-            )
-            check(
-                not any('"step": 1,' in frame for frame in frames),
-                "and the oldest ones are what got dropped",
-            )
-            bus.report("mon-bound", {"type": "run_end", "step": 1499})
+            check(len(buffer) == MONITOR_BACKLOG + 2, f"the backlog is capped, for all the ids together, on top of the two openers replayed (got {len(buffer)} frames)")
+            frames = await buffer.take(len(buffer))
+            check(("mon-other", '{"type": "clear"}') in frames, "the change survived the overflow")
+            check('"step": 1499' in frames[-1][1], "the newest report is still in there")
+            check(not any('"step": 1,' in text for _, text in frames), "and the oldest ones are what got dropped")
+            bus.unsubscribe(buffer)
+            bus.report("mon-bound", {"step": 1500})
             await asyncio.sleep(0)
-            frames = [queue.get_nowait() for _ in range(queue.qsize())]
-            check(
-                any('"type": "run_end"' in frame for frame in frames),
-                "the state frame survived the overflow",
-            )
-            bus.unsubscribe("mon-bound", queue)
+            check(len(buffer) == 0, "nothing arrives once unsubscribed")
 
         asyncio.run(scenario())
 
@@ -178,11 +128,14 @@ def test_monitor_stream_many() -> None:
                 bus.report("mon-b", {"step": 4, "loss": 0.8})  # both histories are in: a live report arrives enveloped under its own id
             return b'"step": 4' in body
 
-        _, body = _sse(app, "/api/v1/monitor/stream", b"ids=mon-a&ids=mon-b", react)
+        _, body = sse_request(app, "/api/v1/monitor/stream", react, query=b"ids=mon-a&ids=mon-b")
         check(b'"bus": "mon-a"' in body and b'"step": 1' in body, "mon-a history enveloped under its bus id")
         check(b'"bus": "mon-b"' in body and b'"step": 3' in body, "mon-b history enveloped under its bus id")
         check(b'"bus": "mon-b"' in body and body.index(b'"step": 4') > body.index(b'"step": 3'), "live mon-b report follows its history")
         check(body.count(b'"connected"') == 2, "one connected opener per bus")
+        kinds = [(frame["bus"], frame["frame"].get("type", "report")) for frame in map(json.loads, body.decode().removeprefix("data: ").split("\n\ndata: "))]
+        check(kinds[:4] == [("mon-a", "connected"), ("mon-a", "report"), ("mon-b", "connected"), ("mon-b", "report")],
+              f"each opener is followed by its own history, so a page rebuilds one bus at a time (got {kinds[:4]})")
 
 
 def main() -> None:

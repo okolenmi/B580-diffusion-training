@@ -42,7 +42,7 @@ def create_app(
     app = FastAPI(
         title="Training Backend",
         version=__version__,
-        description="Clean-room replacement for the legacy training server.",
+        description="The training server.",
         # Every JSON body passes the non-finite-float sanitizer
         # (docs 07 F-03): a diverged loss becomes null + a `nonfinite`
         # marker instead of a 500 from `allow_nan=False`.

@@ -24,7 +24,7 @@ BACKEND = {
               "test_pages", "test_declared_dependencies", "test_hermetic", "test_apps"),
     "acceptance": ("test_graph_execution", "test_graph_task_gateway", "test_graph_adoption", "test_memory_wiring", "test_parallel_runs", "test_api_monitor", "test_graph_event_stream"),
     "scoped": ("test_assets", "test_bootstrap", "test_child_stopper", "test_run_device", "test_environment_port", "test_event_bus", "test_event_replay", "test_execution_metrics",
-               "test_graph_memory_preview", "test_graph_peak_source", "test_host_ram", "test_installer", "test_journal", "test_json_safe", "test_memory_fingerprint",
+               "test_graph_memory_preview", "test_graph_peak_source", "test_host_ram", "test_installer", "test_journal", "test_json_safe", "test_subscriber_buffer", "test_memory_fingerprint",
                "test_config_defaults", "test_memory_floor", "test_memory_ledger", "test_memory_peak_store", "test_memory_settings", "test_process_identity", "test_property_boundaries", "test_settings", "test_standby", "test_system_cards",
                "test_value_objects", "test_workspace_paths"),
 }

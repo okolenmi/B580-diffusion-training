@@ -1,0 +1,73 @@
+"""Requests of the Datasets page (image libraries); its answers are the use cases' own documents."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class CreateIn(BaseModel):
+    name: str
+
+
+class CaptionEditIn(BaseModel):
+    """Change one caption channel. ``ids`` null means everything the set and query select."""
+
+    ids: list[str] | None = None
+    set: str = "all"
+    query: str = ""
+    channel: str = "text"
+    mode: str = Field(description="set | prepend | append | replace | clear")
+    text: str = ""
+    find: str = ""
+
+
+class RangeIn(BaseModel):
+    """A noise range for images, as the clean fraction: 0 is pure noise, 1 a clean image. ``low`` null (or the whole scale) takes it away."""
+
+    ids: list[str]
+    low: float | None = Field(None, ge=0.0, le=1.0)
+    high: float | None = Field(None, ge=0.0, le=1.0)
+
+
+class IdsIn(BaseModel):
+    ids: list[str]
+    set: str | None = None
+
+
+class SetIn(BaseModel):
+    name: str
+    ids: list[str]
+
+
+class RepairIn(BaseModel):
+    """Mend problems ``/health`` reported. ``keys`` null means every problem that offers the action; ``folder`` is where "relink" looks for moved files."""
+
+    action: Literal["relink", "adopt", "remove", "clean"]
+    keys: list[str] | None = None
+    folder: str = ""
+    deep: bool = False
+
+
+class ExportIn(BaseModel):
+    folder: str
+    name: str = "dataset"
+    set: str = "all"
+    channel: str = "text"
+    repeats: int = 1
+    resolution: int = 1024
+    link: bool = False
+
+
+class ImportIn(BaseModel):
+    folder: str
+    recursive: bool = True
+    set: str = "all"
+
+
+class LookUpIn(BaseModel):
+    ids: list[str] = Field(max_length=300)
+
+
+__all__ = ["CreateIn", "CaptionEditIn", "RangeIn", "IdsIn", "SetIn", "RepairIn", "ExportIn", "ImportIn", "LookUpIn"]

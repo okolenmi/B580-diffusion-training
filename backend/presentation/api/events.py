@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 
 from ...application.services import ApplicationServices
 from ..deps import get_services
-from ..sse import event_stream
+from ..event_stream import event_stream
 
 router = APIRouter(tags=["events"])
 

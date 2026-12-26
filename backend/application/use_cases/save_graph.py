@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from storage.record import is_int
 
-from ..dto import SaveGraphResult, to_saved_graph_dto
+from ..dto import SaveGraphResult
 from ..errors import InvalidQueryError
 from ..ports.graph_library import GraphLibrary
 from .library_entries import GRAPHS
@@ -34,7 +34,7 @@ class SaveGraph:
         saved, created = self._library.save(
             clean_name, normalize_graph_payload(graph), description=description
         )
-        return SaveGraphResult(graph=to_saved_graph_dto(saved), created=created)
+        return SaveGraphResult(graph=saved, created=created)
 
 
 def normalize_graph_payload(graph: dict) -> dict:

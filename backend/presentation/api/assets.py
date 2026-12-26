@@ -24,8 +24,6 @@ from ..schemas import (
     AssetBrowseOut,
     AssetCatalogOut,
     AssetPathOut,
-    asset_browse_out,
-    asset_catalog_out,
 )
 
 router = APIRouter(prefix="/api/v1/assets", tags=["assets"])
@@ -39,7 +37,7 @@ def list_assets(
     services: ApplicationServices = Depends(get_services),
 ) -> AssetCatalogOut:
     """One round-trip for a file picker: base dir, entries, capabilities."""
-    return asset_catalog_out(services.assets.list.execute(kind))
+    return AssetCatalogOut.model_validate(services.assets.list.execute(kind))
 
 
 @router.get("/{kind}/browse", response_model=AssetBrowseOut, responses={422: _ERROR_422})
@@ -49,7 +47,7 @@ def browse_assets(
     services: ApplicationServices = Depends(get_services),
 ) -> AssetBrowseOut:
     """Immediate children of one directory (root when ``path`` is empty)."""
-    return asset_browse_out(services.assets.browse.execute(kind, path))
+    return AssetBrowseOut.model_validate(services.assets.browse.execute(kind, path))
 
 
 @router.get("/{kind}/inspect", response_model=dict[str, Any], responses={422: _ERROR_422})

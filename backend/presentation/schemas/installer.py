@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel
 
 from ...application.ports.settings_store import SettingsChanges
-from ...application.use_cases.apply_installation import InstallationState
 from ...application.ports.requirements_manifest import TORCH_TESTED_VERSION
-from ...application.use_cases.inspect_environment import EnvironmentReport
+from .base import WireModel
+from .settings import SettingsViewOut
 
 
-class InstallerStateOut(BaseModel):
+class InstallerStateOut(WireModel):
     configured: bool
     #: Whether the installer accepts writes: unconfigured, or reopened because the chosen environment is gone.
     setup_open: bool
@@ -28,7 +28,7 @@ class InstallerStateOut(BaseModel):
     install_id: str | None = None
 
 
-class InstallerDeviceOut(BaseModel):
+class InstallerDeviceOut(WireModel):
     """One card. ``index`` is torch's device index, not the position in the list."""
 
     index: int
@@ -40,7 +40,7 @@ class InstallerDeviceOut(BaseModel):
     note: str | None = None
 
 
-class InstallerDevicesOut(BaseModel):
+class InstallerDevicesOut(WireModel):
     """Every card, and whether anybody looked: an empty list from a probe that ran differs from one that failed."""
 
     enumerated: bool
@@ -49,7 +49,7 @@ class InstallerDevicesOut(BaseModel):
     reason: str | None
 
 
-class PackageStateOut(BaseModel):
+class PackageStateOut(WireModel):
     name: str
     tier: str
     why: str
@@ -57,7 +57,7 @@ class PackageStateOut(BaseModel):
     installed_version: str | None
 
 
-class InstallerEnvironmentOut(BaseModel):
+class InstallerEnvironmentOut(WireModel):
     """What an environment holds, and what installing into it would do."""
 
     kind: str
@@ -74,10 +74,10 @@ class InstallerEnvironmentOut(BaseModel):
     discards: list[str] = []
     usable: bool
     #: The torch release offered as the default.
-    tested_torch: str
+    tested_torch: str = TORCH_TESTED_VERSION
 
 
-class InstallerVerifyOut(BaseModel):
+class InstallerVerifyOut(WireModel):
     present: bool
     name: str | None
     total_memory_mb: int | None
@@ -98,7 +98,7 @@ class InstallerInstallIn(BaseModel):
     torch: str = "tested"
 
 
-class InstallerInstallOut(BaseModel):
+class InstallerInstallOut(WireModel):
     """The job. ``log`` is the tail of pip's output and ``target_python`` is set once it succeeded."""
 
     id: str
@@ -123,48 +123,15 @@ class InstallerApplyIn(BaseModel):
         return SettingsChanges(models_dir=self.models_dir, venv_python=self.venv_python)
 
 
-class InstallerApplyOut(BaseModel):
+class InstallerApplyOut(WireModel):
     """The fresh settings view plus the new state, so the client learns whether setup is finished from the server's own read."""
 
-    settings: dict[str, Any]
-    state: dict[str, Any]
+    settings: SettingsViewOut
+    state: InstallerStateOut
     #: True when the server is restarting into the chosen environment; the page waits for /health before leaving.
     restarting: bool = False
     #: Set when the server could not move into the chosen environment, and why.
     restart_note: str | None = None
 
 
-def environment_out(report: EnvironmentReport) -> InstallerEnvironmentOut:
-    return InstallerEnvironmentOut(
-        kind=report.kind,
-        venv_dir=report.venv_dir,
-        interpreter=report.interpreter,
-        python_version=report.python_version,
-        error=report.error,
-        packages=[PackageStateOut(name=p.name, tier=p.tier, why=p.why, approx_mb=p.approx_mb, installed_version=p.installed_version)
-                  for p in report.packages],
-        to_install=list(report.to_install),
-        download_mb=report.download_mb,
-        installed_count=report.installed_count,
-        problems=list(report.problems),
-        discards=list(report.discards),
-        usable=report.usable,
-        tested_torch=TORCH_TESTED_VERSION,
-    )
-
-
-def state_out(state: InstallationState, install: dict | None = None) -> InstallerStateOut:
-    return InstallerStateOut(
-        install_id=install["id"] if install else None,
-        configured=state.configured,
-        setup_open=state.open,
-        missing_environment=state.missing_environment,
-        resolved_checkpoints_dir=state.resolved_checkpoints_dir,
-        resolved_loras_dir=state.resolved_loras_dir,
-        resolved_models_dir=state.resolved_models_dir,
-        default_models_dir=state.default_models_dir,
-        missing=list(state.missing),
-    )
-
-
-__all__ = ["InstallerStateOut", "InstallerDeviceOut", "InstallerDevicesOut", "PackageStateOut", "InstallerEnvironmentOut", "InstallerVerifyOut", "InstallerInstallIn", "InstallerInstallOut", "InstallerApplyIn", "InstallerApplyOut", "environment_out", "state_out"]
+__all__ = ["InstallerStateOut", "InstallerDeviceOut", "InstallerDevicesOut", "PackageStateOut", "InstallerEnvironmentOut", "InstallerVerifyOut", "InstallerInstallIn", "InstallerInstallOut", "InstallerApplyIn", "InstallerApplyOut"]

@@ -7,9 +7,10 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from ...application.ports.settings_store import SettingsChanges, SettingsView
+from .base import WireModel
 
 
-class SettingsViewOut(BaseModel):
+class SettingsViewOut(WireModel):
     """Raw stored values and what they currently resolve to (a
     ``null`` resolved entry means nothing can resolve it)."""
 

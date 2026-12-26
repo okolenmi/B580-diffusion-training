@@ -12,27 +12,20 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 
-from ...application.errors import JournalUnavailableError
-from ...application.services import ApplicationServices, JournalServices
-from ..deps import get_services
-from ..schemas import JournalLineIn, JournalOut, journal_out
+from ...application.services import JournalServices
+from ..deps import get_journal
+from ..schemas import JournalEntryOut, JournalLineIn, JournalOut
 
 router = APIRouter(prefix="/api/v1/journal", tags=["journal"])
 
 
-def journal_of(services: ApplicationServices = Depends(get_services)) -> JournalServices:
-    if services.journal is None:
-        raise JournalUnavailableError("this server was started without a journal")
-    return services.journal
-
-
 @router.get("", response_model=JournalOut)
-def read_journal(after: int = Query(0, ge=0), limit: int = Query(300, ge=1, le=1000), journal: JournalServices = Depends(journal_of)):
+def read_journal(after: int = Query(0, ge=0), limit: int = Query(300, ge=1, le=1000), journal: JournalServices = Depends(get_journal)):
     entries, last = journal.read.execute(after, limit)
-    return journal_out(entries, last)
+    return JournalOut(entries=[JournalEntryOut.model_validate(entry) for entry in entries], last=last)
 
 
 @router.post("", response_model=JournalOut, status_code=201)
-def write_journal(body: JournalLineIn, journal: JournalServices = Depends(journal_of)):
+def write_journal(body: JournalLineIn, journal: JournalServices = Depends(get_journal)):
     entry = journal.write.execute(body.level, body.text)
-    return journal_out((entry,), entry.seq)
+    return JournalOut(entries=[JournalEntryOut.model_validate(entry)], last=entry.seq)

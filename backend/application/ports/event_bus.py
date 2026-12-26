@@ -92,8 +92,8 @@ class Replay:
     """What a bus can still tell a reconnecting client.
 
     ``complete`` is specifically about **lifecycle** events: deltas are
-    never ring-buffered, because they are coalesced per client anyway and
-    the value of an old progress sample is negative. So ``complete`` does
+    never ring-buffered, because a client reads progress again from the
+    stored rows. So ``complete`` does
     not mean "you missed nothing", it means "every lifecycle event after
     your last id is in ``events``", which is the claim a client can act on.
     """

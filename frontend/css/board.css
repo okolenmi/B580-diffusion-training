@@ -39,6 +39,7 @@
 
 .bd-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--natural, 140px)), 1fr)); gap: 8px; align-items: start; }
 .bd-image { display: block; text-decoration: none; color: inherit; }
+.bd-image[hidden] { display: none !important; } /* the single picture waits hidden while there is nothing to show; the card variants set display too */
 .bd-image img { display: block; width: 100%; max-width: var(--natural, none); height: auto; border-radius: 6px; background: var(--surface-2, rgba(128,128,128,.12)); }
 .bd-picture.is-link { cursor: zoom-in; }
 .bd-image-cap { margin-top: 3px; font-size: 11.5px; opacity: .7; }

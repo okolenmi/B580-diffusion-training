@@ -11,7 +11,6 @@ Run directly: python backend/tests/test_event_replay.py
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sys
 from datetime import UTC, datetime
@@ -29,13 +28,12 @@ from backend.domain.events import (
 )
 from backend.application.ports.event_bus import EventCursor
 from backend.infrastructure.events.callback_event_bus import CallbackEventBus
-from backend.tests.support import check, finish
+from backend.tests.support import check, finish, sse_request
 
 NOW = datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
 
 #: Generous next to the ~1ms these take, and far below the 15s SSE
 #: heartbeat -- so a hang here is this test's bug, not the stream's.
-STREAM_TIMEOUT_SECONDS = 5.0
 
 
 def queued(execution_id: int = 1) -> GraphExecutionQueued:
@@ -216,52 +214,9 @@ class _RacingBus(CallbackEventBus):
         return super().replay_since(cursor)
 
 
-async def _stream(app, *, headers=(), stop_after) -> bytes:
-    """Drive one GET /api/v1/events to completion, return the raw body.
-
-    `stop_after(body) -> bool` ends the stream by making the next receive
-    report a disconnect. The app returns when the generator notices, so
-    a hang in here surfaces as a TimeoutError instead of hanging the run.
-    """
-    chunks: list[bytes] = []
-    finished = asyncio.Event()
-
-    async def receive():
-        if finished.is_set():
-            return {"type": "http.disconnect"}
-        await asyncio.sleep(3600)  # cancellable, peeked inside the generator
-        return {"type": "http.disconnect"}
-
-    async def send(message):
-        if message["type"] == "http.response.body":
-            chunks.append(message.get("body", b""))
-            if stop_after(b"".join(chunks)):
-                finished.set()
-
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.3"},
-        "http_version": "1.1",
-        "method": "GET",
-        "scheme": "http",
-        "path": "/api/v1/events",
-        "raw_path": b"/api/v1/events",
-        "query_string": b"",
-        "root_path": "",
-        "headers": [
-            (b"host", b"localhost"),
-            (b"accept", b"text/event-stream"),
-            *headers,
-        ],
-        "client": ("1.2.3.4", 1234),
-        "server": ("localhost", 8766),
-    }
-    # asyncio.timeout rather than a `timeout` parameter: a hung stream
-    # should fail here as a TimeoutError, not as a parameter some caller
-    # forgot to raise.
-    async with asyncio.timeout(STREAM_TIMEOUT_SECONDS):
-        await app(scope, receive, send)
-    return b"".join(chunks)
+def _stream(app, *, headers=(), stop_after) -> bytes:
+    """The body of one GET /api/v1/events that ends once ``stop_after(body)`` is true."""
+    return sse_request(app, "/api/v1/events", stop_after, headers=headers)[1]
 
 
 def _frames(body: bytes) -> list[dict]:
@@ -308,17 +263,10 @@ def _build_stream_app(bus):
     from starlette.applications import Starlette
     from starlette.routing import Route
 
-    from backend.presentation.sse import event_stream
-
-    class _Request:
-        def __init__(self, real):
-            self._real = real
-
-        def __getattr__(self, name):
-            return getattr(self._real, name)
+    from backend.presentation.event_stream import event_stream
 
     async def events(request):
-        return await event_stream(bus, _Request(request))
+        return await event_stream(bus, request)
 
     app = Starlette(routes=[Route("/api/v1/events", events)])
     return app
@@ -352,11 +300,11 @@ def test_first_connect_asks_for_a_resync() -> None:
     bus = CallbackEventBus()
     bus.publish(started())
     bus.publish(completed())
-    body = asyncio.run(_stream(
+    body = _stream(
         _build_stream_app(bus),
         headers=(),
         stop_after=_saw("stream_opened"),
-    ))
+    )
     frames = _frames(body)
     check(frames[0]["type"] == "stream_opened", "the opening frame comes first")
     check(frames[0]["resync_required"] is True,
@@ -383,11 +331,11 @@ def test_replay_on_reconnect() -> None:
     bus.publish(completed())    # 3
     bus.publish(started(2))     # 4
 
-    body = asyncio.run(_stream(
+    body = _stream(
         _build_stream_app(bus),
         headers=[(b"last-event-id", _cursor(bus, 2).wire().encode())],
         stop_after=_saw("graph_execution_started"),
-    ))
+    )
     frames = _frames(body)
     check(frames[0]["type"] == "stream_opened", "the opening frame comes first")
     check(frames[0]["resync_required"] is False,
@@ -426,12 +374,12 @@ def test_reconnect_cannot_be_covered() -> None:
     bus.publish(started(2))      # 4
 
     def connect(last_event_id: bytes, expected: int) -> tuple[list[dict], bytes]:
-        body = asyncio.run(_stream(
+        body = _stream(
             _build_stream_app(bus),
             headers=[(b"last-event-id", last_event_id)],
             # expected counts the opening frame plus whatever is replayed.
             stop_after=_n_frames(expected),
-        ))
+        )
         return _frames(body), body
 
     # A cursor from a process that no longer runs. Replaying anything would
@@ -489,11 +437,11 @@ def test_unusable_last_event_id_is_ignored() -> None:
                  b"2", b"9999", f"{bus.epoch}".encode(),
                  f"{bus.epoch}:".encode(), f"{bus.epoch}:0".encode(),
                  f"{bus.epoch}:-1".encode(), f"{bus.epoch}:x".encode()):
-        body = asyncio.run(_stream(
+        body = _stream(
             _build_stream_app(bus),
             headers=[(b"last-event-id", junk)],
             stop_after=_saw("stream_opened"),
-        ))
+        )
         frames = _frames(body)
         check(frames[0]["type"] == "stream_opened" and
               frames[0]["resync_required"] is True,
@@ -505,11 +453,11 @@ def test_subscribe_then_replay_race() -> None:
     bus = _RacingBus(completed(execution_id=7, nodes=3))
     bus.publish(started())  # 1 -- what the client already has
 
-    body = asyncio.run(_stream(
+    body = _stream(
         _build_stream_app(bus),
         headers=[(b"last-event-id", _cursor(bus, 1).wire().encode())],
         stop_after=_saw("graph_execution_finished"),
-    ))
+    )
     frames = _frames(body)
     delivered = [f for f in frames if f["type"] == "graph_execution_finished"]
     check(len(delivered) == 1,

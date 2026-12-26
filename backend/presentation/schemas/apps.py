@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ...domain.graph import GraphDefinition
+from .base import WireModel
 from .memory import MemoryOverridesIn
 
 
@@ -22,37 +23,26 @@ class AppIn(BaseModel):
     doc: dict[str, Any]
 
 
-class SavedAppOut(BaseModel):
+class SavedAppSummaryOut(WireModel):
     name: str
     description: str = ""
     version: int
-    graph_hash: str
-    doc: dict[str, Any]
     card_count: int
     node_count: int
     created_at: datetime
     updated_at: datetime
+
+
+class SavedAppOut(SavedAppSummaryOut):
+    graph_hash: str
+    doc: dict[str, Any]
     #: What was set on the page since the last save, in the shape a run takes; the page puts it over the document's values.
     values: dict[str, Any] = Field(default_factory=dict)
 
 
-class SavedAppSummaryOut(BaseModel):
-    name: str
-    description: str = ""
-    version: int
-    card_count: int
-    node_count: int
-    created_at: datetime
-    updated_at: datetime
-
-
-class SavedAppListOut(BaseModel):
+class SavedAppListOut(WireModel):
     apps: list[SavedAppSummaryOut]
     count: int
-
-
-class DeleteAppOut(BaseModel):
-    deleted: bool
 
 
 class AppValuesIn(BaseModel):
@@ -67,7 +57,7 @@ class AppGraphIn(BaseModel):
     graph: dict[str, Any]
 
 
-class AppGraphOut(BaseModel):
+class AppGraphOut(WireModel):
     """The saved app, and the cards whose target the new graph no longer has."""
 
     app: SavedAppOut
@@ -94,7 +84,7 @@ class ModulesIn(BaseModel):
         return GraphDefinition.from_dict(self.graph)
 
 
-class GraphModulesOut(BaseModel):
+class GraphModulesOut(WireModel):
     """Everything a page could bind to. The per-node and per-module dicts
     are open on purpose -- they mirror ``nodes/ui.py`` descriptors, which
     grow without a schema release."""
@@ -111,52 +101,16 @@ class ResolveIn(BaseModel):
     graph: dict[str, Any] | None = None
 
 
-class BlockStatusOut(BaseModel):
+class BlockStatusOut(WireModel):
     id: str
     status: str
     detail: str = ""
 
 
-class ResolveOut(BaseModel):
+class ResolveOut(WireModel):
     modules: GraphModulesOut
     blocks: list[BlockStatusOut]
     issues: list[dict[str, Any]]
 
 
-def saved_app_out(dto) -> SavedAppOut:
-    return SavedAppOut(
-        name=dto.name, description=dto.description, version=dto.version, graph_hash=dto.graph_hash, doc=dto.doc,
-        card_count=dto.card_count, node_count=dto.node_count, created_at=dto.created_at, updated_at=dto.updated_at, values=dto.values,
-    )
-
-
-def saved_app_list_out(rows) -> SavedAppListOut:
-    return SavedAppListOut(
-        apps=[
-            SavedAppSummaryOut(
-                name=a.name, description=a.description, version=a.version, card_count=a.card_count,
-                node_count=a.node_count, created_at=a.created_at, updated_at=a.updated_at,
-            )
-            for a in rows
-        ],
-        count=len(rows),
-    )
-
-
-def graph_modules_out(modules) -> GraphModulesOut:
-    return GraphModulesOut(
-        nodes=[dict(n) for n in modules.nodes],
-        graph_fields=[dict(f) for f in modules.graph_fields],
-        graph_displays=[dict(d) for d in modules.graph_displays],
-    )
-
-
-def resolve_out(resolution) -> ResolveOut:
-    return ResolveOut(
-        modules=graph_modules_out(resolution.modules),
-        blocks=[BlockStatusOut(**b) for b in resolution.blocks],
-        issues=[dict(i) for i in resolution.issues],
-    )
-
-
-__all__ = ["AppIn", "SavedAppOut", "SavedAppSummaryOut", "SavedAppListOut", "DeleteAppOut", "AppGraphIn", "AppGraphOut", "AppRunIn", "AppValuesIn", "ModulesIn", "GraphModulesOut", "ResolveIn", "BlockStatusOut", "ResolveOut", "saved_app_out", "saved_app_list_out", "graph_modules_out", "resolve_out"]
+__all__ = ["AppIn", "SavedAppOut", "SavedAppSummaryOut", "SavedAppListOut", "AppGraphIn", "AppGraphOut", "AppRunIn", "AppValuesIn", "ModulesIn", "GraphModulesOut", "ResolveIn", "BlockStatusOut", "ResolveOut"]

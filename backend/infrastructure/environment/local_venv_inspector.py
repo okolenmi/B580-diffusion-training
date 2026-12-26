@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import os
-import subprocess
-from ...application.ports.venv_inspection import VenvDevice, VenvInventory, find_interpreter, VenvInspector
+
+from ...application.ports.venv_inspection import VenvDevice, VenvInventory, VenvInspector, find_interpreter
+from .python_child import ask_python
+from .torch_probe import TorchDeviceProbe
 
 _INVENTORY_CHILD = """
 import json, sys
@@ -23,62 +24,30 @@ print(json.dumps({"ok": True, "python": "%d.%d.%d" % sys.version_info[:3], "pack
 """
 
 
-_DEVICE_CHILD = """
-import json
-try:
-    import torch
-    if not hasattr(torch, "xpu") or not torch.xpu.is_available():
-        print(json.dumps({"ok": True, "present": False, "reason": "torch %s is installed but sees no Intel GPU" % torch.__version__}))
-    else:
-        props = torch.xpu.get_device_properties(0)
-        print(json.dumps({"ok": True, "present": True, "name": props.name, "total_memory_mb": props.total_memory // (1024 * 1024),
-                          "torch": torch.__version__}))
-except Exception as exc:
-    print(json.dumps({"ok": True, "present": False, "reason": "%s: %s" % (type(exc).__name__, exc)}))
-"""
-
-
-
 class LocalVenvInspector(VenvInspector):
-    def __init__(self, timeout: float = 60.0) -> None:
+    def __init__(self, timeout: float = 60.0, device_timeout: float = 180.0) -> None:
         self.timeout = timeout
+        #: Longer: the first torch import of a freshly installed environment compiles its caches.
+        self.device_timeout = device_timeout
 
     def inspect(self, venv_dir: str) -> VenvInventory:
         interpreter = find_interpreter(venv_dir) if venv_dir.strip() else None
         if interpreter is None:
             where = "bin/python" if os.name != "nt" else "Scripts\\python.exe"
             return VenvInventory(None, error=f"no Python found in {venv_dir or 'that folder'}: expected {where} in a virtualenv folder")
-        try:
-            done = subprocess.run([interpreter, "-I", "-c", _INVENTORY_CHILD], capture_output=True, text=True, timeout=self.timeout)
-        except subprocess.TimeoutExpired:
-            return VenvInventory(interpreter, error=f"{interpreter} did not answer within {self.timeout:.0f}s")
-        except OSError as exc:
-            return VenvInventory(interpreter, error=f"{interpreter} could not be run: {exc}")
-        for line in reversed(done.stdout.splitlines()):
-            try:
-                payload = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(payload, dict) and payload.get("ok"):
-                packages = tuple((str(n), str(v)) for n, v in payload.get("packages", ()))
-                return VenvInventory(interpreter, payload.get("python"), packages)
-        detail = (done.stderr or "").strip().splitlines()
-        return VenvInventory(interpreter, error=f"{interpreter} gave no package list" + (f": {detail[-1]}" if detail else ""))
+        answer = ask_python(interpreter, _INVENTORY_CHILD, self.timeout, isolated=True)
+        if answer.payload is None or not answer.payload.get("ok"):
+            return VenvInventory(interpreter, error=f"no package list: {answer.failure or interpreter}")
+        packages = tuple((str(n), str(v)) for n, v in answer.payload.get("packages", ()))
+        return VenvInventory(interpreter, answer.payload.get("python"), packages)
 
     def device(self, venv_dir: str) -> VenvDevice:
         interpreter = find_interpreter(venv_dir) if venv_dir.strip() else None
         if interpreter is None:
             return VenvDevice(False, reason="no Python found in that folder")
-        try:
-            done = subprocess.run([interpreter, "-I", "-c", _DEVICE_CHILD], capture_output=True, text=True, timeout=180)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return VenvDevice(False, reason=f"the check could not run: {exc}")
-        for line in reversed(done.stdout.splitlines()):
-            try:
-                payload = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(payload, dict) and payload.get("ok"):
-                return VenvDevice(bool(payload.get("present")), payload.get("name"), payload.get("total_memory_mb"),
-                                  payload.get("torch"), payload.get("reason"))
-        return VenvDevice(False, reason="the check printed nothing; " + ((done.stderr or "").strip().splitlines() or ["no error text"])[-1])
+        survey = TorchDeviceProbe(backend="xpu", timeout=self.device_timeout, interpreter=interpreter).survey()
+        found = survey.current
+        # The wizard shows the card's name and size, so one that cannot say them does not count as seen.
+        present = found.present and found.name is not None
+        memory_mb = None if found.total_memory_mb is None else round(found.total_memory_mb)
+        return VenvDevice(present, found.name, memory_mb, survey.runtime, None if present else found.reason or found.detail)

@@ -1105,29 +1105,19 @@ def test_allocator_backstop_cases_and_their_warnings() -> None:
     from backend.infrastructure.admission.graph_memory import GraphMemory
 
     class _Card:
-        """A device double: a total, and a cap that can answer False --
-        one of the two ways a build can lack the attribute."""
+        """A device double: a total, and a cap that can answer False (a build that cannot cap)."""
 
         def __init__(self, total_mb, *, cap_result=True):
             self.total_mb = total_mb
             self.cap_result = cap_result
-            self.fraction = None
+            self.capped_at = None
 
         def total_memory_mb(self):
             return self.total_mb
 
-        def set_per_process_memory_fraction(self, fraction):
-            self.fraction = fraction
+        def cap_allocator(self, mb):
+            self.capped_at = mb
             return self.cap_result
-
-    class _BareCard:
-        """The other way: no method at all, like a CPU backend."""
-
-        def __init__(self, total_mb):
-            self.total_mb = total_mb
-
-        def total_memory_mb(self):
-            return self.total_mb
 
     worker_logger = logging.getLogger(
         "backend.infrastructure.graph_worker"
@@ -1141,39 +1131,21 @@ def test_allocator_backstop_cases_and_their_warnings() -> None:
     handler = _Capture()
     worker_logger.addHandler(handler)
     try:
-        # Enforced: the fraction is budget/total, nothing warned.
+        # Enforced: the cap is the budget, nothing warned.
         warnings.clear()
         card = _Card(12216.0)
         case = apply_allocator_backstop(
             GraphMemory(budget_mb=6000.0), card
         )
         check(case == BACKSTOP_ENFORCED, f"case is enforced (got {case})")
-        check(
-            abs(card.fraction - 6000.0 / 12216.0) < 1e-9,
-            f"the fraction is budget/total (got {card.fraction!r})",
-        )
+        check(card.capped_at == 6000.0, f"the allocator is capped at the budget (got {card.capped_at!r})")
         check(warnings == [], f"no warning when it works (got {warnings!r})")
 
-        # Unavailable, both shapes: no method on the device, and a
-        # method that answers False. The spec's warning, verbatim.
-        for name, card in (
-            ("no method", _BareCard(12216.0)),
-            ("False", _Card(12216.0, cap_result=False)),
-        ):
-            warnings.clear()
-            case = apply_allocator_backstop(
-                GraphMemory(budget_mb=6000.0), card
-            )
-            check(
-            case == BACKSTOP_UNAVAILABLE,
-            f"{name}: case is unavailable (got {case})",
-        )
-            check(
-                any("budget not enforced by the allocator" in w
-                    for w in warnings),
-                f"{name}: the warning is the spec's sentence "
-                f"(got {warnings!r})",
-            )
+        # Unavailable: the allocator could not be capped. The spec's warning, verbatim.
+        warnings.clear()
+        case = apply_allocator_backstop(GraphMemory(budget_mb=6000.0), _Card(12216.0, cap_result=False))
+        check(case == BACKSTOP_UNAVAILABLE, f"case is unavailable (got {case})")
+        check(any("budget not enforced by the allocator" in w for w in warnings), f"the warning is the spec's sentence (got {warnings!r})")
 
         # Unknowns name the missing number, never a zero.
         warnings.clear()
@@ -1201,7 +1173,7 @@ def test_allocator_backstop_cases_and_their_warnings() -> None:
             f"and the warning says which number is missing (got {warnings!r})",
         )
 
-        # A budget above the total is capped, and the cap is said.
+        # A budget above the total is still enforced (the accelerator caps at the card), and the over-reach is said.
         warnings.clear()
         card = _Card(12216.0)
         case = apply_allocator_backstop(
@@ -1210,10 +1182,6 @@ def test_allocator_backstop_cases_and_their_warnings() -> None:
         check(
             case == BACKSTOP_ENFORCED,
             f"capped: still enforced (got {case})",
-        )
-        check(
-            card.fraction == 1.0,
-            f"the fraction is capped at 1.0 (got {card.fraction!r})",
         )
         check(
             any("exceeds the device total" in w for w in warnings),

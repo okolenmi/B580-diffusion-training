@@ -60,13 +60,15 @@ def test_nothing_it_cannot_read_raises() -> None:
 def test_missing_torch_falls_back_to_the_system_list() -> None:
     gone = {"ok": False, "torch_missing": True, "reason": "torch is not importable"}
     probe = TorchDeviceProbe(system_cards=SystemCards("linux", runner=lambda cmd: LSPCI))
-    rows, reason = probe._without_torch(gone)
-    check(reason is None and len(rows) == 2 and rows[1].present and "after the install" in (rows[1].detail or ""),
+    survey = probe.read(gone)
+    rows = survey.devices
+    check(survey.reason is None and len(rows) == 2 and rows[1].present and "after the install" in (rows[1].detail or ""),
           "torch absent: the system's cards come back with a note")
-    rows, reason = probe._without_torch({"ok": False, "reason": "this torch build has no 'xpu' backend"})
-    check(rows == () and "no 'xpu'" in reason, "a torch that is present but lacks xpu is still reported as that")
-    rows, reason = TorchDeviceProbe(system_cards=SystemCards("darwin"))._without_torch(gone)
-    check(rows == () and "not importable" in reason, "no system answer: the original reason stands")
+    check(not survey.current.present and "not importable" in survey.current.reason, "and a run still cannot start on them")
+    survey = probe.read({"ok": False, "reason": "this torch build has no 'xpu' backend"})
+    check(survey.devices == () and "no 'xpu'" in survey.reason, "a torch that is present but lacks xpu is still reported as that")
+    survey = TorchDeviceProbe(system_cards=SystemCards("darwin")).read(gone)
+    check(survey.devices == () and "not importable" in survey.reason, "no system answer: the original reason stands")
 
 
 if __name__ == "__main__":

@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26 completed; next is R27).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27 completed; next is R28).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read` and `data/ids.weights_identity` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -82,8 +82,8 @@ The region table below was made with the same file lists. What the tool showed o
 | R24 | backend: application core (services, admission, execution, memory) | `backend/application/` | 2891 | 23 | COMPLETED | `ExecutionScratch`; one `ExecutionLifecycleWriter`; `node_result`. Admission, claim and release are different jobs and stayed. The memory DTO / schema clone is R28. |
 | R25 | backend: infrastructure stores + persistence | `backend/infrastructure/stores/, backend/infrastructure/persistence/` | 1630 | 15 | COMPLETED | notes in `docs/status.md`. |
 | R26 | backend: infrastructure graph run + worker | `backend/infrastructure/graph_protocol/, graph_run/, graph_worker/, graph/` | 2078 | 26 | COMPLETED | notes in `docs/status.md`. |
-| R27 | backend: infrastructure rest (environment, events, monitor, clock) | `backend/infrastructure/` | 1352 | 20 | PENDING | `console_reveal.WindowApi` / `Win32Window`; `cached_probe` / `torch_probe` `report`; `monitor_bus`; `hub_tokenizer_files` atomic write (R01). |
-| R28 | backend: presentation | `backend/presentation/` | 2538 | 33 | PENDING | Schemas that repeat application DTO fields (see R24); route modules. |
+| R27 | backend: infrastructure rest (environment, events, monitor, clock) | `backend/infrastructure/` | 1352 | 20 | COMPLETED | notes in `docs/status.md`. |
+| R28 | backend: presentation | `backend/presentation/` | 2538 | 33 | PENDING | Schemas that repeat application DTO fields (see R24); route modules; does `presentation/sse.py` keep a second bounded subscriber queue beside `monitor_bus` (R27)? |
 | R29 | backend: wiring, bootstrap, cli, root | `backend/` | 1172 | 12 | PENDING | Composition root (`graph_kit`, `infrastructure`, `services`); `bootstrap`, `cli`, `config`. |
 | R30 | frontend: lib + console | `frontend/js/lib/, frontend/js/console/` | 1997 | 23 | PENDING | JS: no analysis yet. Plan: `npx jscpd` for clones, `npx madge` for the import graph. |
 | R31 | frontend: board | `frontend/js/board/` | 3644 | 27 | PENDING | JS: see R30; board card kinds are the likely 'many similar objects'. |

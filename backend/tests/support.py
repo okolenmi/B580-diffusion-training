@@ -25,7 +25,7 @@ from urllib.parse import unquote
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.application.execution_scratch import ExecutionScratch
-from backend.application.ports.environment import DeviceProbe, DeviceReport
+from backend.application.ports.environment import DeviceProbe, DeviceReport, DeviceSurvey
 from backend.application.ports.graph_execution_repository import (
     GraphExecutionRepository,
 )
@@ -526,9 +526,10 @@ class FakeDeviceProbe(DeviceProbe):
         )
         self.calls = 0
 
-    def report(self) -> DeviceReport:
+    def survey(self) -> DeviceSurvey:
         self.calls += 1
-        return self._report
+        found = (self._report,) if self._report.present else ()
+        return DeviceSurvey(self._report, found, None if found else self._report.reason)
 
 
 def build_services(

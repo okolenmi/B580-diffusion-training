@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections import deque
 from pathlib import Path
 
@@ -88,8 +89,6 @@ class _Deadline:
     """Kills a process after ``seconds``; ``expired`` says whether it did."""
 
     def __init__(self, process: subprocess.Popen, seconds: float) -> None:
-        import threading
-
         self.expired = False
 
         def fire() -> None:

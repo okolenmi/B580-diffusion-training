@@ -12,9 +12,9 @@ from pathlib import Path
 
 from graph import ActionDispatcher
 
-from ..device_probe import DeviceProbe
 from ..graph_protocol.events import ExecutionEventWriter
 from ..graph_protocol.standby import BUSY, CLOSING, IDLE, HolderState
+from ..run_device import RunDevice
 from .execution import build_runtime, commands_for, load_run, run_execution
 from .ram_guard import HostRamGuard
 from .memory_guard import BACKSTOP_ENFORCED, OwnedMemoryDevice, apply_allocator_backstop, physical_check_or_refuse
@@ -91,7 +91,7 @@ class GraphWorker:
             first = self._device_ctx is None
             if first:
                 self._device_name = graph.memory.device
-                self._device_ctx = DeviceProbe.for_device(self._device_name)
+                self._device_ctx = RunDevice.for_device(self._device_name)
             if self.stays:
                 self._state(BUSY, job)
             if not first:

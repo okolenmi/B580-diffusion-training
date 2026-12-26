@@ -31,6 +31,7 @@ import threading
 import time
 from pathlib import Path
 
+from storage.env_file import read_env_file
 from tests import tiers
 
 ROOT = Path(__file__).resolve().parent
@@ -46,20 +47,9 @@ def has_torch(python: str) -> bool:
         return False
 
 
-def dotenv_python() -> str | None:
-    env_file = ROOT / ".env"
-    if not env_file.is_file():
-        return None
-    for line in env_file.read_text(encoding="utf8").splitlines():
-        key, _, value = line.strip().partition("=")
-        if key == "VENV_PYTHON" and value.strip():
-            return value.strip().strip("\"'")
-    return None
-
-
 def resolve_interpreter() -> str:
     sibling = ROOT.parent / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    candidates = [os.environ.get("VENV_PYTHON"), dotenv_python(), str(sibling)]
+    candidates = [os.environ.get("VENV_PYTHON"), read_env_file(ROOT / ".env").get("VENV_PYTHON"), str(sibling)]
     if has_torch(sys.executable):
         return sys.executable
     for candidate in candidates:

@@ -6,7 +6,7 @@ import logging
 import math
 
 from ..admission.graph_memory import CHECK_UNKNOWN
-from ..device_probe import DeviceProbe
+from ..run_device import RunDevice
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ def physical_check_or_refuse(
     or the desktop -- the driver's real free memory is the only number
     that sees what they took. ``device`` is the graph file's device
     (``MemorySettings.device``); ``device_ctx`` is injectable for the
-    scripted tests, which otherwise get a real ``DeviceContext``.
+    scripted tests, which otherwise get a real ``RunDevice``.
 
     The child's alone on purpose: an in-process run lives inside the
     admission process, where the ledger's own check just answered, and
@@ -59,7 +59,7 @@ def physical_check_or_refuse(
     refuse on a zero or pretend it passed.
     """
     if device_ctx is None:
-        device_ctx = DeviceProbe.for_device(device)
+        device_ctx = RunDevice.for_device(device)
 
     check = memory.physical_check(device_ctx)
     if check.refused and adaptive:
@@ -101,7 +101,7 @@ def physical_check_or_refuse(
 
 
 def apply_allocator_backstop(memory, device) -> str:
-    """MEM-05 #3: cap this process's allocator at ``budget / total``.
+    """MEM-05 #3: cap this process's allocator at its budget.
 
     The grant is what admission held on the device; the budget is what
     this process may hand out; the fraction is the one lever the
@@ -111,10 +111,8 @@ def apply_allocator_backstop(memory, device) -> str:
     warning and a continue, never a refusal. The physical check is the
     refusal; this is the belt to its braces.
 
-    ``device`` is anything with ``total_memory_mb()`` and (on a real
-    backend) ``set_per_process_memory_fraction()`` -- a
-    ``DeviceContext`` or a fake -- mirroring ``GraphMemory``'s own
-    duck-typed ``physical_check``.
+    ``device`` is a ``RunDevice`` (or a fake with ``total_memory_mb`` and ``cap_allocator``), mirroring ``GraphMemory``'s own duck-typed
+    ``physical_check``.
 
     Returns the case, which the caller records in the telemetry: the
     UI says "enforced" or names why not, never nothing.
@@ -133,24 +131,11 @@ def apply_allocator_backstop(memory, device) -> str:
             "unknown"
         )
         return BACKSTOP_UNKNOWN_TOTAL
-    # A budget above the total is a misconfiguration, not a license to
-    # over-subscribe: the fraction is capped at "everything" and the
-    # over-reach is left for the physical check to refuse (it compares
-    # the grant against what is free, and the grant is the budget plus
-    # overhead).
-    fraction = budget / total
-    if fraction > 1.0:
-        logger.warning(
-            "budget %.0f MB exceeds the device total %.0f MB; capping the "
-            "allocator fraction at 1.0",
-            budget,
-            total,
-        )
-        fraction = 1.0
-    if not hasattr(device, "set_per_process_memory_fraction"):
-        logger.warning("budget not enforced by the allocator")
-        return BACKSTOP_UNAVAILABLE
-    if not device.set_per_process_memory_fraction(fraction):
+    if budget > total:
+        # A misconfiguration, not a licence to over-subscribe: the allocator takes at most the whole card, and the over-reach is left for the
+        # physical check to refuse.
+        logger.warning("budget %.0f MB exceeds the device total %.0f MB; the allocator is capped at the whole card", budget, total)
+    if not device.cap_allocator(budget):
         logger.warning("budget not enforced by the allocator")
         return BACKSTOP_UNAVAILABLE
     return BACKSTOP_ENFORCED

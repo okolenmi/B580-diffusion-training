@@ -7,7 +7,7 @@ How a file is audited (one file per step, guard tier first, then acceptance, the
 Status: `todo`, `done` (reviewed, with what changed). A step costs about one file of reading; do one to three per session.
 
 Scoped tier, 2026-12-15: the trainer and backend scoped files were run once each, with timings (backend 0.3-8 s a file; trainer 100 s in all, `check_hex` apart). Everything passed except
-`test_environment_port` (4 checks; needs an XPU, so not a finding). The two real source bugs of this audit (cubic `Schedule.steps`, the `execve` cmdline race) came from running acceptance tests
+`test_environment_port` (2 checks; needs an XPU, so not a finding). The two real source bugs of this audit (cubic `Schedule.steps`, the `execve` cmdline race) came from running acceptance tests
 and chasing a slow or flaky result, not from reading files, so the remaining `todo` scoped rows are not read line by line now: the tier is an archive (see `tests/tiers.py`) and a file is read when its feature is next touched.
 Stress results (2026-12-15): the backend acceptance files run six at a time, four rounds, and the apps/api guard files nine at a time, three rounds, pass; the guard tier of trainer and backend run three times in a row without a difference. The warm-worker pool starts no process (it hands runs to waiting workers), so the spawn-identity fix does not concern it. What is still worth doing here is running the acceptance tier for slowness and flakiness (repeat runs), and `check_card` on a machine with the card.
 
@@ -89,7 +89,7 @@ Stress results (2026-12-15): the backend acceptance files run six at a time, fou
 | scoped | backend | `test_bootstrap` | 295 | todo | |
 | scoped | backend | `test_standby` | 289 | todo | |
 | scoped | backend | `test_process_identity` | 270 | verified | the pre-exec / zombie / foreign-process answers, plus `await_identity`. Stress runs (six acceptance files at once, repeated) found a second window of the same family: for a moment after `Popen` returns, discovery by argv misses a live child (25-33 % of immediate lookups under load, 0 idle). `spawn` now waits until the child is recognisable (0 of 1800 misses after) |
-| scoped | backend | `test_environment_port` | 231 | todo | |
+| scoped | backend | `test_environment_port` | 92 | done | the child's answer and failures, the real probe (two checks need an XPU), a backend with no device, the cache in front of it |
 | scoped | backend | `test_host_ram` | 211 | todo | |
 | scoped | frontend | `board_sections` | 200 | todo | |
 | scoped | frontend | `board_series` | 197 | todo | |
@@ -107,7 +107,7 @@ Stress results (2026-12-15): the backend acceptance files run six at a time, fou
 | scoped | backend | `test_journal` | 94 | todo | |
 | scoped | frontend | `datasets_packing` | 92 | todo | |
 | scoped | frontend | `datasets_selection` | 87 | todo | |
-| scoped | backend | `test_device_probe` | 86 | todo | |
+| scoped | backend | `test_run_device` | 77 | done | readings, cap and unknown cases, over the engine's real `Accelerator` |
 | scoped | frontend | `board_looks` | 80 | todo | |
 | scoped | backend | `test_system_cards` | 78 | todo | |
 | scoped | backend | `test_execution_metrics` | 69 | todo | |

@@ -1,6 +1,6 @@
 """The project's ``.env``: KEY=VALUE lines that fill in what the real environment leaves unset.
 
-The same file ``run_server_linux.sh`` reads, so one file configures the launcher and the server. A variable that is already set always wins
+The same file ``run_server_linux.sh`` reads, so one file configures the launcher, the server and the test runner. A variable that is already set always wins
 (``COMFY_DIR=/other ./run_server_linux.sh`` overrides the file for that one start). Not python-dotenv: this is a few lines of parsing.
 """
 
@@ -15,7 +15,7 @@ def read_env_file(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
     values: dict[str, str] = {}
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue

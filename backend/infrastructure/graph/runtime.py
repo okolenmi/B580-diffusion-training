@@ -10,7 +10,6 @@ failure upstream) are left out of the reported results: the row lists what ran.
 
 from __future__ import annotations
 
-import gc
 import logging
 import threading
 from collections.abc import Callable
@@ -30,14 +29,12 @@ logger = logging.getLogger(__name__)
 
 
 def default_memory_releaser() -> None:
-    """gc first (cycles the refcount cannot free), then the device caching allocator, which is what actually
-    returns memory to the driver. Imported lazily: the device module pulls in torch, which must happen on the first
+    """``Accelerator.release``, imported lazily: the device module pulls in torch, which must happen on the first
     run, never at startup."""
-    gc.collect()
     try:
-        from ..device_probe import DeviceProbe  # noqa: PLC0415
+        from hardware.accelerator import Accelerator, resolve_device  # noqa: PLC0415
 
-        DeviceProbe.for_device("xpu").empty_cache()
+        Accelerator(resolve_device("xpu")).release()
     except Exception as exc:  # noqa: BLE001 -- best-effort, never masks a result
         logger.info("xpu cache release unavailable (non-fatal): %s", exc)
 

@@ -33,17 +33,12 @@ class ListDevices:
             self.probe.invalidate()
         ledger = self.ledger()
         if ledger is None:
-            rows, reason = self.probe.devices_with_reason()
+            survey = self.probe.survey()
         else:
             owner = f"probe:{uuid4().hex}"
             try:
                 admit(ledger, owner, ledger.process_overhead_mb, exploratory=False, what="device enumeration")
-                rows, reason = self.probe.devices_with_reason()
+                survey = self.probe.survey()
             finally:
                 ledger.release(owner)
-        return DeviceListing(
-            devices=rows,
-            reason=reason,
-            enumerated=bool(self.probe.enumerate_all) and reason is None,
-            backend=getattr(self.probe, "backend", "xpu"),
-        )
+        return DeviceListing(devices=survey.devices, reason=survey.reason, enumerated=survey.reason is None, backend=survey.backend)

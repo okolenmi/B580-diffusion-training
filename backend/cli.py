@@ -17,10 +17,11 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 
+from storage.env_file import fill_environment
+
 from .bootstrap import build_container
 from .infrastructure.environment.console_reveal import ConsoleReveal
 from .infrastructure.environment.console_reveal import install as install_console_reveal
-from .infrastructure.environment.env_file import fill_environment
 from .infrastructure.journal_log_handler import install as install_journal_handler
 from .infrastructure.graph_run.planned_runs_pump import PlannedRunsPump
 from .config import PROJECT_ROOT, Settings

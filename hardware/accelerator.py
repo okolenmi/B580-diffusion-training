@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import logging
 
 import contextlib
 
@@ -12,6 +13,8 @@ from .driver_memory import DriverMemory
 
 DTYPES = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}
 
+
+logger = logging.getLogger(__name__)
 
 def resolve_device(name: str) -> str:
     """``auto`` picks an Intel GPU when present, then CUDA, then the CPU."""
@@ -73,6 +76,7 @@ class Accelerator:
         self.device = device
         self.module = getattr(torch, device.split(":")[0], None) if device != "cpu" else None
         self._driver = DriverMemory()
+        self._card_unreadable = False
 
     def synchronize(self) -> None:
         if self.module is not None and hasattr(self.module, "synchronize"):
@@ -111,14 +115,27 @@ class Accelerator:
                 pass
         _high_water_mb = 0.0
 
+    def free_total_mb(self) -> tuple[float, float] | None:
+        """The driver's free and total memory of the whole card, or None when it cannot say (the CPU, a build without the call)."""
+        if self.module is None or not hasattr(self.module, "mem_get_info"):
+            return None
+        try:
+            free, total = self.module.mem_get_info()
+        except Exception as exc:  # noqa: BLE001 - older builds lack the call for some devices
+            if not self._card_unreadable:
+                logger.warning("mem_get_info could not be read: %s", exc)
+                self._card_unreadable = True  # said once: a check that could not run must not look like one that passed
+            return None
+        return free / 2**20, total / 2**20
+
     def cap_allocator(self, mb: float) -> bool:
         """Limit what the caching allocator may hold to ``mb``. At the limit it gives back its free blocks before it
         fails, which is what keeps cached memory from starving the driver's own allocations. False when unsupported."""
-        if self.module is None or not hasattr(self.module, "set_per_process_memory_fraction") or not hasattr(self.module, "mem_get_info"):
+        card = self.free_total_mb()
+        if card is None or not hasattr(self.module, "set_per_process_memory_fraction"):
             return False
         try:
-            total = self.module.mem_get_info()[1] / 2**20
-            self.module.set_per_process_memory_fraction(min(max(mb / total, 0.01), 1.0))
+            self.module.set_per_process_memory_fraction(min(max(mb / card[1], 0.01), 1.0))
         except Exception:  # noqa: BLE001 - a build that cannot cap simply runs uncapped
             return False
         return True
@@ -160,14 +177,11 @@ class Accelerator:
     def _card_memory(self) -> dict[str, float]:
         """What the driver says about the whole card, and this process's share of it."""
         out: dict[str, float] = {}
-        if not hasattr(self.module, "mem_get_info"):
-            return out
-        try:
-            free, total = self.module.mem_get_info()
-            out["device_used"] = round((total - free) / 2**20, 1)
-            out["device_total"] = round(total / 2**20, 1)
-        except Exception:  # noqa: BLE001 - older builds lack the call for some devices
-            pass
+        card = self.free_total_mb()
+        if card is not None:
+            free, total = card
+            out["device_used"] = round(total - free, 1)
+            out["device_total"] = round(total, 1)
         process = self._driver.resident_mb()
         if process is not None and "device_used" in out:
             out["process"] = min(process, out["device_used"])

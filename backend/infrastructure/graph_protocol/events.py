@@ -1,4 +1,4 @@
-"""The one channel between the server and a graph-execution child process.
+"""The event file: how a graph-execution child reports to the server.
 
 Why a file and not a pipe
 --------------------------
@@ -6,54 +6,34 @@ A pipe couples the two lifecycles in exactly the way isolation is meant
 to break: close the parent and the child gets EPIPE (or SIGPIPE) on its
 next write, so a server restart would kill the run it was supposed to
 survive. A file has no such coupling -- the child keeps writing whether
-or not anyone is reading, which is also what makes adoption possible
-(step 4: a restarted server re-reads the file from the start and rebuilds
-the history it missed).
+or not anyone is reading, and a restarted server adopts the run by reading
+the file from the start.
 
 What is on it
 -------------
-Four record kinds, append-only, one JSON object per line:
+Append-only, one JSON object per line, told apart by ``kind``:
 
 ``node``
-    A node finished. Carries the same ``NodeResult`` the in-process path
-    hands to ``on_node_done``, so the supervisor's persist-and-
-    publish step is the same for both -- only its source differs.
+    A node finished: its ``NodeResult``.
 
 ``monitor``
-    A live monitor report. This is the part with no in-process
-    equivalent: ``SharedMonitorBus`` keeps its history in a per-process
-    deque and hands each subscriber an ``asyncio.Queue``, none of which a
-    child can reach. Routing reports through the file keeps the server's
-    own bus as the single source of what a dashboard sees, including the
-    "opened the page mid-run and still saw the history" property, since
-    the file *is* the history.
+    A live frame of one stream. The server republishes it onto its own bus, and the file is the history: a page opened mid-run, or a server
+    restarted mid-run, sees everything so far.
 
 ``memory``
-    One memory telemetry frame: ``reserved_mb``, ``allocated_mb``,
-    ``peak_mb``, ``budget_mb`` (null = no budget stated),
-    ``backstop`` (MEM-05 #3) -- the allocator-cap case for this run:
-    "enforced", or the honest name for why not -- and, on a
-    lease/eviction frame, ``event``/``mb``/``cost_ms`` (MEM-05 #4).
-    The child reports numbers; the server's watcher files ``peak_mb``
-    into the peak store under the fingerprint key admission stored on
-    the row (MEM-04 #2) -- one configuration-keyed high-water mark per
-    graph, written by the one writer. The fixed-interval producer is
-    the worker's ``MemoryTelemetry`` (MEM-05 #4).
+    One memory frame in allocator MB (see ``ExecutionEventWriter.memory``). The child reports numbers; the server files ``peak_mb`` into its peak
+    store under the run's configuration.
 
 ``outcome``
-    The run finished -- successfully or not. Written by the child, so the
-    parent knows a clean exit apart from a crash, which is the difference
-    between "failed with this message" and "died".
+    The run finished, well or not. It is what tells a failed run from a child that died.
+
+``released``
+    The child stays alive for another run and will write nothing more for this one.
 
 Torn tails
 ----------
-The parent consumes only whole lines. A child killed mid-write leaves a
-partial line at the end, and consuming it would raise on every poll and,
-worse, could be read as a real record with missing fields. The deleted
-``JsonlProgressSource`` had the same rule for the same reason (docs 07
-F-07), and it is repeated here rather than assumed because the failure
-mode is silent: a truncated record is not a crash, it is a run that
-quietly stops reporting.
+The parent consumes only whole lines. A child killed mid-write leaves a partial line at the end, and reading it would raise on every poll or,
+worse, pass for a real record with missing fields: the run would quietly stop reporting.
 """
 
 from __future__ import annotations
@@ -132,7 +112,8 @@ class ExecutionEventWriter:
     def node(self, result: dict[str, Any]) -> None:
         self._write({"kind": EventKind.NODE.value, **result})
 
-    def monitor(self, monitor_id: str, data: dict[str, Any]) -> None:
+    def report(self, stream: str, frame: dict[str, Any]) -> None:
+        """One live frame of ``stream``: the writer is the runner's ``Reporter``, and the server republishes these onto its own bus."""
         # Sanitized here rather than at the far end: the in-process path
         # sanitizes in SharedMonitorBus.report, which this child has no
         # access to, and a bare NaN would make the frame unparseable in
@@ -140,8 +121,8 @@ class ExecutionEventWriter:
         self._write(
             {
                 "kind": EventKind.MONITOR.value,
-                "monitor_id": monitor_id,
-                "data": sanitize(data),
+                "monitor_id": stream,
+                "data": sanitize(frame),
             }
         )
 
@@ -207,6 +188,10 @@ class ExecutionEventWriter:
                 "results_count": results_count,
             }
         )
+
+    def failed(self, error: Exception) -> None:
+        """The outcome of a run that could not be run: the server needs to hear why."""
+        self.outcome(error=f"{type(error).__name__}: {error}", results_count=0)
 
     def released(self) -> None:
         """Last record of a run whose process stays alive: nothing follows it, so the watcher can finish without waiting for an exit."""

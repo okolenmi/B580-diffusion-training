@@ -61,8 +61,9 @@ install, building the node catalog and resolving a node import the node modules,
 
 | Package | Holds |
 |---|---|
-| `graph_worker/` | the child process: `cli`, `worker` (`GraphWorker`), `execution`, `memory_guard`, `telemetry`, and what only it uses (`job`, `ram_guard`, `command_inbox`) |
-| `graph_run/` | the server's side of a run: spawning (`graph_task_gateway`), the event file, standby channel and pool, process identity, run logs and metrics, the planned-runs pump |
+| `graph_protocol/` | what the server and a worker process agree on: the job, the event file, the command folder, a standby worker's folder |
+| `graph_worker/` | the child process: `cli`, `worker` (`GraphWorker`), `execution`, `memory_guard`, `ram_guard`, `telemetry` |
+| `graph_run/` | the server's side of a run: spawning (`graph_task_gateway`), the standby pool, process identity, metrics, the planned-runs pump |
 | `graph/` | the node tree as the server sees it: catalog, runtime, starters |
 | `admission/`, `persistence/`, `events/` | memory admission, SQLite repositories and migrations, the event bus |
 | `stores/` | the workspace paths (`WorkspacePaths`), settings, assets, artifacts, journal, image libraries, remembered peaks |

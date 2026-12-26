@@ -118,7 +118,7 @@ from backend.application.use_cases.starters import BuildStarter, ListStarters
 from backend.infrastructure.graph.memory_fields import memory_fields_resolver
 from backend.domain.graph import GraphDefinition
 from backend.infrastructure.graph.runtime import ContractGraphRuntime
-from backend.infrastructure.graph_run.graph_event_stream import ExecutionEventTail
+from backend.infrastructure.graph_protocol.events import ExecutionEventTail
 from backend.infrastructure.graph_run.execution_metrics import FileExecutionMetrics
 from backend.infrastructure.graph_run.graph_task_gateway import InProcessGraphTaskGateway
 from backend.infrastructure.stores.memory_peak_store import SqlitePeakStore

@@ -16,7 +16,7 @@ from storage.atomic import AtomicFile
 
 from ...application.execution_scratch import ExecutionScratch
 from ...application.ports.graph_task_stream import EventKind
-from .graph_event_stream import ExecutionEventTail
+from ..graph_protocol.events import ExecutionEventTail
 
 logger = logging.getLogger(__name__)
 

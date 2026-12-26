@@ -1,22 +1,12 @@
-"""SubprocessGraphTaskGateway -- spawning graph-execution children.
+"""The two ``GraphTaskGateway``s: a graph run in a child process, or on a thread of this one.
 
-The dataset-task gateway is the template and this is deliberately the same
-shape: build a command, spawn it into its own session so one signal reaches
-the whole group, and answer liveness through the *shared* marker check in
-``infrastructure/graph_run/process_identity.py`` rather than a fourth copy of it.
-
-What is different is stop. The dataset gateway kills outright because a
-task either finished ingesting or did not. A graph execution can be
-stopped between two nodes and still leave a usable event file, a released
-allocator and an accurate outcome record, so ``request_stop`` sends
-SIGINT and lets the child's runtime notice at its next step boundary;
-``kill`` remains for the escalation the supervisor performs when the
-grace period expires.
+A child gets its own session, so one signal reaches its whole process group. A stop asks first (SIGINT: the runtime notices between steps, and
+the run still leaves a usable event file, a released allocator and an outcome record); ``kill`` is what the supervisor uses when the grace
+period runs out.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import signal
@@ -24,14 +14,19 @@ import subprocess
 import threading
 from pathlib import Path
 
+from graph import ActionDispatcher
+
 from ...application.ports.graph_task_gateway import (
     GraphLaunchError,
     GraphTaskGateway,
     GraphTaskLaunch,
 )
+from ..graph_protocol.events import ExecutionEventWriter
+from ..graph_protocol.job import WorkerJob
+from ..graph_worker.execution import build_runtime, commands_for, load_run, run_execution
+from ..stores.workspace import WorkspacePaths
 from .process_identity import await_identity, cmdline_mentions, find_by_argv
 from .standby_pool import StandbyPool
-from ..stores.workspace import WorkspacePaths
 
 logger = logging.getLogger(__name__)
 
@@ -261,23 +256,10 @@ class SubprocessGraphTaskGateway(GraphTaskGateway):
         return matches[0]
 
 class InProcessGraphTaskGateway(GraphTaskGateway):
-    """Runs the child *body* on a thread, in this process.
+    """The same run on a thread of this process (``graph_execution_mode = inprocess``).
 
-    Not "the old way round a new interface": it calls the very same
-    ``run_execution`` the child module calls, with a ``threading.Event``
-    where the child has a SIGINT handler. So the two differ in where the
-    interpreter state lives and in nothing else -- same runtime, same
-    event records, same outcome semantics.
-
-    What it is for is the rollout. Until process isolation is the default,
-    the supervisor, the watcher, the event format and the reconciliation
-    all have to be exercisable on every run, and having only the child
-    path exercised means the code that replaced it is untested until the
-    moment it becomes the only path. Being able to select either means the
-    flip is a one-line change in the composition root rather than a leap.
-
-    It is also the rollback. If the child path turns out to break something
-    on hardware nobody tested, the default goes back without a revert.
+    It reads the same job, runs ``run_execution`` and writes the same event file as the child, so the two differ only in where the interpreter
+    state lives: a device fault or an out-of-memory kill takes the server down with the run, and no run survives a restart.
     """
 
     def __init__(self, graph_registry=None, runtime_factory=None, environment=None) -> None:
@@ -292,13 +274,6 @@ class InProcessGraphTaskGateway(GraphTaskGateway):
         self._lock = threading.Lock()
 
     def spawn(self, launch: GraphTaskLaunch) -> int:
-        from backend.domain.graph import GraphDefinition
-        from ..admission.graph_memory import GraphMemory
-
-        from .graph_event_stream import ExecutionEventWriter
-        from graph import ActionDispatcher
-        from ..graph_worker.execution import EventReporter, build_runtime, commands_for, run_execution
-
         # A pid, because the port says so and because every caller above
         # (stop, reconcile, the API) speaks in pids. Negative and
         # distinguishable from any real one -- a real pid is never negative,
@@ -309,24 +284,10 @@ class InProcessGraphTaskGateway(GraphTaskGateway):
 
         def body() -> None:
             try:
-                # The same GraphMemory the child builds from argv, and
-                # for the same reason: built before anything loads, so
-                # a bad number becomes an outcome record rather than a
-                # surprise later (MEM-05 #1). The two paths differ in
-                # where the interpreter state lives and in nothing else.
-                memory = GraphMemory(
-                    grant_mb=launch.memory_grant_mb,
-                    budget_mb=launch.memory_budget_mb,
-                )
-                graph = GraphDefinition.from_dict(
-                    json.loads(Path(launch.graph_path).read_text(encoding="utf-8"))
-                )
-                # MEM-05 #2's physical check is deliberately *not*
-                # called here: it is the child's (the spec scopes it to
-                # the worker, where "exit cleanly" means a process
-                # ending), and this path runs inside the admission
-                # process, where the ledger's own check just answered.
-                dispatcher = ActionDispatcher(EventReporter(writer))
+                memory, graph = load_run(WorkerJob.from_launch(launch))
+                # No physical memory check here: it is the child's, and this path runs inside the admission process, where the
+                # ledger's own check just answered.
+                dispatcher = ActionDispatcher(writer)
                 make = self._runtime_factory or (
                     lambda w: build_runtime(
                         w, self._registry, memory=memory,
@@ -337,7 +298,7 @@ class InProcessGraphTaskGateway(GraphTaskGateway):
                 with commands_for(launch.command_dir, dispatcher):
                     run_execution(graph, writer, cancel, make(writer))
             except Exception as exc:  # noqa: BLE001 -- the watcher needs to hear
-                writer.outcome(error=f"{type(exc).__name__}: {exc}", results_count=0)
+                writer.failed(exc)
             finally:
                 writer.close()
 

@@ -12,7 +12,6 @@
     "backend/infrastructure/graph/contract_catalog.py|arg-type": 3,
     "backend/infrastructure/graph/contract_catalog.py|attr-defined": 3,
     "backend/infrastructure/graph/next_starters.py|var-annotated": 1,
-    "backend/infrastructure/graph_worker/command_inbox.py|exit-return": 1,
     "backend/infrastructure/graph_worker/worker.py|arg-type": 1,
     "backend/infrastructure/graph_worker/worker.py|assignment": 4,
     "backend/infrastructure/graph_worker/worker.py|attr-defined": 2,

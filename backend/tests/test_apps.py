@@ -296,23 +296,18 @@ check(probs == [] and "steps" not in cleared.node(W1).params, "None clears the p
 # G. runtime + supervisor
 # ==========================================================================
 print("-- G: the runtime wires the stream; the supervisor clears and republishes --")
-from backend.infrastructure.graph_worker.execution import EventReporter  # noqa: E402
-
-
 class _Writer:
+    """Takes the event file's place as the runner's reporter."""
+
     def __init__(self) -> None:
         self.frames: list[tuple[str, dict]] = []
 
-    def monitor(self, stream: str, frame: dict) -> None:
+    def report(self, stream: str, frame: dict) -> None:
         self.frames.append((stream, frame))
 
 
 writer = _Writer()
-EventReporter(writer).report("node:x", {"step": 1})
-check(writer.frames == [("node:x", {"step": 1})], "every stream frame of a run is written to the event file")
-
-writer = _Writer()
-out = ContractGraphRuntime(registry(), reporter=EventReporter(writer), releaser=lambda: None).execute(
+out = ContractGraphRuntime(registry(), reporter=writer, releaser=lambda: None).execute(
     GraphDefinition.from_dict({"format": 3, "nodes": [{"uid": W1, "class_name": "WidgetNode", "params": {"steps": 3}}]}),
     cancel_event=threading.Event())
 widget_frames = [frame for stream, frame in writer.frames if stream == f"node:{W1}"]
@@ -485,7 +480,7 @@ for bad in ("n_aaaaaa/note.txt", "n_aaaaaa/missing.png", "../secret.png", "n_aaa
 # J. actions
 # ==========================================================================
 print("-- J: actions --")
-from backend.infrastructure.graph_worker.command_inbox import CommandInbox, CommandOutbox  # noqa: E402
+from backend.infrastructure.graph_protocol.commands import CommandInbox, CommandOutbox  # noqa: E402
 from backend.tests import fixture_nodes  # noqa: E402
 
 with tempfile.TemporaryDirectory() as raw:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import sys
@@ -11,9 +10,13 @@ import time
 import traceback
 from pathlib import Path
 
+from graph import ActionDispatcher
+
 from ..device_probe import DeviceProbe
+from ..graph_protocol.events import ExecutionEventWriter
+from ..graph_protocol.standby import BUSY, CLOSING, IDLE, HolderState
+from .execution import build_runtime, commands_for, load_run, run_execution
 from .ram_guard import HostRamGuard
-from .execution import EventReporter, build_runtime, commands_for, run_execution
 from .memory_guard import BACKSTOP_ENFORCED, OwnedMemoryDevice, apply_allocator_backstop, physical_check_or_refuse
 from .telemetry import MemoryTelemetry
 
@@ -57,15 +60,11 @@ class GraphWorker:
     # -- waiting -----------------------------------------------------------------------------------------------------------------
 
     def _state(self, state: str, job, **more) -> None:
-        from ..graph_run.standby_channel import HolderState
-
         self._holder.publish(HolderState(pid=os.getpid(), state=state, execution=job.execution, device=self._device_name or "xpu",
                                          cap_mb=self._cap_mb, **more))
 
     def _wait(self):
         """Idle with the models loaded until a job arrives (it is returned), the timer ends, or a stop/eviction comes (None)."""
-        from ..graph_run.standby_channel import BUSY, CLOSING, IDLE
-
         until = time.time() + self._keep_warm_s
         self._state(IDLE, self._last, until=until, held_mb=round(self._warm.megabytes(), 1))
         while not self._cancel.wait(self.POLL_S):
@@ -82,24 +81,13 @@ class GraphWorker:
 
     def _run(self, job) -> tuple[int, bool]:
         """Returns the exit code and whether the process may stay for another run."""
-        from backend.domain.graph import GraphDefinition
-        from graph import ActionDispatcher
-
-        from ..admission.graph_memory import GraphMemory
-        from ..graph_run.graph_event_stream import ExecutionEventWriter
-        from ..graph_run.standby_channel import BUSY
-
         self._last = job
         if job.log:
             self._redirect_log(job.log)
         writer = ExecutionEventWriter(Path(job.events))
         try:
-            # MEM-05 #1: the memory picture first -- before discovery, before torch. A GraphMemory built later could only judge
-            # what had already loaded; built here, a bad number fails the run while nothing is loaded yet (the except below
-            # turns the ValueError into an outcome record, like any other run outcome). Reading the graph file itself is not
-            # "loading": it is the small definition JSON, and it names the device.
-            memory = GraphMemory(grant_mb=job.memory_grant_mb, budget_mb=job.memory_budget_mb)
-            graph = GraphDefinition.from_dict(json.loads(Path(job.graph).read_text(encoding="utf-8")))
+            # The memory picture first, before discovery and torch: a bad number fails the run while nothing is loaded yet.
+            memory, graph = load_run(job)
             first = self._device_ctx is None
             if first:
                 self._device_name = graph.memory.device
@@ -127,7 +115,7 @@ class GraphWorker:
                 self._warm = WarmStore()
             # The fixed-interval producer wraps the whole run -- discovery included, which is the longest stretch of
             # device-quiet time and would otherwise be the one part of the process no frame covers.
-            dispatcher = ActionDispatcher(EventReporter(writer))
+            dispatcher = ActionDispatcher(writer)
             guard = None if job.ram_max_mb is None else HostRamGuard(job.ram_max_mb, self._cancel)
             with MemoryTelemetry(self._device_ctx, writer, memory, self._backstop, self._cancel, guard=guard), \
                     commands_for(job.commands, dispatcher):
@@ -135,7 +123,7 @@ class GraphWorker:
             failed = bool(outcome.error or (guard is not None and guard.breach))
             return (1 if failed else 0), self._worth_keeping(failed, writer)
         except Exception as exc:  # noqa: BLE001 -- the server needs to hear about this
-            writer.outcome(error=f"{type(exc).__name__}: {exc}", results_count=0)
+            writer.failed(exc)
             traceback.print_exc(file=sys.stderr)
             return 1, False
         finally:

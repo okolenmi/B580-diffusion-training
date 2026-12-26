@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from graph.document import FORMAT as GRAPH_FORMAT
 from graph.document import Edge, GraphDoc, GraphFormatError, NodeSpec, parse
 
-from storage.record import is_number
+from storage.record import Record, is_number
 
 from .memory_settings import MemorySettings
 
@@ -31,7 +31,7 @@ KEEP_WARM_DEFAULT_MIN = 5
 
 
 @dataclass(frozen=True, slots=True)
-class NodeResult:
+class NodeResult(Record):
     """Outcome of one node's build(), as reported back to the caller.
 
     ``node_id`` is the node's ``uid``. ``outputs`` is already JSON-described (tensors and handles become
@@ -39,8 +39,8 @@ class NodeResult:
     ``duration_ms`` is wall time of that node's build call.
     """
 
-    node_id: str
-    ok: bool
+    node_id: str = ""
+    ok: bool = False
     outputs: dict = field(default_factory=dict)
     error: str | None = None
     duration_ms: float = 0.0

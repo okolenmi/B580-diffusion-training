@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.application.execution_scratch import ExecutionScratch
 from backend.application.use_cases import SweepExecutionScratch
 from backend.infrastructure.graph_run.execution_metrics import MAX_FRAMES, FileExecutionMetrics, thin
-from backend.infrastructure.graph_run.graph_event_stream import ExecutionEventWriter
+from backend.infrastructure.graph_protocol.events import ExecutionEventWriter
 from backend.presentation.app import create_app
 from backend.tests.support import asgi_request, build_services, check, finish, gdoc, gnode, wait_until
 
@@ -41,8 +41,8 @@ check(wait_until(lambda: asgi_request(app, f"{GRAPH}/executions/{run_id}")[2]["s
 
 writer = ExecutionEventWriter(scratch / f"execution_{run_id}.events.jsonl")
 for step in range(1, 6001):
-    writer.monitor("node:t1", {"step": step, "total": 6000, "loss": 1.0 / step})
-writer.monitor("node:other", {"step": 1})
+    writer.report("node:t1", {"step": step, "total": 6000, "loss": 1.0 / step})
+writer.report("node:other", {"step": 1})
 
 status, _, body = asgi_request(app, f"{GRAPH}/executions/{run_id}/monitor")
 check(status == 200 and body["streams"] == ["node:other", "node:t1"], f"streams of the run ({body})")

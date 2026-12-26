@@ -41,7 +41,7 @@ from backend.application.ports.graph_task_gateway import (
 from backend.domain.graph import GraphDefinition, NodeSpec
 from graph.document import GraphDoc
 from backend.domain.value_objects import ExecutionId, GraphStatus
-from backend.infrastructure.graph_run.graph_event_stream import (
+from backend.infrastructure.graph_protocol.events import (
     EventKind,
     ExecutionEventTail,
     ExecutionEventWriter,
@@ -131,7 +131,7 @@ class RecordingGateway(GraphTaskGateway):
         writer = ExecutionEventWriter(self.event_path)
         for record in records:
             writer.node(record) if record["kind"] == "node" else (
-                writer.monitor(record["monitor_id"], record["data"])
+                writer.report(record["monitor_id"], record["data"])
                 if record["kind"] == "monitor"
                 else writer.outcome(error=record["error"],
                                     results_count=record["results_count"])

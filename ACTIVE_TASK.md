@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25 completed; next is R26).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26 completed; next is R27).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read` and `data/ids.weights_identity` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -81,7 +81,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R23 | backend: application use cases | `backend/application/use_cases/` | 2176 | 38 | COMPLETED | `library_entries.py` (look up / list / delete), `jobs.py` (installs and imports), `GraphExecutionRepository.require`. |
 | R24 | backend: application core (services, admission, execution, memory) | `backend/application/` | 2891 | 23 | COMPLETED | `ExecutionScratch`; one `ExecutionLifecycleWriter`; `node_result`. Admission, claim and release are different jobs and stayed. The memory DTO / schema clone is R28. |
 | R25 | backend: infrastructure stores + persistence | `backend/infrastructure/stores/, backend/infrastructure/persistence/` | 1630 | 15 | COMPLETED | notes in `docs/status.md`. |
-| R26 | backend: infrastructure graph run + worker | `backend/infrastructure/graph_run/, backend/infrastructure/graph_worker/, backend/infrastructure/graph/` | 2078 | 26 | PENDING | `CommandInbox` and `MemoryTelemetry` both start/stop a loop thread; `standby_channel` / `execution_metrics` atomic writes (R01); import cycle `graph_run` <-> `graph_worker`; `_NodeDoneObserver` (see R17). |
+| R26 | backend: infrastructure graph run + worker | `backend/infrastructure/graph_protocol/, graph_run/, graph_worker/, graph/` | 2078 | 26 | COMPLETED | notes in `docs/status.md`. |
 | R27 | backend: infrastructure rest (environment, events, monitor, clock) | `backend/infrastructure/` | 1352 | 20 | PENDING | `console_reveal.WindowApi` / `Win32Window`; `cached_probe` / `torch_probe` `report`; `monitor_bus`; `hub_tokenizer_files` atomic write (R01). |
 | R28 | backend: presentation | `backend/presentation/` | 2538 | 33 | PENDING | Schemas that repeat application DTO fields (see R24); route modules. |
 | R29 | backend: wiring, bootstrap, cli, root | `backend/` | 1172 | 12 | PENDING | Composition root (`graph_kit`, `infrastructure`, `services`); `bootstrap`, `cli`, `config`. |
@@ -92,7 +92,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R34 | frontend: views, apps, root pages | `frontend/js/` | 2711 | 17 | PENDING | JS: see R30; `monitor.js` vs `graph/monitor.js` possible overlap (review 2026-11-30, not verified). |
 
 Tests: trainer-side `tests/` (about 9.7k lines), `backend/tests` and `frontend/tests` are not regions of their own; each region's tests are changed with it. After the last region,
-sweep the tests for duplicated helpers and old names, put `tests/` under ruff (pyflakes rules), take the history comments out of `backend/` (AGENTS.md forbids them), look at `test_process_identity` and `test_api_libraries` (each failed once in a parallel run and passes alone), and rebuild the map to prove no parallel implementation is left.
+sweep the tests for duplicated helpers and old names, put `tests/` under ruff (pyflakes rules), take the history comments out of `backend/` (AGENTS.md forbids them), look at `test_api_libraries` (failed once in a parallel run and passes alone), and rebuild the map to prove no parallel implementation is left.
 
 ## Progress notes
 

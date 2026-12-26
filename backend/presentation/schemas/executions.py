@@ -93,13 +93,7 @@ def execution_out(dto: GraphExecutionDTO) -> ExecutionOut:
     return ExecutionOut(
         **execution_summary_out(dto).model_dump(),
         results=[
-            NodeResultOut(
-                node_id=result.node_id,
-                ok=result.ok,
-                outputs=dict(result.outputs),
-                error=result.error,
-                duration_ms=result.duration_ms,
-            )
+            NodeResultOut(**result.as_dict())
             for result in dto.results
         ],
         graph=dict(dto.graph),

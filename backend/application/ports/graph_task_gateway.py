@@ -1,23 +1,10 @@
-"""GraphTaskGateway port -- running a graph execution in a child process.
+"""GraphTaskGateway port -- running a graph execution somewhere the server can watch and stop it.
 
-Same shape as ``DatasetTaskGateway``, and for the same reason: the child
-needs a pid, and everything else about supervision (liveness, stop,
-escalation, pid-reuse safety) is the same problem twice.
+A run cannot write its progress into the database itself: its results are domain objects built by the runtime and its live frames exist in
+its own process only. It reports through an append-only event file (``infrastructure/graph_protocol/events.py``) that the server tails.
 
-What is different from the dataset-task case is the reporting. A dataset
-task writes progress straight into ``backend.db``, which WAL makes safe
-for a second writer. A graph execution cannot: its results are domain
-objects built by the runtime and its live monitor reports are in-memory
-per process, so neither survives being reconstructed from a row. Hence
-the event file (``infrastructure/graph_run/graph_event_stream.py``) -- the child
-appends, the parent tails.
-
-``is_alive`` is PID-reuse aware for the reason it is on the dataset-task
-port (docs 07 F-12, fixed in ``a1e0358``): ``kill(pid, 0)`` answers
-"does *a* process hold this number", and after a reboot it will happily
-answer yes about something else. The adapter therefore checks the child's
-cmdline against a marker, via the one implementation of that check in
-``infrastructure/graph_run/process_identity.py``.
+``is_alive`` answers about *our* child, not about whichever process now holds the number: ``kill(pid, 0)`` would say yes about a recycled pid,
+so the adapter also checks the child's command line (``infrastructure/graph_run/process_identity.py``).
 """
 
 from __future__ import annotations
@@ -49,7 +36,7 @@ class GraphTaskLaunch:
     a newline is a shell-quoting problem rather than a JSON one.
 
     ``event_path`` is the append-only report channel described in
-    ``graph_event_stream``; the parent creates the directory and the
+    ``graph_protocol.events``; the parent creates the directory and the
     child opens the file for append.
 
     The two memory numbers ride along as plain floats because they
@@ -78,7 +65,7 @@ class GraphTaskLaunch:
     vram_min_mb: float = 0.0
     #: Host-memory ceiling in MB (``memory.ram_max_mb`` when stated, else None): the child stops itself when it holds more.
     ram_max_mb: float | None = None
-    #: Folder the run reads a page's actions from (``infrastructure/graph_worker/command_inbox``); None = the run takes none.
+    #: Folder the run reads a page's actions from (``infrastructure/graph_protocol/commands``); None = the run takes none.
     command_dir: Path | None = None
     #: How long the worker may wait for another run after this one ended well, keeping its models loaded (0 = exits with the run).
     keep_warm_s: float = 0.0

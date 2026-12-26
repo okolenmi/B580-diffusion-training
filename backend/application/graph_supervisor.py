@@ -35,7 +35,7 @@ from .ports.peak_store import PeakStore
 from .child_stopper import ChildStopper
 from .event_publisher import EventPublisher
 from .execution_finisher import ExecutionFinisher
-from .execution_recorder import ExecutionRecorder, node_result
+from .execution_recorder import ExecutionRecorder
 from .execution_scratch import ExecutionScratch
 from .execution_watcher import ExecutionWatcher
 from .lifecycle_writer import ExecutionLifecycleWriter
@@ -208,7 +208,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         while True:
             for event in tail.poll():
                 if event.kind is EventKind.NODE:
-                    results.append(node_result(event.payload))
+                    results.append(NodeResult.from_dict(event.payload))
                 elif event.kind is EventKind.MEMORY:
                     # A run that finished while no server was watching
                     # still reported its peak; the reconcile drain files

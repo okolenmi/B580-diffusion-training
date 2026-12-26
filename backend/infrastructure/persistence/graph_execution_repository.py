@@ -38,19 +38,6 @@ def _parse_dt(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value is not None else None
 
 
-def _decode_results(raw: str) -> tuple[NodeResult, ...]:
-    return tuple(
-        NodeResult(
-            node_id=str(item.get("node_id", "")),
-            ok=bool(item.get("ok", False)),
-            outputs=dict(item.get("outputs") or {}),
-            error=item.get("error"),
-            duration_ms=float(item.get("duration_ms") or 0.0),
-        )
-        for item in json.loads(raw or "[]")
-    )
-
-
 def _row_to_execution(row) -> GraphExecution:
     # restore(), not GraphExecution(): see the run mapper's note
     # (docs 08 S-16).
@@ -59,7 +46,7 @@ def _row_to_execution(row) -> GraphExecution:
         id=ExecutionId(row["id"]),
         status=GraphStatus(row["status"]),
         graph=GraphDefinition.from_stored(json.loads(row["graph"])),
-        results=_decode_results(row["results"]),
+        results=tuple(map(NodeResult.from_dict, json.loads(row["results"] or "[]"))),
         error=row["error"],
         memory=(
             EffectiveMemory.from_dict(json.loads(memory_raw))
@@ -100,9 +87,7 @@ class SqliteGraphExecutionRepository(GraphExecutionRepository):
         return (
             execution.status.value,
             json.dumps(execution.graph.as_dict()),
-            json.dumps(
-                SqliteGraphExecutionRepository._results_payload(execution.results)
-            ),
+            json.dumps([r.as_dict() for r in execution.results]),
             execution.error,
             (
                 json.dumps(execution.memory.as_dict())
@@ -118,25 +103,10 @@ class SqliteGraphExecutionRepository(GraphExecutionRepository):
         )
 
     @staticmethod
-    def _results_payload(results: tuple[NodeResult, ...]) -> list[dict]:
-        return [
-            {
-                "node_id": r.node_id,
-                "ok": r.ok,
-                "outputs": r.outputs,
-                "error": r.error,
-                "duration_ms": r.duration_ms,
-            }
-            for r in results
-        ]
-
-    @staticmethod
     def _mutable_values(execution: GraphExecution) -> tuple[object, ...]:
         return (
             execution.status.value,
-            json.dumps(
-                SqliteGraphExecutionRepository._results_payload(execution.results)
-            ),
+            json.dumps([r.as_dict() for r in execution.results]),
             execution.error,
             execution.updated_at.isoformat(),
             execution.started_at.isoformat() if execution.started_at else None,

@@ -19,11 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.application.ports.graph_task_gateway import GraphTaskLaunch
 from backend.domain.value_objects import ExecutionId
-from backend.infrastructure.graph_run.graph_event_stream import EventKind, ExecutionEventTail, ExecutionEventWriter
+from backend.infrastructure.graph_protocol.events import EventKind, ExecutionEventTail, ExecutionEventWriter
 from backend.infrastructure.graph_worker.worker import GraphWorker
-from backend.infrastructure.graph_run.standby_channel import BUSY, CLOSING, IDLE, HolderState, StandbyChannel
+from backend.infrastructure.graph_protocol.standby import BUSY, CLOSING, IDLE, HolderState, StandbyChannel
 from backend.infrastructure.graph_run.standby_pool import StandbyPool
-from backend.infrastructure.graph_worker.job import WorkerJob
+from backend.infrastructure.graph_protocol.job import WorkerJob
 from backend.infrastructure.graph_run.graph_task_gateway import SubprocessGraphTaskGateway
 from backend.tests.support import ThisInterpreterLayout, check, finish, use_temporary_comfy_dir, wait_until
 

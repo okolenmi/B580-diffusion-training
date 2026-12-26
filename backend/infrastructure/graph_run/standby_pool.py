@@ -25,8 +25,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from ...application.ports.graph_task_gateway import GraphTaskLaunch
-from .standby_channel import BUSY, IDLE, HolderState, StandbyChannel
-from ..graph_worker.job import WorkerJob
+from ..graph_protocol.standby import BUSY, IDLE, HolderState, StandbyChannel
+from ..graph_protocol.job import WorkerJob
 
 logger = logging.getLogger(__name__)
 

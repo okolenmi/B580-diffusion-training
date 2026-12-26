@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ...application.execution_scratch import ExecutionScratch
 from ...application.ports.command_channel import CommandChannel
-from ..graph_worker.command_inbox import CommandOutbox
+from ..graph_protocol.commands import CommandOutbox
 
 
 class FileCommandChannel(CommandChannel):

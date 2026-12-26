@@ -63,9 +63,8 @@ class CommandInbox:
         self.start()
         return self
 
-    def __exit__(self, *exc) -> bool:
+    def __exit__(self, *exc: object) -> None:
         self.stop()
-        return False
 
     def poll(self) -> int:
         """Take every waiting command now (the loop's body; tests call it directly)."""

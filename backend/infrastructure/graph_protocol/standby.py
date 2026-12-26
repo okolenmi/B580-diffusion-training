@@ -18,7 +18,7 @@ from pathlib import Path
 
 from storage.atomic import AtomicFile
 
-from ..graph_worker.job import WorkerJob
+from ..graph_protocol.job import WorkerJob
 
 IDLE, BUSY, CLOSING = "idle", "busy", "closing"
 

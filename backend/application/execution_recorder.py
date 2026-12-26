@@ -22,17 +22,6 @@ from .ports.graph_execution_repository import GraphExecutionRepository
 logger = logging.getLogger(__name__)
 
 
-def node_result(payload: dict) -> NodeResult:
-    """A child's ``node`` record as the row stores it."""
-    return NodeResult(
-        node_id=str(payload.get("node_id", "")),
-        ok=bool(payload.get("ok")),
-        outputs=dict(payload.get("outputs") or {}),
-        error=payload.get("error"),
-        duration_ms=float(payload.get("duration_ms") or 0.0),
-    )
-
-
 class ExecutionRecorder:
     """Applies the records a watcher reads from a run's event file. Every method contains its own failures: a record that cannot be applied costs that record, never the run's supervision."""
 
@@ -114,7 +103,7 @@ class ExecutionRecorder:
         result is already on it is what makes repeating safe -- and the
         event is emitted outside the retry for the same reason.
         """
-        result = node_result(payload)
+        result = NodeResult.from_dict(payload)
         node_id = result.node_id
         committed = False
         already_stored = False

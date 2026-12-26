@@ -237,16 +237,12 @@ def _wait_for_readable_cmdline(pid: int, timeout: float = 5.0) -> str | None:
 
 
 def _wait_for_cmdline(pid: int, timeout: float = 5.0) -> str | None:
-    """Poll until the pid's cmdline is its own, not the parent's.
-
-    The window closes on its own; waiting for it is what makes the
-    assertions above deterministic rather than lucky.
-    """
+    """Poll until the pid's cmdline is its own: not the parent's, and not the empty one read while exec swaps the address space."""
     own = _read_cmdline(os.getpid())
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         current = _read_cmdline(pid)
-        if current is not None and current != own:
+        if current and current != own:
             return current
         time.sleep(0.005)
     return _read_cmdline(pid)

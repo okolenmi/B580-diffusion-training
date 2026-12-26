@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--execution", type=int, required=True)
     p.add_argument("--graph", required=True, help="JSON GraphDefinition")
     p.add_argument("--events", required=True, help="append-only event file")
-    p.add_argument("--commands", default=None, help="folder a page's actions arrive in (command_inbox); absent = no actions")
+    p.add_argument("--commands", default=None, help="folder a page's actions arrive in (graph_protocol.commands); absent = no actions")
     # MEM-05 #1: the row's numbers, optional so a caller that has none
     # (and every test that never knew about them) still spawns -- the
     # child treats an absent pair as its explicit unknown.
@@ -53,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="host-memory ceiling: the run is asked to stop when the process holds more (absent = no ceiling)",
     )
-    p.add_argument("--holder", default=None, help="folder a worker that stays after a clean run waits in (standby_channel); absent = exit after the run")
+    p.add_argument("--holder", default=None, help="folder a worker that stays after a clean run waits in (graph_protocol.standby); absent = exit after the run")
     p.add_argument("--keep-warm-s", type=float, default=0.0, help="how long to wait for the next run once this one ended well (0 = exit)")
     return p
 
@@ -103,8 +103,8 @@ def main(argv: list[str] | None = None) -> int:
 
     set_perf_env()
 
-    from ..graph_run.standby_channel import StandbyChannel
-    from .job import WorkerJob
+    from ..graph_protocol.standby import StandbyChannel
+    from ..graph_protocol.job import WorkerJob
 
     holder = StandbyChannel(Path(args.holder)) if args.holder else None
     try:

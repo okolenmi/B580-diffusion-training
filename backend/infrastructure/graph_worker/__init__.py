@@ -1,8 +1,8 @@
 """The child process that runs one graph execution and reports through a file.
 
 Launched as ``python -m backend.infrastructure.graph_worker --execution N --graph FILE --events FILE``. Nothing here is imported by
-the server's request path, and the server imports nothing from here but the two helpers the in-process gateway shares
-(``execution``) -- the two agree on the event file's format, which ``graph_event_stream`` owns.
+the server's request path; the in-process gateway shares ``execution``. What both sides agree on (job, event file, command and standby folders) is
+``graph_protocol``.
 
 Why it exists: a graph run in a thread inside the API server would mean a device fault, an OOM kill or a driver-level reset takes
 the server and the run down together, and a long node build competes with everything else in the process. Out here, the worst
@@ -25,5 +25,5 @@ Three things it deliberately does not do
   The file is the history, which is what makes "open the dashboard mid-run and see everything so far" still true.
 
 A worker started with ``--holder`` and ``--keep-warm-s`` stays after a run that ended well and left models on the card, and takes the
-next run from its holder folder (``standby_channel``); see ``standby_pool`` for how the server treats it.
+next run from its holder folder (``graph_protocol.standby``); see ``standby_pool`` for how the server treats it.
 """

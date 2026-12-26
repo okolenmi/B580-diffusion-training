@@ -20,7 +20,7 @@ from ..infrastructure.graph.contract_catalog import ContractNodeCatalog
 from ..infrastructure.graph.memory_fields import memory_fields_resolver
 from ..infrastructure.graph.runtime import ContractGraphRuntime
 from ..infrastructure.graph_run.execution_metrics import FileExecutionMetrics
-from ..infrastructure.graph_run.graph_event_stream import ExecutionEventTail
+from ..infrastructure.graph_protocol.events import ExecutionEventTail
 from ..infrastructure.graph_run.graph_task_gateway import (
     InProcessGraphTaskGateway,
     SubprocessGraphTaskGateway,

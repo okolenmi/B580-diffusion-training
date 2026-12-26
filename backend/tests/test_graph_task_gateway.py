@@ -39,7 +39,7 @@ from backend.application.ports.graph_task_gateway import (
     GraphLaunchError,
 )
 from backend.domain.value_objects import ExecutionId
-from backend.infrastructure.graph_run.graph_event_stream import (
+from backend.infrastructure.graph_protocol.events import (
     EventKind,
     ExecutionEventTail,
 )

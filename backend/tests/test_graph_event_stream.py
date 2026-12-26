@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.infrastructure.graph_run.graph_event_stream import (
+from backend.infrastructure.graph_protocol.events import (
     EventKind,
     ExecutionEventTail,
     ExecutionEventWriter,
@@ -37,7 +37,7 @@ def test_round_trip() -> None:
         writer = ExecutionEventWriter(path)
         writer.node({"node_id": "nA", "ok": True, "outputs": {"x": 1},
                      "error": None, "duration_ms": 12.5})
-        writer.monitor("mon-1", {"step": 3, "loss": 0.5})
+        writer.report("mon-1", {"step": 3, "loss": 0.5})
         writer.outcome(error=None, results_count=1)
         writer.close()
 
@@ -164,7 +164,7 @@ def test_nonfinite_is_sanitized_before_the_browser_sees_it() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = _path(tmp)
         writer = ExecutionEventWriter(path)
-        writer.monitor("mon-1", {"loss": float("nan"), "step": 4})
+        writer.report("mon-1", {"loss": float("nan"), "step": 4})
         writer.close()
         raw = path.read_text(encoding="utf-8")
         check("NaN" not in raw, "no bare NaN token in the bytes")
@@ -215,8 +215,8 @@ def test_reset_replays_from_the_start() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = _path(tmp)
         writer = ExecutionEventWriter(path)
-        writer.monitor("mon-1", {"step": 1})
-        writer.monitor("mon-1", {"step": 2})
+        writer.report("mon-1", {"step": 1})
+        writer.report("mon-1", {"step": 2})
         writer.close()
 
         tail = ExecutionEventTail(path)

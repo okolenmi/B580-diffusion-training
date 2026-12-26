@@ -4,21 +4,20 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
 import threading
 from pathlib import Path
 
+from ...domain.graph import GraphDefinition
+from ..admission.graph_memory import GraphMemory
+from ..graph_protocol.commands import CommandInbox
 from .ram_guard import HostRamGuard
 
 
-class EventReporter:
-    """The runner's ``Reporter``: every stream frame (run and node states, monitor frames, memory) is appended to the
-    event file, and the server republishes it onto its own bus. Sanitizing happens in the writer."""
-
-    def __init__(self, writer) -> None:
-        self._writer = writer
-
-    def report(self, stream: str, frame: dict) -> None:
-        self._writer.monitor(stream, frame)
+def load_run(job) -> tuple[GraphMemory, GraphDefinition]:
+    """What a run needs before anything loads: its memory numbers (a bad one raises ValueError here) and its graph."""
+    memory = GraphMemory(grant_mb=job.memory_grant_mb, budget_mb=job.memory_budget_mb)
+    return memory, GraphDefinition.from_dict(json.loads(Path(job.graph).read_text(encoding="utf-8")))
 
 
 def build_runtime(writer, registry=None, memory=None, env=None, commands=None, warm=None):
@@ -36,7 +35,7 @@ def build_runtime(writer, registry=None, memory=None, env=None, commands=None, w
     budget = None if memory is None else memory.budget_mb
     return ContractGraphRuntime(
         registry,
-        reporter=EventReporter(writer),
+        reporter=writer,
         commands=commands,
         env=env if env is not None else process_environment(),
         runtime_factory=tree.make_runtime if warm is None else functools.partial(tree.make_runtime, warm=warm),
@@ -64,13 +63,7 @@ def run_execution(graph, writer, cancel: threading.Event, runtime, guard: HostRa
     outcome = runtime.execute(
         graph,
         cancel_event=cancel,
-        on_node_done=lambda result: writer.node({
-            "node_id": result.node_id,
-            "ok": result.ok,
-            "outputs": result.outputs,
-            "error": result.error,
-            "duration_ms": result.duration_ms,
-        }),
+        on_node_done=lambda result: writer.node(result.as_dict()),
     )
     error = outcome.error or (guard.breach if guard is not None else None)
     writer.outcome(error=error, results_count=len(outcome.results))
@@ -79,8 +72,6 @@ def run_execution(graph, writer, cancel: threading.Event, runtime, guard: HostRa
 
 def commands_for(directory, dispatcher):
     """The run's command inbox as a context manager; a run launched without a folder accepts no actions."""
-    from .command_inbox import CommandInbox
-
     if not directory:
         return contextlib.nullcontext()
     return CommandInbox(Path(directory), dispatcher.dispatch)

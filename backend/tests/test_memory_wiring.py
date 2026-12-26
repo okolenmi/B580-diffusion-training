@@ -58,7 +58,7 @@ from backend.application.use_cases import (
 from backend.domain.entities.graph_execution import GraphExecution
 from backend.domain.memory_settings import MemorySettings, effective_memory
 from backend.domain.value_objects import ExecutionId
-from backend.infrastructure.graph_run.graph_event_stream import (
+from backend.infrastructure.graph_protocol.events import (
     ExecutionEventTail,
     ExecutionEventWriter,
 )
@@ -536,7 +536,7 @@ class _MemoryReportChild(GraphTaskGateway):
         "import sys\n"
         "sys.path.insert(0, {root!r})\n"
         "from pathlib import Path\n"
-        "from backend.infrastructure.graph_run.graph_event_stream import ExecutionEventWriter\n"
+        "from backend.infrastructure.graph_protocol.events import ExecutionEventWriter\n"
         "w = ExecutionEventWriter(Path({event!r}))\n"
         "w.memory(reserved_mb=5000.0, allocated_mb=4000.0, peak_mb=6000.0, budget_mb=None)\n"
         "w.memory(reserved_mb=5000.0, allocated_mb=4500.0, peak_mb=7200.0, budget_mb=None)\n"

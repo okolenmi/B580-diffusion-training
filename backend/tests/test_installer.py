@@ -294,8 +294,8 @@ class FakeRestarter(ServerRestarter):
     def running_in(self, interpreter):
         return interpreter == self.running
 
-    def can_serve(self, interpreter):
-        return self.serves
+    def cannot_serve(self, interpreter):
+        return None if self.serves else "No module named 'fastapi'"
 
     def restart_into(self, interpreter):
         self.restarted.append(interpreter)
@@ -312,7 +312,8 @@ for running, serves, expected, why in ((own, True, False, "already running there
         SettingsChanges(models_dir=str(root / "m"), venv_python=chosen))
     check(result.restarting is expected and bool(restarter.restarted) is expected, f"restart into the chosen environment: {expected} ({why})")
     if not serves:
-        check(result.restart_note and "cannot run the server" in result.restart_note, "a refused restart says why instead of failing silently")
+        check(result.restart_note and "No module named 'fastapi'" in result.restart_note,
+              "a refused restart says why instead of failing silently")
 
 # Verifying after an install looks at the folder as it is; it must not plan one (a plan for "new" deletes and recreates it).
 root = Path(tempfile.mkdtemp(prefix="backend-installer-verify-"))

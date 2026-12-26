@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 
 from ..application.graph_peak_source import GraphPeakSource
 from ..application.graph_supervisor import GraphExecutionSupervisor
@@ -58,9 +59,10 @@ class GraphKit:
         # on refresh. Execution rows and the saved library are server state in backend.db; the runtime keeps the
         # default memory releaser (gc, then the XPU caching allocator) so freed VRAM goes back to the driver after
         # every run.
-        catalog = ContractNodeCatalog(environment=lambda: node_environment(layout))
+        environment = partial(node_environment, layout)
+        catalog = ContractNodeCatalog(environment=environment)
         registry = catalog.registry
-        runtime = ContractGraphRuntime(registry, env=lambda: node_environment(layout))
+        runtime = ContractGraphRuntime(registry, env=environment)
 
         # One ledger per container, built on first use (MEM-03): the total comes from the cached probe, which may
         # only be able to answer after the installer has run -- probing here would tax every start-up and, worse,
@@ -76,7 +78,7 @@ class GraphKit:
         writer = ExecutionLifecycleWriter(clock=infra.clock, repository=executions, events=infra.publisher)
 
         # Per-execution working files (the graph handed to the child, its event stream, its log), kept next to the database.
-        scratch = ExecutionScratch(infra.database.path.parent / "graph_executions")
+        scratch = ExecutionScratch(infra.data_dir / "graph_executions")
         scratch.folder.mkdir(parents=True, exist_ok=True)
         # The run happens somewhere other than here. Both gateways run the *same* producer
         # (graph_worker.execution.run_execution) and both report through the same event file, so choosing between them is
@@ -84,9 +86,9 @@ class GraphKit:
         # its own, which costs a few seconds of node discovery once per run and buys an isolation boundary the
         # server's already-warm registry cannot cross.
         if settings.graph_execution_mode == GRAPH_EXECUTION_CHILD:
-            gateway: GraphTaskGateway = SubprocessGraphTaskGateway(layout, holders_dir=infra.database.path.parent / "standby_workers")
+            gateway: GraphTaskGateway = SubprocessGraphTaskGateway(layout, holders_dir=infra.data_dir / "standby_workers")
         else:
-            gateway = InProcessGraphTaskGateway(registry, environment=lambda: node_environment(layout))
+            gateway = InProcessGraphTaskGateway(registry, environment=environment)
         # Nothing else ever removed these files, so the directory grew by one run's worth forever while the UI
         # reported the history as cleared. What a run reported to its monitors outlives that scratch: the sweep
         # files it first.
@@ -96,7 +98,7 @@ class GraphKit:
         # Remembered peaks per configuration (MEM-04), in their own file next to the database: one writer for
         # peaks, shared by admission (reads through it) and the watcher (files what a child reports). Self-creating
         # table, so no migration owns it.
-        peak_store = SqlitePeakStore(infra.database.path.parent / "memory_peaks.db")
+        peak_store = SqlitePeakStore(infra.data_dir / "memory_peaks.db")
         supervisor = GraphExecutionSupervisor(
             executions=executions,
             writer=writer,

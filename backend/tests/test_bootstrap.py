@@ -21,9 +21,11 @@ in.
 from __future__ import annotations
 
 import ast
+import os
 import subprocess
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -63,10 +65,6 @@ check(all(
     for name in {n.split(".")[0] for n in imported if not n.startswith("_")}
 ), "and nothing sneaks in through a dotted name")
 
-# The list is *read from* requirements.txt, so this asserts the invariant
-# that used to be a hardcoded second copy of the same list -- which is how
-# `packaging` was added to one and not the other until the conflict check
-# needed it.
 declared = tuple(sorted(
     line.split("#")[0].strip()
     for line in (HERE.parent.parent / "requirements.txt").read_text(
@@ -91,10 +89,12 @@ check(bootstrap.IMPORT_NAMES.get("python-multipart") == "multipart",
       f"python-multipart maps to the module it actually imports as "
       f"({bootstrap.IMPORT_NAMES})")
 
-missing = bootstrap.missing_server_packages()
+missing = bootstrap.server_package_problems()
 check(not missing,
       f"on this machine nothing is missing, which is why the no-op path "
       f"below is the one under test (got {missing})")
+check(bootstrap.import_failure(sys.executable) is None, "and this interpreter can run the server")
+check(bootstrap.import_failure("/nonexistent/python") is not None, "while one that does not start is refused with the reason")
 
 # ==========================================================================
 # Section B: the no-op
@@ -119,15 +119,10 @@ check(result.stdout.strip() == "" and result.stderr.strip() == "",
 print("\n-- what is missing, and why --")
 
 # A package that is genuinely absent, against the real reporting path.
-reasons = bootstrap.missing_reasons(["definitely_not_installed_xyzzy"])
-check(len(reasons) == 1 and "not installed" in reasons[0],
+reasons = bootstrap.server_package_problems(("definitely_not_installed_xyzzy",))
+check(list(reasons) == ["definitely_not_installed_xyzzy"] and "not installed" in reasons["definitely_not_installed_xyzzy"],
       f"an absent package is reported as absent ({reasons})")
-
-# Present but broken is a different problem with a different fix, and
-# collapsing the two into "not installed" sends the user down the wrong path.
-broken = bootstrap.missing_reasons(["fastapi"])
-check(not any("not installed" in r for r in broken),
-      f"a package that imports fine is not called absent ({broken})")
+check(bootstrap.server_package_problems(("fastapi",)) == {}, "a package that imports fine is not reported")
 
 # ==========================================================================
 # Section D: the URL
@@ -163,7 +158,6 @@ check(argv[1:] == ["--port", "9000"],
 # link said 8799. Testing next_argv alone would have stayed green through
 # that, so the assertion has to be on what main() forwards.
 seen: list[list[str]] = []
-saved_bootstrap = bootstrap.bootstrap
 
 
 def _record(_python, _host, _port, forwarded):
@@ -171,58 +165,41 @@ def _record(_python, _host, _port, forwarded):
     raise bootstrap.BootstrapError("stop here, this test only records")
 
 
-bootstrap.bootstrap = _record  # type: ignore[assignment]
-try:
-    # Force the missing-package branch on a machine that has them, so the
-    # code under test is reached without uninstalling anything.
-    saved_missing = bootstrap.missing_server_packages
-    bootstrap.missing_server_packages = lambda: ["fastapi"]  # type: ignore[assignment]
-    bootstrap.main(["--port", "9000", "--host", "127.0.0.1", "--extra", "x"])
-finally:
-    bootstrap.bootstrap = saved_bootstrap  # type: ignore[assignment]
-    bootstrap.missing_server_packages = saved_missing  # type: ignore[assignment]
+def main_with_a_package_missing(argv: list[str] | None, sys_argv: list[str] | None = None) -> int:
+    """``main(argv)`` as on a machine without fastapi, recording what it would forward instead of installing."""
+    seen.clear()
+    saved = bootstrap.bootstrap, bootstrap.server_package_problems, sys.argv
+    bootstrap.bootstrap = _record  # type: ignore[assignment]
+    bootstrap.server_package_problems = lambda: {"fastapi": "not installed"}  # type: ignore[assignment]
+    sys.argv = sys_argv or sys.argv
+    try:
+        return bootstrap.main(argv)
+    finally:
+        bootstrap.bootstrap, bootstrap.server_package_problems, sys.argv = saved
 
+
+main_with_a_package_missing(["--port", "9000", "--host", "127.0.0.1", "--extra", "x"])
 check(bool(seen) and seen[0] == ["--port", "9000", "--host", "127.0.0.1", "--extra", "x"],
       f"--port and --host are forwarded even though this module parses them, "
       f"so the server binds the port the link names (got {seen[0] if seen else 'nothing forwarded'})")
 
-# The same forwarding, reached the way `__main__` reaches it: no argument at
-# all, so argv comes from sys.argv. Calling main() with a list -- which is
-# what the check above does -- cannot see this, and the result was
-# `TypeError: Value after * must be an iterable, not NoneType` on the way to
-# a re-exec. Found by running the module; kept here because the install test
-# that found it costs a minute and this costs nothing.
-seen.clear()
-saved_bootstrap = bootstrap.bootstrap
-bootstrap.bootstrap = _record  # type: ignore[assignment]
-saved_argv = sys.argv
-try:
-    saved_missing = bootstrap.missing_server_packages
-    bootstrap.missing_server_packages = lambda: ["fastapi"]  # type: ignore[assignment]
-    sys.argv = ["backend.first_run", "--port", "8799"]
-    bootstrap.main()
-finally:
-    sys.argv = saved_argv
-    bootstrap.bootstrap = saved_bootstrap  # type: ignore[assignment]
-    bootstrap.missing_server_packages = saved_missing  # type: ignore[assignment]
+# ``__main__`` calls main() with no argument, which a list passed in cannot cover.
+main_with_a_package_missing(None, ["backend.first_run", "--port", "8799"])
 check(bool(seen) and seen[0] == ["--port", "8799"],
-      f"main() with no argv forwards sys.argv's, which is how __main__ "
-      f"calls it (got {seen[0] if seen else 'nothing forwarded'})")
+      f"main() with no argv forwards sys.argv's (got {seen[0] if seen else 'nothing forwarded'})")
 
-# And the check-only path must not install, forward, or restart anything.
-seen.clear()
-saved_bootstrap = bootstrap.bootstrap
-bootstrap.bootstrap = _record  # type: ignore[assignment]
-try:
-    saved_missing = bootstrap.missing_server_packages
-    bootstrap.missing_server_packages = lambda: ["fastapi"]  # type: ignore[assignment]
-    code = bootstrap.main(["--check", "--port", "9000"])
-finally:
-    bootstrap.bootstrap = saved_bootstrap  # type: ignore[assignment]
-    bootstrap.missing_server_packages = saved_missing  # type: ignore[assignment]
+code = main_with_a_package_missing(["--check", "--port", "9000"])
 check(code == 1 and not seen,
-      f"--check reports and stops without installing or restarting "
-      f"(exit {code}, forwarded {seen})")
+      f"--check reports and stops without installing or restarting (exit {code}, forwarded {seen})")
+
+saved_port = os.environ.get("BACKEND_PORT")
+try:
+    os.environ["BACKEND_PORT"] = "9100"
+    check(bootstrap.environment_port() == 9100, "the link names BACKEND_PORT, the port the server will bind")
+    os.environ["BACKEND_PORT"] = "nine"
+    check(bootstrap.environment_port() == 8766, "and the default when that variable is not a port")
+finally:
+    os.environ.pop("BACKEND_PORT") if saved_port is None else os.environ.__setitem__("BACKEND_PORT", saved_port)
 
 # The temporary venv is disposable by construction, not by a cleanup path.
 location = bootstrap.venv_dir()
@@ -231,9 +208,8 @@ check(str(location).startswith(tempfile.gettempdir()),
       f"in a git status ({location})")
 check(location.name.startswith("distillation-bootstrap-"),
       f"and is named so a crashed one is identifiable ({location.name})")
-check(str(os_pid := str(__import__("os").getpid())) in location.name,
-      f"carrying the pid, so two bootstraps cannot collide ({location.name}, "
-      f"pid {os_pid})")
+check(str(os.getpid()) in location.name,
+      f"carrying the pid, so two bootstraps cannot collide ({location.name}, pid {os.getpid()})")
 
 # ==========================================================================
 # Section F: failing without guessing
@@ -243,13 +219,7 @@ print("\n-- a failed install stops, and changes nothing --")
 # A pip that cannot run is the realistic failure, and the one where a
 # bootstrap is most tempted to try something else.
 #
-# The stub raises FileNotFoundError because that is what subprocess.run
-# raises for a missing executable. An earlier version raised a bespoke
-# exception, which tested the stub rather than the code: the handler is
-# `except FileNotFoundError`, so a bespoke exception correctly escaped --
-# and the check then reported "raised instead of refusing" for a case that
-# could never happen in production. Testing a handler means raising what
-# the thing being handled raises.
+# The stub raises what subprocess.run raises for a missing executable.
 saved_run = subprocess.run
 
 
@@ -279,11 +249,8 @@ check("venv" not in detail.lower() or "temporary" not in detail.lower(),
       "and it did not quietly install somewhere else instead")
 
 # On Windows the restart goes through run_server_windows.bat: a .sh cannot be started there.
-import os as _os
-import types as _types
-
 _real_os = bootstrap.os
-bootstrap.os = _types.SimpleNamespace(name="nt", environ=_os.environ)  # type: ignore[assignment]
+bootstrap.os = types.SimpleNamespace(name="nt", environ=os.environ)  # type: ignore[assignment]
 try:
     windows_argv = bootstrap.next_argv(["--port", "9000"])
 finally:

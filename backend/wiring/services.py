@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 
 from ..application.jobs import Jobs
-from ..application.services import JournalServices
 from ..application.use_cases.journal import ReadJournal, WriteJournal
 from ..application.use_cases.save_app import SaveApp, SaveAppGraph, SaveAppValues
 from ..application.use_cases.run_app import RunApp
@@ -18,6 +17,7 @@ from ..application.services import (
     MonitorServices,
     SettingsServices,
     AppServices,
+    JournalServices,
 )
 from ..application.use_cases import (
     ApplyInstallation,
@@ -152,14 +152,14 @@ def _libraries(images: FsImageLibraries) -> LibraryServices:
 
 
 def _graphs(infra: Infrastructure, kit: GraphKit) -> GraphServices:
-    executions, catalog = infra.executions, kit.catalog
+    executions, catalog, starters = infra.executions, kit.catalog, NextStarters()
     return GraphServices(
         node_catalog=GetNodeCatalog(catalog=catalog),
         resolve_node=ResolveNode(catalog=catalog),
         model_files=ListModelFiles(catalog=catalog),
         image_libraries=ListImageLibraries(catalog=catalog),
-        list_starters=ListStarters(starters=NextStarters()),
-        build_starter=BuildStarter(starters=NextStarters()),
+        list_starters=ListStarters(starters=starters),
+        build_starter=BuildStarter(starters=starters),
         diagnostics=NodeDiagnostics(catalog=catalog),
         validate=ValidateGraph(runtime=kit.runtime),
         preview_memory=PreviewGraphMemory(memory_ledger=kit.memory_ledger, peak_source=kit.peak_source.observed),

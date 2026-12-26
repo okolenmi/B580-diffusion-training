@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..application.ports.clock import Clock
 from ..application.event_publisher import EventPublisher
@@ -52,6 +53,11 @@ class Infrastructure:
     device_probe: CachedDeviceProbe
     monitor_bus: SharedMonitorBus
     journal: FileJournal
+
+    @property
+    def data_dir(self) -> Path:
+        """The folder of the database; everything else the server keeps of its own lives beside it."""
+        return self.database.path.parent
 
     @classmethod
     def build(cls, settings: Settings) -> "Infrastructure":

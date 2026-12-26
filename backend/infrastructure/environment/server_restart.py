@@ -20,8 +20,8 @@ class ExecServerRestarter(ServerRestarter):
     def running_in(self, interpreter: str) -> bool:
         return first_run.same_environment(interpreter, sys.executable)
 
-    def can_serve(self, interpreter: str) -> bool:
-        return first_run.can_serve(interpreter)
+    def cannot_serve(self, interpreter: str) -> str | None:
+        return first_run.import_failure(interpreter)
 
     def restart_into(self, interpreter: str) -> None:
         timer = threading.Timer(_DELAY_SECONDS, first_run.relaunch, args=(interpreter, sys.argv[1:]), kwargs={"wait": False})

@@ -1,6 +1,6 @@
 """Moving the running server into the environment the user chose.
 
-The server first runs in a small bootstrap environment that has only its own four packages. The node library imports torch, so a
+The server first runs in a small temporary environment that has only the packages of ``requirements.txt``. The node library imports torch, so a
 server left there sees almost no nodes. Once setup has chosen an environment, the server restarts into it; the same rule applies at
 every later start through the launcher.
 """
@@ -16,8 +16,8 @@ class ServerRestarter(ABC):
         """Whether this server already runs under ``interpreter``."""
 
     @abstractmethod
-    def can_serve(self, interpreter: str) -> bool:
-        """Whether ``interpreter`` has the packages the server itself imports. A restart into one that does not would end the session."""
+    def cannot_serve(self, interpreter: str) -> str | None:
+        """Why ``interpreter`` cannot run the server (a restart into it would end the session); ``None`` when it can."""
 
     @abstractmethod
     def restart_into(self, interpreter: str) -> None:

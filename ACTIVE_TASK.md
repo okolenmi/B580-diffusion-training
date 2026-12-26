@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28 completed; next is R29).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28, R29 completed; next is R30).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read` and `data/ids.weights_identity` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -86,7 +86,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R26 | backend: infrastructure graph run + worker | `backend/infrastructure/graph_protocol/, graph_run/, graph_worker/, graph/` | 2078 | 26 | COMPLETED | notes in `docs/status.md`. |
 | R27 | backend: infrastructure rest (environment, events, monitor, clock) | `backend/infrastructure/` | 1352 | 20 | COMPLETED | notes in `docs/status.md`. |
 | R28 | backend: presentation | `backend/presentation/` | 2538 | 33 | COMPLETED | notes in `docs/status.md`. |
-| R29 | backend: wiring, bootstrap, cli, root | `backend/` | 1172 | 12 | PENDING | Composition root (`graph_kit`, `infrastructure`, `services`); `bootstrap`, `cli`, `config`. |
+| R29 | backend: wiring, bootstrap, cli, root | `backend/` | 1172 | 12 | COMPLETED | |
 | R30 | frontend: lib + console | `frontend/js/lib/, frontend/js/console/` | 1997 | 23 | PENDING | JS: no analysis yet. Plan: `npx jscpd` for clones, `npx madge` for the import graph. |
 | R31 | frontend: board | `frontend/js/board/` | 3644 | 27 | PENDING | JS: see R30; board card kinds are the likely 'many similar objects'. |
 | R32 | frontend: graph editor | `frontend/js/graph/` | 4682 | 32 | PENDING | JS: see R30. |

@@ -1,17 +1,7 @@
 """The Python this code is written for, checked before it runs.
 
-The quality tools are configured for the floor -- `pyproject.toml` sets
-`target-version = "py313"` for ruff and `python_version = "3.13"` for mypy --
-and neither of those says anything to the person running the code, so a
-checkout on an older interpreter passed both gates and then failed somewhere
-else. The floor is stated in one place and enforced at both process entry
-points, where the message can still be useful.
-
-3.13 and 3.14 are the interpreters the suites were run on (the backend
-and trainer suites, and the graph child processes, on both). The code uses
-no 3.14-only syntax or library: `presentation/event_schema.py` accepts both
-`typing.Union` and `types.UnionType` for `X | None`, which are the two forms
-the annotation takes before and from 3.14. Anything older was not tried.
+The quality tools are configured for the same floor, which says nothing to the person running the code, so it is enforced at both
+process entry points, where the message can still be useful.
 """
 
 from __future__ import annotations

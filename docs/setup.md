@@ -85,9 +85,13 @@ that has torch; `--acceptance` adds the slow whole-system tests and the browser,
 
 ## Backend environment variables
 
+Set them in the environment or in `.env`; the environment wins. A value that cannot be used is ignored with a warning.
+
 | Variable | Effect |
 |---|---|
 | `BACKEND_HOST`, `BACKEND_PORT` | defaults for the CLI; command-line flags win |
+| `BACKEND_GRAPH_EXECUTION` | `child` (default) runs a graph in its own process, `inprocess` on a thread of the server |
+| `BACKEND_MEMORY_FOREIGN_RESERVE_MB`, `BACKEND_MEMORY_PROCESS_OVERHEAD_MB` | device memory accounting (ADR 0005) |
 | `BACKEND_DB_PATH` | database location (a scratch path for tests) |
 | `BACKEND_ALLOWED_HOSTS` | extra `Host` names the server answers to (comma-separated) |
 | `BACKEND_ALLOWED_ORIGINS` | extra origins allowed to make state changes |

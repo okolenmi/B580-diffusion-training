@@ -45,10 +45,7 @@ class Container:
     clock: Clock
     graph_supervisor: GraphExecutionSupervisor
     services: ApplicationServices
-    # The monitor adapter stays reachable for the few callers that
-    # legitimately *publish* telemetry (tests; the graph runtime's
-    # ExecutionContext wiring). Subscribing goes through
-    # ``services.monitor.subscribe`` -- see docs 08 S-04.
+    # Reachable for the callers that publish telemetry (tests, the graph runtime); subscribing goes through ``services.monitor``.
     monitor_bus: MonitorBus
     #: What the consoles show; the entry point attaches the server's own log to it.
     journal: Journal

@@ -1,12 +1,5 @@
 /* Number formatting, tick placement and averaging for the charts. Pure: no DOM, canvas or clock. */
 
-export function formatNum(v) {
-  if (v >= 1000) return v.toFixed(1); // MB/ms magnitudes: 9123.4, not 9123.4568
-  if (v >= 1) return v.toFixed(4);
-  if (v >= 0.01) return v.toFixed(5);
-  return v.toExponential(2);
-}
-
 export function formatAxisLabel(v) {
   if (!isFinite(v) || v === 0) return "0";
   const av = Math.abs(v);

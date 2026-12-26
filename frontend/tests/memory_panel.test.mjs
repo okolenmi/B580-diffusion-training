@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 
 import {
   describeFit,
-  describeHolders,
   describePeak,
   describeRefusal,
-  fmtMb,
+  holderList,
   fmtSetting,
   panelModel,
 } from "../js/lib/memory_panel.js";
+import { fmtMb } from "../js/lib/format.js";
 
 /* A real /graphs/memory-preview response, as the B580's numbers produce
    one: capacity 11,192 MB, a configuration measured at 7,666 MB. */
@@ -95,16 +95,9 @@ test("describeFit gives four distinct answers", () => {
   assert.equal(describeFit(null).verdict, "unknown");
 });
 
-test("describeHolders puts the biggest claimant first", () => {
-  const rows = describeHolders({
-    "task:small": { mb: 500 },
-    "graph:1": { mb: 8416 },
-    "task:big": { mb: 4000 },
-  });
-  assert.deepEqual(rows.map((r) => r.owner), ["graph:1", "task:big", "task:small"]);
-  assert.equal(rows[0].mb, "8,416 MB");
-  assert.deepEqual(describeHolders({}), []);
-  assert.deepEqual(describeHolders(null), []);
+test("holders are listed largest first, from either shape, and one without a number is left out", () => {
+  assert.deepEqual(holderList({ a: { mb: 100 }, b: 900, c: "lots" }), [{ owner: "b", mb: 900 }, { owner: "a", mb: 100 }]);
+  assert.deepEqual(holderList(null), []);
 });
 
 test("describeRefusal renders the breakdown it was given", () => {

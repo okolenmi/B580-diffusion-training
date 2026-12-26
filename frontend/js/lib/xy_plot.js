@@ -9,6 +9,8 @@
    alone while its cells are the same, so a round arriving does not make the older pictures flash.
    --------------------------------------------------------------------------- */
 
+import { h } from "./dom.js";
+
 const NEAR_END_PX = 24;
 
 /** @typedef {{key: string, label: string, title?: string}} Header */
@@ -21,11 +23,8 @@ export class XYPlot {
   constructor({ cell, headers = {}, follow = true }) {
     this.cell = cell;
     this.following = follow;
-    this.table = document.createElement("div");
-    this.table.className = "xy-table";
-    this.el = document.createElement("div");
-    this.el.className = "xy-plot";
-    this.el.append(this.table);
+    this.table = h("div", "xy-table");
+    this.el = h("div", "xy-plot", this.table);
     this.setHeaders(headers);
     this.columns = [];                // keys, as drawn
     this.rows = new Map();            // row key -> {nodes: [label, ...cells], sig}
@@ -79,9 +78,9 @@ export class XYPlot {
     this.rows.clear();
     this.columns = columns.map((c) => c.key);
     this.table.style.setProperty("--xy-columns", String(columns.length));
-    this.table.append(this.node("xy-corner"));
+    this.table.append(h("div", "xy-corner"));
     for (const column of columns) {
-      const head = this.node("xy-head-x", column.label);
+      const head = h("div", "xy-head-x", column.label);
       head.title = column.title || column.label;
       this.table.append(head);
     }
@@ -94,7 +93,7 @@ export class XYPlot {
     if (known && known.sig === sig) { known.nodes[0].classList.toggle("is-newest", newest); return; }
     if (known) { label = known.nodes[0]; known.nodes.slice(1).forEach((node) => node.remove()); }
     else {
-      label = this.node("xy-head-y", row.label);
+      label = h("div", "xy-head-y", row.label);
       label.title = row.title || row.label;
       this.table.append(label);
     }
@@ -109,13 +108,6 @@ export class XYPlot {
     this.moving = true;
     this.el.scrollTop = this.el.scrollHeight;
     requestAnimationFrame(() => { this.moving = false; });
-  }
-
-  node(className, text = "") {
-    const node = document.createElement("div");
-    node.className = className;
-    if (text) node.textContent = text;
-    return node;
   }
 
   destroy() {

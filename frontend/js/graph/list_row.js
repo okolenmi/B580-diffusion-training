@@ -7,16 +7,11 @@
    Controls that list things (adapters now; layers, tags, prompts later) build their rows from this instead of laying out their own.
    --------------------------------------------------------------------------- */
 
-const make = (tag, className, attrs = {}) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  Object.assign(node, attrs);
-  return node;
-};
+import { h } from "../lib/dom.js";
 
 /** A small square button for a row's actions. */
 export function actionButton(glyph, title, onClick, { disabled = false } = {}) {
-  const button = make("button", "lr-btn", { type: "button", textContent: glyph, title, disabled });
+  const button = h("button", { class: "lr-btn", type: "button", text: glyph, title, disabled });
   button.setAttribute("aria-label", title);
   button.addEventListener("click", onClick);
   return button;
@@ -24,14 +19,14 @@ export function actionButton(glyph, title, onClick, { disabled = false } = {}) {
 
 /** A number field with a prefix glyph (`×0.80`), committing on change. `parse` gives the number or null to refuse the text. */
 export function numberField({ value, step = 0.05, title, prefix = "×", onCommit, onRefuse }) {
-  const wrap = make("label", "lr-field", { title });
-  const input = make("input", "cfg-input lr-number", { type: "number", step: String(step), value: String(value) });
+  const wrap = h("label", { class: "lr-field", title });
+  const input = h("input", { class: "cfg-input lr-number", type: "number", step: String(step), value: String(value) });
   input.addEventListener("change", () => {
     const n = parseFloat(input.value);
     if (Number.isNaN(n)) { input.value = String(value); onRefuse?.(); return; }
     onCommit(n);
   });
-  wrap.append(make("span", "lr-prefix", { textContent: prefix }), input);
+  wrap.append(h("span", { class: "lr-prefix", text: prefix }), input);
   return wrap;
 }
 
@@ -40,14 +35,14 @@ export function numberField({ value, step = 0.05, title, prefix = "×", onCommit
  * @returns {HTMLElement}
  */
 export function listRow({ lead, title, detail = "", fields = [], actions = [], off = false, hint }) {
-  const row = make("div", `lr${off ? " is-off" : ""}`);
+  const row = h("div", `lr${off ? " is-off" : ""}`);
   if (hint) row.title = hint;
   const parts = {
-    lead: lead || make("span", "lr-lead"),
-    title: make("div", "lr-title", { textContent: title }),
-    detail: make("div", "lr-detail", { textContent: detail }),
-    fields: make("div", "lr-fields"),
-    actions: make("div", "lr-actions"),
+    lead: lead || h("span", "lr-lead"),
+    title: h("div", { class: "lr-title", text: title }),
+    detail: h("div", { class: "lr-detail", text: detail }),
+    fields: h("div", "lr-fields"),
+    actions: h("div", "lr-actions"),
   };
   parts.fields.append(...fields);
   parts.actions.append(...actions);

@@ -4,6 +4,7 @@
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { DRAG_TYPE } from "./mosaic.js";
+import { fmtCount } from "../lib/format.js";
 
 export class SetTabs {
   /** @param {import("./library_state.js").LibraryState} state */
@@ -23,7 +24,7 @@ export class SetTabs {
   tab(name, count) {
     const active = this.state.view.set === name;
     const tab = h("button", { class: `settab${active ? " active" : ""}`, role: "tab", "aria-selected": String(active), onclick: () => this.state.setView({ set: name }) },
-      h("span", { class: "settab-name", text: name === "all" ? "All images" : name }), h("span", { class: "settab-n", text: count.toLocaleString("en") }));
+      h("span", { class: "settab-name", text: name === "all" ? "All images" : name }), h("span", { class: "settab-n", text: fmtCount(count) }));
     if (name !== "all") this.dropTarget(tab, name);
     return tab;
   }

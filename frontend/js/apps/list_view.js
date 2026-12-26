@@ -3,6 +3,7 @@
 import { api } from "../api.js";
 import { el, showMessage } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
+import { plural } from "../lib/format.js";
 
 const enc = encodeURIComponent;
 
@@ -60,7 +61,7 @@ function renderCards(items) {
     desc.textContent = t.description || "";
     const meta = document.createElement("div");
     meta.className = "app-card-meta";
-    meta.textContent = `v${t.version} · ${t.card_count} card${t.card_count === 1 ? "" : "s"} · ${t.node_count ? `${t.node_count} node${t.node_count === 1 ? "" : "s"}` : "no graph yet"} · ${new Date(t.updated_at).toLocaleDateString()}`;
+    meta.textContent = `v${t.version} · ${plural(t.card_count, "card")} · ${t.node_count ? plural(t.node_count, "node") : "no graph yet"} · ${new Date(t.updated_at).toLocaleDateString()}`;
     card.append(name, desc, meta);
     grid.append(card);
   }

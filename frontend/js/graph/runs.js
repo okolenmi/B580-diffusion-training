@@ -13,11 +13,11 @@
 
 import { api, ApiError } from "../api.js";
 import { errText } from "../lib/errors.js";
+import { fmtDuration } from "../lib/format.js";
 
 const ACTIVE = new Set(["planned", "queued", "running"]);
 const POLL_MS = 2500;
 
-const seconds = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`);
 
 /** The run whose results belong on the cards: the one looked at, else (while following) the newest one. */
 export function statusRun(items, selected, follow = true) {
@@ -116,7 +116,7 @@ export class Runs {
   }
 
   _applyResults(detail) {
-    for (const r of detail.results || []) this.canvas.setNodeStatus(r.node_id, r.ok ? "done" : "error", seconds(r.duration_ms ?? 0), r.error || "");
+    for (const r of detail.results || []) this.canvas.setNodeStatus(r.node_id, r.ok ? "done" : "error", fmtDuration((r.duration_ms ?? 0) / 1000), r.error || "");
   }
 
   /** The run being looked at, as the status display reads it; null before the first. */
@@ -265,7 +265,7 @@ export class Runs {
         this._announce();
       }
       if (ev.execution_id === this._statusRun) {
-        this.canvas.setNodeStatus(ev.node_id, ev.ok ? "done" : "error", seconds(ev.duration_ms || 0), ev.error || "");
+        this.canvas.setNodeStatus(ev.node_id, ev.ok ? "done" : "error", fmtDuration((ev.duration_ms || 0) / 1000), ev.error || "");
       }
       return;
     }

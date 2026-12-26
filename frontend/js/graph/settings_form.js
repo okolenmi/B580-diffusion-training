@@ -9,13 +9,7 @@
    --------------------------------------------------------------------------- */
 
 import { buildControl } from "./widgets.js";
-
-const make = (tag, className, text) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-};
+import { h } from "../lib/dom.js";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -60,12 +54,12 @@ export class SettingsForm {
       groups.get(name).push(spec);
     }
     for (const [name, list] of groups) {
-      const details = make("details", "g2-setting-group");
+      const details = h("details", "g2-setting-group");
       details.open = this.open.has(name);
       details.addEventListener("toggle", () => { if (details.open) this.open.add(name); else this.open.delete(name); });
-      const summary = make("summary", "", name);
+      const summary = h("summary", "", name);
       const count = list.filter((spec) => isChanged(this.doc, spec)).length;
-      if (count) summary.append(make("span", "gs-count", `${count} changed`));
+      if (count) summary.append(h("span", "gs-count", `${count} changed`));
       details.append(summary);
       for (const spec of list) details.append(this._row(spec));
       this.root.append(details);
@@ -73,11 +67,11 @@ export class SettingsForm {
   }
 
   _row(spec) {
-    const row = make("div", `gs-row${isChanged(this.doc, spec) ? " is-changed" : ""}`);
-    const head = make("div", "gs-head");
-    head.append(make("label", "gs-label", spec.unit ? `${spec.label} (${spec.unit})` : spec.label));
+    const row = h("div", `gs-row${isChanged(this.doc, spec) ? " is-changed" : ""}`);
+    const head = h("div", "gs-head");
+    head.append(h("label", "gs-label", spec.unit ? `${spec.label} (${spec.unit})` : spec.label));
     if (isChanged(this.doc, spec)) {
-      const back = make("button", "gs-reset", "Reset");
+      const back = h("button", "gs-reset", "Reset");
       back.type = "button";
       back.title = `Back to the default (${spec.default})`;
       back.addEventListener("click", () => { this.doc.setSetting(spec.key, undefined); this.render(); });
@@ -89,7 +83,7 @@ export class SettingsForm {
       onCommit: (value) => { this.doc.setSetting(spec.key, value); this._refreshMarks(); },
       note: this.note,
     }));
-    if (spec.doc) row.append(make("div", "gs-doc", spec.doc));
+    if (spec.doc) row.append(h("div", "gs-doc", spec.doc));
     return row;
   }
 

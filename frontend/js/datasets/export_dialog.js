@@ -3,8 +3,9 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { CHANNELS, datasets, plural } from "./client.js";
+import { CHANNELS, datasets } from "./client.js";
 import { icon } from "./icons.js";
+import { plural } from "../lib/format.js";
 
 export class ExportDialog {
   /** @param {import("./library_state.js").LibraryState} state */

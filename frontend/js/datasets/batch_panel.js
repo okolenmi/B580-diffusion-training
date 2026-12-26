@@ -7,6 +7,7 @@ import { applyEdit, EDITS } from "./caption_edit.js";
 import { CHANNELS, datasets } from "./client.js";
 import { icon } from "./icons.js";
 import { RangeControl } from "./range_control.js";
+import { fmtCount } from "../lib/format.js";
 
 const STACK = 5;
 
@@ -51,7 +52,7 @@ export class BatchPanel {
       img.style.setProperty("--n", n);
       return img;
     }));
-    this.title.replaceChildren(h("strong", { text: `${this.state.selection.size.toLocaleString("en")} images` }), h("span", { class: "text-dim", text: "selected" }));
+    this.title.replaceChildren(h("strong", { text: `${fmtCount(this.state.selection.size)} images` }), h("span", { class: "text-dim", text: "selected" }));
     const ranges = new Set(this.state.selectedItems().map((i) => JSON.stringify(i.range)));
     this.range.set(ranges.size === 1 ? JSON.parse([...ranges][0]) : null);  // a mixed selection starts from the whole scale
     this.leaveBtn.hidden = this.state.view.set === "all";

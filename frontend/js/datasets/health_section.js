@@ -3,9 +3,10 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { datasets, plural } from "./client.js";
+import { datasets } from "./client.js";
 import { confirmDialog } from "./dialogs.js";
 import { icon } from "./icons.js";
+import { plural } from "../lib/format.js";
 
 const TITLES = {
   "images:missing_file": "Picture files not found",

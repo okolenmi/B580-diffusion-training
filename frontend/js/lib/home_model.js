@@ -6,6 +6,8 @@
    result says "unknown" for it instead of guessing in either direction.
    --------------------------------------------------------------------------- */
 
+import { holderList } from "./memory_panel.js";
+
 /**
  * Whether the node modules loaded. A module that failed to import takes its nodes with it, and the graph editor shows them red.
  * @param {{load_errors?: {module: string, error: string}[]} | null} catalog
@@ -27,19 +29,15 @@ export function nodeHealth(catalog) {
  */
 export function memoryView(memory) {
   if (!memory || memory.total_mb == null) {
-    return { known: false, totalMb: null, heldMb: 0, freeMb: null, holders: holdersOf(memory) };
+    return { known: false, totalMb: null, heldMb: 0, freeMb: null, holders: holderList(memory?.holders) };
   }
   return {
     known: true,
     totalMb: memory.total_mb,
     heldMb: memory.held_mb ?? 0,
     freeMb: memory.free_mb ?? null,
-    holders: holdersOf(memory),
+    holders: holderList(memory?.holders),
   };
-}
-
-function holdersOf(memory) {
-  return Object.entries((memory && memory.holders) || {}).map(([owner, claim]) => ({ owner, mb: claim.mb }));
 }
 
 /**

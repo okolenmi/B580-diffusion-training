@@ -24,6 +24,7 @@ import { fitColumns } from "./fit_grid.js";
 import { liveText } from "./live_text.js";
 import { PictureSwap } from "./picture_swap.js";
 import { COUNTS, ViewWindow, rowsForWindow } from "./view.js";
+import { h } from "../lib/dom.js";
 
 /** Pictures up to this wide are shown at their own size (a grid of previews or reconstructions); larger ones are thumbnails of the grid's cell. */
 const NATURAL_MAX = 640;
@@ -32,26 +33,19 @@ const NATURAL_MAX = 640;
     wasted work; decimate() keeps the extremes so it is never a lie. */
 const MAX_DRAWN_ROWS = 800;
 
-const div = (cls, text) => {
-  const d = document.createElement("div");
-  if (cls) d.className = cls;
-  if (text !== undefined) d.textContent = text;
-  return d;
-};
-
 /* ---- chart --------------------------------------------------------------- */
 
 function chartDisplay({ module, state }) {
-  const wrap = div("bd-chart-wrap");
+  const wrap = h("div", "bd-chart-wrap");
 
   // ---- controls: the old Monitor page's window / freeze / export ----
-  const bar = div("bd-chart-bar");
+  const bar = h("div", "bd-chart-bar");
   const freeze = document.createElement("button");
   freeze.type = "button";
   freeze.className = "bd-btn bd-freeze";
   freeze.textContent = "Freeze";
   freeze.title = "Hold the picture where it is while the run continues";
-  const counts = div("bd-counts");
+  const counts = h("div", "bd-counts");
   const countButtons = COUNTS.map((value) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -63,7 +57,7 @@ function chartDisplay({ module, state }) {
     counts.append(b);
     return [b, value];
   });
-  const readout = div("bd-window", "—");
+  const readout = h("div", "bd-window", "—");
   const csv = document.createElement("button");
   csv.type = "button";
   csv.className = "bd-btn bd-csv";
@@ -90,7 +84,7 @@ function chartDisplay({ module, state }) {
   });
   bar.append(freeze, counts, readout, csv);
 
-  const root = div("bd-chart");
+  const root = h("div", "bd-chart");
   const canvas = document.createElement("canvas");
   canvas.className = "bd-canvas";
   root.append(canvas);
@@ -211,10 +205,10 @@ function chartDisplay({ module, state }) {
 /* ---- scalar -------------------------------------------------------------- */
 
 function scalarDisplay({ module, state }) {
-  const root = div("bd-scalar");
-  const value = div("bd-scalar-value", "—");
-  const unit = div("bd-scalar-unit");
-  const sub = div("bd-scalar-sub");
+  const root = h("div", "bd-scalar");
+  const value = h("div", "bd-scalar-value", "—");
+  const unit = h("div", "bd-scalar-unit");
+  const sub = h("div", "bd-scalar-sub");
   root.append(value, unit, sub);
   return {
     el: root,
@@ -237,23 +231,23 @@ function scalarDisplay({ module, state }) {
 /* ---- bars ---------------------------------------------------------------- */
 
 function barsDisplay({ module, state }) {
-  const root = div("bd-bars");
+  const root = h("div", "bd-bars");
   return {
     el: root,
     update() {
       const items = barsOf(module, state);
       root.replaceChildren();
-      if (!items.length) { root.append(div("bd-empty", "waiting for data")); return; }
+      if (!items.length) { root.append(h("div", "bd-empty", "waiting for data")); return; }
       const max = Math.max(...items.map((i) => i.value), 1e-9);
       for (const it of items) {
-        const row = div("bd-bar-row");
-        const label = div("bd-bar-label", it.label);
-        const track = div("bd-bar-track");
-        const fill = div("bd-bar-fill");
+        const row = h("div", "bd-bar-row");
+        const label = h("div", "bd-bar-label", it.label);
+        const track = h("div", "bd-bar-track");
+        const fill = h("div", "bd-bar-fill");
         fill.style.width = `${Math.max(0, (it.value / max) * 100)}%`;
         fill.style.background = it.color;
         track.append(fill);
-        const val = div("bd-bar-value", `${formatValue(it.value)}${it.unit ? " " + it.unit : ""}`);
+        const val = h("div", "bd-bar-value", `${formatValue(it.value)}${it.unit ? " " + it.unit : ""}`);
         row.append(label, track, val);
         root.append(row);
       }
@@ -279,13 +273,13 @@ function textDisplay({ module, state }) {
 /* ---- progress ------------------------------------------------------------ */
 
 function progressDisplay({ module, state }) {
-  const root = div("bd-progress");
-  const head = div("bd-progress-head");
-  const left = div("bd-progress-count", "—");
-  const right = div("bd-progress-eta");
+  const root = h("div", "bd-progress");
+  const head = h("div", "bd-progress-head");
+  const left = h("div", "bd-progress-count", "—");
+  const right = h("div", "bd-progress-eta");
   head.append(left, right);
-  const track = div("bd-progress-track");
-  const fill = div("bd-progress-fill");
+  const track = h("div", "bd-progress-track");
+  const fill = h("div", "bd-progress-fill");
   track.append(fill);
   root.append(head, track);
   return {
@@ -321,8 +315,8 @@ const artifactUrl = (item) => `/api/v1/artifacts/${item.path.split("/").map(enco
  * only hidden: a stream that reconnects empties its state and fills it again from the replay, and the element must survive that.
  */
 function imageDisplay({ module, state }) {
-  const root = div("bd-images");
-  const none = div("bd-empty", "No pictures yet");
+  const root = h("div", "bd-images");
+  const none = h("div", "bd-empty", "No pictures yet");
   let single = null; // {frame, img, chip, swap} once one picture has been shown
   let key = null;    // what the grid shows, to leave it alone when nothing changed
   let shape = null;  // {count, aspect}: what the grid has to fit into a box of its own
@@ -344,12 +338,12 @@ function imageDisplay({ module, state }) {
   const asSingle = () => {
     if (single) return single;
     key = null;
-    const frame = div("bd-image bd-picture");
+    const frame = h("div", "bd-image bd-picture");
     const img = document.createElement("img");
     img.alt = "";
-    const chip = div("bd-live");
+    const chip = h("div", "bd-live");
     chip.hidden = true;
-    const cap = div("bd-image-cap");
+    const cap = h("div", "bd-image-cap");
     frame.append(img, chip, cap);
     root.replaceChildren(none, frame);
     root.classList.add("is-single");
@@ -399,7 +393,7 @@ function imageDisplay({ module, state }) {
       img.loading = "lazy";
       img.src = link.href;
       img.alt = `seed ${item.seed ?? ""}`;
-      link.append(img, div("bd-image-cap", `${item.seed !== undefined ? `seed ${item.seed} · ` : ""}${item.width}\u00d7${item.height}`));
+      link.append(img, h("div", "bd-image-cap", `${item.seed !== undefined ? `seed ${item.seed} · ` : ""}${item.width}\u00d7${item.height}`));
       root.append(link);
     }
     fit();
@@ -442,7 +436,7 @@ function lineDisplay({ module, state }) {
 
 /** What a node produced: the newest value of each key it names, as a small list. */
 function resultDisplay({ module, state }) {
-  const root = div("bd-result");
+  const root = h("div", "bd-result");
   let shown = "";
   return {
     el: root,
@@ -452,12 +446,12 @@ function resultDisplay({ module, state }) {
       if (key === shown) return;
       shown = key;
       root.replaceChildren();
-      if (!rows.length) { root.append(div("bd-empty", "Nothing yet")); return; }
+      if (!rows.length) { root.append(h("div", "bd-empty", "Nothing yet")); return; }
       for (const r of rows) {
-        const row = div("bd-result-row");
-        const value = div("bd-result-value", r.unit ? `${r.text} ${r.unit}` : r.text);
+        const row = h("div", "bd-result-row");
+        const value = h("div", "bd-result-value", r.unit ? `${r.text} ${r.unit}` : r.text);
         value.title = r.text;
-        row.append(div("bd-result-label", r.label), value);
+        row.append(h("div", "bd-result-label", r.label), value);
         root.append(row);
       }
     },
@@ -478,14 +472,14 @@ const STATUS_CLASS = {
     run's lifecycle is persisted state rather than a monitor stream:
     `{execution_id, status, started_at, finished_at, error, done, total}`. */
 function statusDisplay({ ctx }) {
-  const root = div("bd-status");
+  const root = h("div", "bd-status");
   const pill = document.createElement("span");
   pill.className = "status-badge status-idle";
   pill.textContent = "no run yet";
-  const line = div("bd-status-line");
-  const err = div("bd-status-error");
+  const line = h("div", "bd-status-line");
+  const err = h("div", "bd-status-error");
   err.hidden = true;
-  const top = div("bd-status-top");
+  const top = h("div", "bd-status-top");
   top.append(pill);
   root.append(top, line, err);
   return {
@@ -525,8 +519,8 @@ function statusDisplay({ ctx }) {
  */
 function compareDisplay({ module, state }) {
   const plot = new XYPlot({ cell: pictureCell });
-  const empty = div("bd-empty", "No pictures yet");
-  const root = div("bd-compare");
+  const empty = h("div", "bd-empty", "No pictures yet");
+  const root = h("div", "bd-compare");
   root.append(empty, plot.el);
   let key = null;
   return {
@@ -546,7 +540,7 @@ function compareDisplay({ module, state }) {
 
 /** One picture of the plot: the small one, a click opens the whole one. */
 function pictureCell(picture) {
-  if (typeof picture?.path !== "string") return div("bd-cell is-missing");
+  if (typeof picture?.path !== "string") return h("div", "bd-cell is-missing");
   const link = document.createElement("a");
   link.className = "bd-cell";
   link.href = artifactUrl({ path: picture.full || picture.path });
@@ -575,7 +569,7 @@ export const KNOWN_KINDS = Object.keys(KINDS);
 export function createDisplay({ module, state, ctx }) {
   const make = KINDS[module.kind];
   if (!make) {
-    const el = div("bd-empty", `This page does not know how to draw a "${module.kind}" view.`);
+    const el = h("div", "bd-empty", `This page does not know how to draw a "${module.kind}" view.`);
     return { el, update() {}, destroy() {} };
   }
   return make({ module, state, ctx });

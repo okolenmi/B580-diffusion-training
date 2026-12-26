@@ -17,7 +17,7 @@ test("frames: connected / clear / run_end / unknown type / not-telemetry / garba
   assert.equal(s.applyFrame({ type: "mystery", step: 2 }).kind, "ignored");
   assert.equal(s.applyFrame({ hello: "world" }).kind, "ignored");
   assert.equal(s.rows.length, 1);
-  assert.equal(s.applyRaw("{not json").kind, "bad");
+  assert.equal(s.applyFrame("{not parsed").kind, "bad");
   assert.equal(s.applyFrame([1, 2]).kind, "bad");
   assert.equal(s.applyFrame(null).kind, "bad");
   assert.equal(s.bad, 3);

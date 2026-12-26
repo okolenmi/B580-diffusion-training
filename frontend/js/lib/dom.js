@@ -12,6 +12,8 @@
    decides what "this error box" means.
    --------------------------------------------------------------------------- */
 
+import { markParts } from "./search.js";
+
 /**
  * @param {string} id
  * @returns {HTMLElement}
@@ -47,24 +49,38 @@ export function showMessage(target, message) {
   box.hidden = !message;
 }
 /**
- * Build an element: `h("button", {class: "btn", text: "Go", onclick: fn, disabled: true}, ...children)`.
- * Text only ever goes in through `text`/text nodes, never innerHTML, because captions and paths are arbitrary.
+ * Build an element: `h("div", "card")`, `h("span", "name", text)`, `h("button", {class: "btn", text: "Go", onclick: fn}, ...children)`.
+ * A string in the attributes' place is the class. An attribute that is null or undefined is left out. Text only ever goes in through
+ * `text` or text nodes, never innerHTML, because captions and paths are arbitrary.
  * @param {string} tag
- * @param {Record<string, any>} [attrs]
+ * @param {Record<string, any> | string} [attrs]
  * @param {...any} children
  * @returns {HTMLElement}
  */
 export function h(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
+  if (typeof attrs === "string") attrs = { class: attrs };
   for (const [key, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null) continue;
     if (key === "class") node.className = value;
     else if (key === "text") node.textContent = value;
     else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
     else if (key in node && typeof value !== "string") /** @type {any} */ (node)[key] = value;
-    else if (value !== false && value != null) node.setAttribute(key, value === true ? "" : value);
+    else if (value !== false) node.setAttribute(key, value === true ? "" : value);
   }
-  for (const child of children.flat(3)) if (child != null) node.append(child);
+  for (const child of children.flat(3)) if (child != null && child !== false && child !== "") node.append(child);
   return node;
+}
+
+/**
+ * `text` as nodes with every occurrence of `words` (lower case) inside a `<mark>`; plain strings elsewhere.
+ * @param {string} text
+ * @param {string[]} words
+ * @param {string} [className]
+ * @returns {(string|HTMLElement)[]}
+ */
+export function highlighted(text, words, className = "") {
+  return markParts(text, words).map((part) => (part.hit ? h("mark", { class: className, text: part.text }) : part.text));
 }
 
 /* Replace what the root holds with these children, skipping nullish ones. Replacing, not appending: the install screen

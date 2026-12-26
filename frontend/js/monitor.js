@@ -14,7 +14,9 @@
      fabricated zeros.
    --------------------------------------------------------------------------- */
 
-import { fmt, fmtDuration, fmtMB, toCsv } from "./lib/monitor_format.js";
+import { toCsv } from "./lib/csv.js";
+import { openMonitor } from "./lib/monitor_stream.js";
+import { fmtDuration, fmtMb, fmtNum } from "./lib/format.js";
 import { ViewWindow } from "./board/view.js";
 import { LossChart } from "./lib/loss_chart.js";
 import { nonfiniteText, setValue } from "./lib/value.js";
@@ -89,12 +91,12 @@ class MonitorDashboard {
   }
 
   connect() {
-    this.source = new EventSource(
-      `/api/v1/monitor/${encodeURIComponent(this.monitorId)}/stream`
-    );
-    this.source.onopen = () => this.setStatus("live");
-    this.source.onerror = () => this.setStatus("disconnected");
-    this.source.onmessage = (ev) => this.handleEvent(ev);
+    this.source = openMonitor(this.monitorId, {
+      onOpen: () => this.setStatus("live"),
+      onError: () => this.setStatus("disconnected"),
+      onFrame: (frame) => this.handleFrame(frame),
+      onUnreadable: () => this.noteBadFrame(),
+    });
   }
 
   setStatus(state) {
@@ -134,9 +136,7 @@ class MonitorDashboard {
     this.renderStatus();
   }
 
-  handleEvent(ev) {
-    let data;
-    try { data = JSON.parse(ev.data); } catch { this.noteBadFrame(); return; }
+  handleFrame(data) {
     if (data.type === "connected") { this.setStatus("live"); return; }
     if (data.type === "clear") {
       // A fresh run just started reporting to this monitor_id -- without
@@ -201,7 +201,7 @@ class MonitorDashboard {
       this.budget = data.vram_budget_mb;
       this.vramChart.setReferenceLines([{
         value: this.budget,
-        label: "budget " + fmtMB(this.budget),
+        label: "budget " + fmtMb(this.budget),
         color: "#ff5252",
       }]);
     }
@@ -271,15 +271,15 @@ class MonitorDashboard {
     const step = data.total_steps ? `${data.step} / ${data.total_steps}` : String(data.step);
     e.step.textContent = step;
     // A diverged loss arrives as null plus a `nonfinite` marker (docs 07
-    // F-03): say so loudly instead of the em dash fmt() gives null,
+    // F-03): say so loudly instead of the em dash fmtNum() gives null,
     // which would read as "nothing measured here".
     const lossKind = data.nonfinite && data.nonfinite.loss;
     if (lossKind) setValue(e.loss, nonfiniteText(lossKind), true);
-    else setValue(e.loss, fmt(data.loss), false);
+    else setValue(e.loss, fmtNum(data.loss), false);
     e.smoothed.textContent = this.chart.points.length && this.chart.points[this.chart.points.length - 1].smoothed != null
-      ? fmt(this.chart.points[this.chart.points.length - 1].smoothed) : "\u2014";
+      ? fmtNum(this.chart.points[this.chart.points.length - 1].smoothed) : "\u2014";
     if (this.stats.best != null) {
-      e.best.textContent = fmt(this.stats.best);
+      e.best.textContent = fmtNum(this.stats.best);
       e.best.title = `lowest raw loss seen this session, at step ${this.stats.bestStep}`;
     }
     // Per-t bucket rows: each shows the latest *measured* value --
@@ -315,7 +315,7 @@ class MonitorDashboard {
         this.setBar(s.r.bar, null, bucketMax);
         continue;
       }
-      s.r.val.textContent = s.stale ? `${fmt(s.v)} @${s.step}` : fmt(s.v);
+      s.r.val.textContent = s.stale ? `${fmtNum(s.v)} @${s.step}` : fmtNum(s.v);
       s.r.val.classList.toggle("mon-stale", s.stale);
       s.r.val.title = s.stale
         ? `last measured at step ${s.step}; this window had no sample in ${s.r.range}`
@@ -339,14 +339,14 @@ class MonitorDashboard {
 
     if (data.vram_reserved_mb !== undefined) {
       e.memorySection.classList.remove("mon-hidden");
-      e.vram.textContent = fmtMB(data.vram_reserved_mb);
+      e.vram.textContent = fmtMb(data.vram_reserved_mb);
       const bits = [];
       if (data.vram_allocated_mb !== undefined) {
-        bits.push("alloc " + fmtMB(data.vram_allocated_mb));
+        bits.push("alloc " + fmtMb(data.vram_allocated_mb));
       }
       if (this.budget != null) {
         const pct = (data.vram_reserved_mb / this.budget) * 100;
-        bits.push("budget " + fmtMB(this.budget) + " \u00b7 " + pct.toFixed(0) + "%");
+        bits.push("budget " + fmtMb(this.budget) + " \u00b7 " + pct.toFixed(0) + "%");
         // Meter fill = pressure band: accent while comfortable, amber
         // approaching it, red at/over it. Width caps at 100% but the
         // sub-line always prints the true percentage.
@@ -359,7 +359,7 @@ class MonitorDashboard {
       e.vramSub.textContent = bits.join(" \u00b7 ");
     }
     if (this.stats.peakVram != null) {
-      e.vramPeak.textContent = fmtMB(this.stats.peakVram);
+      e.vramPeak.textContent = fmtMb(this.stats.peakVram);
     }
 
     if (data.total_steps) {

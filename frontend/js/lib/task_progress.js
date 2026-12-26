@@ -1,9 +1,11 @@
 /* ---------------------------------------------------------------------------
-   datasets/task_progress.js -- what a run's `task` frames say about how far a node is and how fast it goes.
+   lib/task_progress.js -- what a run's `task` frames say about how far a node is and how fast it goes.
 
    A node reports `{node, title, state, done, total, seconds}` while it works (`started`, `progress` every half second, `finished`). The frames of a run
    are replayed to anyone who connects late, so the speed is taken from the node's own clock (`seconds`) and never from when a frame arrived.
    --------------------------------------------------------------------------- */
+
+import { fmtDuration } from "./format.js";
 
 const WINDOW_S = 30;  // the speed is that of the last half minute: a slow first batch (kernels compiling) should not decide the estimate for the rest
 
@@ -42,12 +44,8 @@ export class TaskProgress {
   }
 }
 
-export function duration(seconds) {
-  const s = Math.round(seconds);
-  if (s < 90) return `${s} s`;
-  const minutes = Math.round(s / 60);
-  return minutes < 90 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
+/* An estimate is not worth a second's precision once it is over a minute and a half. */
+const roughly = (seconds) => (seconds < 90 ? Math.round(seconds) : Math.round(seconds / 60) * 60);
 
 /** One line for a task in progress: "Tagging: 120 of 450 · 3.2 images/s · about 1 min left". */
 export function describe(progress, label) {
@@ -55,6 +53,6 @@ export function describe(progress, label) {
   if (!progress.total) return `${label}: ${progress.title.toLowerCase()}…`;
   const parts = [`${label}: ${progress.done} of ${progress.total}`];
   if (progress.rate) parts.push(progress.rate >= 1 ? `${progress.rate.toFixed(1)} images/s` : `${(1 / progress.rate).toFixed(1)} s per image`);
-  if (progress.left !== null && progress.state !== "finished") parts.push(`about ${duration(progress.left)} left`);
+  if (progress.left !== null && progress.state !== "finished") parts.push(`about ${fmtDuration(roughly(progress.left))} left`);
   return parts.join(" · ");
 }

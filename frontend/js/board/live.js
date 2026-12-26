@@ -1,7 +1,7 @@
 /* ---------------------------------------------------------------------------
    board/live.js -- every monitor stream over ONE connection, shared by every block on it.
 
-   `MonitorSources.subscribe(id, onRaw)` registers interest in a bus; the sources
+   `MonitorSources.subscribe(id, onFrame)` registers interest in a bus; the sources
    multiplexer opens a single `/api/v1/monitor/stream?ids=...` EventSource for the
    whole wanted set (reopening it when the set changes) and routes each enveloped
    `{bus, frame}` back to its subscribers. One connection matters: browsers cap
@@ -24,35 +24,30 @@
    Changing the scope reconnects the open streams in place; the shared states stay the same objects and refill from the
    server's replay.
 
-   The EventSource is injectable so the lifecycle is testable without a
+   The connection is injectable so the lifecycle is testable without a
    browser (frontend/tests/board_live.test.mjs).
    --------------------------------------------------------------------------- */
 
+import { sse } from "../api.js";
+import { monitorsPath, parseFrame } from "../lib/monitor_stream.js";
 import { StreamState } from "./series.js";
-
-const defaultOpen = (path, handlers) => {
-  const source = new EventSource(path);
-  source.onmessage = handlers.onMessage;
-  source.onerror = handlers.onError;
-  return source;
-};
 
 /** One EventSource carrying every wanted monitor bus, reopened whenever the wanted set changes. */
 export class MonitorSources {
   /** @param {{open?: Function}} [opts] open(path, {onMessage, onError}) -> {close()} */
-  constructor({ open = defaultOpen } = {}) {
+  constructor({ open = sse } = {}) {
     this._open = open;
-    this._subs = new Map(); // bus id -> Set<{onRaw, onError}>
+    this._subs = new Map(); // bus id -> Set<{onFrame, onError}>
     this._source = null;
     this._path = null;
     this._queued = false;
   }
 
-  /** Listen to one bus's frames (raw JSON texts, opener included). Returns the unsubscribe. */
-  subscribe(id, onRaw, onError = () => {}) {
+  /** Listen to one bus's frames (the opener included). Returns the unsubscribe. */
+  subscribe(id, onFrame, onError = () => {}) {
     let set = this._subs.get(id);
     if (!set) this._subs.set(id, (set = new Set()));
-    const sub = { onRaw, onError };
+    const sub = { onFrame, onError };
     set.add(sub);
     this._schedule();
     let gone = false;
@@ -76,7 +71,7 @@ export class MonitorSources {
 
   _sync() {
     const ids = [...this._subs.keys()];
-    const path = ids.length ? `/api/v1/monitor/stream?${ids.map((id) => `ids=${encodeURIComponent(id)}`).join("&")}` : null;
+    const path = ids.length ? monitorsPath(ids) : null;
     if (path === this._path) return;
     this._path = path;
     try { this._source?.close(); } catch { /* already closed */ }
@@ -86,13 +81,9 @@ export class MonitorSources {
     }) : null;
   }
 
-  _route(ev) {
-    let envelope;
-    try { envelope = JSON.parse(ev.data); } catch { return; }
-    const set = this._subs.get(envelope?.bus);
-    if (!set) return;
-    const text = JSON.stringify(envelope.frame);
-    for (const sub of [...set]) sub.onRaw(text);
+  _route(message) {
+    const envelope = parseFrame(message.data);
+    for (const sub of [...(this._subs.get(envelope?.bus) || [])]) sub.onFrame(envelope.frame);
   }
 
   close() {
@@ -105,7 +96,7 @@ export class MonitorSources {
 
 export class LiveStreams {
   /** @param {{open?: Function, now?: () => number, sources?: MonitorSources}} [opts] open is the multiplexed factory: open(path, handlers) */
-  constructor({ open = defaultOpen, now = () => Date.now(), sources = null } = {}) {
+  constructor({ open = sse, now = () => Date.now(), sources = null } = {}) {
     this._sources = sources || new MonitorSources({ open });
     this._now = now;
     this._streams = new Map(); // id -> {state, drop, listeners:Set}
@@ -133,8 +124,8 @@ export class LiveStreams {
   _connect(id, entry) {
     const busId = this._scope == null ? id : `run:${this._scope}:${id}`;
     const notify = () => entry.listeners.forEach((fn) => fn(id));
-    return this._sources.subscribe(busId, (text) => {
-      const r = entry.state.applyRaw(text, this._now());
+    return this._sources.subscribe(busId, (frame) => {
+      const r = entry.state.applyFrame(frame, this._now());
       if (r.kind !== "ignored") notify();
     }, () => { entry.state.setConn("disconnected"); notify(); });
   }

@@ -8,19 +8,13 @@
 import { addRow, moveBy, patchAt, removeAt, rowsOf, splitName } from "../lib/adapter_rows.js";
 import { actionButton, listRow, numberField } from "./list_row.js";
 import { SearchPicker } from "./search_picker.js";
-
-const make = (tag, className, attrs = {}) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  Object.assign(node, attrs);
-  return node;
-};
+import { h } from "../lib/dom.js";
 
 export function adapterListControl(spec, { value, onCommit, options, note }) {
   let rows = rowsOf(value);
-  const root = make("div", "adl");
-  const list = make("div", "adl-rows");
-  const add = make("button", "btn btn-secondary btn-small adl-add", { type: "button", textContent: "+ Add adapter" });
+  const root = h("div", "adl");
+  const list = h("div", "adl-rows");
+  const add = h("button", { class: "btn btn-secondary btn-small adl-add", type: "button", text: "+ Add adapter" });
   const picker = new SearchPicker({
     placeholder: "Search the adapters folder…",
     load: () => (options ? options() : []),
@@ -38,7 +32,7 @@ export function adapterListControl(spec, { value, onCommit, options, note }) {
   };
 
   function drawRow(r, i) {
-    const on = make("input", "", { type: "checkbox", checked: r.on, title: "Use this adapter" });
+    const on = h("input", { type: "checkbox", checked: r.on, title: "Use this adapter" });
     on.addEventListener("change", () => commit(patchAt(rows, i, { on: on.checked })));
     const { folder, base } = splitName(r.file);
     return listRow({
@@ -54,7 +48,7 @@ export function adapterListControl(spec, { value, onCommit, options, note }) {
   }
 
   function draw() {
-    list.replaceChildren(...(rows.length ? rows.map(drawRow) : [make("div", "adl-empty", { textContent: "No adapters" })]));
+    list.replaceChildren(...(rows.length ? rows.map(drawRow) : [h("div", { class: "adl-empty", text: "No adapters" })]));
     if (picker.isOpen) picker.draw();
   }
 

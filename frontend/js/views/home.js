@@ -9,7 +9,7 @@ import { api } from "../api.js";
 import { h, mount } from "../lib/dom.js";
 import { checkEnvironment } from "../lib/environment_check.js";
 import { errText } from "../lib/errors.js";
-import { fmtDuration, fmtRel } from "../lib/format.js";
+import { fmtDuration, fmtMb, fmtRel } from "../lib/format.js";
 import { checklist, memoryView, nodeHealth, remaining } from "../lib/home_model.js";
 import { logError } from "../lib/log.js";
 
@@ -21,7 +21,6 @@ const data = {
 };
 
 const BADGE = { finished: "completed", error: "failed", stopped: "cancelled", running: "running", queued: "idle", planned: "idle" };
-const gb = (mb) => `${(mb / 1000).toFixed(1)} GB`;
 const quiet = (promise) => promise.catch((err) => { logError(err); return null; });
 
 /* ---- tiles --------------------------------------------------------------- */
@@ -45,7 +44,7 @@ function cardTile() {
   const env = data.env;
   if (!env) return tile("Graphics card", "busy", "Checking…", "PyTorch is being asked in the chosen environment.");
   if (env.present) {
-    return tile("Graphics card", "ok", env.name, `${Math.round(env.totalMemoryMb).toLocaleString()} MB, seen by PyTorch`);
+    return tile("Graphics card", "ok", env.name, `${fmtMb(env.totalMemoryMb)}, seen by PyTorch`);
   }
   return tile("Graphics card", "warn", "Not seen by PyTorch", env.reason, ["/settings#environment", "Open the environment check"]);
 }
@@ -104,7 +103,7 @@ function gettingStarted() {
 function runRow(run) {
   const label = run.name || `Run #${run.execution_id}`;
   const stamp = Date.parse(run.finished_at || run.started_at || run.created_at);
-  const took = run.started_at && run.finished_at ? fmtDuration(Date.parse(run.finished_at) - Date.parse(run.started_at)) : null;
+  const took = run.started_at && run.finished_at ? fmtDuration((Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1000) : null;
   const row = h("div", { class: "run-row" },
     h("span", { class: "run-name", title: label }, label),
     h("span", { class: "run-when" }, took ? `${took} · ${fmtRel(stamp)}` : fmtRel(stamp)),
@@ -144,13 +143,13 @@ function memoryPanel() {
       h("div", { class: "empty" }, "Not measured yet. The server learns the card's memory when the first run asks for it."));
   }
   const share = (mb) => `${Math.min(100, Math.max(0, (mb / view.totalMb) * 100)).toFixed(1)}%`;
-  return panel("Card memory", `${gb(view.totalMb)} in total.`,
-    h("div", { class: "meter", role: "img", "aria-label": `${gb(view.heldMb)} of ${gb(view.totalMb)} held by runs` },
+  return panel("Card memory", `${fmtMb(view.totalMb)} in total.`,
+    h("div", { class: "meter", role: "img", "aria-label": `${fmtMb(view.heldMb)} of ${fmtMb(view.totalMb)} held by runs` },
       h("span", { style: `width:${share(view.heldMb)}` })),
     h("div", { class: "kv kv-tight", style: "margin-top:12px" },
-      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Held by runs"), h("span", { class: "kv-value" }, gb(view.heldMb))),
-      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Free for a new run"), h("span", { class: "kv-value" }, view.freeMb == null ? "—" : gb(view.freeMb))),
-      view.holders.map((holder) => h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, holder.owner), h("span", { class: "kv-value" }, gb(holder.mb))))));
+      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Held by runs"), h("span", { class: "kv-value" }, fmtMb(view.heldMb))),
+      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Free for a new run"), h("span", { class: "kv-value" }, view.freeMb == null ? "—" : fmtMb(view.freeMb))),
+      view.holders.map((holder) => h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, holder.owner), h("span", { class: "kv-value" }, fmtMb(holder.mb))))));
 }
 
 function render() {

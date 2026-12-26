@@ -4,10 +4,11 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { CHANNELS, datasets, fmtBytes, plural } from "./client.js";
+import { CHANNELS, datasets } from "./client.js";
 import { confirmDialog } from "./dialogs.js";
 import { HealthSection } from "./health_section.js";
 import { icon } from "./icons.js";
+import { fmtBytes, fmtCount, plural } from "../lib/format.js";
 
 const SHAPES = [["portrait", "Portrait"], ["square", "Square"], ["landscape", "Landscape"]];
 const pct = (n, total) => (total ? Math.round((100 * n) / total) : 0);
@@ -62,7 +63,7 @@ export class OverviewPanel {
     const cell = (value, label) => h("div", { class: "ov-fact" }, h("strong", { text: value }), h("span", { class: "text-dim", text: label }));
     const smallest = this.report?.smallest_side;
     return h("section", { class: "ov-section" },
-      h("div", { class: "ov-facts" }, cell(me.images.toLocaleString("en"), "images"), cell(fmtBytes(me.bytes), "on disk"), cell(smallest ? `${smallest}px` : "–", "smallest side")),
+      h("div", { class: "ov-facts" }, cell(fmtCount(me.images), "images"), cell(fmtBytes(me.bytes), "on disk"), cell(smallest ? `${smallest}px` : "–", "smallest side")),
       me.images ? this.shapes(me) : h("p", { class: "text-dim", text: "No images yet." }));
   }
 

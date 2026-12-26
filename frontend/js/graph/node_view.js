@@ -19,16 +19,10 @@ import { tabOf } from "./issues.js";
 import { activeTab, addonChoices, optionalSockets, shownOptional, tabOfHidden, tabsOf } from "./node_tabs.js";
 import { fieldValues, groupPorts, groupVisible, hasSocket, isField, portVisible } from "./ports.js";
 import { buildControl, isBlockControl } from "./widgets.js";
+import { h } from "../lib/dom.js";
 
 /** Whether any of these ports or groups shows itself only for some value of the port `name`. */
 const readsParam = (gated, name) => gated.some((x) => x.visible_when && x.visible_when[0] === name);
-
-const make = (tag, className, text) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-};
 
 const checkbox = (title = "") => Object.assign(document.createElement("input"), { type: "checkbox", title });
 
@@ -45,7 +39,7 @@ export class NodeView {
     this.note = note;
     this.onTitle = onTitle;
     this.preview = preview;
-    this.el = make("div", "g2-node");
+    this.el = h("div", "g2-node");
     this.el.dataset.uid = node.uid;
     this.status = { state: "idle" };
     this.issues = [];  // what validation says is wrong with this node (see issues.js)
@@ -60,9 +54,9 @@ export class NodeView {
     this.el.style.left = `${x}px`;
     this.el.style.top = `${y}px`;
     this.el.style.width = `${w || 280}px`;
-    const { h } = this.node.layout;
-    this.el.style.minHeight = h && this.stretchable() ? `${h}px` : "";
-    this.el.classList.toggle("stretched", Boolean(h && this.stretchable()));
+    const { h: height } = this.node.layout;
+    this.el.style.minHeight = height && this.stretchable() ? `${height}px` : "";
+    this.el.classList.toggle("stretched", Boolean(height && this.stretchable()));
   }
 
   /** Whether a taller card would show more: only a card with a picture on it has something that grows with its height. */
@@ -118,7 +112,7 @@ export class NodeView {
       if (!target) continue;
       target.classList.add("bad");
       target.title = issue.message;
-      if (addon) addon.append(make("div", `g2-problem${issue.severity === "error" ? "" : " warn"}`, issue.message));
+      if (addon) addon.append(h("div", `g2-problem${issue.severity === "error" ? "" : " warn"}`, issue.message));
     }
   }
 
@@ -184,7 +178,7 @@ export class NodeView {
   }
 
   _checkButton() {
-    const button = make("button", "g2-check", "Check");
+    const button = h("button", "g2-check", "Check");
     button.type = "button";
     button.dataset.action = "check";
     button.title = "Read the file and show what it gives. Nothing is checked while you type.";
@@ -217,7 +211,7 @@ export class NodeView {
     this.el.classList.toggle("unknown", !shape);
     this.el.append(this._head(info));
     if (!shape) {
-      this.el.append(make("div", "g2-unknown", `Unknown node class ${this.node.class_name}: kept as it is, the server will report it.`));
+      this.el.append(h("div", "g2-unknown", `Unknown node class ${this.node.class_name}: kept as it is, the server will report it.`));
       return;
     }
     const resolved = this.shapes.stateOf(this.node.uid, this.node.class_name);
@@ -242,15 +236,15 @@ export class NodeView {
   /* ----- tabs and the hub ----- */
 
   _tabStrip(tabs, active) {
-    const strip = make("div", "g2-tabs");
+    const strip = h("div", "g2-tabs");
     strip.setAttribute("role", "tablist");
     for (const tab of tabs) {
-      const button = make("button", `g2-tab${tab.id === active ? " active" : ""}`, tab.label);
+      const button = h("button", `g2-tab${tab.id === active ? " active" : ""}`, tab.label);
       button.type = "button";
       button.dataset.tab = tab.id;
       button.setAttribute("role", "tab");
       button.setAttribute("aria-selected", String(tab.id === active));
-      if (tab.count) button.append(make("span", "g2-tab-count", String(tab.count)));
+      if (tab.count) button.append(h("span", "g2-tab-count", String(tab.count)));
       button.addEventListener("click", () => this.doc.setLayout(this.node.uid, { tab: tab.id }));
       strip.append(button);
     }
@@ -263,7 +257,7 @@ export class NodeView {
     const hidden = this.doc.edges.filter((e) => e.to_node === this.node.uid && !drawn(e.to_port) && this._knownPort(e.to_port));
     this.hidden = hidden.map((e) => e.to_port);
     if (!hidden.length) return;
-    const hub = make("button", "g2-hub", String(hidden.length));
+    const hub = h("button", "g2-hub", String(hidden.length));
     hub.type = "button";
     hub.title = hidden.map((e) => `${e.to_port} ← ${this.doc.nodes.get(e.from_node)?.title || this.doc.nodes.get(e.from_node)?.class_name || e.from_node}`).join("\n");
     hub.addEventListener("click", () => this.revealHidden(shape));
@@ -279,23 +273,22 @@ export class NodeView {
   }
 
   _head(info) {
-    const head = make("div", "g2-head");
-    const fold = make("button", "g2-fold", this.node.layout.collapsed ? "▸" : "▾");
+    const head = h("div", "g2-head");
+    const fold = h("button", "g2-fold", this.node.layout.collapsed ? "▸" : "▾");
     fold.type = "button";
     fold.title = this.node.layout.collapsed ? "Expand the node" : "Minimize the node (every port keeps a pin)";
     fold.dataset.action = "fold";
-    const title = make("span", "g2-title", this.node.title || (info ? info.display_name : this.node.class_name));
+    const title = h("span", "g2-title", this.node.title || (info ? info.display_name : this.node.class_name));
     title.title = info?.doc || this.node.class_name;
     title.addEventListener("dblclick", (e) => { e.stopPropagation(); this.onTitle?.(this.node.uid, title); });
-    const flag = make("span", "g2-flag");
+    const flag = h("span", "g2-flag");
     flag.hidden = true;
-    head.append(fold, title, flag, make("span", "g2-badge"), make("div", "g2-bar", ""));
-    head.lastChild.append(make("i"));
+    head.append(fold, title, flag, h("span", "g2-badge"), h("div", "g2-bar", h("i")));
     return head;
   }
 
   _body(shape, info, resolved, tab) {
-    const body = make("div", "g2-body");
+    const body = h("div", "g2-body");
     if (tab === "optional") body.append(...this._optionalTab(shape));
     else if (tab === "addons") body.append(...this._addonsTab(info));
     else body.append(...this._mainTab(shape, info, resolved));
@@ -304,9 +297,9 @@ export class NodeView {
 
   _mainTab(shape, info, resolved) {
     const out = [];
-    if (resolved.state === "resolving") out.push(make("div", "g2-note", "processing… please wait"));
-    else if (resolved.message) out.push(make("div", `g2-note ${resolved.state}`, resolved.message));
-    else if (resolved.info) out.push(make("div", "g2-note info", resolved.info));
+    if (resolved.state === "resolving") out.push(h("div", "g2-note", "processing… please wait"));
+    else if (resolved.message) out.push(h("div", `g2-note ${resolved.state}`, resolved.message));
+    else if (resolved.info) out.push(h("div", "g2-note info", resolved.info));
     const node = this.node;
     const values = fieldValues(shape.inputs, node.params);
     const shown = new Set(shownOptional(node, shape.inputs, (name) => this.doc.edgesInto(node.uid, name).length > 0).map((p) => p.name));
@@ -325,7 +318,7 @@ export class NodeView {
   }
 
   _moreToggle(more) {
-    const toggle = make("button", "g2-advanced", more ? "Show less" : "Show more");
+    const toggle = h("button", "g2-advanced", more ? "Show less" : "Show more");
     toggle.type = "button";
     toggle.dataset.action = "advanced";
     return toggle;
@@ -340,9 +333,9 @@ export class NodeView {
       if (!groupVisible(group, values, more)) continue;
       const rows = ports.filter((p) => portVisible(p, values, more));
       if (!rows.length) continue;
-      const box = make("div", "g2-group");
+      const box = h("div", "g2-group");
       box.dataset.group = group.id;
-      if (labelled && group.label) box.append(make("div", "g2-group-label", group.label));
+      if (labelled && group.label) box.append(h("div", "g2-group-label", group.label));
       for (const port of rows) box.append(this._row(port, resolved, bindOf(port)));
       out.push(box);
     }
@@ -355,7 +348,7 @@ export class NodeView {
     const enabled = new Set(node.layout.optional || []);
     const rows = optionalSockets(shape.inputs).map((port) => {
       const wired = this.doc.edgesInto(node.uid, port.name).length > 0;
-      const row = make("label", "g2-opt");
+      const row = h("label", "g2-opt");
       row.title = port.doc || port.name;
       const box = checkbox();
       box.checked = enabled.has(port.name) || wired;
@@ -365,10 +358,10 @@ export class NodeView {
         if (box.checked) next.add(port.name); else next.delete(port.name);
         this.doc.setLayout(node.uid, { optional: [...next] });
       });
-      row.append(box, make("span", "g2-opt-name", port.label || port.name), make("span", "g2-opt-type", wired ? `${port.type} · wired` : port.type));
+      row.append(box, h("span", "g2-opt-name", port.label || port.name), h("span", "g2-opt-type", wired ? `${port.type} · wired` : port.type));
       return row;
     });
-    return [make("div", "g2-note info", "Tick an input to give it a socket on the card."), ...rows];
+    return [h("div", "g2-note info", "Tick an input to give it a socket on the card."), ...rows];
   }
 
   _addonsTab(info) {
@@ -377,15 +370,15 @@ export class NodeView {
     const out = node.addons.map((addon) => this._addon(addon));
     const choices = addonChoices(info, kinds, node.addons);
     if (choices.length) {
-      const pick = make("select", "g2-add-addon");
-      pick.append(make("option", "", "+ Add addon…"));
-      for (const k of choices) pick.append(make("option", "", k.name));
+      const pick = h("select", "g2-add-addon");
+      pick.append(h("option", "", "+ Add addon…"));
+      for (const k of choices) pick.append(h("option", "", k.name));
       choices.forEach((k, i) => Object.assign(pick.options[i + 1], { value: k.kind, title: k.doc }));
       pick.options[0].value = "";
       pick.addEventListener("change", () => { if (pick.value) this.doc.addAddon(node.uid, pick.value); });
       out.push(pick);
     } else if (!out.length) {
-      out.push(make("div", "g2-note info", "No addons fit this node."));
+      out.push(h("div", "g2-note info", "No addons fit this node."));
     }
     return out;
   }
@@ -393,22 +386,22 @@ export class NodeView {
   _addon(addon) {
     const node = this.node;
     const kind = this.shapes.addonKinds.get(addon.kind);
-    const box = make("div", `g2-addon${addon.enabled ? "" : " off"}`);
+    const box = h("div", `g2-addon${addon.enabled ? "" : " off"}`);
     box.dataset.addon = addon.id;
-    const head = make("div", "g2-addon-head");
+    const head = h("div", "g2-addon-head");
     const on = checkbox(addon.enabled ? "Switch this addon off" : "Switch this addon on");
     on.checked = addon.enabled;
     on.addEventListener("change", () => this.doc.setAddon(node.uid, addon.id, { enabled: on.checked }));
-    const name = make("span", "g2-addon-name", kind?.name || addon.kind);
+    const name = h("span", "g2-addon-name", kind?.name || addon.kind);
     name.title = kind?.doc || addon.kind;
-    const remove = make("button", "g2-addon-remove", "✕");
+    const remove = h("button", "g2-addon-remove", "✕");
     remove.type = "button";
     remove.title = "Remove this addon";
     remove.addEventListener("click", () => this.doc.removeAddon(node.uid, addon.id));
-    head.append(on, name, make("span", "g2-addon-id", addon.id), remove);
+    head.append(on, name, h("span", "g2-addon-id", addon.id), remove);
     box.append(head);
     if (!kind) {
-      box.append(make("div", "g2-note error", `Unknown addon kind ${addon.kind}: kept as it is, the server will report it.`));
+      box.append(h("div", "g2-note error", `Unknown addon kind ${addon.kind}: kept as it is, the server will report it.`));
       return box;
     }
     const values = fieldValues(kind.inputs, addon.params);
@@ -421,7 +414,7 @@ export class NodeView {
   }
 
   _socket(side, port, pinned = false) {
-    const socket = make("span", `g2-socket${pinned ? " pin" : ""}`);
+    const socket = h("span", `g2-socket${pinned ? " pin" : ""}`);
     socket.dataset.side = side;
     socket.dataset.port = port.name;
     socket.dataset.type = port.type;
@@ -436,18 +429,18 @@ export class NodeView {
 
   /** One port as a row: its socket (when it takes a wire), its label, then the wire note or the value control. */
   _row(port, resolved, bind) {
-    const row = make("div", "g2-row");
+    const row = h("div", "g2-row");
     row.dataset.port = bind.name;
     row.classList.toggle("optional", isField(port) && !port.required);
     const wires = this.doc.edgesInto(this.node.uid, bind.name);
     if (hasSocket(port)) row.append(this._socket("in", { ...port, name: bind.name }));
-    const label = make("label", "g2-label", `${port.label || port.name}${port.required && !isField(port) ? " *" : ""}`);
+    const label = h("label", "g2-label", `${port.label || port.name}${port.required && !isField(port) ? " *" : ""}`);
     label.title = port.doc || port.name;
     if (!wires.length && isField(port) && port.ui?.widget === "textarea") return this._textRow(row, port, resolved, bind, label);
     if (!wires.length && isField(port) && isBlockControl(port)) row.classList.add("block");
     row.append(label);
     if (wires.length) {
-      row.append(make("span", "g2-wired", port.multi ? `${wires.length} wired` : "wired"));
+      row.append(h("span", "g2-wired", port.multi ? `${wires.length} wired` : "wired"));
     } else if (isField(port)) {
       const spec = bind.choices ? { ...port, choices: bind.choices } : port;
       row.append(buildControl(spec, {
@@ -465,7 +458,7 @@ export class NodeView {
   /** A text field that is a box of its own: the whole width for the text, the name as a small tab in the box's corner (coloured by `ui.tone`). */
   _textRow(row, port, resolved, bind, label) {
     const spec = bind.choices ? { ...port, choices: bind.choices } : port;
-    const box = make("div", "g2-textbox");
+    const box = h("div", "g2-textbox");
     if (port.ui.tone) box.dataset.tone = port.ui.tone;
     label.className = "g2-textbox-title";
     box.append(label, buildControl(spec, {
@@ -483,7 +476,7 @@ export class NodeView {
 
   /** The corner a card is resized by (the canvas reads the drag); a double click gives back the card's own size. */
   _grip() {
-    const grip = make("span", "g2-grip");
+    const grip = h("span", "g2-grip");
     grip.title = this.stretchable() ? "Drag to resize (double-click: default size)" : "Drag to change the width (double-click: default width)";
     return grip;
   }
@@ -496,10 +489,10 @@ export class NodeView {
 
   _outputs(shape) {
     if (!shape.outputs.length) return [];
-    const outs = make("div", "g2-outs");
+    const outs = h("div", "g2-outs");
     for (const port of shape.outputs) {
-      const row = make("div", "g2-out");
-      row.append(make("span", "g2-label", port.label || port.name), this._socket("out", port));
+      const row = h("div", "g2-out");
+      row.append(h("span", "g2-label", port.label || port.name), this._socket("out", port));
       row.title = port.doc || `${port.name}: ${port.type}`;
       outs.append(row);
     }
@@ -507,9 +500,9 @@ export class NodeView {
   }
 
   _eventStrip(side, events, edge) {
-    const strip = make("div", `g2-events ${edge}`);
+    const strip = h("div", `g2-events ${edge}`);
     for (const event of events) {
-      const socket = make("span", "g2-socket event");
+      const socket = h("span", "g2-socket event");
       socket.dataset.side = side;
       socket.dataset.port = event.name;
       socket.title = `${event.label || event.name}${event.payload ? ` (${event.payload})` : ""}`;
@@ -522,12 +515,12 @@ export class NodeView {
   _pins(shape) {
     const inputs = shape.inputs.filter(hasSocket);
     const height = pinnedHeight(inputs.length, shape.outputs.length);
-    const body = make("div", "g2-pins");
+    const body = h("div", "g2-pins");
     body.style.height = `${height - 28}px`;
     const place = (port, side, y) => {
       const pin = this._socket(side, port, true);
       pin.style.top = `${y}px`;
-      pin.append(make("span", "g2-pin-label", port.label || port.name));
+      pin.append(h("span", "g2-pin-label", port.label || port.name));
       body.append(pin);
     };
     const ys = pinOffsets(inputs.length, height - 28);

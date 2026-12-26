@@ -9,15 +9,9 @@
 import { api } from "../api.js";
 import { errText } from "../lib/errors.js";
 import { buildControl } from "./widgets.js";
+import { h } from "../lib/dom.js";
 
 const KEY = "g2.starter.v1";
-
-const make = (tag, className, text) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-};
 
 function remembered(name) {
   try {
@@ -46,7 +40,7 @@ export class StarterDialog {
     this.options = options;
     this.note = note;
     this.onBuilt = onBuilt;
-    this.dialog = make("dialog", "g2-dialog");
+    this.dialog = h("dialog", "g2-dialog");
     document.body.append(this.dialog);
     this._starters = null;
   }
@@ -65,12 +59,12 @@ export class StarterDialog {
     const known = new Set(starter.options.map((o) => o.name));
     const kept = Object.fromEntries(Object.entries(remembered(starter.name)).filter(([name]) => known.has(name)));  // a field the starter no longer has is not sent
     const values = { ...Object.fromEntries(starter.options.filter((o) => o.default !== undefined).map((o) => [o.name, o.default])), ...kept };
-    this.problem = make("div", "error-box");
+    this.problem = h("div", "error-box");
     this.problem.hidden = true;
-    this.dialog.replaceChildren(make("h3", "g2-dialog-title", "Quick workflow"), this._chooser(starter), make("p", "g2-insp-doc", starter.doc));
+    this.dialog.replaceChildren(h("h3", "g2-dialog-title", "Quick workflow"), this._chooser(starter), h("p", "g2-insp-doc", starter.doc));
     for (const spec of starter.options) {
-      const row = make("div", "g2-dialog-row");
-      const label = make("label", "gs-label", spec.required ? `${spec.label} *` : spec.label);
+      const row = h("div", "g2-dialog-row");
+      const label = h("label", "gs-label", spec.required ? `${spec.label} *` : spec.label);
       label.title = spec.doc || "";
       row.append(label, buildControl(spec, {
         value: values[spec.name],
@@ -81,21 +75,21 @@ export class StarterDialog {
       }));
       this.dialog.append(row);
     }
-    const create = make("button", "btn btn-small", "Create");
-    const cancel = make("button", "btn btn-secondary btn-small", "Cancel");
+    const create = h("button", "btn btn-small", "Create");
+    const cancel = h("button", "btn btn-secondary btn-small", "Cancel");
     create.type = cancel.type = "button";
     cancel.addEventListener("click", () => this.dialog.close());
     create.addEventListener("click", () => this._create(starter, values));
-    const actions = make("div", "g2-dialog-actions");
+    const actions = h("div", "g2-dialog-actions");
     actions.append(cancel, create);
-    this.dialog.append(make("div", "g2-dialog-foot"));
+    this.dialog.append(h("div", "g2-dialog-foot"));
     this.dialog.lastChild.append(this.problem, actions);
   }
 
   _chooser(current) {
-    const choose = make("select", "cfg-input");
+    const choose = h("select", "cfg-input");
     for (const starter of this._starters) {
-      const option = make("option", "", starter.label);
+      const option = h("option", "", starter.label);
       option.value = starter.name;
       option.selected = starter.name === current.name;
       choose.append(option);

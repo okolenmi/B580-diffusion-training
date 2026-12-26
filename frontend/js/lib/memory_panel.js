@@ -24,24 +24,7 @@
    Every one of them renders as its own word. None renders as 0 MB.
    --------------------------------------------------------------------------- */
 
-/** The one definition of "MB, or nothing". */
-const UNKNOWN = "—";
-
-/**
- * An MB quantity as the panel shows it: thousands-separated, or an
- * em dash when it is genuinely unknown.
- *
- * Non-finite is treated as unknown rather than rendered. A NaN reaching
- * this panel means something upstream divided by zero or read garbage;
- * printing "NaN MB" in a fit indicator invites the reader to treat it
- * as a number, and printing "0" would be a claim nothing supports.
- * @param {number|null|undefined} v
- * @returns {string}
- */
-export function fmtMb(v) {
-  if (typeof v !== "number" || !Number.isFinite(v)) return UNKNOWN;
-  return `${Math.round(v).toLocaleString("en-US")} MB`;
-}
+import { fmtMb } from "./format.js";
 
 /**
  * One VRAM setting as "label: value".
@@ -136,22 +119,19 @@ export function describeFit(preview) {
 }
 
 /**
- * Who holds the card, for the panel's holder list.
- *
- * Sorted largest-first, because the question a reader has is "what is in
- * my way", and the answer is nearly always the biggest claimant. An
- * empty ledger renders as a single honest line rather than an empty box.
- * @param {Record<string, {mb?: number}>} holders
- * @returns {Array<{owner: string, mb: string}>}
+ * Who holds the card, largest first: the question a reader has is what is in the way. Takes the ledger snapshot's `{owner: {mb}}`
+ * and a refusal's `{owner: mb}`; an entry without a number is left out.
+ * @param {Record<string, any>|null|undefined} holders
+ * @returns {{owner: string, mb: number}[]}
  */
-export function describeHolders(holders) {
-  const entries = Object.entries(holders || {});
-  if (!entries.length) return [];
-  return entries
-    .map(([owner, held]) => [owner, (held && held.mb) || 0])
-    .sort((a, b) => b[1] - a[1])
-    .map(([owner, mb]) => ({ owner, mb: fmtMb(mb) }));
+export function holderList(holders) {
+  return Object.entries(holders || {})
+    .map(([owner, held]) => ({ owner, mb: held && typeof held === "object" ? held.mb : held }))
+    .filter((h) => typeof h.mb === "number" && Number.isFinite(h.mb))
+    .sort((a, b) => b.mb - a.mb);
 }
+
+const worded = (holders) => holderList(holders).map(({ owner, mb }) => ({ owner, mb: fmtMb(mb) }));
 
 /**
  * A refused start, as the panel shows it.
@@ -184,16 +164,7 @@ export function describeRefusal(breakdown, fallbackReason = "") {
   if (typeof detail.foreign_reserve_mb === "number") {
     rows.push(["Left to other users", fmtMb(detail.foreign_reserve_mb)]);
   }
-  // Holders arrive as {owner: mb} from the ledger's own breakdown,
-  // unlike the snapshot's {owner: {mb}} -- both shapes are accepted so
-  // a caller can pass either without this having to care which it got.
-  const holders = Object.entries(detail.holders || {})
-    .map(([owner, held]) => [owner, typeof held === "object" ? held.mb : held])
-    .filter(([, mb]) => typeof mb === "number" && Number.isFinite(mb))
-    .sort((a, b) => b[1] - a[1])
-    .map(([owner, mb]) => ({ owner, mb: fmtMb(mb) }));
-
-  return { headline, rows, holders };
+  return { headline, rows, holders: worded(detail.holders) };
 }
 
 /**
@@ -224,6 +195,6 @@ export function panelModel(preview) {
     ],
     peak: describePeak(preview),
     fit: describeFit(preview),
-    holders: describeHolders(p.holders),
+    holders: worded(p.holders),
   };
 }

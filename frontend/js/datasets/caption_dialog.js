@@ -8,6 +8,7 @@ import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { icon } from "./icons.js";
 import { TaskProgress, describe } from "../lib/task_progress.js";
+import { openMonitor } from "../lib/monitor_stream.js";
 
 const FORM_KEY = "ds.caption.form.v1";
 const RUN_KEY = "ds.caption.run.v1";
@@ -154,11 +155,7 @@ export class CaptionDialog {
     this.watched = id;
     this.tasks = new TaskProgress();
     try {
-      this.source = new EventSource(`/api/v1/monitor/${encodeURIComponent(`run:${id}:task`)}/stream`);
-      this.source.onmessage = (event) => {
-        try { this.tasks.apply(JSON.parse(event.data)); } catch { /* a frame that is not JSON says nothing */ }
-        this.draw();
-      };
+      this.source = openMonitor(`run:${id}:task`, { onFrame: (frame) => { this.tasks.apply(frame); this.draw(); } });
     } catch { /* without the stream the bar still follows the steps */ }
   }
 

@@ -3,9 +3,10 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { CHANNELS, datasets, fmtBytes, plural } from "./client.js";
+import { CHANNELS, datasets } from "./client.js";
 import { confirmDialog } from "./dialogs.js";
 import { icon } from "./icons.js";
+import { fmtBytes, fmtCount, plural } from "../lib/format.js";
 
 const pct = (n, total) => (total ? Math.round((100 * n) / total) : 0);
 
@@ -43,7 +44,7 @@ export class LibraryList {
     const link = h("a", { class: "ds-card", href: `/datasets/${encodeURIComponent(d.name)}` }, cover,
       h("div", { class: "card-info" },
         h("div", { class: "card-name", text: d.name }),
-        h("div", { class: "card-line" }, h("strong", { text: d.images.toLocaleString("en") }), " images", d.bytes ? h("span", { class: "text-dim", text: ` · ${fmtBytes(d.bytes)}` }) : ""),
+        h("div", { class: "card-line" }, h("strong", { text: fmtCount(d.images) }), " images", d.bytes ? h("span", { class: "text-dim", text: ` · ${fmtBytes(d.bytes)}` }) : ""),
         d.images ? h("div", { class: "card-caps", title: `${caps} of ${d.images} images have a text caption` },
           h("div", { class: `meter${share === 100 ? " full" : ""}` }, fill), h("span", { class: "text-dim", text: share === 100 ? "captioned" : `${share}% captioned` })) : "",
         h("div", { class: "card-tags text-dim", text: [sets ? plural(sets, "set") : "", d.caches.length ? `${plural(d.caches.length, "cache")} · ${fmtBytes(built)}` : ""].filter(Boolean).join(" · ") || "no sets or caches yet" })));

@@ -29,6 +29,3 @@ export const datasets = {
 };
 
 export const CHANNELS = ["text", "tags", "desc"];
-
-export const fmtBytes = (n) => (n < 1e3 ? `${n} B` : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
-export const plural = (n, one, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;

@@ -7,9 +7,9 @@ function harness() {
   const sources = new Map();
   const changed = [];
   let resets = 0;
-  const open = (id, onMessage) => { const source = { onMessage, closed: false, close() { this.closed = true; } }; sources.set(id, source); return source; };
+  const open = (id, onFrame) => { const source = { onFrame, closed: false, close() { this.closed = true; } }; sources.set(id, source); return source; };
   const state = new NodeRunState({ onChange: (uid) => changed.push(uid), onReset: () => { resets++; }, open });
-  const send = (id, frame) => sources.get(id).onMessage(JSON.stringify(frame));
+  const send = (id, frame) => sources.get(id).onFrame(frame);
   return { state, sources, changed, send, resets: () => resets };
 }
 
@@ -72,7 +72,7 @@ test("frames of a run that is no longer followed are ignored", () => {
   h.state.follow(4);
   const old = h.sources.get("run:4:graph:run");
   h.state.follow(5);
-  old.onMessage(JSON.stringify({ kind: "node_state", uid: "a", state: "running" }));
+  old.onFrame({ kind: "node_state", uid: "a", state: "running" });
   assert.equal(h.state.of("a"), null);
   assert.equal(h.resets(), 2);
 });

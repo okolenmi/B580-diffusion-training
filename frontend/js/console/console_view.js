@@ -1,6 +1,7 @@
 /* The lines of the system console: draws the journal's entries (time, who said it, what), keeps the view at the newest line unless the person
    scrolled up to read, and filters. Clearing hides what is shown now; the history stays on the server. The window around it (dragging, docking) is shell.js. */
 
+import { h } from "../lib/dom.js";
 import { DEFAULT_FILTER, FILTERS, asText, problemCount, stamp, visible } from "./journal_model.js";
 
 const MAX_DRAWN = 500;
@@ -60,26 +61,14 @@ export class ConsoleView {
   }
 
   #empty() {
-    const line = document.createElement("div");
-    line.className = "console-line info";
-    line.textContent = this.clearedTo || this.filter !== DEFAULT_FILTER ? "Nothing to show here (cleared or filtered)." : "Nothing has happened yet.";
-    return line;
+    const why = this.clearedTo || this.filter !== DEFAULT_FILTER ? "Nothing to show here (cleared or filtered)." : "Nothing has happened yet.";
+    return h("div", "console-line info", why);
   }
 
   #line(entry) {
-    const line = document.createElement("div");
-    line.className = `console-line ${entry.level}`;
-    const when = document.createElement("span");
-    when.className = "cl-time";
-    when.textContent = stamp(entry.at);
-    const who = document.createElement("span");
-    who.className = "cl-src";
-    who.textContent = entry.source;
-    const text = document.createElement("span");
-    text.className = "cl-text";
-    text.textContent = entry.text; // textContent, never markup: entries carry file paths, prompts and error text
-    line.append(when, who, text);
-    return line;
+    // Text nodes only, never markup: entries carry file paths, prompts and error text.
+    return h("div", `console-line ${entry.level}`,
+      h("span", "cl-time", stamp(entry.at)), h("span", "cl-src", entry.source), h("span", "cl-text", entry.text));
   }
 
   #clear() {

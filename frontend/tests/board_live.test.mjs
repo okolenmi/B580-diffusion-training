@@ -21,7 +21,7 @@ test("every stream rides one multiplexed connection; it closes with the last sub
   live.acquire("graph:run", () => {});
   await tick();
   assert.equal(opened.length, 1);
-  assert.ok(opened[0].path.startsWith("/api/v1/monitor/stream?"));
+  assert.ok(opened[0].path.startsWith("/monitor/stream?"));
   assert.ok(decodeURIComponent(opened[0].path).includes("ids=node:t") && decodeURIComponent(opened[0].path).includes("ids=graph:run"));
   assert.strictEqual(a.state, b.state);
   a.release(); a.release();                       // releasing twice is harmless

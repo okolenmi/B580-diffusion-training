@@ -30,7 +30,7 @@ def start_page(server, browser):
     check(all(word in page.text("body") for word in ("SERVER", "GRAPHICS CARD", "PYTORCH", "NODE LIBRARY")), "four tiles are drawn")
     check("All modules loaded" in page.text("body"), "the node library tile says all modules loaded")
     check("1 of 5 done" in page.text("body") and "No runs yet" in page.text("body"), "Getting started counts what is missing (only the dataset exists); no runs are listed yet")
-    check("12.0 GB in total" in page.text("body"), "the card memory panel shows the card's total")
+    check("12,000 MB in total" in page.text("body"), "the card memory panel shows the card's total")
     dataset = DATASET[0]
     (server.comfy / "models" / "checkpoints" / "stub.safetensors").write_bytes(b"x" * 64)
     page.goto("/", settle_ms=1500)

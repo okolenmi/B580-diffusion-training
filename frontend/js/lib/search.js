@@ -1,44 +1,50 @@
-/* ---------------------------------------------------------------------------
-   lib/search.js -- the pure part of picking from a long list of names: which names match what was typed, how many were left out of
-   the page, and where in a name the typed words are (to mark them). Used by graph/search_picker.js.
-   --------------------------------------------------------------------------- */
+/* Matching typed words against text, and marking where they are. Every word must occur somewhere (any order, any case): "memory
+   batch" finds what mentions both, which a phrase match would miss. Used by the pickers and by Help. Pure: no DOM. */
 
 /** The words of a query, lower case. */
 export const wordsOf = (query) => String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
 
+const containsAll = (text, words) => { const lower = text.toLowerCase(); return words.every((w) => lower.includes(w)); };
+
+/** Whether `text` holds every word of `query`; an empty query matches everything. */
+export const matches = (text, query) => containsAll(text, wordsOf(query));
+
 /**
- * The names that contain every word of `query` (any case) and are not in `skip`; at most `limit` of them, in the list's order,
- * with the number that matched in all so a caller can say "showing 200 of 1,432".
+ * The names that match `query` and are not in `skip`; at most `limit` of them, in the list's order, with the number that matched in
+ * all so a caller can say "showing 200 of 1,432".
  * @returns {{shown: string[], total: number}}
  */
 export function filterNames(names, query, { skip = [], limit = 200 } = {}) {
   const words = wordsOf(query);
   const skipped = new Set(skip);
-  const shown = [];
-  let total = 0;
-  for (const name of names) {
-    if (skipped.has(name)) continue;
-    const lower = name.toLowerCase();
-    if (!words.every((w) => lower.includes(w))) continue;
-    total += 1;
-    if (shown.length < limit) shown.push(name);
-  }
-  return { shown, total };
+  const found = names.filter((name) => !skipped.has(name) && containsAll(name, words));
+  return { shown: found.slice(0, limit), total: found.length };
 }
 
-/** `text` cut into pieces, each `{text, hit}`; `hit` is true where one of `words` (lower case) occurs. */
+/**
+ * `text` cut into pieces, each `{text, hit}`; `hit` is true where one of `words` (lower case) occurs. Overlapping and touching hits
+ * are one piece.
+ */
 export function markParts(text, words) {
-  if (!words.length) return [{ text, hit: false }];
   const lower = text.toLowerCase();
-  const hit = new Array(text.length).fill(false);
-  for (const w of words) {
-    for (let at = lower.indexOf(w); at >= 0; at = lower.indexOf(w, at + w.length)) hit.fill(true, at, at + w.length);
+  const spans = [];
+  for (const word of words) {
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) spans.push([at, at + word.length]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  const joined = [];
+  for (const [start, end] of spans) {
+    const last = joined[joined.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else joined.push([start, end]);
   }
   const parts = [];
-  for (let i = 0; i < text.length; i++) {
-    const last = parts[parts.length - 1];
-    if (last && last.hit === hit[i]) last.text += text[i];
-    else parts.push({ text: text[i], hit: hit[i] });
+  let from = 0;
+  for (const [start, end] of joined) {
+    if (start > from) parts.push({ text: text.slice(from, start), hit: false });
+    parts.push({ text: text.slice(start, end), hit: true });
+    from = end;
   }
+  if (from < text.length) parts.push({ text: text.slice(from), hit: false });
   return parts;
 }

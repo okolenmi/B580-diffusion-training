@@ -18,6 +18,7 @@ import { api, ApiError } from "../api.js";
 import { el, h, mount, showMessage } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { log, logError } from "../lib/log.js";
+import { fmtBytes, fmtMb, plural } from "../lib/format.js";
 
 const STEPS = ["Graphics card", "Environment", "Install", "Prompt files", "Models folder"];
 
@@ -35,7 +36,6 @@ const wizard = {
   torchCustom: "",
 };
 
-const size = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
 const root = () => el("setup-root");
 
 function frame(title, ...body) {
@@ -92,7 +92,7 @@ async function stepDevices() {
     : h("div", {}, devices.map((d) => h("div", { class: "setup-device is-ok" },
         h("span", { class: "setup-device-state", "aria-hidden": "true" }, "✓"),
         h("div", {},
-          h("div", {}, d.name || `Device ${d.index}`, d.total_memory_mb ? ` — ${Math.round(d.total_memory_mb).toLocaleString()} MB` : ""),
+          h("div", {}, d.name || `Device ${d.index}`, d.total_memory_mb ? ` — ${fmtMb(d.total_memory_mb)}` : ""),
           d.note ? h("div", { class: "text-dim" }, d.note) : null))));
   frame("Graphics card",
     repairing() ? h("p", { class: "setup-error" },
@@ -131,7 +131,7 @@ function packageTable(report) {
   return h("div", { class: "setup-packages" }, report.packages.map((p) => h("div", { class: `setup-pkg ${p.installed_version ? "is-ok" : "is-missing"}` },
     h("span", { class: "setup-pkg-state", "aria-hidden": "true" }, p.installed_version ? "✓" : "○"),
     h("span", { class: "setup-pkg-name" }, p.name),
-    h("span", { class: "setup-pkg-version text-dim" }, p.installed_version || (p.approx_mb ? `will install, ~${size(p.approx_mb)} on disk` : "will install")),
+    h("span", { class: "setup-pkg-version text-dim" }, p.installed_version || (p.approx_mb ? `will install, ~${fmtBytes(p.approx_mb * 1e6)} on disk` : "will install")),
     h("span", { class: "setup-pkg-why text-dim" }, p.why))));
 }
 
@@ -169,7 +169,7 @@ function reportSummary(report) {
     report.discards.map((what) => h("p", { class: "setup-note" }, `Note: ${what}.`)),
     packageTable(report),
     h("p", { class: "setup-note text-dim" }, missing
-      ? `${missing} package${missing === 1 ? "" : "s"} to install (about ${size(report.download_mb)} on disk). Everything already in the environment is pinned and left as it is.`
+      ? `${plural(missing, "package")} to install (about ${fmtBytes(report.download_mb * 1e6)} on disk). Everything already in the environment is pinned and left as it is.`
       : "Everything this project needs is already there."));
 }
 
@@ -346,7 +346,7 @@ async function stepInstalled() {
   frame(v.present ? "Ready." : "Installed, but the card is not visible yet.",
     h("div", { class: `setup-device ${v.present ? "is-ok" : "is-missing"}` },
       h("span", { class: "setup-device-state", "aria-hidden": "true" }, v.present ? "✓" : "!"),
-      h("span", {}, v.present ? `${v.name} — ${Number(v.total_memory_mb).toLocaleString()} MB, PyTorch ${v.torch_version}` : (v.reason || "PyTorch sees no Intel GPU.")),
+      h("span", {}, v.present ? `${v.name} — ${fmtMb(v.total_memory_mb)}, PyTorch ${v.torch_version}` : (v.reason || "PyTorch sees no Intel GPU.")),
       v.present ? null : h("div", { class: "text-dim" }, "Training will not start until PyTorch sees the card. You can finish setup and fix the driver afterwards.")),
     v.server_in_environment === false
       ? h("p", { class: "setup-error" }, "The server is not running inside that environment, so its nodes cannot load PyTorch. Press Restart the server.")

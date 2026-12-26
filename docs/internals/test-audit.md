@@ -129,7 +129,6 @@ Stress results (2026-12-15): the backend acceptance files run six at a time, fou
 | scoped | frontend | `adapter_rows` | 31 | todo | |
 | scoped | frontend | `datasets_caption_edit` | 29 | todo | |
 | scoped | frontend | `fit_grid` | 27 | todo | |
-| scoped | frontend | `monitor_format` | 27 | todo | |
+| scoped | frontend | `csv` | 13 | todo | |
 | scoped | frontend | `search` | 27 | todo | |
 | scoped | frontend | `graph_layout` | 26 | todo | |
-| scoped | frontend | `datasets_format` | 18 | todo | |

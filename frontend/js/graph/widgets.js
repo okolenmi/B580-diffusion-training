@@ -18,15 +18,9 @@
    --------------------------------------------------------------------------- */
 
 import { adapterListControl } from "./adapter_list.js";
+import { h } from "../lib/dom.js";
 
 const JSON_TYPES = new Set(["list", "dict", "tuple"]);
-
-const make = (tag, className, attrs = {}) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  Object.assign(node, attrs);
-  return node;
-};
 
 const specName = (spec) => spec.name ?? spec.key;
 const has = (v) => v !== undefined && v !== null;
@@ -36,10 +30,10 @@ function defaultLabel(spec) {
 }
 
 function selectControl(spec, { value, onCommit }, choices) {
-  const select = make("select", "cfg-input", { title: spec.doc || specName(spec) });
-  select.append(make("option", "", { value: "", textContent: defaultLabel(spec) }));
-  for (const c of choices) select.append(make("option", "", { value: c, textContent: c }));
-  if (has(value) && value !== "" && !choices.includes(value)) select.append(make("option", "", { value, textContent: `${value} (not available)` }));
+  const select = h("select", { class: "cfg-input", title: spec.doc || specName(spec) });
+  select.append(h("option", { value: "", text: defaultLabel(spec) }));
+  for (const c of choices) select.append(h("option", { value: c, text: c }));
+  if (has(value) && value !== "" && !choices.includes(value)) select.append(h("option", { value, text: `${value} (not available)` }));
   select.value = has(value) ? String(value) : "";
   select.addEventListener("change", () => onCommit(select.value || undefined));
   return select;
@@ -50,16 +44,16 @@ function pickerControl(spec, ctx) {
   const select = selectControl(spec, ctx, pending);
   Promise.resolve(ctx.options ? ctx.options() : []).then((names) => {
     const current = has(ctx.value) ? String(ctx.value) : "";
-    select.replaceChildren(make("option", "", { value: "", textContent: has(spec.default) && spec.default !== "" ? `(default: ${spec.default})` : "(choose…)" }));
-    for (const n of names) select.append(make("option", "", { value: n, textContent: n }));
-    if (current && !names.includes(current)) select.append(make("option", "", { value: current, textContent: `${current} (not on server)` }));
+    select.replaceChildren(h("option", { value: "", text: has(spec.default) && spec.default !== "" ? `(default: ${spec.default})` : "(choose…)" }));
+    for (const n of names) select.append(h("option", { value: n, text: n }));
+    if (current && !names.includes(current)) select.append(h("option", { value: current, text: `${current} (not on server)` }));
     select.value = current;
   }).catch(() => { select.disabled = true; select.title = "file list unavailable"; });
   return select;
 }
 
 function boolControl(spec, { value, onCommit }) {
-  const box = make("input", "", { type: "checkbox", title: spec.doc || specName(spec) });
+  const box = h("input", { type: "checkbox", title: spec.doc || specName(spec) });
   box.checked = has(value) ? value === true : spec.default === true;
   box.addEventListener("change", () => onCommit(box.checked)); // an explicit false overrides an earlier true
   return box;
@@ -74,7 +68,7 @@ function stepFor(value, fallback) {
 function numberControl(spec, { value, onDraft, onCommit, note }) {
   const whole = spec.type === "int";
   const parse = (raw) => (whole ? parseInt(raw, 10) : parseFloat(raw));
-  const input = make("input", "cfg-input", { type: "number", title: spec.doc || specName(spec) });
+  const input = h("input", { class: "cfg-input", type: "number", title: spec.doc || specName(spec) });
   const adaptive = !whole && !has(spec.step);
   const fit = () => { if (adaptive) input.step = String(stepFor(parseFloat(input.value), Number(spec.default))); };
   if (!whole && !adaptive) input.step = "any";
@@ -101,21 +95,21 @@ function numberControl(spec, { value, onDraft, onCommit, note }) {
   });
   const slider = spec.ui?.widget === "slider" && has(spec.minimum) && has(spec.maximum);
   if (!slider) return input;
-  const range = make("input", "g2-slider", { type: "range", min: String(spec.minimum), max: String(spec.maximum), step: has(spec.step) ? String(spec.step) : "any" });
+  const range = h("input", { class: "g2-slider", type: "range", min: String(spec.minimum), max: String(spec.maximum), step: has(spec.step) ? String(spec.step) : "any" });
   range.value = input.value || String(spec.default ?? spec.minimum);
   range.addEventListener("input", () => { input.value = range.value; onDraft(parse(range.value)); });
   range.addEventListener("change", () => onCommit(parse(range.value)));
   input.addEventListener("input", () => { range.value = input.value; });
-  const row = make("div", "prow");
+  const row = h("div", "prow");
   row.append(range, input);
   return row;
 }
 
 /** An int or float setting that also accepts "auto": a number box plus an `auto` toggle. */
 function autoNumberControl(spec, ctx) {
-  const row = make("div", "prow");
-  const auto = make("label", "param-label");
-  const box = make("input", "", { type: "checkbox" });
+  const row = h("div", "prow");
+  const auto = h("label", "param-label");
+  const box = h("input", { type: "checkbox" });
   box.checked = ctx.value === "auto" || (!has(ctx.value) && spec.default === "auto");
   auto.append(box, document.createTextNode(" auto"));
   const number = numberControl(spec, { ...ctx, value: box.checked ? undefined : ctx.value });
@@ -130,7 +124,7 @@ function autoNumberControl(spec, ctx) {
 }
 
 function jsonControl(spec, { value, onDraft, onCommit, note }) {
-  const area = make("textarea", "cfg-input", { rows: spec.ui?.rows || 2, title: spec.doc || `${specName(spec)} (JSON)` });
+  const area = h("textarea", { class: "cfg-input", rows: spec.ui?.rows || 2, title: spec.doc || `${specName(spec)} (JSON)` });
   area.value = has(value) ? (typeof value === "object" ? JSON.stringify(value) : String(value)) : "";
   area.addEventListener("input", () => {
     const raw = area.value.trim();
@@ -152,7 +146,7 @@ function jsonControl(spec, { value, onDraft, onCommit, note }) {
 
 function textControl(spec, { value, onDraft, onCommit }) {
   const multi = spec.ui?.widget === "textarea";
-  const input = multi ? make("textarea", "cfg-input", { rows: spec.ui.rows || 3 }) : make("input", "cfg-input", { type: "text" });
+  const input = multi ? h("textarea", { class: "cfg-input", rows: spec.ui.rows || 3 }) : h("input", { class: "cfg-input", type: "text" });
   input.value = has(value) ? String(value) : "";
   input.title = spec.doc || specName(spec);
   const hint = spec.ui?.placeholder || (has(spec.default) && spec.default !== "" ? String(spec.default) : "");

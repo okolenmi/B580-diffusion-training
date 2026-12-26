@@ -9,19 +9,13 @@
    and `pick(name)`. First user: the adapter list; any node that offers files can use it.
    --------------------------------------------------------------------------- */
 
-import { filterNames, markParts, wordsOf } from "../lib/search.js";
-
-const make = (tag, className, attrs = {}) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  Object.assign(node, attrs);
-  return node;
-};
+import { filterNames, wordsOf } from "../lib/search.js";
+import { h, highlighted } from "../lib/dom.js";
 
 /** `text` with the typed words in <mark>. */
 function marked(text, words) {
-  const span = make("span", "sp-text");
-  for (const part of markParts(text, words)) span.append(part.hit ? make("mark", "", { textContent: part.text }) : document.createTextNode(part.text));
+  const span = h("span", "sp-text");
+  span.append(...highlighted(text, words));
   return span;
 }
 
@@ -42,14 +36,14 @@ export class SearchPicker {
     this.shown = [];
     this.active = -1;
 
-    this.el = make("div", "sp");
+    this.el = h("div", "sp");
     this.el.hidden = true;
-    this.input = make("input", "cfg-input sp-input", { type: "search", placeholder });
+    this.input = h("input", { class: "cfg-input sp-input", type: "search", placeholder });
     this.input.setAttribute("role", "combobox");
     this.input.setAttribute("aria-expanded", "true");
-    this.list = make("div", "sp-list");
+    this.list = h("div", "sp-list");
     this.list.setAttribute("role", "listbox");
-    this.foot = make("div", "sp-foot");
+    this.foot = h("div", "sp-foot");
     this.el.append(this.input, this.list, this.foot);
 
     this.input.addEventListener("input", () => this.draw());
@@ -82,7 +76,7 @@ export class SearchPicker {
   /** Draw again from the typed words (also after the caller's `skip` changed). */
   draw() {
     if (this.names === null) {
-      this.list.replaceChildren(make("div", "sp-note", { textContent: "Loading…" }));
+      this.list.replaceChildren(h("div", { class: "sp-note", text: "Loading…" }));
       this.foot.textContent = "";
       return;
     }
@@ -91,7 +85,7 @@ export class SearchPicker {
     this.shown = shown;
     this.active = shown.length ? Math.min(Math.max(this.active, 0), shown.length - 1) : -1;
     if (!shown.length) {
-      this.list.replaceChildren(make("div", "sp-note", { textContent: this.failed ? "The list is unavailable." : this.names.length ? "Nothing matches" : this.emptyText }));
+      this.list.replaceChildren(h("div", { class: "sp-note", text: this.failed ? "The list is unavailable." : this.names.length ? "Nothing matches" : this.emptyText }));
       this.foot.textContent = "";
       return;
     }
@@ -102,10 +96,10 @@ export class SearchPicker {
 
   _item(name, index, words) {
     const { title, detail } = this.describe(name);
-    const item = make("button", "sp-item", { type: "button", title: name });
+    const item = h("button", { class: "sp-item", type: "button", title: name });
     item.setAttribute("role", "option");
     item.append(marked(title, words));
-    if (detail) item.append(make("small", "sp-detail", { textContent: detail }));
+    if (detail) item.append(h("small", { class: "sp-detail", text: detail }));
     item.addEventListener("mouseenter", () => { this.active = index; this._mark(false); });
     item.addEventListener("click", (e) => this._choose(name, e.shiftKey));
     return item;

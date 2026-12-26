@@ -44,12 +44,3 @@ test("changedKeys: an empty field is a change only when an override is stored; w
   assert.deepEqual(changedKeys({ models_dir: "/m" }, { models_dir: "", loras_dir: "" }), ["models_dir"]);
   assert.deepEqual(changedKeys({}, { loras_dir: "/l" }), ["loras_dir"]);
 });
-
-import { matches } from "../js/lib/help_search.js";
-
-test("help search: every word must be present, in any order and case; nothing typed keeps everything", () => {
-  const block = "Lower the batch size or the resolution when a run does not fit in memory";
-  assert.ok(matches(block, ""));
-  assert.ok(matches(block, "MEMORY batch"));
-  assert.ok(!matches(block, "memory tokenizer"));
-});

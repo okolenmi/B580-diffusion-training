@@ -3,7 +3,7 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { datasets, fmtBytes, plural } from "./client.js";
+import { datasets } from "./client.js";
 import { confirmDialog, Lightbox } from "./dialogs.js";
 import { CaptionDialog } from "./caption_dialog.js";
 import { ExportDialog } from "./export_dialog.js";
@@ -14,6 +14,7 @@ import { LibraryState } from "./library_state.js";
 import { Mosaic } from "./mosaic.js";
 import { SetTabs } from "./set_tabs.js";
 import { Toolbar } from "./toolbar.js";
+import { fmtBytes, plural } from "../lib/format.js";
 
 export class LibraryView {
   /** @param {HTMLElement} root  @param {{name: string, note: Function, sub: HTMLElement, actions: HTMLElement}} page */

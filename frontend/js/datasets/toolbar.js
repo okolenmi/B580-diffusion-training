@@ -2,8 +2,9 @@
    and what is selected. */
 
 import { h } from "../lib/dom.js";
-import { CHANNELS, plural } from "./client.js";
+import { CHANNELS } from "./client.js";
 import { icon } from "./icons.js";
+import { fmtCount, plural } from "../lib/format.js";
 
 const SIZE_MIN = 110;
 const SIZE_MAX = 320;
@@ -64,12 +65,12 @@ export class Toolbar {
     this.missing.value = state.view.missing;
     if (document.activeElement !== this.search) this.search.value = state.view.q;
     const filtered = state.view.q || state.view.missing;
-    this.count.textContent = filtered ? `${state.total.toLocaleString("en")} match` : plural(state.total, "image");
+    this.count.textContent = filtered ? `${fmtCount(state.total)} match` : plural(state.total, "image");
     this.count.hidden = state.selection.size > 0;
     this.picked.replaceChildren();
     this.picked.hidden = state.selection.size === 0;
     if (state.selection.size) {
-      this.picked.append(`${state.selection.size.toLocaleString("en")} of ${state.total.toLocaleString("en")} selected`,
+      this.picked.append(`${fmtCount(state.selection.size)} of ${fmtCount(state.total)} selected`,
         state.selection.size < state.total ? h("button", { class: "link", text: "Select all", onclick: () => state.selectAll() }) : "",
         h("button", { class: "link", text: "Clear", onclick: () => state.clearSelection() }));
     }

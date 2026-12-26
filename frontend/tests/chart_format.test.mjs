@@ -3,14 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { averageOf, formatAxisLabel, formatLinearTick, formatMovement, formatNum, linearTicks, niceNum } from "../js/lib/chart_format.js";
-
-test("numbers keep the precision a reader needs at their magnitude", () => {
-  assert.equal(formatNum(9123.4568), "9123.5");
-  assert.equal(formatNum(2.5), "2.5000");
-  assert.equal(formatNum(0.05), "0.05000");
-  assert.equal(formatNum(0.0004), "4.00e-4");
-});
+import { averageOf, formatAxisLabel, formatLinearTick, formatMovement, linearTicks, niceNum } from "../js/lib/chart_format.js";
 
 test("axis labels carry two significant digits and a sign", () => {
   assert.equal(formatAxisLabel(0), "0");

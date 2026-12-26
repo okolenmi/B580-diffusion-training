@@ -4,8 +4,9 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { datasets, plural } from "./client.js";
+import { datasets } from "./client.js";
 import { icon } from "./icons.js";
+import { fmtCount, plural } from "../lib/format.js";
 
 const POLL_MS = 900;
 const RESULT_MS = 20000;
@@ -74,7 +75,7 @@ export class ImportDialog {
     this.fill.style.width = `${percent}%`;
     if (running) {
       this.watching = job.id;
-      const text = job.total ? `Reading ${job.done.toLocaleString("en")} of ${job.total.toLocaleString("en")} pictures…` : "Looking for pictures…";
+      const text = job.total ? `Reading ${fmtCount(job.done)} of ${fmtCount(job.total)} pictures…` : "Looking for pictures…";
       this.status.className = "imp-status";
       this.status.textContent = text;
       this.pill.replaceChildren(icon("import", 13), job.total ? `${percent}%` : "…");

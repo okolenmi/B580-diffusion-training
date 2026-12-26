@@ -9,7 +9,7 @@ import { api } from "../api.js";
 import { h, mount } from "../lib/dom.js";
 import { checkEnvironment, venvFolder } from "../lib/environment_check.js";
 import { errText } from "../lib/errors.js";
-import { fmtRel } from "../lib/format.js";
+import { fmtMb, fmtTime } from "../lib/format.js";
 import { nodeHealth } from "../lib/home_model.js";
 import { logError } from "../lib/log.js";
 import { followScroll } from "../lib/side_nav.js";
@@ -116,7 +116,7 @@ class EnvironmentSection {
         this.settings && this.settings.exists.venv_python === false ? h("span", { class: "chip chip-bad" }, "file does not exist") : null, env.folder ? null : env.reason),
       serverRow,
       row("PyTorch", env.torchVersion || "not found", h("span", { class: `chip ${env.torchVersion ? "chip-ok" : "chip-bad"}` }, env.torchVersion ? "found" : "missing"), env.torchVersion ? null : env.reason),
-      row("Graphics card", env.present ? `${env.name}, ${Math.round(env.totalMemoryMb).toLocaleString()} MB` : "not seen by PyTorch",
+      row("Graphics card", env.present ? `${env.name}, ${fmtMb(env.totalMemoryMb)}` : "not seen by PyTorch",
         h("span", { class: `chip ${env.present ? "chip-ok" : "chip-bad"}` }, env.present ? "ready" : "not ready")),
       row("Node library", nodes.state === "ok" ? "all modules loaded" : nodes.state === "bad" ? `${nodes.failed} modules failed to load` : "unknown",
         h("span", { class: `chip ${nodes.state === "ok" ? "chip-ok" : nodes.state === "bad" ? "chip-bad" : ""}` }, nodes.state), nodes.reason),
@@ -208,7 +208,7 @@ class ServerSection {
     if (!health) { mount(this.body, h("div", { class: "callout callout-bad" }, "The server did not answer.")); return; }
     mount(this.body,
       row("Version", health.version),
-      row("Started", health.started_at ? `${new Date(health.started_at).toLocaleString()} (${fmtRel(Date.parse(health.started_at))})` : "unknown"),
+      row("Started", health.started_at ? fmtTime(health.started_at) : "unknown"),
       row("Python", `${health.python || "?"}`, null),
       row("Address", h("span", { class: "mono" }, window.location.host)),
       row("Start id", h("span", { class: "mono" }, (health.boot_id || "").slice(0, 8)), null, "Changes every time the server restarts."));

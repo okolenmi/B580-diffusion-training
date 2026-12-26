@@ -65,7 +65,8 @@
    tab keeps working exactly as it did.
    --------------------------------------------------------------------------- */
 
-import { averageOf, formatAxisLabel, formatLinearTick, formatMovement, formatNum, linearTicks, niceNum } from "./chart_format.js";
+import { averageOf, formatAxisLabel, formatLinearTick, formatMovement, linearTicks, niceNum } from "./chart_format.js";
+import { fmtNum } from "./format.js";
 
 const WING = 0.25;           // share of the plot height each logarithmic end of the symlog scale takes
 const SHORT_WING = 0.18;     // ... on a plot shorter than SHORT_PLOT_PX
@@ -645,8 +646,8 @@ class LossChart {
       if (v == null) continue;
       const avg = this._averageAt(best, s.key);
       const text = this.showAverage && avg != null
-        ? `${s.label}: ${formatNum(avg)}  (step ${formatNum(v)})`
-        : `${s.label}: ${formatNum(v)}`;
+        ? `${s.label}: ${fmtNum(avg)}  (step ${fmtNum(v)})`
+        : `${s.label}: ${fmtNum(v)}`;
       lines.push({ text, color: s.color });
     }
 

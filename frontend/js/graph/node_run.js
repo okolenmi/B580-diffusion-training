@@ -5,18 +5,13 @@
    page in the middle of a run shows the same as having watched it.
    --------------------------------------------------------------------------- */
 
+import { openMonitor } from "../lib/monitor_stream.js";
 import { TaskProgress } from "../lib/task_progress.js";
 
-const defaultOpen = (busId, onMessage) => {
-  const source = new EventSource(`/api/v1/monitor/${encodeURIComponent(busId)}/stream`);
-  source.onmessage = (event) => onMessage(event.data);
-  return source;
-};
-
-const parse = (text) => { try { const frame = JSON.parse(text); return frame && typeof frame === "object" ? frame : null; } catch { return null; } };
+const defaultOpen = (busId, onFrame) => openMonitor(busId, { onFrame });
 
 export class NodeRunState {
-  /** @param {{onChange: (uid: string) => void, onReset: () => void, open?: Function}} deps  `open(busId, onMessage)` returns something with `close()`. */
+  /** @param {{onChange: (uid: string) => void, onReset: () => void, open?: Function}} deps  `open(busId, onFrame)` returns something with `close()`. */
   constructor({ onChange, onReset, open = defaultOpen }) {
     this._onChange = onChange;
     this._onReset = onReset;
@@ -61,10 +56,8 @@ export class NodeRunState {
 
   _connect(stream, onFrame) {
     const run = this._run;
-    const source = this._open(`run:${run}:${stream}`, (text) => {
+    const source = this._open(`run:${run}:${stream}`, (frame) => {
       if (this._run !== run) return;
-      const frame = parse(text);
-      if (!frame) return;
       if (frame.type === "connected" || frame.type === "clear") return this._restart(stream);
       onFrame(frame);
     });

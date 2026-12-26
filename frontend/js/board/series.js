@@ -54,12 +54,6 @@ export class StreamState {
   }
 
   /** Parse and apply one SSE `data` string. Never throws. */
-  applyRaw(text, at = 0) {
-    let frame;
-    try { frame = JSON.parse(text); } catch { this.bad++; return { kind: "bad" }; }
-    return this.applyFrame(frame, at);
-  }
-
   applyFrame(frame, at = 0) {
     if (frame === null || typeof frame !== "object" || Array.isArray(frame)) {
       this.bad++;

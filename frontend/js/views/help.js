@@ -7,7 +7,8 @@
    without this script.
    --------------------------------------------------------------------------- */
 
-import { matches, queryWords, splitHits } from "../lib/help_search.js";
+import { highlighted } from "../lib/dom.js";
+import { matches, wordsOf } from "../lib/search.js";
 import { followScroll } from "../lib/side_nav.js";
 
 class HelpSearch {
@@ -26,7 +27,7 @@ class HelpSearch {
 
   run() {
     const query = this.input.value;
-    const words = queryWords(query);
+    const words = wordsOf(query);
     this.clearMarks();
     this.hits = [];
     this.at = -1;
@@ -64,17 +65,8 @@ class HelpSearch {
     const nodes = [];
     for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
     for (const node of nodes) {
-      const runs = splitHits(node.nodeValue, words);
-      if (!runs.some((r) => r.hit)) continue;
-      const fragment = document.createDocumentFragment();
-      for (const run of runs) {
-        if (!run.hit) { fragment.append(run.text); continue; }
-        const m = document.createElement("mark");
-        m.className = "help-hit";
-        m.textContent = run.text;
-        fragment.append(m);
-      }
-      node.replaceWith(fragment);
+      const parts = highlighted(node.nodeValue, words, "help-hit");
+      if (parts.some((part) => typeof part !== "string")) node.replaceWith(...parts);
     }
   }
 

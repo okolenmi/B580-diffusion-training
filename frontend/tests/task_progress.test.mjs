@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TaskProgress, describe, duration } from "../js/lib/task_progress.js";
+import { TaskProgress, describe } from "../js/lib/task_progress.js";
 
 const frame = (done, seconds, extra = {}) => ({ node: "n1", title: "Captioning", state: "progress", done, total: 100, seconds, ...extra });
 
@@ -13,7 +13,7 @@ test("speed and time left come from the node's own clock, so a replay of old fra
   assert.equal(now.done, 40);
   assert.ok(Math.abs(now.rate - 2) < 1e-9, `rate ${now.rate}`);
   assert.ok(Math.abs(now.left - 30) < 1e-9, `left ${now.left}`);
-  assert.equal(describe(now, "Tagging"), "Tagging: 40 of 100 · 2.0 images/s · about 30 s left");
+  assert.equal(describe(now, "Tagging"), "Tagging: 40 of 100 · 2.0 images/s · about 30s left");
 });
 
 test("only the last half minute decides the speed", () => {
@@ -43,6 +43,7 @@ test("a new task of the same node starts from zero and frames of other kinds are
   assert.equal(tasks.of("missing"), null);
 });
 
-test("durations read at the size of the wait", () => {
-  assert.deepEqual([5, 89, 120, 5400, 7800].map(duration), ["5 s", "89 s", "2 min", "1 h 30 min", "2 h 10 min"]);
+test("a long estimate is worded to the minute", () => {
+  assert.equal(describe({ done: 1, total: 100, rate: 0.5, left: 197, state: "progress", title: "T" }, "Tagging"),
+    "Tagging: 1 of 100 · 2.0 s per image · about 3m left");
 });

@@ -57,17 +57,17 @@ test("opening a second run keeps the user's own graph, not the first run's", () 
   assert.deepEqual([...doc.nodes.keys()], [mine]);
 });
 
-test("copy to editor keeps the run's graph, editable, and asks before dropping a graph with content", () => {
+test("copy to editor keeps the run's graph, editable, and asks before dropping a graph with content", async () => {
   const refuse = setup(() => false);
   refuse.doc.addNode("IntNode");
   refuse.view.enter(run("n_run"));
-  refuse.view.copyToEditor();
+  await refuse.view.copyToEditor();
   assert.equal(refuse.view.open, true);
   assert.equal(refuse.doc.readOnly, true);
 
   const { doc, view, log } = setup();
   view.enter(run("n_run"));           // the canvas was empty: nothing to ask
-  view.copyToEditor();
+  await view.copyToEditor();
   assert.equal(view.open, false);
   assert.equal(doc.readOnly, false);
   assert.deepEqual([...doc.nodes.keys()], ["n_run"]);

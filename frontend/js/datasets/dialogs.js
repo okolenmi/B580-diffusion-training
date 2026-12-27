@@ -1,24 +1,7 @@
-/* datasets/dialogs.js -- modal pieces the page shares: a confirmation and the full-size viewer. */
+/* datasets/dialogs.js -- the full-size viewer of the images on screen. */
 
 import { h } from "../lib/dom.js";
 import { icon } from "./icons.js";
-
-/** Ask before something that cannot be undone. Resolves true on confirm. */
-export function confirmDialog({ title, text, ok = "Delete", danger = true }) {
-  return new Promise((resolve) => {
-    const dialog = h("dialog", { class: "dlg dlg-small" });
-    const close = (answer) => { dialog.close(); dialog.remove(); resolve(answer); };
-    dialog.append(
-      h("div", { class: "dlg-body" }, h("h2", { class: "dlg-title", text: title }), h("p", { class: "dlg-text", text: text })),
-      h("div", { class: "dlg-foot" }, h("span", { class: "dlg-gap" }),
-        h("button", { class: "btn btn-secondary", text: "Cancel", onclick: () => close(false) }),
-        h("button", { class: `btn ${danger ? "btn-danger" : "btn-start"}`, text: ok, onclick: () => close(true) })));
-    dialog.addEventListener("cancel", (e) => { e.preventDefault(); close(false); });
-    document.body.append(dialog);
-    dialog.showModal();
-    dialog.querySelector(".btn-secondary").focus();
-  });
-}
 
 /** Full-size view of the images on screen, with ← → to move and Esc to close. */
 export class Lightbox {

@@ -15,6 +15,8 @@ import { api, ApiError } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { fmtDuration } from "../lib/format.js";
 import { isActive } from "../lib/run_status.js";
+import { confirmDialog, promptDialog } from "../lib/dialog.js";
+import { h, iconButton } from "../lib/dom.js";
 
 const POLL_MS = 2500;
 
@@ -190,7 +192,7 @@ export class Runs {
 
   /** Ask for a new name for a run (empty clears it). */
   async rename(item) {
-    const answer = window.prompt(`Name for run #${item.execution_id} (empty clears it)`, item.name || "");
+    const answer = await promptDialog({ title: `Name for run #${item.execution_id} (empty clears it)`, value: item.name || "" });
     if (answer === null) return;
     try {
       await this._request(`/graphs/executions/${item.execution_id}`, { method: "PATCH", body: { name: answer } });
@@ -227,7 +229,7 @@ export class Runs {
   }
 
   async wipe() {
-    if (!window.confirm("Delete all run history?")) return;
+    if (!(await confirmDialog({ title: "Delete all run history?" }))) return;
     try {
       const res = await this._request("/graphs/executions", { method: "DELETE" });
       this.canvas.clearStatuses();
@@ -278,25 +280,17 @@ export class Runs {
   render() {
     this.root.replaceChildren();
     if (!this.items.length) {
-      const line = document.createElement("div");
-      line.className = "console-line info";
-      line.textContent = "No runs yet.";
-      this.root.append(line);
+      this.root.append(h("div", "console-line info", "No runs yet."));
       return;
     }
     for (const e of this.items) {
-      const row = document.createElement("div");
-      row.className = `exec-row${this.selected === e.execution_id ? " selected" : ""}`;
-      const id = Object.assign(document.createElement("span"), { className: "exec-id", textContent: `#${e.execution_id}${e.name ? " " + e.name : ""}`, title: "Double-click to rename" });
-      id.addEventListener("dblclick", (ev) => { ev.stopPropagation(); this.rename(e); });
-      const status = Object.assign(document.createElement("span"), { className: `exec-status st-${e.status}`, textContent: e.status + (e.error ? ` -- ${e.error}` : ""), title: e.error ? `${e.status} -- ${e.error}` : "" });
-      const meta = Object.assign(document.createElement("span"), { className: "exec-meta", textContent: ago(e.created_at) });
-      row.append(id, status, meta);
+      const id = h("span", { class: "exec-id", text: `#${e.execution_id}${e.name ? " " + e.name : ""}`, title: "Double-click to rename",
+        ondblclick: (ev) => { ev.stopPropagation(); this.rename(e); } });
+      const status = h("span", { class: `exec-status st-${e.status}`, text: e.status + (e.error ? ` -- ${e.error}` : ""), title: e.error ? `${e.status} -- ${e.error}` : "" });
+      const row = h("div", `exec-row${this.selected === e.execution_id ? " selected" : ""}`, id, status, h("span", "exec-meta", ago(e.created_at)));
       if (isActive(e.status)) {
         const label = e.status === "planned" ? "Cancel this planned run" : "Stop this run";
-        const stop = Object.assign(document.createElement("button"), { className: "btn btn-danger btn-small exec-stop", type: "button", textContent: "\u25A0", title: label });
-        stop.addEventListener("click", (ev) => { ev.stopPropagation(); this.stop(e.execution_id); });
-        row.append(stop);
+        row.append(iconButton("\u25A0", label, { class: "btn btn-danger btn-small exec-stop", onclick: (ev) => { ev.stopPropagation(); this.stop(e.execution_id); } }));
       }
       row.addEventListener("click", () => this.select(e.execution_id, { open: true }));
       this.root.append(row);

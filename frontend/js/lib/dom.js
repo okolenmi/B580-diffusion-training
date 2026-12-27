@@ -73,6 +73,20 @@ export function h(tag, attrs = {}, ...children) {
   return node;
 }
 
+/**
+ * An SVG element with these attributes: `h()` for the drawing namespace, where an element only takes attributes.
+ * @param {string} tag
+ * @param {Record<string, any>} [attrs]
+ * @param {...any} children
+ * @returns {SVGElement}
+ */
+export function svg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attrs)) if (value !== undefined && value !== null) node.setAttribute(key, value);
+  node.append(...children);
+  return node;
+}
+
 /** A button that shows only a glyph; `title` says what it does, to a pointer and to a screen reader. */
 export function iconButton(glyph, title, attrs = {}) {
   return h("button", { type: "button", title, "aria-label": title, text: glyph, ...attrs });

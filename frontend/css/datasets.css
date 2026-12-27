@@ -63,19 +63,6 @@
 .field > span { font-size: 12.5px; font-weight: 700; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 
-.dlg {
-    margin: auto; width: min(620px, calc(100vw - 40px)); max-height: min(90vh, 900px); padding: 0; color: var(--text);
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
-}
-.dlg[open] { display: flex; flex-direction: column; }
-.dlg::backdrop { background: rgba(0, 0, 0, 0.6); }
-.dlg-small { width: min(440px, calc(100vw - 40px)); }
-.dlg-body { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; padding: 20px 22px; overflow-y: auto; }
-.dlg-title { font-size: 17px; font-weight: 800; }
-.dlg-text { font-size: 13.5px; line-height: 1.55; color: var(--text-dim); }
-.dlg-foot { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--border); }
-.dlg-gap { flex: 1; }
-
 /* ---- 2. the list ---- */
 
 .ds-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }

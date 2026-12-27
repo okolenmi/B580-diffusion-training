@@ -26,6 +26,7 @@ import { RunTracker } from "./run_tracker.js";
 import { CardSelection } from "./selection.js";
 import { Toolbar } from "./toolbar.js";
 import { Tray } from "./tray.js";
+import { confirmDialog } from "../lib/dialog.js";
 
 function renderIssues(issues, heading) {
   const box = el("issues");
@@ -392,7 +393,7 @@ export class AppPage {
   }
 
   async remove() {
-    if (!window.confirm(`Delete "${this.doc.name}"? This removes the app, not the graph it was built on.`)) return;
+    if (!(await confirmDialog({ title: `Delete "${this.doc.name}"?`, text: "This removes the app, not the graph it was built on." }))) return;
     try {
       await this.doc.remove();
     } catch (err) {

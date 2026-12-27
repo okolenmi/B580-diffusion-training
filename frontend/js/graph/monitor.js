@@ -16,26 +16,16 @@ import { StreamState } from "../board/series.js";
 import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
+import { readJson, writeJson } from "../lib/storage.js";
 
 const STORE = "graph2.monitor.modules";
 const LAYOUT = "graph2.monitor.layout"; // per node class and display: the height and width a person gave it
 const ALL = "all"; // the tab that shows every group, in the order of GROUPS
 
-const remembered = () => {
-  try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; }
-};
-const remember = (all) => {
-  try { localStorage.setItem(STORE, JSON.stringify(all)); } catch { /* storage may be unavailable */ }
-};
+const remembered = () => readJson(STORE, {});
+const remember = (all) => writeJson(STORE, all);
 
-const store = (key) => ({
-  read() {
-    try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
-  },
-  write(all) {
-    try { localStorage.setItem(key, JSON.stringify(all)); } catch { /* storage may be unavailable */ }
-  },
-});
+const store = (key) => ({ read: () => readJson(key, {}), write: (all) => writeJson(key, all) });
 const layouts = store(LAYOUT);
 
 const TALL = new Set(["plot", "console"]); // the containers a person can pull taller and widen (a console only when it keeps a height of its own)

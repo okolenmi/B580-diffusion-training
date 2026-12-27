@@ -8,13 +8,13 @@
 
 import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
+import { confirmDialog } from "../lib/dialog.js";
+import { h } from "../lib/dom.js";
 
-const button = (label, onClick, extra = "") => {
-  const b = Object.assign(document.createElement("button"), { className: `btn btn-secondary btn-small ${extra}`.trim(), textContent: label });
-  b.style.cssText = "padding:0.1rem 0.4rem;font-size:0.68rem";
-  b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
-  return b;
-};
+const button = (label, onClick, extra = "") => h("button", {
+  type: "button", class: `btn btn-secondary btn-small g2-lib-btn ${extra}`.trim(), text: label,
+  onclick: (e) => { e.stopPropagation(); onClick(); },
+});
 
 export class Library {
   constructor({ list, nameInput, saveBtn }, doc, { onNote, onLoaded }) {
@@ -38,18 +38,13 @@ export class Library {
   render(graphs) {
     this.root.replaceChildren();
     if (!graphs.length) {
-      this.root.append(Object.assign(document.createElement("div"), { className: "console-line info", textContent: "No saved graphs." }));
+      this.root.append(h("div", "console-line info", "No saved graphs."));
       return;
     }
     for (const g of graphs) {
-      const row = Object.assign(document.createElement("div"), { className: "exec-row" });
-      const name = Object.assign(document.createElement("span"), { textContent: g.name, title: g.description || g.name });
-      const meta = Object.assign(document.createElement("span"), { className: "exec-meta", textContent: `${g.node_count} nodes` });
-      const actions = Object.assign(document.createElement("span"), {});
-      actions.style.cssText = "display:flex;gap:0.3rem";
-      actions.append(button("Load", () => this.load(g.name)), button("Del", () => this.remove(g.name), "btn-danger"));
-      row.append(name, meta, actions);
-      this.root.append(row);
+      const actions = h("span", "g2-lib-actions", button("Load", () => this.load(g.name)), button("Del", () => this.remove(g.name), "btn-danger"));
+      this.root.append(h("div", "exec-row",
+        h("span", { text: g.name, title: g.description || g.name }), h("span", "exec-meta", `${g.node_count} nodes`), actions));
     }
   }
 
@@ -68,7 +63,7 @@ export class Library {
   }
 
   async load(name) {
-    if (this.doc.nodes.size && !window.confirm(`Replace the current canvas with "${name}"?`)) return;
+    if (this.doc.nodes.size && !(await confirmDialog({ title: `Replace the current canvas with "${name}"?`, ok: "Replace" }))) return;
     try {
       const saved = await api(`/graphs/library/${encodeURIComponent(name)}`);
       this.doc.load(saved.graph || {});
@@ -80,7 +75,7 @@ export class Library {
   }
 
   async remove(name) {
-    if (!window.confirm(`Delete saved graph "${name}"?`)) return;
+    if (!(await confirmDialog({ title: `Delete saved graph "${name}"?` }))) return;
     try {
       await api(`/graphs/library/${encodeURIComponent(name)}`, { method: "DELETE" });
       this.onNote(`Deleted "${name}".`, "warn");

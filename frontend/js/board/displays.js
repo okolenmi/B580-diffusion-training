@@ -29,6 +29,7 @@ import { fmtDuration, fmtNum } from "../lib/format.js";
 import { toCsv } from "../lib/csv.js";
 import { download } from "../lib/export.js";
 import { badgeClass } from "../lib/run_status.js";
+import { readText, writeText } from "../lib/storage.js";
 
 /** Pictures up to this wide are shown at their own size (a grid of previews or reconstructions); larger ones are thumbnails of the grid's cell. */
 const NATURAL_MAX = 640;
@@ -60,11 +61,8 @@ function chartDisplay({ module, state }) {
   const AVERAGES = [["mean", 10], ["mean", 24], ["mean", 100], ["ema", 24], ["ema", 100], ["median", 25]];
   const AVERAGE_KEY = "bd.average";
   const label = ([method, window]) => `${method === "ema" ? "EMA" : method === "median" ? "Median" : "Mean"} ${window}`;
-  let average = AVERAGES[1];
-  try {
-    const saved = localStorage.getItem(AVERAGE_KEY);
-    average = AVERAGES.find((a) => label(a) === saved) || average;
-  } catch { /* storage may be unavailable: the default stays */ }
+  const saved = readText(AVERAGE_KEY);
+  let average = AVERAGES.find((a) => label(a) === saved) || AVERAGES[1];
   const averageSelect = h("select", "bd-btn bd-average");
   averageSelect.title = "How the average line and the tooltip's average are taken (steps in the window)";
   averageSelect.setAttribute("aria-label", "Average");
@@ -72,7 +70,7 @@ function chartDisplay({ module, state }) {
   averageSelect.value = label(average);
   averageSelect.addEventListener("change", () => {
     average = AVERAGES.find((a) => label(a) === averageSelect.value) || average;
-    try { localStorage.setItem(AVERAGE_KEY, label(average)); } catch { /* per-browser convenience only */ }
+    writeText(AVERAGE_KEY, label(average));
     if (chart) chart.setAverage({ method: average[0], window: average[1] });
   });
   bar.append(freeze, counts, readout, csv);

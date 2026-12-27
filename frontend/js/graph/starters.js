@@ -10,23 +10,13 @@ import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { buildControl } from "../lib/controls.js";
 import { h } from "../lib/dom.js";
+import { Dialog, confirmDialog } from "../lib/dialog.js";
+import { readJson, writeJson } from "../lib/storage.js";
 
 const KEY = "g2.starter.v1";
 
-function remembered(name) {
-  try {
-    return JSON.parse(localStorage.getItem(KEY))?.[name] || {};
-  } catch {
-    return {};
-  }
-}
-
-function remember(name, values) {
-  try {
-    const all = JSON.parse(localStorage.getItem(KEY)) || {};
-    localStorage.setItem(KEY, JSON.stringify({ ...all, [name]: values }));
-  } catch { /* a convenience only */ }
-}
+const remembered = (name) => readJson(KEY, {})[name] || {};
+const remember = (name, values) => writeJson(KEY, { ...readJson(KEY, {}), [name]: values });
 
 /** Labels of the required fields that have no answer yet, in the order the dialog shows them. */
 export function missingRequired(starter, values) {
@@ -40,8 +30,7 @@ export class StarterDialog {
     this.options = options;
     this.note = note;
     this.onBuilt = onBuilt;
-    this.dialog = h("dialog", "g2-dialog");
-    document.body.append(this.dialog);
+    this.dialog = new Dialog("Quick workflow");
     this._starters = null;
   }
 
@@ -52,7 +41,7 @@ export class StarterDialog {
       return this.note(`Starters unavailable: ${errText(err)}`, "error");
     }
     this._draw(this._starters[0]);
-    this.dialog.showModal();
+    this.dialog.open();
   }
 
   _draw(starter) {
@@ -61,7 +50,7 @@ export class StarterDialog {
     const values = { ...Object.fromEntries(starter.options.filter((o) => o.default !== undefined).map((o) => [o.name, o.default])), ...kept };
     this.problem = h("div", "error-box");
     this.problem.hidden = true;
-    this.dialog.replaceChildren(h("h3", "g2-dialog-title", "Quick workflow"), this._chooser(starter), h("p", "g2-insp-doc", starter.doc));
+    this.dialog.body.replaceChildren(this.dialog.title, this._chooser(starter), h("p", "g2-insp-doc", starter.doc));
     for (const spec of starter.options) {
       const row = h("div", "g2-dialog-row");
       const label = h("label", "gs-label", spec.required ? `${spec.label} *` : spec.label);
@@ -73,17 +62,11 @@ export class StarterDialog {
         options: () => this.options(spec, { scope: spec.scope }),
         note: this.note,
       }));
-      this.dialog.append(row);
+      this.dialog.body.append(row);
     }
-    const create = h("button", "btn btn-small", "Create");
-    const cancel = h("button", "btn btn-secondary btn-small", "Cancel");
-    create.type = cancel.type = "button";
-    cancel.addEventListener("click", () => this.dialog.close());
-    create.addEventListener("click", () => this._create(starter, values));
-    const actions = h("div", "g2-dialog-actions");
-    actions.append(cancel, create);
-    this.dialog.append(h("div", "g2-dialog-foot"));
-    this.dialog.lastChild.append(this.problem, actions);
+    this.dialog.body.append(this.problem);
+    const create = h("button", { type: "button", class: "btn btn-start", text: "Create", onclick: () => this._create(starter, values) });
+    this.dialog.buttons.replaceChildren(h("span", "dlg-gap"), this.dialog.closeButton("Cancel"), create);
   }
 
   _chooser(current) {
@@ -101,13 +84,14 @@ export class StarterDialog {
   _say(message) {
     this.problem.textContent = message;
     this.problem.hidden = !message;
+    if (message) this.problem.scrollIntoView({ block: "nearest" });  // a long form may have it below the fold
   }
 
   async _create(starter, values) {
     const missing = missingRequired(starter, values);
     if (missing.length) return this._say(`Still needed: ${missing.join(", ")}.`);
     this._say("");
-    if (this.doc.nodes.size && !window.confirm("Replace the current canvas with the new graph?")) return;
+    if (this.doc.nodes.size && !(await confirmDialog({ title: "Replace the current canvas with the new graph?", ok: "Replace" }))) return;
     try {
       const built = await api(`/starters/${encodeURIComponent(starter.name)}`, { method: "POST", body: { options: values } });
       remember(starter.name, values);

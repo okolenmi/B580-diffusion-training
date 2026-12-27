@@ -15,6 +15,7 @@ import { Board, settleLayout } from "../board/board.js";
 import { buildAvailable, planMonitor } from "../board/model.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
+import { confirmDialog, promptDialog } from "../lib/dialog.js";
 
 
 export class Views {
@@ -106,17 +107,17 @@ export class Views {
     this.syncList();
   }
 
-  rename() {
+  async rename() {
     const view = this.current();
-    const title = view && window.prompt("Name of this view", view.title);
+    const title = view && (await promptDialog({ title: "Name of this view", value: view.title }));
     if (!title?.trim()) return;
     this.write((views) => { views.find((v) => v.id === view.id).title = title.trim(); });
     this.syncList();
   }
 
-  remove() {
+  async remove() {
     const view = this.current();
-    if (!view || !window.confirm(`Delete the view "${view.title}"?`)) return;
+    if (!view || !(await confirmDialog({ title: `Delete the view "${view.title}"?` }))) return;
     this.write((views) => views.splice(views.findIndex((v) => v.id === view.id), 1));
     this.currentId = null;
     this.syncList();
@@ -244,10 +245,10 @@ export class Views {
   }
 
   /** Lay the current monitor view out again from the plan: its cards are replaced, so this asks first when there are some. */
-  resetLayout() {
+  async resetLayout() {
     const view = this.current();
     if (!view || !this.modules || !this.board) return;
-    if (view.blocks.length && !window.confirm("Replace this view's cards with the standard layout?")) return;
+    if (view.blocks.length && !(await confirmDialog({ title: "Replace this view's cards with the standard layout?", ok: "Replace" }))) return;
     this.board.replaceCards(planMonitor(this.modules, { columns: this.board.doc.columns, grid: this.board.doc.grid || 1 }));
   }
 

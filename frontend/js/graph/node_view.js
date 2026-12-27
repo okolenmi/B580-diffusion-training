@@ -24,7 +24,7 @@ import { h } from "../lib/dom.js";
 /** Whether any of these ports or groups shows itself only for some value of the port `name`. */
 const readsParam = (gated, name) => gated.some((x) => x.visible_when && x.visible_when[0] === name);
 
-const checkbox = (title = "") => Object.assign(document.createElement("input"), { type: "checkbox", title });
+const checkbox = (title = "") => h("input", { type: "checkbox", title });
 
 export class NodeView {
   /**

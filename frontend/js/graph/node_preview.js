@@ -7,6 +7,7 @@
    --------------------------------------------------------------------------- */
 
 import { createDisplay } from "../board/displays.js";
+import { h } from "../lib/dom.js";
 
 export class NodePreviews {
   /** @param {{live: import("../board/live.js").LiveStreams, shapes: {info: Function}}} deps */
@@ -30,8 +31,7 @@ export class NodePreviews {
       return null;
     }
     if (known) return known.el;
-    const el = document.createElement("div");
-    el.className = "g2-preview";
+    const el = h("div", "g2-preview");
     const entry = { el, display: null, handle: null };
     entry.handle = this.live.acquire(`node:${node.uid}`, () => entry.display?.update());
     entry.display = createDisplay({ module, state: entry.handle.state, ctx: {} });

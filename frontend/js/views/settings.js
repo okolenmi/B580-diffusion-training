@@ -15,6 +15,7 @@ import { logError } from "../lib/log.js";
 import { followScroll } from "../lib/side_nav.js";
 import { SettingsForm } from "../lib/settings_form.js";
 import { isActive } from "../lib/run_status.js";
+import { forget } from "../lib/storage.js";
 
 const CONSOLE_KEY = "shell.console.v1";
 const quiet = (promise) => promise.catch((err) => { logError(err); return null; });
@@ -149,7 +150,7 @@ class InterfaceSection {
   render() {
     const say = h("span", { class: "say" });
     const reset = h("button", { class: "btn btn-secondary", type: "button", onclick: () => {
-      try { localStorage.removeItem(CONSOLE_KEY); say.textContent = "Done. The console returns to its default place when a page opens."; } catch { say.textContent = "This browser does not let the page store anything."; }
+      say.textContent = forget(CONSOLE_KEY) ? "Done. The console returns to its default place when a page opens." : "This browser does not let the page store anything.";
     } }, "Reset the console window");
     return panel("interface", "Interface", "How the app looks in this browser.",
       [h("div", { class: "field-label", style: "margin-bottom:8px" }, "Theme"),

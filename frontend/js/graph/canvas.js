@@ -22,12 +22,12 @@ import { wheelOwner } from "./wheel.js";
 import { clampZoom, eventPath, toCanvas, wirePath, zoomAround } from "./geometry.js";
 import { NodeView } from "./node_view.js";
 import { groupByNode } from "./issues.js";
+import { h, svg } from "../lib/dom.js";
 
 const SPRING_MS = 400;
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 1200;
 const MIN_HEIGHT = 120;
-const SVG_NS = "http://www.w3.org/2000/svg";
 const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
 
 export class Canvas {
@@ -54,13 +54,9 @@ export class Canvas {
     this._drag = null;
     this._edge = null;
 
-    this.inner = document.createElement("div");
-    this.inner.className = "g2-inner";
-    this.svg = document.createElementNS(SVG_NS, "svg");
-    this.svg.setAttribute("class", "g2-edges");
-    this.layer = document.createElement("div");
-    this.layer.className = "g2-nodes";
-    this.inner.append(this.svg, this.layer);
+    this.svg = svg("svg", { class: "g2-edges" });
+    this.layer = h("div", "g2-nodes");
+    this.inner = h("div", "g2-inner", this.svg, this.layer);
     this.root.replaceChildren(this.inner);
     this.root.tabIndex = 0;
 
@@ -163,8 +159,7 @@ export class Canvas {
 
   _editTitle(uid, element) {
     const node = this.doc.nodes.get(uid);
-    const input = document.createElement("input");
-    input.className = "g2-title-edit";
+    const input = h("input", "g2-title-edit");
     input.value = node.title || element.textContent;
     element.replaceWith(input);
     input.focus();
@@ -352,7 +347,7 @@ export class Canvas {
       this._drag = { kind: "node", start: this.point(e), origin: new Map([...this.selection].map((u) => [u, { ...this.doc.nodes.get(u).layout }])) };
     } else if (e.shiftKey && e.button === 0) {
       this._drag = { kind: "band", from: this.point(e), client: { x: e.clientX, y: e.clientY } };
-      this._band = this._band || Object.assign(document.createElement("div"), { className: "g2-band" });
+      this._band = this._band || h("div", "g2-band");
       this.root.append(this._band);
     } else {
       this.select([]);

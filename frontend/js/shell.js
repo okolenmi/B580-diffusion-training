@@ -23,6 +23,7 @@
 
 import { ConsoleView } from "./console/console_view.js";
 import { CONSOLE_ATTENTION, journal } from "./lib/journal_client.js";
+import { readJson, writeJson } from "./lib/storage.js";
 
 /* ---- icons (inline SVG: no font, no sprite fetch, no build step) -------- */
 
@@ -141,30 +142,9 @@ function mountRail() {
 
 const STORE_KEY = "shell.console.v1";
 
-function loadGeometry() {
-  try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (err) {
-    // Corrupted or unavailable storage: fall back to defaults. Benign,
-    // but said once so a browser denying localStorage (private mode,
-    // blocked cookies) is not indistinguishable from "no saved geometry".
-    console.warn("shell: stored geometry unreadable, using defaults", err);
-  }
-  return null;
-}
+const loadGeometry = () => readJson(STORE_KEY);
 
-function saveGeometry(state) {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(state));
-  } catch (err) {
-    // Private mode or a full quota: geometry is a convenience, not data,
-    // so this must not interrupt anything. Logged because the symptom
-    // otherwise appears later and elsewhere ("my layout never sticks")
-    // with nothing pointing at the cause.
-    console.warn("shell: could not persist geometry", err);
-  }
-}
+const saveGeometry = (state) => writeJson(STORE_KEY, state);
 
 function logShell(message, kind = "info") {
   journal.write(kind, message);

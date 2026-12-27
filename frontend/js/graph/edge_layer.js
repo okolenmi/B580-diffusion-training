@@ -11,8 +11,8 @@
 
 import { endpointHost } from "./doc.js";
 import { eventPath, fanOffset, wirePath } from "./geometry.js";
+import { svg } from "../lib/dom.js";
 
-const SVG = "http://www.w3.org/2000/svg";
 const key = (kind, e) => `${kind}|${e.from_node}|${e.from_port}|${e.to_node}|${e.to_port}`;
 
 export class EdgeLayer {
@@ -91,13 +91,9 @@ export class EdgeLayer {
   }
 
   _make(kind, edge) {
-    const group = document.createElementNS(SVG, "g");
-    const hit = document.createElementNS(SVG, "path");
-    const line = document.createElementNS(SVG, "path");
-    hit.setAttribute("class", "g2-edge-hit");
-    line.setAttribute("class", `g2-edge ${kind}`);
-    for (const p of [hit, line]) p.dataset.key = key(kind, edge);
-    group.append(hit, line);
+    const hit = svg("path", { class: "g2-edge-hit", "data-key": key(kind, edge) });
+    const line = svg("path", { class: `g2-edge ${kind}`, "data-key": key(kind, edge) });
+    const group = svg("g", {}, hit, line);
     group.classList.toggle("bad", this.bad.has(key(kind, edge)));
     this.svg.append(group);
     return { group, hit, line, edge, kind, fresh: true };
@@ -131,7 +127,7 @@ export class EdgeLayer {
   /** The rubber-band wire of a drag in progress. */
   drag(d, kind = "data") {
     if (!this._ghost) {
-      this._ghost = document.createElementNS(SVG, "path");
+      this._ghost = svg("path");
       this.svg.append(this._ghost);
     }
     this._ghost.setAttribute("class", `g2-edge ghost ${kind}`);

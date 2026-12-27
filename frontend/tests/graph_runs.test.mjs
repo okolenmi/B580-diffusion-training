@@ -10,6 +10,7 @@ class FakeEl {
   replaceChildren(...c) { this.children = [...c]; }
   append(...c) { this.children.push(...c); }
   addEventListener() {}
+  setAttribute() {}
 }
 globalThis.document = { createElement: (tag) => new FakeEl(tag) };
 

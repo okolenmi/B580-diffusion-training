@@ -15,6 +15,8 @@
 import { Board } from "./board.js";
 import { addTab, MAX_TABS, moveTab, removeTab, renameTab, withColumns } from "./model.js";
 import { h, iconButton } from "../lib/dom.js";
+import { confirmDialog } from "../lib/dialog.js";
+import { plural } from "../lib/format.js";
 
 const tool = (label, title) => iconButton(label, title, { class: "bd-tab-tool" });
 
@@ -179,9 +181,9 @@ export class ContainerView {
     right.addEventListener("click", () => this._setTabs(moveTab(container.tabs, active, 1)));
     const drop = tool("✕", "Remove this tab and its cards");
     drop.disabled = container.tabs.length < 2;
-    drop.addEventListener("click", () => {
+    drop.addEventListener("click", async () => {
       const tab = container.tabs.find((t) => t.id === active);
-      if (tab.blocks.length && !window.confirm(`Remove the tab "${tab.title}" and the ${tab.blocks.length} card(s) on it?`)) return;
+      if (tab.blocks.length && !(await confirmDialog({ title: `Remove the tab "${tab.title}"?`, text: `The ${plural(tab.blocks.length, "card")} on it go with it.`, ok: "Remove" }))) return;
       const tabs = removeTab(container.tabs, active);
       this._setTabs(tabs, tabs[0].id);
     });

@@ -12,6 +12,7 @@
 
 import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
+import { h } from "../lib/dom.js";
 
 const enc = encodeURIComponent;
 
@@ -107,16 +108,12 @@ export async function renderAppLinks(box, { onNote }) {
     const apps = (await api("/apps")).apps || [];
     box.replaceChildren();
     if (!apps.length) {
-      box.append(Object.assign(document.createElement("div"), { className: "console-line info", textContent: "No apps yet." }));
+      box.append(h("div", "console-line info", "No apps yet."));
       return;
     }
     for (const app of apps) {
-      const row = Object.assign(document.createElement("div"), { className: "exec-row" });
-      const link = Object.assign(document.createElement("a"), {
-        href: `/graph?app=${enc(app.name)}`, textContent: app.name, title: `Edit the graph of app "${app.name}"`,
-      });
-      row.append(link, Object.assign(document.createElement("span"), { className: "exec-meta", textContent: `${app.node_count} nodes` }));
-      box.append(row);
+      const link = h("a", { href: `/graph?app=${enc(app.name)}`, text: app.name, title: `Edit the graph of app "${app.name}"` });
+      box.append(h("div", "exec-row", link, h("span", "exec-meta", `${app.node_count} nodes`)));
     }
   } catch (err) {
     onNote(errText(err), "error");

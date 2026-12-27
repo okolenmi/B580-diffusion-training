@@ -7,6 +7,7 @@
 
 import { errText } from "../lib/errors.js";
 import { download } from "../lib/export.js";
+import { confirmDialog } from "../lib/dialog.js";
 
 export class FileIO {
   constructor({ importBtn, exportBtn, input, nameInput }, doc, { onNote, onLoaded }) {
@@ -21,7 +22,7 @@ export class FileIO {
 
   async read(file) {
     if (!file) return;
-    if (this.doc.nodes.size && !window.confirm(`Replace the current canvas with ${file.name}?`)) return;
+    if (this.doc.nodes.size && !(await confirmDialog({ title: `Replace the current canvas with ${file.name}?`, ok: "Replace" }))) return;
     try {
       this.doc.load(JSON.parse(await file.text()));
       this.onNote(`Opened ${file.name} (${this.doc.nodes.size} nodes).`, "success");

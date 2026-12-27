@@ -4,9 +4,9 @@
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { datasets } from "./client.js";
-import { confirmDialog } from "./dialogs.js";
 import { icon } from "./icons.js";
 import { plural } from "../lib/format.js";
+import { confirmDialog } from "../lib/dialog.js";
 
 const TITLES = {
   "images:missing_file": "Picture files not found",

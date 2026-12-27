@@ -6,7 +6,7 @@
 
 import { api } from "../lib/api.js";
 import { pickerOptions } from "../lib/picker_options.js";
-import { el } from "../lib/dom.js";
+import { el, h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { subscribeEvents } from "../lib/events.js";
 import { log, logError } from "../lib/log.js";
@@ -31,6 +31,8 @@ import { Runs } from "./runs.js";
 import { SettingsGear } from "./settings_gear.js";
 import { ShapeStore } from "./shapes.js";
 import { StarterDialog } from "./starters.js";
+import { confirmDialog } from "../lib/dialog.js";
+import { readJson, readText, writeJson, writeText } from "../lib/storage.js";
 
 const LAYOUT_KEY = "g2.layout.v1";
 const MODE_KEY = "g2.mode";
@@ -40,11 +42,7 @@ const WATCH_TABS = ["monitor", "views", "runs"];
 /** Both side panels start closed on a screen too narrow to leave the canvas any room; a kept choice wins. */
 function readLayout() {
   const roomy = window.innerWidth >= 900;
-  try {
-    return { left: roomy, right: roomy, ...JSON.parse(localStorage.getItem(LAYOUT_KEY)) };
-  } catch {
-    return { left: roomy, right: roomy };
-  }
+  return { left: roomy, right: roomy, ...readJson(LAYOUT_KEY, {}) };
 }
 
 /** Build or Watch: which of the two jobs the whole window is given to. ``?mode=watch`` opens a window straight into Watch
@@ -55,17 +53,14 @@ function startMode() {
   const asked = params.get("mode");
   if (asked === "watch" || asked === "build") return asked;
   if (params.has("app")) return "build";
-  try {
-    return localStorage.getItem(MODE_KEY) === "watch" ? "watch" : "build";
-  } catch {
-    return "build";
-  }
+  return readText(MODE_KEY) === "watch" ? "watch" : "build";
 }
 
 function bindLayout(onMode) {
   const layout = readLayout();
   let mode = startMode();
-  let tab = (() => { try { const t = localStorage.getItem(WATCH_KEY); return WATCH_TABS.includes(t) ? t : "monitor"; } catch { return "monitor"; } })();
+  const keptTab = readText(WATCH_KEY);
+  let tab = WATCH_TABS.includes(keptTab) ? keptTab : "monitor";
   const apply = () => {
     document.body.dataset.watch = tab;
     for (const b of document.querySelectorAll(".watch-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
@@ -85,12 +80,12 @@ function bindLayout(onMode) {
   };
   const keep = () => {
     apply();
-    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* a convenience only */ }
+    writeJson(LAYOUT_KEY, layout);
   };
   const setMode = (next) => {
     mode = next;
     if (!new URLSearchParams(location.search).get("mode")) {
-      try { localStorage.setItem(MODE_KEY, mode); } catch { /* not remembered */ }
+      writeText(MODE_KEY, mode);
     }
     apply();
     onMode?.(mode);
@@ -98,7 +93,7 @@ function bindLayout(onMode) {
   for (const b of document.querySelectorAll(".watch-tab")) {
     b.addEventListener("click", () => {
       tab = b.dataset.tab;
-      try { localStorage.setItem(WATCH_KEY, tab); } catch { /* not remembered */ }
+      writeText(WATCH_KEY, tab);
       apply();
       onMode?.(mode);
     });
@@ -131,7 +126,7 @@ async function boot() {
     catalog = await api("/catalog");
   } catch (err) {
     logError(err);
-    el("palette").replaceChildren(Object.assign(document.createElement("div"), { className: "console-line error", textContent: `Catalog failed to load: ${errText(err)}` }));
+    el("palette").replaceChildren(h("div", "console-line error", `Catalog failed to load: ${errText(err)}`));
     return;
   }
   shapes.setCatalog(catalog);
@@ -232,8 +227,8 @@ async function boot() {
   });
   const modeBox = el("run-mode");
   const RUN_MODE_KEY = "graph2.runMode";
-  try { modeBox.value = localStorage.getItem(RUN_MODE_KEY) || "auto"; } catch { /* private window: the default stays */ }
-  modeBox.addEventListener("change", () => { try { localStorage.setItem(RUN_MODE_KEY, modeBox.value); } catch { /* not remembered */ } });
+  modeBox.value = readText(RUN_MODE_KEY) || "auto";
+  modeBox.addEventListener("change", () => writeText(RUN_MODE_KEY, modeBox.value));
   const startRun = () => {
     if (instance.open) return log("This is a frozen run. Copy it to the editor to run it again.", "warn");
     if (!doc.nodes.size) return log("Canvas is empty.", "warn");
@@ -348,8 +343,8 @@ async function boot() {
   el("btn-stop").addEventListener("click", () => runs.stop());
   el("btn-wipe-exec").addEventListener("click", () => runs.wipe());
   el("btn-fit").addEventListener("click", () => canvas.fit());
-  el("btn-clear").addEventListener("click", () => {
-    if (!doc.nodes.size || !window.confirm("Clear the canvas?")) return;
+  el("btn-clear").addEventListener("click", async () => {
+    if (!doc.nodes.size || !(await confirmDialog({ title: "Clear the canvas?", ok: "Clear" }))) return;
     doc.clear();
     log("Canvas cleared.", "warn");
   });

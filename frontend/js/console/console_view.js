@@ -4,13 +4,10 @@
 import { h } from "../lib/dom.js";
 import { DEFAULT_FILTER, FILTERS, asText, problemCount, stamp, visible } from "./journal_model.js";
 import { copyText } from "../lib/export.js";
+import { readJson, writeJson } from "../lib/storage.js";
 
 const MAX_DRAWN = 500;
 const STORE = "shell.console.view.v1";
-
-function remembered() {
-  try { return JSON.parse(localStorage.getItem(STORE) || "{}"); } catch { return {}; }
-}
 
 export class ConsoleView {
   /** `parts`: {lines, filter (a select), clear, copy} elements; `onUnread(n)` hears how many warnings and errors came in while `isOpen()` was false. */
@@ -19,7 +16,7 @@ export class ConsoleView {
     this.isOpen = isOpen;
     this.onUnread = onUnread;
     this.entries = [];
-    const saved = remembered();
+    const saved = readJson(STORE, {});
     this.filter = FILTERS[saved.filter] ? saved.filter : DEFAULT_FILTER;
     this.clearedTo = Number.isInteger(saved.clearedTo) ? saved.clearedTo : 0;
     this.unread = 0;
@@ -87,6 +84,6 @@ export class ConsoleView {
   }
 
   #keep() {
-    try { localStorage.setItem(STORE, JSON.stringify({ filter: this.filter, clearedTo: this.clearedTo })); } catch { /* a convenience only */ }
+    writeJson(STORE, { filter: this.filter, clearedTo: this.clearedTo });
   }
 }

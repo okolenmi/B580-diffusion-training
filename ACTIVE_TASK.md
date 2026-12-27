@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28, R29, R30, R31 completed; next is R32).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28, R29, R30, R31, R32 completed; next is R33).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read` and `data/ids.weights_identity` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -51,7 +51,7 @@ The region table below was made with the same file lists. What the tool showed o
 - `lab/engines.psnr` repeats `data/pixels.psnr` (with infinity for equal pictures); R20 moves it over.
 - `npx jscpd` found little beyond import blocks, so the JS regions are read, not only scanned.
 - The frontend handles `run_end` monitor frames that nothing sends (`board/series.js`, `monitor.js`). Saved streams from before may hold one, so R34 decides for both together.
-- Graph editor and apps still build elements with `document.createElement` and local `row`/`button` helpers (R32, R34).
+- Apps still build elements with `document.createElement` and local helpers (`apps/{page,tray,list_view}.js`, R34).
 - Browser checks of the editor can be flaky on a slow machine where the page redraws between two server frames; a failure that also shows on the untouched tree now and then is a page race to fix, not to rerun away.
 - After a change to a shared primitive (`storage`, `hardware`, `background`) run every `tests/check_*.py`, not only the ones near the change: `check_optim` was broken by R01 and nothing selected it.
 
@@ -91,7 +91,7 @@ The region table below was made with the same file lists. What the tool showed o
 | R29 | backend: wiring, bootstrap, cli, root | `backend/` | 1172 | 12 | COMPLETED | |
 | R30 | frontend: lib + console | `frontend/js/lib/, frontend/js/console/` | 1997 | 23 | COMPLETED | |
 | R31 | frontend: board | `frontend/js/board/` | 3644 | 27 | COMPLETED | |
-| R32 | frontend: graph editor | `frontend/js/graph/` | 4682 | 32 | PENDING | |
+| R32 | frontend: graph editor | `frontend/js/graph/` | 4682 | 32 | COMPLETED | |
 | R33 | frontend: datasets | `frontend/js/datasets/` | 2004 | 22 | PENDING | |
 | R34 | frontend: views, apps, root pages | `frontend/js/` | 2711 | 17 | PENDING | `monitor.js` vs `graph/monitor.js` possible overlap (review 2026-11-30, not verified). |
 

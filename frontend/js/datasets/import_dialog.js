@@ -7,6 +7,7 @@ import { errText } from "../lib/errors.js";
 import { datasets } from "./client.js";
 import { icon } from "./icons.js";
 import { fmtCount, plural } from "../lib/format.js";
+import { Dialog } from "../lib/dialog.js";
 
 const POLL_MS = 900;
 const RESULT_MS = 20000;
@@ -26,24 +27,22 @@ export class ImportDialog {
     this.meter = h("div", { class: "meter", hidden: true }, this.fill);
     this.status = h("div", { class: "imp-status" });
     this.skipped = h("details", { class: "imp-skipped", hidden: true });
-    this.dialog = h("dialog", { class: "dlg" },
-      h("div", { class: "dlg-body" },
-        h("h2", { class: "dlg-title", text: "Import images" }),
+    this.dialog = new Dialog("Import images");
+    this.dialog.body.append(
         h("p", { class: "text-dim dlg-text", text: "Pictures are read where they are, not copied. A caption file beside a picture (name.txt, name.tags.txt, name.desc.txt) is imported with it; a picture already in the dataset keeps its captions unless a caption file exists." }),
         h("label", { class: "field" }, h("span", { text: "Folder on this machine" }), this.folder),
         h("div", { class: "imp-opts" },
           h("label", { class: "check" }, this.recursive, "Include subfolders"),
           h("label", { class: "field imp-into" }, h("span", { text: "Also add to set" }), this.into)),
-        this.meter, this.status, this.skipped),
-      h("div", { class: "dlg-foot" }, h("span", { class: "dlg-gap" }), h("button", { class: "btn btn-secondary", text: "Close", onclick: () => this.dialog.close() }), this.start));
+        this.meter, this.status, this.skipped);
+    this.dialog.buttons.append(this.dialog.closeButton(), this.start);
     this.pill = h("button", { class: "imp-pill", hidden: true, title: "Show the import", onclick: () => { this.pill.hidden = true; this.open(); } });
     this.fading = null;
-    document.body.append(this.dialog);
     this.follow();
   }
 
   open() {
-    if (!this.dialog.open) this.dialog.showModal();
+    this.dialog.open();
     this.folder.focus();
   }
 

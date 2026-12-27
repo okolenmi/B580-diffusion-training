@@ -10,6 +10,7 @@
    --------------------------------------------------------------------------- */
 
 import { h } from "../lib/dom.js";
+import { confirmDialog } from "../lib/dialog.js";
 
 async function postAction(executionId, node, action) {
   const res = await fetch(`/api/v1/graphs/executions/${executionId}/actions`, {
@@ -38,7 +39,7 @@ export class ActionCard {
    * @param {Function} [p.post]    `(executionId, node, action) => Promise`; replaceable for tests
    * @param {(text: string) => boolean} [p.confirm]
    */
-  constructor({ descriptor, node, state, ctx, onNote = () => {}, post = postAction, confirm = (t) => window.confirm(t) }) {
+  constructor({ descriptor, node, state, ctx, onNote = () => {}, post = postAction, confirm = (title, ok) => confirmDialog({ title, ok, danger: false }) }) {
     this.descriptor = descriptor;
     this.node = node;
     this.state = state;
@@ -78,7 +79,7 @@ export class ActionCard {
   async press() {
     const run = this._running;
     if (!run || this.sending || !this.descriptor.available) return;
-    if (this.descriptor.confirm && !this.confirm(this.descriptor.confirm)) return;
+    if (this.descriptor.confirm && !(await this.confirm(this.descriptor.confirm, this.descriptor.label))) return;
     this.sending = true;
     this.problem = "";
     this.update();

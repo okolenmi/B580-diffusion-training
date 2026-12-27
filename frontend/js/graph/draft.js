@@ -1,22 +1,17 @@
 /* ---------------------------------------------------------------------------
    graph/draft.js -- the canvas outlives a reload: the open document is kept
    in this browser (debounced) and restored on the next visit. Saved graphs
-   live in the library; this is only "what was on the canvas". Storage can be
-   missing or full (private mode): then nothing is kept and nothing breaks.
+   live in the library; this is only "what was on the canvas".
    --------------------------------------------------------------------------- */
 
 import { GRAPH_FORMAT } from "./doc.js";
+import { readJson, forget, writeJson } from "../lib/storage.js";
 
 const KEY = "g2.draft.v1";
 
 export function readDraft(storage = globalThis.localStorage) {
-  try {
-    const raw = storage?.getItem(KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && parsed.format === GRAPH_FORMAT && Array.isArray(parsed.nodes) && parsed.nodes.length ? parsed : null;
-  } catch {
-    return null;
-  }
+  const kept = readJson(KEY, null, storage);
+  return kept && kept.format === GRAPH_FORMAT && Array.isArray(kept.nodes) && kept.nodes.length ? kept : null;
 }
 
 export class DraftSaver {
@@ -46,11 +41,7 @@ export class DraftSaver {
     if (this._held) return;
     if (this._timer) this.timers.clear(this._timer);
     this._timer = null;
-    try {
-      if (!this.doc.nodes.size) this.storage.removeItem(KEY);
-      else this.storage.setItem(KEY, JSON.stringify(this.doc.toJSON()));
-    } catch {
-      /* private mode or quota: the draft is a convenience */
-    }
+    if (!this.doc.nodes.size) forget(KEY, this.storage);
+    else writeJson(KEY, this.doc.toJSON(), this.storage);
   }
 }

@@ -6,12 +6,14 @@
    (and the draft is not touched) until "Back to editor", or is replaced by "Copy to editor".
    --------------------------------------------------------------------------- */
 
+import { confirmDialog } from "../lib/dialog.js";
+
 export class InstanceView {
   /**
    * @param {{doc, canvas, saver, bar: HTMLElement, title: HTMLElement, copyBtn: HTMLElement, backBtn: HTMLElement,
    *   onNote: Function, onChange: (open: boolean) => void, onLeave: () => void, confirm?: (text: string) => boolean}} parts
    */
-  constructor({ doc, canvas, saver, bar, title, copyBtn, backBtn, onNote, onChange = () => {}, onLeave = () => {}, confirm = (t) => globalThis.confirm(t) }) {
+  constructor({ doc, canvas, saver, bar, title, copyBtn, backBtn, onNote, onChange = () => {}, onLeave = () => {}, confirm = (title) => confirmDialog({ title, text: "Your current canvas is lost.", ok: "Replace" }) }) {
     Object.assign(this, { doc, canvas, saver, bar, title, onNote, onChange, onLeave, confirm });
     this.stash = null; // the user's own document while an instance is shown
     this.runId = null;
@@ -60,9 +62,10 @@ export class InstanceView {
   }
 
   /** Keep the run's graph as the editable one; the user's own canvas is given up (after asking, when it has content). */
-  copyToEditor() {
+  async copyToEditor() {
     if (!this.open) return;
-    if (this.stash?.nodes?.length && !this.confirm("Replace the canvas with this run's graph? Your current canvas is lost.")) return;
+    if (this.stash?.nodes?.length && !(await this.confirm("Replace the canvas with this run's graph?"))) return;
+    if (!this.open) return;
     this._close();
     this.stash = null;
     this.saver.hold(false);

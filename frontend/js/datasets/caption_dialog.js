@@ -10,6 +10,8 @@ import { icon } from "./icons.js";
 import { TaskProgress, describe } from "../lib/task_progress.js";
 import { openMonitor } from "../lib/monitor_stream.js";
 import { isActive } from "../lib/run_status.js";
+import { Dialog } from "../lib/dialog.js";
+import { readJson, writeJson } from "../lib/storage.js";
 
 const FORM_KEY = "ds.caption.form.v1";
 const RUN_KEY = "ds.caption.run.v1";
@@ -18,9 +20,6 @@ const RESULT_MS = 20000;
 const STEP_NAMES = { DatasetLibraryNode: "Reading the dataset", AutoTagNode: "Tagging", AutoDescribeNode: "Describing" };
 const STYLES = ["descriptive", "casual", "sd_prompt", "booru_tags"];
 
-const stored = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
-const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* a convenience only */ } };
-
 export class CaptionDialog {
   /** @param {import("./library_state.js").LibraryState} state */
   constructor(state) {
@@ -28,7 +27,7 @@ export class CaptionDialog {
     this.timer = null;
     this.fading = null;
     this.runId = null;
-    const saved = stored(FORM_KEY);
+    const saved = readJson(FORM_KEY, {});
     const text = (value, placeholder, label) => h("input", { type: "text", value: value ?? "", placeholder, spellcheck: false, autocomplete: "off", "aria-label": label });
     this.tagsOn = h("input", { type: "checkbox", checked: saved.tagsOn ?? true });
     this.tagsFolder = text(saved.tagsFolder, "Folder with the tagger model (.onnx) and selected_tags.csv", "Tagger folder");
@@ -46,26 +45,24 @@ export class CaptionDialog {
     this.status = h("div", { class: "imp-status" });
     this.details = h("div", { class: "cap-details" });
     const field = (label, input) => h("label", { class: "field" }, h("span", { text: label }), input);
-    this.dialog = h("dialog", { class: "dlg" },
-      h("div", { class: "dlg-body" },
-        h("h2", { class: "dlg-title", text: "Caption images" }),
-        h("p", { class: "text-dim dlg-text", text: "Each step fills its own caption channel (tags, desc) and only for images that have none, so a stopped run continues when started again. Models are read from folders on this machine; they load one after the other." }),
-        h("div", { class: "cap-step" }, h("label", { class: "check" }, this.tagsOn, "Tags"), this.tagsFolder, field("Threshold", this.threshold)),
-        h("div", { class: "cap-step" }, h("label", { class: "check" }, this.descOn, "Description"), this.descFolder, field("Style", this.style)),
-        h("div", { class: "imp-opts" }, field("Set", this.set), field("Limit (0 = all)", this.limit), h("label", { class: "check" }, this.replace, "Replace existing captions")),
-        this.meter, this.status, this.details),
-      h("div", { class: "dlg-foot" }, h("span", { class: "dlg-gap" }), this.stop, h("button", { class: "btn btn-secondary", text: "Close", onclick: () => this.dialog.close() }), this.start));
+    this.dialog = new Dialog("Caption images");
+    this.dialog.body.append(
+      h("p", { class: "text-dim dlg-text", text: "Each step fills its own caption channel (tags, desc) and only for images that have none, so a stopped run continues when started again. Models are read from folders on this machine; they load one after the other." }),
+      h("div", { class: "cap-step" }, h("label", { class: "check" }, this.tagsOn, "Tags"), this.tagsFolder, field("Threshold", this.threshold)),
+      h("div", { class: "cap-step" }, h("label", { class: "check" }, this.descOn, "Description"), this.descFolder, field("Style", this.style)),
+      h("div", { class: "imp-opts" }, field("Set", this.set), field("Limit (0 = all)", this.limit), h("label", { class: "check" }, this.replace, "Replace existing captions")),
+      this.meter, this.status, this.details);
+    this.dialog.buttons.append(this.stop, this.dialog.closeButton(), this.start);
     this.pill = h("button", { class: "imp-pill", hidden: true, title: "Show the captioning", onclick: () => { this.pill.hidden = true; this.open(); } });
-    this.dialog.addEventListener("close", () => { this.pill.hidden = !this.pill.firstChild; });  // what is running or just ended stays in view
-    document.body.append(this.dialog);
-    const last = stored(RUN_KEY);
+    this.dialog.el.addEventListener("close", () => { this.pill.hidden = !this.pill.firstChild; });  // what is running or just ended stays in view
+    const last = readJson(RUN_KEY, {});
     if (last.dataset === state.name && last.id) this.follow(last.id);
   }
 
   open() {
     this.set.value = this.state.view.set === "all" ? "" : this.state.view.set;
     this.set.placeholder = "all images";
-    if (!this.dialog.open) this.dialog.showModal();
+    this.dialog.open();
   }
 
   values() {
@@ -82,13 +79,13 @@ export class CaptionDialog {
       this.say("Tick a step and give the folder of its model.", "bad");
       return;
     }
-    store(FORM_KEY, { tagsOn: this.tagsOn.checked, tagsFolder: this.tagsFolder.value.trim(), descOn: this.descOn.checked, descFolder: this.descFolder.value.trim(),
+    writeJson(FORM_KEY, { tagsOn: this.tagsOn.checked, tagsFolder: this.tagsFolder.value.trim(), descOn: this.descOn.checked, descFolder: this.descFolder.value.trim(),
                       threshold: values.threshold, style: values.style, limit: values.limit, replace: values.overwrite });
     this.start.disabled = true;
     try {
       const built = await api("/starters/caption-dataset", { method: "POST", body: { options: values } });
       const run = await api("/graphs/run", { method: "POST", body: { graph: built, name: `Caption ${this.state.name}`, mode: "queue" } });
-      store(RUN_KEY, { id: run.execution_id, dataset: this.state.name });
+      writeJson(RUN_KEY, { id: run.execution_id, dataset: this.state.name });
       this.details.replaceChildren();
       this.follow(run.execution_id);
     } catch (err) {
@@ -112,7 +109,7 @@ export class CaptionDialog {
     clearTimeout(this.timer);
     this.runId = id;
     let run;
-    try { run = await api(`/graphs/executions/${id}`); } catch { store(RUN_KEY, {}); return; }
+    try { run = await api(`/graphs/executions/${id}`); } catch { writeJson(RUN_KEY, {}); return; }
     const nodes = run.graph?.nodes ?? [];
     const finished = new Set((run.results ?? []).map((r) => r.node_id));
     const active = isActive(run.status);
@@ -127,13 +124,13 @@ export class CaptionDialog {
       this.watch(id);
       clearTimeout(this.fading);
       this.pill.className = "imp-pill";
-      this.pill.hidden = this.dialog.open;
+      this.pill.hidden = this.dialog.isOpen;
       this.draw();
       this.timer = setTimeout(() => this.follow(id), POLL_MS);
       return;
     }
     this.unwatch();
-    store(RUN_KEY, {});
+    writeJson(RUN_KEY, {});
     this.drawResult(run);
   }
 
@@ -176,7 +173,7 @@ export class CaptionDialog {
       ...(ok ? [] : [h("a", { href: `/api/v1/graphs/executions/${run.execution_id}/log`, target: "_blank", rel: "noopener", text: "Full log" })]));
     this.pill.className = `imp-pill ${ok ? "ok" : "bad"}`;
     this.pill.replaceChildren(icon(ok ? "check" : "x", 13), ok ? "Captioned" : run.status === "stopped" ? "Stopped" : "Captioning failed");
-    this.pill.hidden = this.dialog.open;
+    this.pill.hidden = this.dialog.isOpen;
     clearTimeout(this.fading);
     this.fading = setTimeout(() => { this.pill.hidden = true; }, RESULT_MS);
     this.state.note(ok ? `Captioning finished${lines.length ? `: ${lines[lines.length - 1]}` : ""}` : `Captioning ${run.status}.`, ok ? "success" : "error");

@@ -1,5 +1,7 @@
 /* datasets/icons.js -- the few line icons the page uses, as inline SVG (they follow the text colour). */
 
+import { svg } from "../lib/dom.js";
+
 const PATHS = {
   search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "M21 21l-4.3-4.3"],
   x: ["M18 6L6 18", "M6 6l12 12"],
@@ -18,12 +20,6 @@ const PATHS = {
 };
 
 export function icon(name, size = 16) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ico" })) svg.setAttribute(k, v);
-  for (const d of PATHS[name] ?? []) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  return svg;
+  return svg("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2,
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ico" }, ...(PATHS[name] ?? []).map((d) => svg("path", { d })));
 }

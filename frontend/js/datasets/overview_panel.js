@@ -5,10 +5,10 @@
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets } from "./client.js";
-import { confirmDialog } from "./dialogs.js";
 import { HealthSection } from "./health_section.js";
 import { icon } from "./icons.js";
 import { fmtBytes, fmtCount, plural } from "../lib/format.js";
+import { confirmDialog } from "../lib/dialog.js";
 
 const SHAPES = [["portrait", "Portrait"], ["square", "Square"], ["landscape", "Landscape"]];
 const pct = (n, total) => (total ? Math.round((100 * n) / total) : 0);

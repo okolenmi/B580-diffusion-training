@@ -5,6 +5,7 @@ import { h } from "../lib/dom.js";
 import { CHANNELS } from "./client.js";
 import { icon } from "./icons.js";
 import { fmtCount, plural } from "../lib/format.js";
+import { readText, writeText } from "../lib/storage.js";
 
 const SIZE_MIN = 110;
 const SIZE_MAX = 320;
@@ -13,11 +14,7 @@ const MODES = [
   ["rows", "Rows", "Rows of one height, strictly in import order; wide pictures come out bigger than tall ones"],
 ];
 
-/** A setting that survives a reload; a private window just forgets it. */
-const remembered = (key, fallback) => ({
-  get() { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } },
-  set(value) { try { localStorage.setItem(key, String(value)); } catch { /* not remembered */ } },
-});
+const remembered = (key, fallback) => ({ get: () => readText(key, fallback), set: (value) => writeText(key, String(value)) });
 const sizeStore = remembered("datasets.size", "180");
 const modeStore = remembered("datasets.layout", "balanced");
 

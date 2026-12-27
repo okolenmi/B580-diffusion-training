@@ -355,3 +355,17 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
 .sp-detail { max-width: 100%; color: var(--text-dim); font-size: 0.82em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp mark { background: color-mix(in srgb, var(--accent, #3b82f6) 35%, transparent); color: inherit; border-radius: 2px; }
 .sp-foot { font-size: 0.8em; color: var(--text-dim); padding: 0 2px; }
+
+/* The modal dialog (lib/dialog.js): a titled body over a row of buttons. */
+.dlg {
+    margin: auto; width: min(620px, calc(100vw - 40px)); max-height: min(90vh, 900px); padding: 0; color: var(--text);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
+}
+.dlg[open] { display: flex; flex-direction: column; }
+.dlg::backdrop { background: rgba(0, 0, 0, 0.6); }
+.dlg-small { width: min(440px, calc(100vw - 40px)); }
+.dlg-body { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; padding: 20px 22px; overflow-y: auto; }
+.dlg-title { font-size: 17px; font-weight: 800; }
+.dlg-text { font-size: 13.5px; line-height: 1.55; color: var(--text-dim); }
+.dlg-foot { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--border); }
+.dlg-gap { flex: 1; }

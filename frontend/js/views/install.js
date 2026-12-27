@@ -19,6 +19,7 @@ import { el, h, mount, showMessage } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { log, logError } from "../lib/log.js";
 import { fmtBytes, fmtMb, plural } from "../lib/format.js";
+import { forget, readJson, writeJson } from "../lib/storage.js";
 
 const STEPS = ["Graphics card", "Environment", "Install", "Prompt files", "Models folder"];
 
@@ -67,7 +68,7 @@ function show(n) {
 const repairing = () => Boolean(wizard.state && wizard.state.missing_environment);
 
 function finishRepair() {
-  try { localStorage.removeItem(SAVED); } catch { /* only a convenience */ }
+  forget(SAVED);
   window.location.replace("/help");
 }
 
@@ -109,22 +110,14 @@ async function stepDevices() {
 const SAVED = "setup.wizard.v1";
 
 function loadWizard() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SAVED) || "{}");
-    for (const key of ["target", "venvDir", "torch", "torchCustom", "python"]) if (typeof saved[key] === "string") wizard[key] = saved[key];
-    if (Number.isInteger(saved.step)) wizard.step = saved.step;
-  } catch (err) {
-    logError("installer: saved choices unreadable", err);
-  }
+  const saved = readJson(SAVED, {});
+  for (const key of ["target", "venvDir", "torch", "torchCustom", "python"]) if (typeof saved[key] === "string") wizard[key] = saved[key];
+  if (Number.isInteger(saved.step)) wizard.step = saved.step;
 }
 
 function saveWizard() {
-  try {
-    const { target, venvDir, torch, torchCustom, python, step } = wizard;
-    localStorage.setItem(SAVED, JSON.stringify({ target, venvDir, torch, torchCustom, python, step }));
-  } catch (err) {
-    logError("installer: could not save choices", err);
-  }
+  const { target, venvDir, torch, torchCustom, python, step } = wizard;
+  writeJson(SAVED, { target, venvDir, torch, torchCustom, python, step });
 }
 
 function packageTable(report) {
@@ -423,7 +416,7 @@ async function finish(event) {
     const before = await bootId();
     const result = await api("/installer/apply", { method: "POST", body });
     log("installer: setup finished");
-    try { localStorage.removeItem(SAVED); } catch { /* only a convenience */ }
+    forget(SAVED);
     if (result.restarting) await waitForRestart(before);
     window.location.replace("/help");
     return;

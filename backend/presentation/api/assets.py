@@ -96,7 +96,7 @@ async def upload_asset(
         False,
         description="replace the target if it exists. Off by default: a PUT "
                     "that silently overwrites a real checkpoint is data "
-                    "loss (docs 08 N-14).",
+                    "loss.",
     ),
     services: ApplicationServices = Depends(get_services),
 ) -> AssetPathOut:

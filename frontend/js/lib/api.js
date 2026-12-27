@@ -68,9 +68,8 @@ export async function api(path, opts = {}) {
  * close it (page teardown).
  *
  * `onOpen` fires on EVERY (re)connect -- it says the socket is up, not
- * that the client now holds current data. Those are different questions,
- * and conflating them was the reason this module refetched on every
- * open (docs 07 F-09, review WP-21).
+ * that the client now holds current data. Those are different questions:
+ * conflating them would mean refetching on every open.
  *
  * The server now replays what a reconnecting client missed
  * (`docs/contracts/event-stream.md`): it emits an SSE `id:`

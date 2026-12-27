@@ -117,7 +117,7 @@ class ExecutionEventWriter:
         # Sanitized here rather than at the far end: the in-process path
         # sanitizes in SharedMonitorBus.report, which this child has no
         # access to, and a bare NaN would make the frame unparseable in
-        # every browser (docs 07 F-03).
+        # every browser.
         self._write(
             {
                 "kind": EventKind.MONITOR.value,
@@ -138,20 +138,20 @@ class ExecutionEventWriter:
         mb: float | None = None,
         cost_ms: float | None = None,
     ) -> None:
-        """One memory telemetry frame (MEM-04 #2).
+        """One memory telemetry frame.
 
         All four are allocator MB. ``budget_mb`` None means no budget was
         stated for this run -- never 0.0, which would claim the run was
         given nothing on purpose (task rule 2: an absent value is an
         explicit unknown, not a zero).
 
-        ``backstop`` (MEM-05 #3) is the allocator-cap case for this run:
+        ``backstop`` is the allocator-cap case for this run:
         "enforced", or the honest name for why not ("unavailable" --
         this torch build has no ``set_per_process_memory_fraction``;
         "unknown_budget" / "unknown_total" -- the fraction could not be
         computed). None on a frame that does not carry it.
 
-        ``event``/``mb``/``cost_ms`` (MEM-05 #4) turn the frame into a
+        ``event``/``mb``/``cost_ms`` turn the frame into a
         lease/eviction annotation: the decision's name, the MB it
         granted/freed/declined, and the measured cost in ms of getting
         there (for a grant, the eviction cost paid to make room). The

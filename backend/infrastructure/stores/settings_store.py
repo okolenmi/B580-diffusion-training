@@ -6,9 +6,9 @@ the full per-key map rejects the request before anything is
 written), then all changes commit in one transaction.
 
 Validation is **pure**: it looks, it never acts. Checking a path by
-creating it would let a rejected request leave a directory behind (the
-exact shape docs 07 F-15 reproduced) and would let any unauthenticated
-caller make this server build arbitrary directory trees (F-06). The
+creating it would let a rejected request leave a directory behind, and
+would let any unauthenticated caller make this server build arbitrary
+directory trees. The
 managed directories a valid update points at are created *after* the
 commit, in :meth:`update`.
 
@@ -123,15 +123,14 @@ class SqliteSettingsStore(SettingsStore):
                 # This value is *executed* on every start. "It exists" is
                 # not a sufficient contract: a text file or a
                 # non-executable script would fail later as an opaque
-                # spawn error, so it is refused here, by name
-                # (docs 07 F-06).
+                # spawn error, so it is refused here, by name.
                 errors["venv_python"] = (
                     f"'{changes.venv_python}' is not executable"
                 )
 
         # checkpoints/loras are *managed* by this tool, so a missing
         # directory is acceptable -- but "acceptable" is decided by
-        # looking at the parent, never by creating anything (F-15, F-06).
+        # looking at the parent, never by creating anything.
         for key in ("checkpoints_dir", "loras_dir", "models_dir"):
             value = getattr(changes, key)
             if value:
@@ -170,7 +169,7 @@ class SqliteSettingsStore(SettingsStore):
         """Create the managed directories a *committed* update points at.
 
         Deliberately after the commit: an update that fails validation
-        leaves the disk exactly as it was (docs 07 F-15). A creation that
+        leaves the disk exactly as it was. A creation that
         still fails here (a race, a full disk) leaves the stored override
         inert -- the resolvers only accept an existing directory -- so it
         is logged rather than silently swallowed.

@@ -273,8 +273,7 @@ class GraphExecutionSupervisor(ExecutionLauncher):
         before the restart -- so replaying them would append each one
         twice, and the domain refuses to load a row with more results than
         nodes. It would also re-announce progress events the event store
-        is about to replay to reconnecting clients on its own (docs 07
-        F-08).
+        is about to replay to reconnecting clients on its own.
 
         Returns the pid, or ``None`` when there is nothing to adopt -- no
         live child, no event file, or a run that had not yet started

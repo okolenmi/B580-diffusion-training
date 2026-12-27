@@ -52,7 +52,7 @@ class AssetExistsError(ApplicationError):
     """An upload target already exists and overwriting was not asked for.
 
     A ``PUT`` that silently replaces a real checkpoint is data loss with
-    no signal to the user; overwriting must be explicit (docs 08 N-14).
+    no signal to the user; overwriting must be explicit.
     """
 
     code = "asset_exists"
@@ -67,7 +67,7 @@ class MemoryUnavailableError(ApplicationError):
     capacity, foreign reserve, every holder and its size, what is free,
     what was asked -- or ``reason: device_total_unknown`` when the
     container could not size a claim at all, with ``holders`` naming
-    what the unfinished rows still claim (MEM-03H-03).
+    what the unfinished rows still claim.
     """
 
     code = "memory_unavailable"

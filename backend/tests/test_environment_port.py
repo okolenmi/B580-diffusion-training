@@ -7,6 +7,8 @@ import threading
 from pathlib import Path
 from unittest import mock
 
+import torch
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.application.ports.environment import DeviceProbe, DeviceReport, DeviceSurvey
@@ -34,9 +36,12 @@ slow = ask_python(sys.executable, "import time; time.sleep(30)", 0.5)
 check("did not answer within" in slow.problem, f"a hang ends at the time limit ({slow.problem})")
 
 print("\n-- the real probe (needs the card) --")
-survey = TorchDeviceProbe(backend="xpu").survey()
-check(survey.current.present, f"the current device is present ({survey.current.reason!r})")
-check(survey.current in survey.devices and survey.reason is None, f"and is one of the listed devices ({survey.devices})")
+if torch.xpu.is_available():
+    survey = TorchDeviceProbe(backend="xpu").survey()
+    check(survey.current.present, f"the current device is present ({survey.current.reason!r})")
+    check(survey.current in survey.devices and survey.reason is None, f"and is one of the listed devices ({survey.devices})")
+else:
+    print("  SKIP: no xpu here")
 
 with mock.patch.object(sys, "executable", "/nonexistent/venv/bin/python"):
     check(Path(_server_python()).exists(), "a deleted server environment does not stop the probe (the base interpreter answers)")

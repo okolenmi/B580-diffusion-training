@@ -691,7 +691,7 @@ def test_peak_filing_guards() -> None:
         make_tail=ExecutionEventTail,
     )
     # A row whose fingerprint admission could not compute (also the shape
-    # of every row written before this package existed).
+    # of a row that has none stored).
     keyless = GraphExecution.create(graph=valid_graph(), created_at=NOW)
     repo.add(keyless)
     recorder = supervisor._recorder
@@ -1286,9 +1286,8 @@ def test_bad_budget_numbers_never_reach_the_ledger() -> None:
         "fixture: the card starts free",
     )
 
-    # The reproduction seeds, through the real endpoint:
-    # -9000 used to be a 201 that made the ledger report 19,592 MB free
-    # on an 11,192 MB card. The inverted pair is the model-level rule,
+    # Unusable numbers through the real endpoint: -9000 accepted would make
+    # the ledger report more free memory than the card has. The inverted pair is the model-level rule,
     # whose 422 loc is the block -- the field names ride in the message.
     for memory, field in (
         ({"vram_max_mb": -9000}, "vram_max_mb"),

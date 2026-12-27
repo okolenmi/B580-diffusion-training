@@ -96,7 +96,7 @@ class SubprocessGraphTaskGateway(GraphTaskGateway):
             "--events",
             str(launch.event_path),
         ]
-        # The row's memory numbers (MEM-05 #1). Only known ones travel:
+        # The row's memory numbers. Only known ones travel:
         # an absent pair is the child's explicit unknown, whereas a
         # zero here would be an invented claim to check against.
         if launch.command_dir is not None:
@@ -177,7 +177,7 @@ class SubprocessGraphTaskGateway(GraphTaskGateway):
         match = self._cmdline_marker_match(pid)
         if match is None:
             # /proc unavailable: fall back to the bare probe, failing open
-            # (a stuck run beats a spurious completion -- docs 07 F-12).
+            # (a stuck run beats a spurious completion).
             try:
                 os.kill(pid, 0)
                 return True

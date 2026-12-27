@@ -11,19 +11,16 @@
        A socket being open says nothing about whether the client holds
        current data -- a reconnect that replayed 4 events and closed the
        gap needs no refetch, and one that could not needs a full one.
-       The server says which, in `stream_opened.resync_required`. Before
-       that this module refetched on every open as a workaround for the
-       missing replay, which cost a full fetch per reconnect and was
-       still racy (an event between the refetch and the subscription was
-       lost);
+       The server says which, in `stream_opened.resync_required`; refetching
+       on every open instead would cost a full fetch per reconnect and still
+       race (an event between the refetch and the subscription is lost);
      * **an absent flag means refetch.** The check is `!== false`, not
        `=== true`, so a server that does not send the flag -- an older
        one, a proxy that eats the frame -- degrades to the old
        always-refetch behaviour instead of to never refetching;
      * **parse failures are counted and said**, never swallowed. A silent
        drop is indistinguishable from a run that stopped reporting, which
-       is the most expensive possible bug to debug (docs 07 F-03, review
-       rule 5);
+       is the most expensive possible bug to debug;
      * **notices are rate-limited**, because a stream that is broken in a
        * loop would otherwise fill the log with one line per frame and
        bury everything else. The count is still exact and is repeated in

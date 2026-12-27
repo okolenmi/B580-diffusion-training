@@ -1,6 +1,6 @@
-"""GraphPeakSource: what admission reads before it claims (MEM-04 #2).
+"""GraphPeakSource: what admission reads before it claims.
 
-The read half of the peak loop: fingerprint the graph (MEM-01), then look that key up in the peak store. Every failure
+The read half of the peak loop: fingerprint the graph, then look that key up in the peak store. Every failure
 has to land on the same square -- *unknown*, never zero -- because the number that comes out is what the run will claim
 (or, if unknown, whether it claims exclusively). The last test reads the declarations of the real node classes.
 

@@ -1,9 +1,7 @@
 """ListGraphExecutions -- newest-first page of execution summaries.
 
 Exists so a page reload (or a second tab) can find a still-running
-execution without client-side memory of its id -- the same reason the
-legacy endpoint existed, now backed by durable rows instead of a
-module-global dict.
+execution without client-side memory of its id, from durable rows.
 """
 
 from __future__ import annotations

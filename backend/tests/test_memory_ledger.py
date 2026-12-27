@@ -32,7 +32,7 @@ def _ledger(total_mb: float = 12216.0) -> MemoryLedger:
 
 
 def _check(ledger: MemoryLedger) -> None:
-    """Inspect the ledger after an operation (MEM-03H-01).
+    """Inspect the ledger after an operation.
 
     The two facts that must hold after *every* operation, before any
     assertion about that operation's own result looks at anything else:
@@ -94,8 +94,8 @@ def test_reserve_explosive_only_when_empty():
     """An exploratory run is admitted only if nothing else holds the card."""
     ledger = _ledger()
     # The demand a real exploratory start passes is the capacity claim
-    # (a zero demand is refused like any other unusable number,
-    # MEM-03H-01); what this test pins is the exclusivity, not that.
+    # (a zero demand is refused like any other unusable number);
+    # what this test pins is the exclusivity, not that.
     r1 = ledger.reserve("graph_1", ledger.capacity_mb, exploratory=True)
     assert isinstance(r1, Grant)
     assert r1.exploratory is True
@@ -327,7 +327,7 @@ def test_refusal_breakdown():
     assert bd["what_would_fit"] == 2000.0
 
 
-# -- MEM-03H-01: unusable demands -------------------------------------------
+# -- unusable demands -------------------------------------------------------
 #
 # Every value that must never become a claim, at the ledger -- the third
 # of three independent checks (the API refuses with a 422, the domain
@@ -390,7 +390,7 @@ def test_bad_demand_refusal_breakdown_is_json():
 
 
 def test_exploratory_also_refuses_unusable_demands():
-    """The demand check runs whatever the mode (MEM-03H-01 says *any*).
+    """The demand check runs whatever the mode.
 
     An exploratory claim would have been the card's free space, so the
     number itself could not have poisoned the totals -- but it is still
@@ -411,7 +411,7 @@ def test_exploratory_also_refuses_unusable_demands():
 
 
 def test_rebuild_skips_unusable_claims():
-    """A row with an unusable claim is skipped *and logged* (MEM-03H-01).
+    """A row with an unusable claim is skipped *and logged*.
 
     One NaN row would poison the rebuilt totals -- exactly the ledger
     the startup code exists to reproduce.

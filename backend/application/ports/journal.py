@@ -1,6 +1,6 @@
 """Journal port -- what the server and its pages tell the person, kept.
 
-The console of the pages used to be a strip of lines each page wrote for itself and lost when it was reloaded. The journal is the one list
+A page's own console lines would be lost when it is reloaded, so the journal is the one list
 behind every page's console: the server's own warnings and errors, how every run began and ended (with the reason), what a node
 warned about during a run, and the lines the pages themselves write ("Saved ...", "Could not ..."). Entries are numbered, so a page asks for
 "what came after the last one I have", and they survive a restart.

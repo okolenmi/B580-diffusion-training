@@ -64,7 +64,7 @@ class GraphKit:
         registry = catalog.registry
         runtime = ContractGraphRuntime(registry, env=environment)
 
-        # One ledger per container, built on first use (MEM-03): the total comes from the cached probe, which may
+        # One ledger per container, built on first use: the total comes from the cached probe, which may
         # only be able to answer after the installer has run -- probing here would tax every start-up and, worse,
         # freeze "unknown" forever on a fresh machine. Construction rebuilds it from the unfinished rows that carry
         # a claim, so a restart reproduces the same held total; the startup reconcile then releases the rows that
@@ -95,7 +95,7 @@ class GraphKit:
         metrics = FileExecutionMetrics(scratch)
         sweep_scratch = SweepExecutionScratch(executions=executions, scratch=scratch, metrics=metrics)
 
-        # Remembered peaks per configuration (MEM-04), in their own file next to the database: one writer for
+        # Remembered peaks per configuration, in their own file next to the database: one writer for
         # peaks, shared by admission (reads through it) and the watcher (files what a child reports). Self-creating
         # table, so no migration owns it.
         peak_store = SqlitePeakStore(infra.data_dir / "memory_peaks.db")
@@ -113,7 +113,7 @@ class GraphKit:
             make_tail=ExecutionEventTail,
         )
 
-        # Fingerprint (MEM-01) + remembered peak (MEM-04), built once here and shared by everything that has to
+        # Fingerprint + remembered peak, built once here and shared by everything that has to
         # agree on which configuration a peak belongs to: the panel's preview, the run admission below, and the
         # watcher above that files this run's own reported peaks. Three constructions of the same thing is three
         # chances not to.

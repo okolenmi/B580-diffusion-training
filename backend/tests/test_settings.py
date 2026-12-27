@@ -93,7 +93,7 @@ def main() -> None:
     except SettingsInvalidError:
         check(True, "invalid comfy_dir rejected")
 
-    # -- validation never acts on the filesystem (docs 07 F-15) --------------
+    # -- validation never acts on the filesystem --------------
     # The mixed update below has a valid managed dir and an invalid key:
     # the rejected request must leave the disk untouched.
 
@@ -108,7 +108,7 @@ def main() -> None:
         check(True, "the mixed update is rejected")
     check(
         not would_create.exists(),
-        "a rejected update created no directory (F-15)",
+        "a rejected update created no directory",
     )
 
     # A managed dir is accepted wherever it could really be created --
@@ -127,7 +127,7 @@ def main() -> None:
         check(True, "a relative path is refused")
 
     # An existing file is not a directory, and venv_python must be
-    # executable -- it is executed on every start (docs 07 F-06).
+    # executable -- it is executed on every start.
 
     not_a_dir = root / "a-file"
     not_a_dir.write_text("not a directory")

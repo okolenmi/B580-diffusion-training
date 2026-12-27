@@ -2,7 +2,7 @@
 
 ``SanitizingJSONResponse`` is the app-wide REST default: every JSON body
 passes through :mod:`backend.json_safe`, so a non-finite float that
-reached the database (a diverged trainer's ``loss``, docs 07 F-03)
+reached the database (a diverged trainer's ``loss``)
 becomes ``null`` plus a ``nonfinite`` marker instead of
 ``allow_nan=False``'s ``ValueError``, which would 500 the whole page.
 """

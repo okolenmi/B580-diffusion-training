@@ -7,14 +7,14 @@ parser rejects it: the browser's ``JSON.parse``, ``jq``, and the
 strict parser used in the tests. A diverged trainer writes exactly
 that into its progress file (``{"loss": NaN}`` parses fine on the way
 in), and from there it lands in the run row, the SSE stream and the
-monitor frames (docs 07 F-03).
+monitor frames.
 
-Two failure modes existed before this module, both bad for a
-monitoring tool: the frame carried invalid bytes, so the browser threw
-and the frontend handlers swallowed it -- the diverged step simply
-vanished while the run still looked alive; and Starlette's JSON
-response uses ``allow_nan=False``, so a REST read of the same row
-raised ``ValueError`` and turned the whole page into a 500.
+Left alone this fails twice over, both badly for a monitoring tool: a
+frame carries invalid bytes, so the browser throws, the frontend
+handlers swallow it and the diverged step simply vanishes while the run
+still looks alive; and Starlette's JSON response uses
+``allow_nan=False``, so a REST read of the same row raises
+``ValueError`` and turns the whole page into a 500.
 
 Policy: a non-finite float becomes ``null`` (no measurement was
 taken), and every object that carried one says so locally -- a

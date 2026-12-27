@@ -87,10 +87,10 @@ class StartGraphExecution:
     ) -> GraphExecutionSummaryDTO:
         """Admit and launch one run, or plan it (see the module docstring).
 
-        ``memory_overrides`` is the execution request's own copy of the graph's memory settings (MEM-02 #2): the
+        ``memory_overrides`` is the execution request's own copy of the graph's memory settings: the
         effective values are computed once against the ledger's capacity and stored on the row, with the ledger's claim
         (``reserved_mb``), so a restart reproduces the same held total from the rows. The observed half of the demand
-        (MEM-04 #2) comes from ``peak_source``: a known fingerprint with a remembered peak makes the demand
+        comes from ``peak_source``: a known fingerprint with a remembered peak makes the demand
         ``peak + pillow`` (stated still beats observed), and the fingerprint key travels onto the row so the watcher can
         file this run's own reported peak under the same key.
         """

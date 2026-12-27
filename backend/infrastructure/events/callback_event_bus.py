@@ -6,7 +6,7 @@ subscriber re-dispatches onto the event loop itself. A failing handler
 is logged and skipped -- one broken subscriber must not stop the rest
 or abort the use case that published.
 
-Since 2026-10-02 this also assigns each event a **sequence number** and
+It also assigns each event a **sequence number** and
 keeps a bounded ring of recent lifecycle events, so a client that
 reconnects can ask for what it missed
 (`docs/contracts/event-stream.md`). Two consequences worth

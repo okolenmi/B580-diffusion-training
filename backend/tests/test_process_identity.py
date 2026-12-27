@@ -1,7 +1,7 @@
 """Unit tests -- the PID-reuse guard, and the pre-exec window inside it.
 
 `cmdline_mentions` is the only thing deciding whether a signal goes to a
-pid we started or to a stranger holding the same number (docs 07 F-12),
+pid we started or to a stranger holding the same number,
 so its three-valued answer is pinned directly here rather than only
 through the gateways.
 
@@ -80,13 +80,9 @@ def test_pre_exec_child_is_cannot_tell() -> None:
         # `cmdline_mentions` returns None -- "not yet know", which is the
         # same answer it gives for a live stranger's missing marker.
         #
-        # Reading once, which is what this used to do, made an assertion
-        # about the *guard's* behaviour report the *scheduler's*. It failed
-        # about one gate run in six under load -- and the gate proved it
-        # again on 2026-10-04, after a 50-run stress at 4-way parallelism
-        # had found nothing. So 50 clean runs is not evidence that it is
-        # fixed, and the fix has to remove the timing assumption rather than
-        # widen the margin.
+        # Reading once would make an assertion about the *guard's* behaviour
+        # report the *scheduler's*: under load it fails now and then. The
+        # wait removes the timing assumption rather than widening a margin.
         #
         # The child is held by `release_fd` and never execs, so its cmdline
         # becomes the parent's and stays there. That is what makes this wait
@@ -99,8 +95,8 @@ def test_pre_exec_child_is_cannot_tell() -> None:
         verdict = cmdline_mentions(pid, ABSENT)
         check(verdict is None,
               f"a marker absent from that cmdline means 'not yet know', "
-              f"not 'not ours' (got {verdict!r}) -- the old answer was "
-              f"False, which reports a live trainer as finished")
+              f"not 'not ours' (got {verdict!r}) -- False would report a "
+              f"live trainer as finished")
 
         became_readable = wait_until(
             lambda: cmdline_mentions(pid, PRESENT) is not None, timeout=5.0)

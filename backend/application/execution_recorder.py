@@ -212,8 +212,7 @@ class ExecutionRecorder:
         (its bus is not this server's), so the run that is *starting* is
         the one place that can honestly say "drop the last run's history":
         otherwise a page opened on the same node ids would draw the new
-        run's line over the old one -- the overlay bug MonitorBus.clear
-        exists to prevent, here for widget streams.
+        run's line over the old one.
         """
         if self._monitor_bus is None:
             return

@@ -119,7 +119,7 @@ def main() -> None:
     check((ckpt / "new" / "deep").is_dir(), "make_folder creates nested folders")
 
     # Uploads stream: the writer is driven chunk by chunk and never sees
-    # the assembled body (docs 08 N-02).
+    # the assembled body.
     saved = store.begin_upload("lora", "sub/up.safetensors")
     saved.write(b"payload-")
     saved.write(b"bytes")
@@ -154,7 +154,7 @@ def main() -> None:
         check(True, "upload rejects a non-safetensors extension")
     check(not (loras / "evil.sh").exists(), "extension-rejected upload writes nothing")
 
-    # Overwrite protection (N-14): an existing target is refused unless
+    # Overwrite protection: an existing target is refused unless
     # the caller says otherwise. Silent replacement of a real checkpoint
     # is data loss with nothing to tell the user it happened.
     (loras / "keepme.safetensors").write_bytes(b"original")
@@ -327,7 +327,7 @@ def main() -> None:
     check(not (loras / "never-written.safetensors").exists(),
           "size-rejected PUT writes nothing")
 
-    # -- overwrite over HTTP (N-14) ----------------------------------------
+    # -- overwrite over HTTP ----------------------------------------
     existing = ckpt / "from-api" / "x.safetensors"
     original = existing.read_bytes()
     status, _, body = asgi_request(
@@ -351,11 +351,9 @@ def main() -> None:
 
 
 def _streaming_upload_checks(app, ckpt: Path) -> None:
-    """The two claims docs 08 N-02 makes about the upload path, as tests.
-
-    Both used to be false, and both were comments rather than tests:
-    "cannot buffer the server into swap", and "an ``async def`` route may
-    not call blocking file or DB code".
+    """Two claims about the upload path, as tests: it cannot buffer the server
+    into swap, and an ``async def`` route does not call blocking file or DB
+    code.
 
     Memory is measured with tracemalloc rather than RSS, so the number
     is the interpreter's own heap growth and cannot be confused with page
@@ -365,12 +363,11 @@ def _streaming_upload_checks(app, ckpt: Path) -> None:
 
     import httpx
 
-    print("\n== streaming upload: bounded memory, no loop stall (N-02) ==")
+    print("\n== streaming upload: bounded memory, no loop stall ==")
 
     async def scenario() -> None:
         transport = httpx.ASGITransport(app=app)
-        # A loopback base_url, because the Host/Origin guard (docs 07
-        # F-06) is middleware that these requests really do pass through:
+        # A loopback base_url, because the Host/Origin guard is middleware that these requests really do pass through:
         # an arbitrary host name would be refused with 403 and the test
         # would be measuring the guard instead of the upload.
         async with httpx.AsyncClient(transport=transport,

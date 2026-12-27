@@ -20,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--graph", required=True, help="JSON GraphDefinition")
     p.add_argument("--events", required=True, help="append-only event file")
     p.add_argument("--commands", default=None, help="folder a page's actions arrive in (graph_protocol.commands); absent = no actions")
-    # MEM-05 #1: the row's numbers, optional so a caller that has none
+    # The row's numbers, optional so a caller that has none
     # (and every test that never knew about them) still spawns -- the
     # child treats an absent pair as its explicit unknown.
     p.add_argument(

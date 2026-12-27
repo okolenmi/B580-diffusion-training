@@ -1,6 +1,6 @@
 """Memory admission -- how start paths and release paths use the ledger.
 
-Level 1 wiring for MEM-03. Three things live here so every caller says
+Three things live here so every caller says
 them the same way:
 
 * **Owner naming.** A claim is durable only through its row, so claims
@@ -22,7 +22,7 @@ them the same way:
   refusal's full breakdown (rule 6: capacity, foreign reserve, every
   holder and its size, free, asked), plus the explicit
   device-total-unknown refusal for a container with no ledger, plus
-  (MEM-03H-02) the refusal for a graph whose declared ``vram_min_mb``
+  the refusal for a graph whose declared ``vram_min_mb``
   floor the device cannot honor.
 """
 
@@ -50,7 +50,7 @@ LedgerSource = Callable[[], MemoryLedger | None]
 class RowHolders(Protocol):
     """A ledger source that can also answer what the rows still claim.
 
-    MEM-03H-03: while no ledger exists (the device total is unknown)
+    While no ledger exists (the device total is unknown)
     the unfinished rows are the only record of who holds the device --
     typically an adopted child from before a restart, plausibly why the
     probe cannot answer at all. A plain callable (a test's
@@ -65,7 +65,7 @@ def holders_without_ledger(source: LedgerSource | None) -> dict[str, float]:
     """What the unfinished rows claim, while no ledger can answer.
 
     The unknown-total refusal and /health name these instead of
-    reporting a bare unknown (MEM-03H-03): owner -> MB, in the same
+    reporting a bare unknown: owner -> MB, in the same
     shape a ledger refusal's ``holders`` carries.
     """
     if isinstance(source, RowHolders):
@@ -125,12 +125,12 @@ def admit(
       floor question can be answered either. ``source`` is the same
       callable the ledger came from, and while it answers None its
       rows are the only record of who holds the device, so the
-      refusal names them (MEM-03H-03) instead of reporting an empty
+      refusal names them instead of reporting an empty
       ``holders``.
     * a `Refusal` from the ledger -- the breakdown in ``details`` names
       capacity, foreign reserve, every holder and its size, what is
-      free, what was asked (rule 6).
-    * the graph's declared floor (MEM-03H-02, ``vram_min_mb`` in
+      free, what was asked.
+    * the graph's declared floor (``vram_min_mb`` in
       allocator MB; 0 means no floor, which is every caller but the
       graph start path): an exploratory claim would be all free space,
       so refuse when free cannot cover ``vram_min_mb + process
@@ -313,7 +313,7 @@ class LedgerProvider:
     def unbuilt_holders(self) -> dict[str, float]:
         """What the unfinished rows claim -- answerable with no ledger.
 
-        Fresh read through the rows `_claim_rows` reads (MEM-03H-03):
+        Fresh read through the rows `_claim_rows` reads:
         the point is the truth *now*, and reconcile/sweeper release
         rows as they find them stale, so a cached answer would name
         holders that no longer hold.

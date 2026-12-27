@@ -24,8 +24,7 @@ class UploadAsset:
         """Validate and open the write. Nothing is written until `write`.
 
         Every check runs before any byte is written, so a refused upload
-        leaves no directory, no file and no partial (docs 07, quality
-        rule 3).
+        leaves no directory, no file and no partial.
         """
         request = AssetRequest.of(kind, relative_path, path_required=True)
         return self._assets.begin_upload(request.kind, request.relative_path, overwrite=overwrite)

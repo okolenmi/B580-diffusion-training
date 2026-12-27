@@ -3,7 +3,7 @@
 Called once from the composition root before the server accepts
 requests. An unfinished row is *usually* debris -- this server did not
 start it, so whatever did is gone. But "usually" is doing real work in
-that sentence, and since WP-22 it has a reason:
+that sentence:
 
 A graph run lives in its own session, so the child survives the server
 that started it. Restarting the server is therefore not the end of a run
@@ -43,10 +43,6 @@ Reading the record first is what makes the difference. Measured: a
 and wrote a clean `{"kind": "outcome", "error": null}` -- and was reported
 as `error` with zero results, because "no process" was the only thing
 checked.
-
-This is round-2 finding N-03 ("a run that finished while the server was
-down is marked failed") arriving again in newer code. It was recorded as
-moot when the run route was removed, which it was -- for that route.
 
 CAS-protected like every other terminal writer (impossible to race at
 startup, but the invariant stays enforced in one place) -- via

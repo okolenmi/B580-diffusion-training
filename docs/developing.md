@@ -73,8 +73,8 @@ Rules every node follows:
 - **Model-facing nodes derive `EngineNode`** (`nodes/base.py`): `self.device`, `self.family(part.family_id)`, `self.machine.dtype(part.dtype, "precision.vae",
   torch.float16)` and `self.machine.precision(...)` replace the settings lookups each node used to repeat. Addons that need the same use `Machine(context)`.
 - **One way to each shared thing**: a VAE is held for a block (`with self.machine.vae(part)`, or `vae_decoder(part)` to make pictures), text encoders come
-  from `self.encoder_parts(inp.encoders)`, a denoiser from `nodes/shelf.borrowed_denoiser`, a dataset from `nodes/datasets` (`dataset_of`, `library_of`,
-  `datasets_of`), pictures reach the node's card through `nodes/cards.card_pictures`. Never load, release or list them by hand.
+  from `self.encoder_parts(inp.encoders)`, a denoiser from `borrowed_denoiser` of `nodes/shelf.py`, a dataset from `nodes/datasets` (`dataset_of`, `library_of`,
+  `datasets_of`), pictures reach the node's card through `card_pictures` of `nodes/cards.py`. Never load, release or list them by hand.
 - **In the server too**: a name a person gives is checked by its `NameRule` (`application/names.py`); "a real number, not `True`" is
   `storage.record.is_number` / `is_int`, in every package. Work that outlives its request is a `Job` in a `Jobs` registry (`application/jobs.py`);
   another kind of saved document gets an `EntryKind` and the look-up / list / delete use cases (`use_cases/library_entries.py`).

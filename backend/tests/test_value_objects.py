@@ -1,12 +1,9 @@
 """Value objects and services the application layer extracted from
 duplicated rules.
 
-One test file for the small collaborators that replaced copies of a rule
-(docs 08 S-06..S-09, S-13, S-14). Each section pins behaviour that used
-to live in six ``_resolve`` methods, nine publish loops, three bound
-constants, nine validation guards and twelve hand-rolled
-"compare-and-swap then announce" sequences -- so the deduplication
-cannot be undone one call site at a time without a red test.
+One test file for the small collaborators that each hold one rule for many
+callers: each section pins that rule, so it cannot be copied back into one
+call site at a time without a red test.
 
 Run:  python backend/tests/test_value_objects.py
 """
@@ -150,7 +147,7 @@ def test_limits() -> None:
 
 
 # ---------------------------------------------------------------------------
-# S-09: request value objects -- guards that used to be copied
+# Request value objects
 # ---------------------------------------------------------------------------
 
 

@@ -79,14 +79,13 @@ def test_memory_settings_from_none():
 
 
 def test_device_is_carried_validated_and_not_overridable():
-    """MEM-05 #2: the graph file names the device the child checks."""
+    """The graph file names the device the child checks."""
     from backend.application.errors import InvalidQueryError
     from backend.application.use_cases.save_graph import normalize_graph_payload
     from backend.domain.memory_settings import _with_overrides
 
-    # Default, tolerant decode, round trip: graphs saved before MEM-05
-    # have no device key and get the default like every other missing
-    # field.
+    # Default, tolerant decode, round trip: a graph saved without a device
+    # key gets the default like every other missing field.
     assert MemorySettings().device == "xpu"
     assert MemorySettings().as_dict()["device"] == "xpu"
     assert MemorySettings.from_dict({}).device == "xpu"
@@ -338,7 +337,7 @@ def test_effective_memory_unknown_without_capacity_is_none():
     """No probe reading, unknown demand -> demand stays None, not zero.
 
     Unknown is never a zero claim: nothing was measured, so nothing is
-    claimed. Admission (MEM-03) needs a real number, and a missing
+    claimed. Admission needs a real number, and a missing
     capacity reading is not one.
     """
     result = effective_memory(MemorySettings(), None, None, None, None)
@@ -389,17 +388,16 @@ def test_run_in_rejects_unknown_override_key():
         raise AssertionError("an unknown memory override key was accepted")
 
 
-# -- MEM-03H-01: unusable numbers -------------------------------------------
+# -- unusable numbers -------------------------------------------------------
 #
-# The seeds came from the reproduction: through the real endpoint,
-# memory={"vram_max_mb": -9000} was a 201 and the ledger then reported
-# 19,592 MB free on an 11,192 MB card. Three independent layers each
+# A negative ceiling that got through would make the ledger report more free
+# memory than the card has. Three independent layers each
 # hold on their own -- API 422 here, domain ValueError below, and the
 # ledger's own refusal in test_memory_ledger.py.
 
 #: Every value that must never become a budget, on a ceiling field.
-#: The last one is an int past the float range: it used to escape as an
-#: OverflowError -- a 500 -- from every layer but the ledger.
+#: The last one is an int past the float range: unchecked it escapes as an
+#: OverflowError, which is a 500.
 _BUDGET_SEEDS = (
     -1, 0, float("nan"), float("inf"), float("-inf"), True, "lots", 10**400,
 )

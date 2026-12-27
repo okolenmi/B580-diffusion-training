@@ -385,12 +385,9 @@ def test_reconnect_cannot_be_covered() -> None:
     # A cursor from a process that no longer runs. Replaying anything would
     # be a lie: seq 4 here is a different event from seq 4 over there.
     #
-    # The number is deliberately one this process *has* reached. That is
-    # the case that used to be missed: before the cursor carried an epoch,
-    # a foreign id was only recognisable while it was ahead of everything
-    # published here, so once this process passed it the id looked
-    # current. Asking for 2 on a bus holding 4 events was served as a
-    # normal "give me 3 and 4" -- complete, and wrong.
+    # The number is deliberately one this process *has* reached: by number
+    # alone, asking for 2 on a bus holding 4 events would look like a normal
+    # "give me 3 and 4". Only the cursor's epoch tells them apart.
     previous, previous_body = connect(_dead_cursor(2).wire().encode(),
                                       expected=1)  # opening only
     check(previous[0]["resync_required"] is True,

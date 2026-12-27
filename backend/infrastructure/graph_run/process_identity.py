@@ -7,7 +7,7 @@ answers live here because both are answered by reading ``/proc``:
   recycled?* (``cmdline_mentions``) Every gateway asks before it signals
   anything, because signals do not come with a name, so the guard is the
   only thing standing between a stale row and an unrelated process on the
-  same machine (docs 07 F-12).
+  same machine.
 * *which pids are running our child, and for which run?*
   (``find_by_argv``) The graph gateway asks this after a restart, to
   adopt a run whose server died but whose child did not.
@@ -19,9 +19,8 @@ The contract is three-valued on purpose:
   whose cmdline is empty: the process is gone as far as we are concerned).
 * ``None``  -- ``/proc`` could not answer, **or the cmdline read is not yet
   this process's own** (see ``cmdline_mentions``). The callers decide what
-  to do with that; the legacy server failed open, and so does the training
-  gateway, because refusing to stop a run whose marker cannot be read
-  would strand it forever.
+  to do with that; the graph gateway fails open, because refusing to stop
+  a run whose marker cannot be read would strand it forever.
 """
 
 from __future__ import annotations

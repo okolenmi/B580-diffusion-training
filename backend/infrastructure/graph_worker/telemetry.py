@@ -9,7 +9,7 @@ from background.worker import PeriodicWorker
 
 from .ram_guard import HostRamGuard
 
-#: Seconds between memory telemetry frames (MEM-05 #4). One second
+#: Seconds between memory telemetry frames. One second
 #: matches the monitor frames' own cadence (the writer's header's
 #: "about one a second") and keeps even a multi-hour run's event file
 #: to a few records a minute.
@@ -27,7 +27,7 @@ def _engine_high_water_mb() -> float:
 
 
 class MemoryTelemetry:
-    """The child's fixed-interval memory producer (MEM-05 #4).
+    """The child's fixed-interval memory producer.
 
     A daemon thread, because the run must never wait for it: it writes
     a frame every ``interval_s`` until stopped, then writes one final

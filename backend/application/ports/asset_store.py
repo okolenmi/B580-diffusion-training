@@ -128,7 +128,7 @@ class AssetStore(ABC):
         `overwrite=False` (the default) refuses an existing target with
         ``AssetExistsError`` -- a ``PUT`` that silently replaces a real
         checkpoint is data loss with no way to tell it happened
-        (docs 08 N-14). Every check runs before any byte is written, so a
+        Every check runs before any byte is written, so a
         refused upload leaves no directory, no file and no partial.
 
         The caller must ``finish()`` or ``abort()`` the writer.

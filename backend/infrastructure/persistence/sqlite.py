@@ -6,12 +6,11 @@ Why this shape:
   share across threads; the API layer runs handlers in a thread pool
   while SSE/monitoring runs elsewhere, so each thread gets its own
   connection, cached in ``threading.local``.
-* **WAL + busy_timeout.** The old ``server/`` opened a fresh
-  connection per call with default journal mode; two processes on the
-  same file could collide with "database is locked". WAL lets this
-  backend share the data directory with another process (or the old
-  server) as long as writers take turns, and ``busy_timeout`` turns a
-  collision into a short wait instead of an error.
+* **WAL + busy_timeout.** In the default journal mode two processes on
+  the same file collide with "database is locked". WAL lets this
+  backend share the data directory with another process as long as
+  writers take turns, and ``busy_timeout`` turns a collision into a
+  short wait instead of an error.
 * **Versioned migrations.** ``migrations/*.sql`` apply in filename
   order once; applied names are recorded in ``schema_migrations``.
 
@@ -65,8 +64,8 @@ class SqliteDatabase:
         """Create the directory and apply pending migrations (idempotent).
 
         Each migration is applied **atomically**: its statements and the
-        row recording it as applied commit together or not at all
-        (docs 07 F-16). ``executescript`` commits any open transaction
+        row recording it as applied commit together or not at all.
+        ``executescript`` commits any open transaction
         before it runs and does not wrap what it runs, so a migration
         that failed halfway would leave its earlier statements applied
         *and* unrecorded -- the next start would then die on "table already

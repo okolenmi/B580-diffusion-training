@@ -1,13 +1,11 @@
 """Check that documentation links and code citations resolve.
 
-Two failure modes this catches, both of which had already happened in
-this repo before the 2026-10-01 cleanup:
+Two failure modes this catches:
 
 * a markdown link pointing at a file or heading that does not exist --
   these rot silently because nothing ever renders the docs;
 * a source comment or docstring citing a docs path that was deleted or
-  renamed, so the comment now points at nothing (there were two at the
-  time: a long-deleted cleanup TODO and an abbreviated design-doc path).
+  renamed, so the comment now points at nothing.
 
 Run:  python scripts/check_doc_links.py [--quiet]
 Gate: part of scripts/full_gate.sh.

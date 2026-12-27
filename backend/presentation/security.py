@@ -1,4 +1,4 @@
-"""Request guard -- Host header and Origin checks (docs 07 F-06).
+"""Request guard -- Host header and Origin checks.
 
 The API has no authentication, and that is a documented decision for a
 single-user tool bound to loopback. Two browser-level holes had to be
@@ -67,7 +67,7 @@ class ForbiddenHostError(ApplicationError):
     guard is its only source -- but it is an ``ApplicationError`` so the
     code and its 403 come from the same declaration as every other API
     error, and the documented table in ``docs/contracts/errors.md`` has a
-    class behind each row (docs 08 S-10).
+    class behind each row.
     """
 
     code = "forbidden_host"

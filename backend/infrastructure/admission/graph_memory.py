@@ -1,4 +1,4 @@
-"""GraphMemory -- what one graph run may use on the device (MEM-05).
+"""GraphMemory -- what one graph run may use on the device.
 
 Built by the worker (and the in-process gateway) from the spawn
 arguments *before anything loads* -- before the graph JSON is read,
@@ -38,7 +38,7 @@ from dataclasses import dataclass
 
 from storage.record import is_number
 
-#: Physical-check outcomes (MEM-05 #2). Three named states, not a
+#: Physical-check outcomes. Three named states, not a
 #: bool: "unknown" is a thing that happened (and gets said), not the
 #: absence of an answer.
 CHECK_OK = "ok"
@@ -180,7 +180,7 @@ class GraphMemory:
 
 
     def physical_check(self, device) -> PhysicalCheck:
-        """MEM-05 #2: can the card actually give what admission granted?
+        """Can the card actually give what admission granted?
 
         Run after the device context exists and before anything loads.
         ``device`` is anything with ``free_memory_mb()`` -- the real

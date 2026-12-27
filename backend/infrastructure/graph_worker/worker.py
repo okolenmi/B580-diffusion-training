@@ -96,7 +96,7 @@ class GraphWorker:
                 self._state(BUSY, job)
             if not first:
                 self._device_ctx.forget_peaks()
-            # MEM-05 #2, after the device context exists and before any node has built anything: if the card cannot actually
+            # After the device context exists and before any node has built anything: if the card cannot actually
             # give the grant the ledger held, this becomes the outcome and the process exits cleanly -- before any model is
             # loaded. Unknowns continue with a warning (see the helper). The context is shared with the backstop below: the
             # check asks it what is free, the backstop asks it what exists in total.
@@ -105,7 +105,7 @@ class GraphWorker:
                                             adaptive=job.memory_adaptive, vram_min_mb=job.vram_min_mb):
                 return 1, False
             if first:
-                # MEM-05 #3: the allocator's own cap, best-effort; set once per process, so a later run may not ask for more.
+                # The allocator's own cap, best-effort; set once per process, so a later run may not ask for more.
                 self._backstop = apply_allocator_backstop(memory, self._device_ctx)
                 self._cap_mb = memory.budget_mb if self._backstop == BACKSTOP_ENFORCED else None
             writer.memory(reserved_mb=0.0, allocated_mb=0.0, peak_mb=0.0, budget_mb=memory.budget_mb, backstop=self._backstop)

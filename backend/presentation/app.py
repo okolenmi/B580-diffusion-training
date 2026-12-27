@@ -43,15 +43,15 @@ def create_app(
         title="Training Backend",
         version=__version__,
         description="The training server.",
-        # Every JSON body passes the non-finite-float sanitizer
-        # (docs 07 F-03): a diverged loss becomes null + a `nonfinite`
-        # marker instead of a 500 from `allow_nan=False`.
+        # Every JSON body passes the non-finite-float sanitizer: a diverged
+        # loss becomes null + a `nonfinite` marker instead of a 500 from
+        # `allow_nan=False`.
         default_response_class=SanitizingJSONResponse,
     )
     app.state.services = services
 
     # Host/Origin guard first: it must see every request, including the
-    # ones the error handlers would otherwise answer (docs 07 F-06).
+    # ones the error handlers would otherwise answer.
     register_request_guard(app)
     register_error_handlers(app)
     app.include_router(health.router)

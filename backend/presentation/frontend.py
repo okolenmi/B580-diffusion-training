@@ -6,22 +6,16 @@ Page routes, deliberately *not* a root mount:
   ``/datasets``, ``/datasets/{name}``, ``/help`` and ``/settings`` serve
   the page files (app and dataset names live in the URL; the HTML is
   generic and the client script reads it);
-* ``/run/{run_id}`` used to be here and is deliberately not any more. The
-  run detail page went with the supervised-subprocess route (docs 11), and
-  the route outlived its ``run.html`` -- so an old bookmark or a stale
-  link got a 500 from ``FileResponse`` rather than a 404. Deleting the
-  route is the honest answer: there is no run page, and ``test_pages.py``
-  now checks that every registered page route has a file behind it, which
-  is the check that would have caught the mismatch;
+* there is deliberately no ``/run/{run_id}`` page. A route without a file
+  behind it answers 500 from ``FileResponse`` rather than 404, so
+  ``test_pages.py`` checks that every registered page route has one;
 * ``/ui/*`` serves the frontend directory (ES modules, css);
 * nothing catches ``/api/...`` misses, so unknown API routes keep
   answering with the JSON error envelope instead of static 404 HTML.
 
-Every response here carries ``Cache-Control: no-cache`` -- ported from
-``archive/server/main.py``, which documented why: without it the browser applies
-heuristic freshness (age/10 from Last-Modified), so a plain reload can
-serve yesterday's JS against today's server -- a real mixed-version bug
-hit once in the legacy app (old ``nodegraph.js`` vs new gated widgets).
+Every response here carries ``Cache-Control: no-cache``: without it the
+browser applies heuristic freshness (age/10 from Last-Modified), so a plain
+reload can serve yesterday's JS against today's server.
 no-cache still caches; it forces a cheap 304 when the file is unchanged.
 ``/api`` responses are untouched (SSE included).
 

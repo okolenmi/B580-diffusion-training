@@ -29,7 +29,6 @@
     "backend/tests/test_journal.py|E402": 1,
     "backend/tests/test_memory_fingerprint.py|UP031": 1,
     "backend/tests/test_server_imports.py|E402": 1,
-    "backend/tests/test_standby.py|F401": 1,
     "backend/wiring/graph_kit.py|UP037": 1,
     "backend/wiring/infrastructure.py|UP037": 1,
     "data/batcher.py|ARG005": 1,

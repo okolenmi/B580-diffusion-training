@@ -1,7 +1,7 @@
-"""Observed peaks for a graph about to start -- the read half of MEM-04.
+"""Observed peaks for a graph about to start -- reading the remembered ones.
 
 Admission decides a run's demand from two facts that live in two
-places: which configuration the graph *is* (the MEM-01 fingerprint, pure
+places: which configuration the graph *is* (its memory fingerprint, pure
 and torch-free), and what a previous run of that configuration actually
 reached (the peak store). ``GraphPeakSource`` composes the two into one answer
 for ``StartGraphExecution``, which feeds it straight into
@@ -91,7 +91,7 @@ def dataset_name_of(graph: GraphDefinition) -> str | None:
 
 
 class GraphPeakSource:
-    """Fingerprint the graph (MEM-01) and look its peak up (MEM-04 #2).
+    """Fingerprint the graph and look its peak up.
 
     One lookup per start, before the row exists: the answer travels into
     the row's ``memory_json`` so the watcher has the same key this

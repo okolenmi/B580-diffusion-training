@@ -13,8 +13,7 @@ The executor contract behind M4 (``archive/old-documentation/design/backend/05-g
   events), and returns outcomes instead of raising -- a failing node is
   a normal result to report;
 * ``release_memory`` returns freed device memory to the driver after a
-  run (gc first, then the caching allocator -- same reason as the legacy
-  worker's ``finally`` block).
+  run (gc first, so the caching allocator has something to give back).
 
 Issue/result dataclasses cross this boundary constantly, so they live
 here; ``NodeResult`` itself lives in ``domain/graph`` because the
@@ -37,7 +36,7 @@ class IssueSeverity(str, Enum):
     ``ERROR`` blocks a run (the graph would misbehave); ``WARNING`` is
     advice the submitter may ignore. ``str``-valued, so the wire shape is
     unchanged and the editor's ``issue.severity === "error"`` keeps
-    working (docs 08 S-24).
+    working.
     """
 
     ERROR = "error"
@@ -56,7 +55,7 @@ class GraphIssue:
     ``node_id`` (the node's uid)/``edge_index``/``param`` (a port) localize the finding when they
     apply (each is None otherwise); ``message`` is human-readable and
     always populated. The stable machine-readable part is ``code`` --
-    see doc 05 section 4 for the full table.
+    docs/contracts/graph-json.md lists the rules behind them.
     """
 
     severity: IssueSeverity | str
@@ -138,7 +137,7 @@ class GraphRuntime(ABC):
 
         ``execute`` calls this itself in its own ``finally`` -- the
         runtime owns the device state it allocated, so a caller cannot
-        forget the cleanup (docs 08 S-05). It stays on the port for
+        forget the cleanup. It stays on the port for
         callers that allocate outside a run.
         """
         raise NotImplementedError

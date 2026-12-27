@@ -6,9 +6,8 @@ quietly -- no orphaned thread, no resurrected row.
 
 And then sweeps the scratch, because a row is not the whole of a run.
 Every execution leaves a graph.json, an events file and a log behind
-(round-3 N3-07), and deleting only the rows left all three growing
-forever while the UI said the history had been cleared. Measured at
-845,756 bytes for one 4000-node execution.
+and deleting only the rows would leave all three growing
+forever while the UI said the history had been cleared.
 """
 
 from __future__ import annotations

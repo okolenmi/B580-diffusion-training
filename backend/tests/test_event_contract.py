@@ -154,7 +154,7 @@ def test_nullable_and_nonfinite() -> None:
 
     # The diverged-loss case is a real payload, not a hypothetical: a NaN
     # becomes null plus a `nonfinite` sibling, and the frontend reads that
-    # sibling to render an error instead of a blank (docs 07 F-03).
+    # sibling to render an error instead of a blank.
     diverged = GraphExecutionProgressed(
         occurred_at=NOW, execution_id=1, node_id="nA", ok=True,
         duration_ms=float("nan"),

@@ -39,8 +39,7 @@ def _parse_dt(value: str | None) -> datetime | None:
 
 
 def _row_to_execution(row) -> GraphExecution:
-    # restore(), not GraphExecution(): see the run mapper's note
-    # (docs 08 S-16).
+    # restore(), not GraphExecution(): a stored row is checked as a whole.
     memory_raw = row["memory_json"]
     return GraphExecution.restore(
         id=ExecutionId(row["id"]),

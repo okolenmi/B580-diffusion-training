@@ -88,14 +88,13 @@ class FileSystemAssetStore(AssetStore):
     def begin_upload(self, kind: str, relative_path: str, *,
                      overwrite: bool = False) -> AssetUploadWriter:
         # validate everything BEFORE touching the filesystem: a rejected
-        # upload must leave no directory, no file, no partial (docs 07,
-        # quality rule 3)
+        # upload must leave no directory, no file, no partial
         resolved = self._safe_resolve(kind, relative_path)
         if resolved.suffix.lower() not in UPLOAD_SUFFIXES:
             raise InvalidQueryError(
                 f"uploads must end in {', '.join(UPLOAD_SUFFIXES)}: {relative_path!r}"
             )
-        # Refuse to clobber an existing checkpoint unless asked (N-14).
+        # Refuse to clobber an existing checkpoint unless asked.
         # Checked here, before the temporary file is created, so a refusal leaves
         # nothing at all behind -- including no directory.
         if resolved.exists() and not overwrite:

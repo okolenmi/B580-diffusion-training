@@ -194,8 +194,7 @@ def finish() -> None:
     print("=" * 60)
     if not CHECKED:
         print("SMOKE TEST: NO CHECKS RAN -- treating that as a failure")
-        print("  A test file that runs nothing passes vacuously, and this")
-        print("  repository has been bitten by that twice.")
+        print("  A test file that runs nothing passes vacuously.")
         sys.exit(1)
     if FAILURES:
         print(f"SMOKE TEST: {len(FAILURES)} of {len(CHECKED)} CHECK(S) FAILED")
@@ -278,10 +277,9 @@ class ThisInterpreterLayout(WorkspacePaths):
     (`VENV_PYTHON`, a sibling ../venv, a setting, then plain "python"). The
     graph-child tests spawn real children through it, so on a machine
     without that configuration -- a fresh clone, CI, a sandbox -- the child
-    ran under a different Python than the test and refused to start ("needs
-    Python 3.99 or newer"). The tests then failed on the
-    *child's* absence rather than on anything they check, and the whole
-    end-to-end child path went unexercised there.
+    would run under a different Python than the test and could refuse to
+    start, failing the tests on the *child's* absence rather than on anything
+    they check.
 
     A subclass, not `VENV_PYTHON` in the environment: the environment is
     process-global and the files here run tests concurrently (see the
@@ -317,17 +315,10 @@ def use_temporary_comfy_dir(prefix: str = "backend-comfy-") -> Path:
 TEMP_COMFY_DIR: Path | None = None
 
 if os.environ.get("BACKEND_TESTS_REAL_COMFY") != "1":
-    # **At import time, and that is the whole point.** This used to be
-    # opt-in: two of thirty-one files called it, and every other file passed
-    # only because the developer's machine has a `.env` naming their
-    # ComfyUI. Round-4 R4-03 is that a test suite should not depend on the
-    # machine it runs on, and the cheapest way to get that is for there to
-    # be no way to forget.
-    #
-    # It is also what `test_config.py`, `test_installer.py` and
-    # `test_settings.py` were silently asserting: they passed here and
-    # failed on a fresh clone, which is the same class of bug as a test that
-    # passes on the author's box.
+    # **At import time, and that is the whole point.** A test suite must not
+    # depend on the machine it runs on (a developer's `.env` naming their
+    # ComfyUI), and the cheapest way to get that is for there to be no way
+    # to forget.
     #
     # `BACKEND_TESTS_REAL_COMFY=1` opts out, for the times a test genuinely
     # needs the real thing -- and it has to be asked for by name, so it
@@ -355,11 +346,9 @@ def run_tests_concurrently(tests) -> None:
                 test = futures[future]
                 output, error = future.result()
                 if error is not None:
-                    # Recorded as a failure, not just printed. A test that
-                    # raises used to leave the run green, because the
-                    # exception landed in a buffer and no check() ever
-                    # ran -- which is the worst possible failure mode for
-                    # a test suite: it looks like it passed.
+                    # Recorded as a failure, not just printed: a test that
+                    # raises before any check() would otherwise leave the
+                    # run green.
                     FAILURES.append(f"{test.__name__} raised")
                     output += f"\n  !! {test.__name__} raised\n{error}"
                 results[test.__name__] = output
@@ -615,7 +604,7 @@ def build_services(
     events.subscribe(JournalListener(journal))
     graph_scratch = ExecutionScratch(project_root / "test-graph-scratch")
     execution_metrics = FileExecutionMetrics(graph_scratch)
-    # The test twin of bootstrap's peak store (MEM-04 #2): one store per
+    # The test twin of bootstrap's peak store: one store per
     # composition, next to the databases this build already owns, shared
     # by admission (reads) and the supervisor (files what a run reports).
     peak_store = SqlitePeakStore(project_root / "test-memory-peaks.db")
@@ -638,7 +627,7 @@ def build_services(
         if graph_library is None:
             graph_library = SqliteGraphLibrary(graphs_db, clock)
     shared_probe = device_probe or FakeDeviceProbe()
-    # The test twin of bootstrap's ledger wiring (MEM-03): the fake
+    # The test twin of bootstrap's ledger wiring: the fake
     # probe always reports 12,216 MB, so with the ADR defaults capacity
     # is 12,216 - 1,024 foreign = 11,192 MB. Built on first use, same
     # as production; first use in a test is normally the first start,
@@ -933,7 +922,7 @@ def asgi_request(
     else ``None``. ``strict_json`` parses with ``parse_constant``
     rejecting NaN/Infinity -- the standard JSON forbids them, so a
     response that carries one comes back as its raw text and fails the
-    assertion that expected an object (docs 07 F-03).
+    assertion that expected an object.
     """
 
     def reject(constant: str):

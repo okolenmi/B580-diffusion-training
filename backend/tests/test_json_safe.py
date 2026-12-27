@@ -1,4 +1,4 @@
-"""Unit tests -- the JSON boundary (docs 07 F-03, F-09).
+"""Unit tests -- the JSON boundary.
 
 Pins the places where a payload becomes bytes: the walker in ``backend/json_safe.py``, the event serializer and the monitor bus (which
 serializes node telemetry).
@@ -99,17 +99,15 @@ def test_strict_dumps_guard() -> None:
 
 
 def test_serialize_event_nonfinite() -> None:
-    # The reproduction of docs 07 F-03, rebuilt on the events that still
-    # exist. It needs a non-finite *float field*, which after the run
-    # events' removal is `duration_ms`; nothing about the bug is specific
-    # to what the field means, only to it being a float that diverged.
+    # Any non-finite *float field* will do (`duration_ms` here): what matters
+    # is that it is a float, not what it means.
     print("\n== SSE serializer: a diverged value never ships bare NaN ==")
     event = GraphExecutionProgressed(
         execution_id=1, node_id="nA", ok=True, duration_ms=NAN,
         occurred_at=dt.datetime.now(dt.UTC),
     )
     text = serialize_event(event)
-    payload = strict_loads(text)  # raises == F-03 reproduces
+    payload = strict_loads(text)  # raises if a bare NaN was written
     check(isinstance(payload, dict), "frame parses with a strict parser")
     check(payload["duration_ms"] is None,
           f"the diverged float is null (got {payload['duration_ms']!r})")

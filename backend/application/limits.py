@@ -1,9 +1,8 @@
 """limits -- the numbers the API and its clients both have to agree on.
 
-Every one of these was written twice: once in the use case that enforces
-it and once in the route that documents the default, which is how
-``MAX_ITEM_PAGE`` ended up in two files with the same value and
-``DEFAULT_LIMIT`` in a third (docs 08 S-08). Use cases own the rule and
+A number written once in the use case that enforces it and again in the
+route that documents the default would let the two
+diverge. Use cases own the rule and
 import from here; routes import the same constants instead of repeating
 them, so a doc and a 422 can no longer disagree.
 """
@@ -22,7 +21,7 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024 * 1024
 
 Generous on purpose: this is a trained .safetensors, which is routinely
 multiple gigabytes, and refusing it would mean the user finds out after
-the upload rather than before. The streaming upload (WP-03) is what
+the upload rather than before. The streaming upload is what
 makes a ceiling like this affordable -- 8 GB is a disk write, not 8 GB
 resident.
 """
@@ -36,7 +35,7 @@ The answer to "a browser tab slept through `run_completed` and now
 believes the run is still running". 512 covers a very long unattended
 run at the supervisor's polling rate; past that a client is told
 `resync_required` and refetches, which for a single-user loopback tool is
-cheaper and always correct (docs 09 event contract).
+cheaper and always correct (docs/contracts/event-stream.md).
 
 Not a byte budget and not a promise of durability: it is a ring in memory,
 lost on restart, and only lifecycle events are kept -- deltas are
@@ -97,10 +96,10 @@ READINESS_CACHE_SECONDS = 30.0
 """How long a device probe's answer is reused before it is asked again.
 
 This exists because `GET /installer/devices` answers a question that costs
-a torch import -- measured at 2.2 s on this machine -- and because a plain
+a torch import -- seconds, not milliseconds -- and because a plain
 GET is deliberately *not* behind the Origin check (ADR 0001: only
 state-changing methods are). So any web page the user has open can trigger
-it with an `<img src=...>`, and before this, eight of those produced eight
+it with an `<img src=...>`, and unbounded, eight of those would start eight
 simultaneous torch-importing processes, each initialising the accelerator
 runtime. On a 12 GB card that competes for VRAM with whatever else is using
 the device -- a training run, or a game.
@@ -144,9 +143,8 @@ enough to see the error and not enough to keep the whole thing.
 
 Twenty because a user debugging something that fails repeatedly wants the
 recent history, and a hundred of them is a hundred directories to page
-through. It is a count and not a size because these logs are measured at
-tens of bytes for a clean run and a few kilobytes for a traceback, so
-twenty of them is nothing and the bound is on the number of *directories*,
+through. It is a count and not a size because a log is small (tens of bytes for
+a clean run, a few kilobytes for a traceback), so twenty of them is nothing and the bound is on the number of *directories*,
 which is what actually accumulates.
 
 A `finished` run's log is still deleted immediately -- it succeeded, so

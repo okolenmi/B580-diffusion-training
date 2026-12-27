@@ -2,11 +2,9 @@
 """Repo-relative path references in backticks: do they exist? (E3)
 
 Scans tracked *.md/*.py/*.toml/*.sh for `like/this/path.py` spans and
-reports the ones that resolve to nothing under the repo root. The two
-archive moves on 2026-10-09 (bad-LoRA-investigation, shapes stall) are
-exactly the kind of change that orphans these; nothing renders the docs
-and check_doc_links.py only resolves markdown links/anchors, so without
-this a citation rots silently.
+reports the ones that resolve to nothing under the repo root. Moving a
+file orphans these; nothing renders the docs and check_doc_links.py only
+resolves markdown links/anchors, so without this a citation rots silently.
 
 Only git-tracked files are scanned (runs/, datasets/, caches are
 gitignoredcratch, not references). Exit 1 with the list when anything

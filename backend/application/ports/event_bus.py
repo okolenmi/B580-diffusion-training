@@ -49,9 +49,6 @@ class EventCursor:
     it is told its history is continuous when it is not, and skips the
     refetch that would have corrected it.
 
-    Measured on the round-3 reproduction: `replay_since(40)` against a new
-    process holding 60 events returned `complete=True` and events 41..60.
-
     The epoch is what makes the two cases separable. It is minted per bus
     and never repeats, and the pair travels as one opaque string on the
     wire, because that is the shape `EventSource` hands back verbatim in

@@ -1,14 +1,12 @@
 """Error mapping -- every failure leaves this API as one envelope.
 
-Design (clean-break, replaces the old server's mix of ``detail`` JSON,
-bare dicts, and the global handler):
+One shape for every failure:
 
     {"error": {"code": "run_not_found", "message": "...", "details": [...]}}
 
 * ``ApplicationError`` -> the status its class declares. The code and
   the status are one fact, kept together on the error class
-  (``application/errors.py``); this module no longer keeps a second copy
-  of the table (docs 08 S-10).
+  (``application/errors.py``), so this module keeps no table of its own.
 * FastAPI/pydantic request validation -> 422 ``validation_error``.
 * Anything else (including domain errors escaping a use case, which is
   always a bug) -> 500 ``internal_error``, full traceback logged.

@@ -22,7 +22,7 @@ calls:
   makes parallelising them safe: without it, two files could pick the same
   path.
 * **The exit code**, and the summary lines the gate greps for. A third
-  property was added in round 4 and is easy to get wrong: a hermeticity
+  property is easy to get wrong: a hermeticity
   self-check runs afterwards, and its failure sets the exit code even when
   every file passed. See `hermeticity_selfcheck()`.
 

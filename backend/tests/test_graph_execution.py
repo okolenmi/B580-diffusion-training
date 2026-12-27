@@ -669,13 +669,9 @@ check(after.cleaned == 1 and after.still_running == 0,
 
 # Reconcile: a run that finished while nothing was watching it.
 #
-# Found live, not by reading: a 3000-node run was left going while the
-# server was SIGKILLed. It completed all 3000 nodes and wrote a clean
-# outcome record, and the startup sweep reported the row as `error` with
-# zero results -- because "there is no process" was the only thing it
-# checked. This is round-2 finding N-03 arriving again in newer code; it
-# was recorded as moot when the run route was removed, which it was, for
-# that route.
+# A run can outlive the server: it completes and writes a clean outcome
+# record while nothing watches. "There is no process" alone must not make
+# the startup sweep report such a row as `error` with zero results.
 print("-- reconcile: the run's own record wins over its absence --")
 
 recovered = [

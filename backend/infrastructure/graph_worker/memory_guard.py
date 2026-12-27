@@ -10,7 +10,7 @@ from ..run_device import RunDevice
 
 logger = logging.getLogger(__name__)
 
-#: Allocator-backstop outcomes (MEM-05 #3). ``enforced`` is the only one
+#: Allocator-backstop outcomes. ``enforced`` is the only one
 #: that capped anything; the rest are the honest names for "could not",
 #: each logged once per run and recorded in the telemetry so the UI
 #: can say which happened -- never nothing.
@@ -36,7 +36,7 @@ def physical_check_or_refuse(
     memory, writer, *, device="xpu", device_ctx=None,
     adaptive=False, vram_min_mb=0.0,
 ) -> bool:
-    """MEM-05 #2: can the card really give what admission granted?
+    """Can the card really give what admission granted?
 
     The child's check, run after ``GraphMemory`` is built and before
     the graph runs anything: admission's ledger counts this project's
@@ -47,9 +47,8 @@ def physical_check_or_refuse(
     scripted tests, which otherwise get a real ``RunDevice``.
 
     The child's alone on purpose: an in-process run lives inside the
-    admission process, where the ledger's own check just answered, and
-    MEM-05 scopes this to the child -- where "exit cleanly" means
-    something. True = proceed. A shortfall *becomes the run's outcome*
+    admission process, where the ledger's own check just answered --
+    only in the child does "exit cleanly" mean something. True = proceed. A shortfall *becomes the run's outcome*
     (both numbers plus the party the ledger cannot see) and the child
     returns 1: the supervisor finalises from the outcome record alone
     and never reads the exit code, so this is the worker's normal
@@ -101,7 +100,7 @@ def physical_check_or_refuse(
 
 
 def apply_allocator_backstop(memory, device) -> str:
-    """MEM-05 #3: cap this process's allocator at its budget.
+    """Cap this process's allocator at its budget.
 
     The grant is what admission held on the device; the budget is what
     this process may hand out; the fraction is the one lever the

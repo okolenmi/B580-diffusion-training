@@ -1,5 +1,5 @@
 -- reserved_mb: the device-MB claim the admission ledger held when this
--- row was admitted (MEM-03, ADR 0005). Written at INSERT, while the
+-- row was admitted (ADR 0005). Written at INSERT, while the
 -- start lock is held and the claim is live; read back on startup to
 -- rebuild the ledger from the rows of unfinished children. NULL for
 -- rows written before this column -- and note what is NOT here: a

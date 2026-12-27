@@ -9,11 +9,8 @@ layer depends on application, never the other way around.
 Use cases are grouped by domain so the aggregate stays navigable as
 it grows: ``settings``, ``assets``, ``libraries``, ``graphs``.
 
-There is no ``runs`` group. Training is started from the graph route
-(``graphs``), which runs the ``nodes/`` pipeline in-process; the separate
-supervised-subprocess route -- which spawned ``python -m core.cli`` and
-owned the whole run/supervision/reconcile stack around it -- was removed
-with ``core/`` (``archive/old-documentation/design/11-core-removal.md``).
+There is no ``runs`` group: training is started from the graph route
+(``graphs``), so a training run is a graph execution like any other.
 """
 
 from __future__ import annotations
@@ -140,7 +137,7 @@ class GraphServices:
     build_starter: BuildStarter
     diagnostics: NodeDiagnostics
     validate: ValidateGraph
-    #: MEM-07: what a run of this graph would need, before it runs.
+    #: What a run of this graph would need, before it runs.
     preview_memory: PreviewGraphMemory
     start_execution: StartGraphExecution
     list_executions: ListGraphExecutions
@@ -211,11 +208,11 @@ class ApplicationServices:
     # monitor telemetry (M6)
     monitor: MonitorServices
     # shared: the publisher every writer drains its aggregate's events
-    # through (docs 08 S-07), and the bus underneath it for the SSE
+    # through, and the bus underneath it for the SSE
     # bridge -- a transport concern, not a use case one.
     events: EventPublisher
     event_bus: EventBus
-    # The container's admission ledger source (MEM-03): called, not
+    # The container's admission ledger source: called, not
     # held, so the ledger can be built on first use (the device total
     # may only become known after the installer has run). Answers None
     # while the total is unknown -- and then every start refuses

@@ -3,7 +3,7 @@
 `GraphExecutionSupervisor` is the production implementation; the use cases
 that start, stop and reconcile an execution reach it through these verbs.
 Keeping them behind a port means the use cases no longer import a concrete
-supervisor class (docs 08 S-01), and a test can assert on "was it launched
+supervisor class, and a test can assert on "was it launched
 / cancelled / is it still going" with a small recorder.
 
 ``launch``/``cancel`` are about starting and stopping. ``adopt`` and

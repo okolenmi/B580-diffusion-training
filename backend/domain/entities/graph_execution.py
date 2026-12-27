@@ -1,8 +1,8 @@
 """GraphExecution -- one node-graph run, modelled as a state machine.
 
-Same posture as ``Run``: the entity owns its invariants, keeps its state
+The entity owns its invariants, keeps its state
 private behind read-only properties, and holds a ``StatusMachine``
-rather than restating the guard (docs 08 S-11, S-13).
+rather than restating the guard.
 
 * status only moves along ``GRAPH_TRANSITIONS`` -- anything else raises
   ``InvalidTransitionError``;
@@ -17,7 +17,7 @@ independent of later edits or library changes).
 
 Two ways in: ``create`` for a new execution, ``restore`` for a row
 loaded from the database (which validates the cross-field rules --
-docs 08 S-16).
+see ``restore``).
 """
 
 from __future__ import annotations
@@ -129,21 +129,15 @@ class GraphExecution:
     @classmethod
     def restore(cls, **fields: object) -> GraphExecution:
         """Rebuild an execution from a persisted row, cross-field rules
-        checked (see ``Run.restore`` for why: a loaded aggregate can be
-        impossible as a whole even when every column is well-formed)."""
+        checked: a loaded aggregate can be impossible as a whole even when
+        every column is well-formed."""
         status = fields.get("status")
         execution = cls(**fields)  # type: ignore[arg-type]  # a mapper's **fields is dict[str, object]
         # by construction; the constructor wants each field's own
         # type. Not a convenience ignore -- the _require_consistent
         # call below is the runtime check, and the row's types come
-        # from the reader.
-        #
-        # The two-space-then-# form of the reason is not a style
-        # choice: mypy 2.4 accepts a trailing reason only after a
-        # second '#'. Written as `# type: ignore[arg-type] -- ...`
-        # this marker suppresses NOTHING and mypy reports it as an
-        # invalid ignore -- which is how the four arg-type errors
-        # below this line were visible at all.
+        # from the reader. A reason on an ignore marker has to follow a
+        # second '#', or mypy rejects the marker.
         assert isinstance(status, (GraphStatus, str))
         execution._require_consistent(GraphStatus(status))
         return execution
@@ -346,8 +340,7 @@ class GraphExecution:
         ``id`` is ``ExecutionId | None`` because an aggregate has no identity
         until it is inserted. That is the right model, but it means
         every caller that has *just* inserted or loaded the aggregate
-        had to either assert or ``# type: ignore`` -- five of them did
-        the latter (docs 08 Q2). This is the honest version of that
+        would have to either assert or ``# type: ignore``. This is the honest version of that
         assertion: the case where it raises cannot happen, and if it
         ever did, the message says which aggregate and why.
         """

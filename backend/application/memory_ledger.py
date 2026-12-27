@@ -43,7 +43,7 @@ DEFAULT_PROCESS_OVERHEAD_MB = 600.0
 def _bad_demand_reason(demand_mb) -> str | None:
     """Why this demand cannot be claimed, or None when it can.
 
-    MEM-03H-01, ledger layer -- the third of three independent checks
+    The ledger's own check, the third of three independent ones
     (API 422, domain ValueError, refusal here): ``nan`` would
     make ``held_mb()`` and ``free_mb()`` NaN, after which ``demand > NaN``
     is False and *every* later claim is granted; a negative demand would
@@ -193,7 +193,7 @@ class MemoryLedger:
         capacity. It is admitted only if nothing else holds the card.
 
         A demand that is not a finite number above zero is refused
-        whatever the mode (MEM-03H-01), before any state is touched:
+        whatever the mode, before any state is touched:
         the reason names the value.
         """
         with self._lock:
@@ -317,7 +317,7 @@ class MemoryLedger:
         rows of adopted/running children.
 
         A row whose claim is not a finite number above zero is skipped
-        and logged (MEM-03H-01): such a claim never held anything worth
+        and logged: such a claim never held anything worth
         counting, and rebuilding it would poison the very totals this
         rebuild exists to reproduce -- one NaN row and every later
         admission decision is made against a NaN ledger.

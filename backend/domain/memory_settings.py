@@ -22,7 +22,7 @@ AUTO = "auto"
 
 
 def _budget(name: str, value, *, allow_auto: bool, zero_ok: bool) -> None:
-    """Validate one memory budget number (MEM-03H-01, domain layer).
+    """Validate one memory budget number (the domain's own check).
 
     The same conditions the API refuses, enforced here so a stored or
     hand-edited graph file cannot smuggle a bad number past the edge:
@@ -69,7 +69,7 @@ class MemorySettings(Record):
     `ram_max_mb` is the host-memory ceiling of the run: checked at admission (``application/host_ram_admission.py``) and
     enforced by the child (``infrastructure/graph_worker/ram_guard.py``); ``auto`` is neither.
     `device` names the accelerator this graph runs on -- carried and
-    validated now, and read by the child's physical check (MEM-05) to
+    validated now, and read by the child's physical check to
     know which card to ask; ``for_device``'s own dispatch decides what an
     unfamiliar name means (an unknown backend answers "no such notion",
     never a fabricated number).
@@ -87,7 +87,7 @@ class MemorySettings(Record):
         ones that arrive through ``from_dict`` (a stored or hand-edited
         graph file) or through ``_with_overrides`` (a request's merge).
 
-        MEM-03H-01, domain layer: independent of the API's 422, so a
+        Independent of the API's 422, so a
         bad value that never went through the endpoint still raises
         here instead of reaching the ledger.
         """
@@ -136,7 +136,7 @@ class MemorySettings(Record):
         """Parse from a stored dict. Missing keys get defaults; present
         keys must be numbers that mean something -- ``__post_init__``
         refuses the bad ones by name rather than coercing them.
-        ``device`` is absent from every graph saved before MEM-05 and
+        ``device`` is absent from every older graph file and
         defaults like every other tolerant decode here."""
         if raw is None:
             return cls()
@@ -172,8 +172,8 @@ class EffectiveMemory(Record):
     #: Whether the demand came from a stated value, an observed peak, or
     #: is unknown.
     demand_source: str  # "stated" | "observed" | "unknown"
-    #: The memory fingerprint key this execution was admitted under
-    #: (MEM-01). The row carries it so the watcher can file the child's
+    #: The memory fingerprint key this execution was admitted under.
+    #: The row carries it so the watcher can file the child's
     #: reported peaks in the peak store under the *same* key admission
     #: read its past under. None when the fingerprint was unknown at
     #: admission -- the watcher then records nothing, which is the same
@@ -255,7 +255,7 @@ def effective_memory(
     `request_overrides` may carry `vram_min_mb`, `vram_max_mb`, `strict`,
     `policy`, `ram_max_mb` -- the execution request may override the
     graph's settings, so one saved graph can run with different budgets.
-    `device` is deliberately not among them (MEM-05): it is the graph's
+    `device` is deliberately not among them: it is the graph's
     own property, persisted in the graph file the child reads.
 
     `peak_record` is the peak store's current contents (fingerprint key ->
@@ -265,7 +265,7 @@ def effective_memory(
     stays ``None`` -- unknown is never a zero claim. The key itself is
     carried onto the returned `EffectiveMemory` (and from there into the
     row's ``memory_json``) so the watcher has the key admission used when
-    it files this run's own peak (MEM-04 #2).
+    it files this run's own peak.
     """
     # -- apply request overrides ---------------------------------------------
     effective = _with_overrides(graph_settings, request_overrides)

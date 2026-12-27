@@ -16,10 +16,10 @@ dataclass's own fields plus three keys no dataclass declares:
 ``type``
     Added by ``event_stream.serialize_event`` from ``DomainEvent.event_type``.
 ``seq``
-    The stream position, added by the same function (docs 09).
+    The stream position, added by the same function.
 ``nonfinite``
     Added by ``json_safe.sanitize`` to any payload holding a non-finite
-    float -- ``null`` plus ``{key: "nan" | "inf" | "-inf"}`` (docs 07 F-03).
+    float -- ``null`` plus ``{key: "nan" | "inf" | "-inf"}``.
     It is conditional: a healthy frame does not carry it.
 
 Describing only the dataclasses would therefore have produced a schema
@@ -102,7 +102,7 @@ def _json_type(annotation: Any) -> dict:
             # A float must be nullable on the wire even when the
             # annotation is not `float | None`. `json_safe.sanitize`
             # replaces any non-finite float with null and names it in
-            # `nonfinite` (docs 07 F-03) -- so a plain `float` field
+            # `nonfinite` -- so a plain `float` field
             # legitimately arrives as null on exactly the frame a user
             # most wants to see, the diverged one. Making it nullable only
             # for floats is not a concession: ints cannot be NaN, so

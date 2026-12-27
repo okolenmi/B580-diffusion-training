@@ -21,8 +21,8 @@ Two things it does that `coverage run backend/tests/run_all.py` does not:
   consumes this to decide which tests can kill a mutation in a given module,
   rather than a hand-written guess that goes stale.
 
-Output is two tables (statements / branches) for the two directories named
-in the round-2 review, plus the overall figure and the worst-covered
+Output is two tables (statements / branches), one per covered directory,
+plus the overall figure and the worst-covered
 modules, because a single percentage hides the one file that needs work.
 """
 

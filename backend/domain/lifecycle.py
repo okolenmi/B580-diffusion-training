@@ -4,7 +4,7 @@
 small pieces: the current status, the transition table, "you must be in
 this status to do that", "you need a persisted id first", and the buffer
 of events a writer drains after persisting. Five copies of a rule is
-five places to forget one (docs 08 S-13).
+five places to forget one.
 
 This class is that rule, once. It is deliberately *not* an inheritance
 base for the aggregates -- they keep their own fields and their own

@@ -60,7 +60,7 @@ def normalize_graph_payload(graph: dict) -> dict:
         if not isinstance(settings, dict):
             raise InvalidQueryError("graph.settings must be an object")
         try:
-            # Values, not just keys (MEM-03H-01): saving stores the settings verbatim, so this is the moment a bad
+            # Values, not just keys: saving stores the settings verbatim, so this is the moment a bad
             # budget can be refused by name -- before it is a graph file that fails to load later.
             MemorySettings.from_settings(settings)
         except ValueError as exc:

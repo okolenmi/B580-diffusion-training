@@ -1,44 +1,11 @@
 """Plain hex VAE vs frame-averaged (6 rotations, shared trunk) at equal params/steps.
 
-Measured 2026-12-15 with the fixed protocol below (2,000 steps per arm, same init/schedule/EMA):
-single-pass (one latent) -- plain24 22.84, aug24 21.95, plain 21.54, frame 19.07 dB;
-six-rotation average -- plain24 23.38, frame 23.16, aug24 22.37, plain 21.92 dB.
-Pixel-space frame averaging is worse on both readings: its one-latent quality peaks near step 750
-and then declines while the average climbs (branches learn to cancel each other's errors, which
-only the average sees), and a plain batch-24 net given the same test-time ensemble beats its
-ensemble too. Rotation augmentation alone (aug24) also trails plain at equal trunk samples.
-The first version of this bench compared frame's six-latent average (23.25) with plain24's single
-pass (22.84): equal training compute, but different deliverables (six latents against one).
-See docs/research/hex-grid.md, "Where a hexagonal advantage could be", orientation item.
-
-Six-from-one-code readings, added 2026-12-16 after the objection that frame's ``six`` (23.16) beats
-plain24's ``single`` (22.84) at equal training speed (1,268s vs 1,269s to 2,000 steps -- the speed
-claim is right): ``decsix`` (one code, code rotated in latent space, six decodes averaged) and
-``latsix`` (six encodes averaged in latent space into one code, one decode) put frame last in both
-(decsix: plain24 18.67, aug24 18.14, plain 17.94, frame 17.60; latsix: plain24 18.81, aug24 18.19,
-plain 18.00, frame 17.90 dB). Both are depressed ~4 dB for every arm by a known geometric distortion:
-at level 3 the picture centre falls between latent rows 8 and 9, so a code-space rotation about the
-latent centre cell rotates about a point half a latent row off the picture centre and every branch
-returns systematically translated (even aug24, trained on rotated pictures, loses ~3.7 dB). Treat
-decsix/latsix as distorted lower bounds; the verdict rests on the exact readings -- frame last on
-``single`` and behind plain24 on the exact picture-space ``six`` -- whose ordering the distorted
-readings agree with.
-
-Long runs (2026-12-16, ``--steps 20000``, 9,891s frame vs 9,853s plain24 -- equal by time, steps,
-trunk samples and schedule; both EMA models saved in ``output/saved/``): frame ``six`` 28.60 dB
-(crossed 27 at step 7,000; ``single`` flat at 19.08 throughout), plain24 ``single`` 26.20 / ``six``
-26.94 (single flattening at +0.04..0.06 dB per 1,000 steps -- the ~26 plateau holds in bench
-conditions too, and plain24's six also stays under 27). Fine-tuning the frame EMA weights with the
-plain arm (batch 4, 2,000 steps, ~200s, ``--init``): single jumps 19.08 -> 24.16 in 250 steps ->
-24.96 at 2,000, so the features transfer and specialization is fast; but at equal total time
-(frame 20k + fine-tune vs plain24 20k) the fine-tuned single trails plain24 by 1.24 dB. By the
-``six`` reading frame wins the long run (28.60 vs 26.94); by the one-latent reading plain24 wins
-(26.20 vs 19.08, or 24.96 fine-tuned).
-
+Results and the conclusion drawn from them: ``docs/research/hex-grid.md``, "Where a hexagonal advantage could be".
 
 The frame arm's reconstruction is the average of six *independent* encode/decode passes, i.e. six latent codes per picture: evaluated that way it is not a VAE with one latent.
 So every arm reports ``single`` (one pass, one latent: what a denoiser would be trained on), ``six`` (six rotated passes averaged, the same test-time
-ensemble the frame arm gets), and the two six-from-one-code readings ``decsix``/``latsix`` (see the caveat above). Arms: ``plain`` batch 4, ``plain24`` batch 24, ``aug24`` (the frame arm's 24 rotated patches, but each scored against its own rotated
+ensemble the frame arm gets), and the two six-from-one-code readings ``decsix``/``latsix``: one code rotated in latent space and decoded six times, or six encodes averaged into one code. Both are distorted
+lower bounds when a crop side is not a multiple of 16, because the latent centre then sits half a latent row off the picture centre and every rotated branch comes back shifted. Arms: ``plain`` batch 4, ``plain24`` batch 24, ``aug24`` (the frame arm's 24 rotated patches, but each scored against its own rotated
 target: rotation augmentation without the averaged output), ``frame``. Reading: single(frame) above single(plain24) and single(aug24) means rotation sharing helps one latent; six(plain24) near six(frame)
 means the gain was the ensemble; aug24 above plain24 means plain augmentation already gets it.
 

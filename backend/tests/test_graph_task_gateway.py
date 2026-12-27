@@ -12,9 +12,7 @@ and need no device: the child discovers them the same way it discovers
 everything else, so "the child found its nodes" is genuinely tested.
 
 Each spawn costs about two seconds, nearly all of it importing torch and
-walking ``nodes/`` -- measured, not guessed (see the WP-22 note in
-``archive/old-documentation/design/13-process-isolation.md``). That is the price of a
-per-run process, and it is the number the default-flip step is judged on.
+walking ``nodes/``. That is the price of a per-run process.
 
 Run directly: python backend/tests/test_graph_task_gateway.py
 """
@@ -56,8 +54,7 @@ from backend.tests.support import (
 # Before anything resolves a ComfyUI path, and before this process
 # spawns a child that will resolve one itself. Without it this file
 # dies with "Cannot find ComfyUI directory" on a checkout that has no
-# COMFY_DIR -- which is what a fresh clone looks like, and what a CI
-# runner looks like. See support.use_temporary_comfy_dir.
+# COMFY_DIR (a fresh clone, a CI runner). See support.use_temporary_comfy_dir.
 COMFY = use_temporary_comfy_dir(prefix="backend-graph-child-comfy-")
 
 TMP = Path(tempfile.mkdtemp(prefix="backend-graph-child-"))
@@ -259,7 +256,7 @@ def test_child_runs_a_graph_end_to_end() -> None:
 
 def test_child_receives_the_memory_arguments() -> None:
     print("\n== the row's memory numbers ride along on the child's argv ==")
-    # MEM-05 #1: a spawn carrying grant and budget must survive the
+    # A spawn carrying grant and budget must survive the
     # builder, the parser and the child's own GraphMemory construction,
     # and the graph must still run. The flag showing up on /proc is the
     # part only a real child can prove -- argparse would reject a typo
@@ -312,12 +309,10 @@ def test_child_receives_the_memory_arguments() -> None:
     check(memory_frame["budget_mb"] == BUDGET_MB,
           f"the start frame carries the budget (got {memory_frame})")
     # The case is a property of the installed torch build and of the
-    # machine, not of this test: this repo's pinned build has the
-    # attribute (measured), so the cap is applied -- on a build without it
-    # the same frame says "unavailable" instead of pretending, and on a
-    # machine with no accelerator the device total is unknown, which the
-    # worker reports as "unknown_total" (the correct answer there; this
-    # check used to demand "enforced" and so failed on any CPU-only box).
+    # machine, not of this test: a torch build with the attribute applies
+    # the cap, one without it says "unavailable" instead of pretending, and
+    # on a machine with no accelerator the device total is unknown, which the
+    # worker reports as "unknown_total".
     import torch
 
     if not (hasattr(torch, "xpu") and torch.xpu.is_available()):
@@ -381,7 +376,7 @@ def test_the_physical_check_refuses_a_grant_no_card_can_give() -> None:
         # test_memory_wiring.py; the refusal needs a real card.
         print("  SKIP: no xpu here, so the check cannot answer a number")
         return
-    # MEM-05 #2, end to end through the real child and the real
+    # End to end through the real child and the real
     # mem_get_info: a grant of 1 TB fits on no card in existence, so
     # the refusal is deterministic -- the B580 has 12,216 MB total.
     # The numbers in the message are the point (task rule 6): the
@@ -483,8 +478,8 @@ def test_a_refused_graph_is_reported_by_the_child() -> None:
     outcome = next((e for e in events if e.kind is EventKind.OUTCOME), None)
     # _why_silent in the failure text, because "got []" is not a diagnosis.
     # A silent child has usually written something to its log -- an import
-    # error, a device fault, a traceback -- and the run before this had a
-    # check report only the empty list while the real cause sat unread.
+    # error, a device fault, a traceback -- and the empty list alone would
+    # leave the real cause unread.
     check(outcome is not None,
           f"and left an outcome record (got {events}; {_why_silent(launch)})")
     check(
@@ -505,7 +500,7 @@ def test_a_refused_graph_is_reported_by_the_child() -> None:
 
 def test_a_killed_child_reports_no_outcome() -> None:
     print("\n== the headline: a child that dies does not look like a success ==")
-    # This is the WP-22 property with no in-process equivalent.
+    # A property with no in-process equivalent.
     #
     # Large, so the run is still in progress when the SIGKILL lands.
     nodes = [_float_node(f"n{i}", float(i)) for i in range(4000)]

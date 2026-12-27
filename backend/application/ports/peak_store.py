@@ -1,4 +1,4 @@
-"""PeakStore port -- remembered peaks per configuration (MEM-04).
+"""PeakStore port -- remembered peaks per configuration.
 
 The two operations the application needs out of the peak record, in its
 own terms: admission *reads* what a previous run of this exact

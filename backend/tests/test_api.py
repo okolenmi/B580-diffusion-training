@@ -71,7 +71,7 @@ def test_sse_stream() -> None:
 
 
 def test_request_guard() -> None:
-    # docs 07 F-06: no auth is a documented decision, but DNS rebinding
+    # No auth is a documented decision, but DNS rebinding
     # and cross-site writes are not something "bound to loopback" already
     # prevents -- a browser will happily send both.
     print("\n== Host / Origin guard (rebinding + cross-site writes) ==")

@@ -189,7 +189,7 @@ expect_error(
     "the largest representable id is a normal lookup, not a range error",
 )
 
-# -- run: per-execution memory overrides (MEM-02 #2) -------------------
+# -- run: per-execution memory overrides -------------------
 over_body = run_body(valid_graph(), memory_overrides={"vram_max_mb": 4096, "strict": False})
 status, _, body = asgi_request(app, f"{GRAPH}/run", method="POST",
                                json_body=over_body)

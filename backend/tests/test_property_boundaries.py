@@ -238,8 +238,8 @@ def _store(root: Path):
     F821 caught exactly that.)
 
     This test must not assert against, let alone write into, the
-    developer's real ComfyUI install -- the trap that left a 600 MB file in
-    `models/loras` (docs 08 N-05, r9).
+    developer's real ComfyUI install, where a test would leave real-sized files
+    in `models/loras`.
 
     `WorkspaceDirs` is the supported way to say that, so it is what this
     uses. An earlier draft supplied three settings keys by name

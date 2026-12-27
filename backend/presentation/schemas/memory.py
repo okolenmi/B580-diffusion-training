@@ -20,13 +20,13 @@ class MemoryOverridesIn(BaseModel):
     graph's default", because the caller asked to change exactly that
     value.
 
-    MEM-05: ``device`` is deliberately not one of the overridable keys.
+    ``device`` is deliberately not one of the overridable keys.
     The child runs the device the *graph file* names; an override would
     live only on the row, which the child never sees -- so the key is
     refused here and the domain's merge drops it too, rather than
     being accepted into a value nothing could honour.
 
-    MEM-03H-01: the same number checks as ``MemorySettings`` -- an
+    The same number checks as ``MemorySettings`` -- an
     override arrives through the same endpoint and would otherwise be
     the softer way into the ledger with a bad value.
     """

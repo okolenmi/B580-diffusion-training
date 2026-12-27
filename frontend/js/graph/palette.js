@@ -5,6 +5,7 @@
    give that wire).
    --------------------------------------------------------------------------- */
 
+import { matches } from "../lib/search.js";
 import { hasSocket, wireProblem } from "../lib/ports.js";
 import { h } from "../lib/dom.js";
 
@@ -33,15 +34,11 @@ export function offered(nodes, research) {
 }
 
 /** Search over display name, class name and category; an empty query keeps everything. */
-export function matches(info, query) {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return [info.display_name, info.class_name, info.category].some((s) => (s || "").toLowerCase().includes(q));
-}
+export const offers = (info, query) => matches([info.display_name, info.class_name, info.category].filter(Boolean).join(" "), query);
 
 export function byCategory(nodes, query = "") {
   const groups = new Map();
-  for (const info of nodes.filter((n) => matches(n, query))) {
+  for (const info of nodes.filter((n) => offers(n, query))) {
     const key = info.category || "Other";
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(info);
@@ -113,7 +110,7 @@ export class QuickAdd {
     const list = h("div", "g2-quick-list");
     const draw = () => {
       list.replaceChildren();
-      const shown = all.filter((c) => matches(c.info, input.value)).slice(0, 40);
+      const shown = all.filter((c) => offers(c.info, input.value)).slice(0, 40);
       const sections = [["main", shown.filter((c) => !c.possible)], ["may have this connector", shown.filter((c) => c.possible)]];
       for (const [label, rows] of sections) {
         if (!rows.length) continue;

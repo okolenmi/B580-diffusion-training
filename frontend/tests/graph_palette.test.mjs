@@ -1,7 +1,7 @@
 /* graph palette: which classes fit a dropped wire, search, grouping. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byCategory, compatibleClasses, matches, offered } from "../js/graph/palette.js";
+import { byCategory, compatibleClasses, offers, offered } from "../js/graph/palette.js";
 
 const port = (name, type, mro = [type, "object"], extra = {}) => ({ name, label: name, type, type_mro: mro, ...extra });
 const NODES = [
@@ -31,7 +31,8 @@ test("a dynamic node without outputs is offered through its possible outputs, fl
 });
 
 test("search matches name, class and category; grouping sorts both levels", () => {
-  assert.ok(matches(NODES[0], "number") && matches(NODES[0], "PRIMITIVE") && matches(NODES[0], "make") && !matches(NODES[0], "zzz"));
+  assert.ok(offers(NODES[0], "number") && offers(NODES[0], "PRIMITIVE") && offers(NODES[0], "make") && !offers(NODES[0], "zzz"));
+  assert.ok(offers(NODES[0], "number primitive"), "every word, in any order");
   const groups = byCategory(NODES);
   assert.deepEqual(groups.map(([c, l]) => [c, l.map((n) => n.class_name)]), [["Primitive", ["Make", "Text"]], ["Schedule", ["Use"]]]);
   assert.deepEqual(byCategory(NODES, "float").map(([c]) => c), ["Schedule"]);

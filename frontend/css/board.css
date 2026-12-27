@@ -33,8 +33,7 @@
 .bd-bars { display: flex; flex-direction: column; gap: 6px; justify-content: center; height: 100%; }
 .bd-bar-row { display: grid; grid-template-columns: minmax(48px, 22%) 1fr minmax(56px, auto); gap: 8px; align-items: center; font-size: 12px; }
 .bd-bar-label { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bd-bar-track { height: 10px; background: var(--bg); border-radius: 5px; overflow: hidden; }
-.bd-bar-fill { height: 100%; border-radius: 5px; transition: width var(--dur-med) ease; }
+.bd-bar-row .meter { --meter-h: 10px; --meter-track: var(--bg); }
 .bd-bar-value { text-align: right; font-variant-numeric: tabular-nums; }
 
 .bd-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--natural, 140px)), 1fr)); gap: 8px; align-items: start; }
@@ -70,9 +69,7 @@
 .bd-progress { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 8px; }
 .bd-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .bd-progress-eta { color: var(--text-dim); }
-.bd-progress-track { height: 12px; background: var(--bg); border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
-.bd-progress-fill { height: 100%; background: var(--accent); transition: width var(--dur-med) ease; }
-.bd-progress.is-done .bd-progress-fill { background: var(--green); }
+.bd-progress .meter { --meter-h: 12px; --meter-track: var(--bg); flex: none; border: 1px solid var(--border); }
 
 .bd-status { display: flex; flex-direction: column; gap: 6px; justify-content: center; height: 100%; }
 .bd-status .status-badge { margin-top: 0; }

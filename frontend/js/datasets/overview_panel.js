@@ -9,7 +9,7 @@ import { HealthSection } from "./health_section.js";
 import { icon } from "./icons.js";
 import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
 import { confirmDialog } from "../lib/dialog.js";
-import { Meter } from "./meter.js";
+import { Meter } from "../lib/meter.js";
 
 const SHAPES = [["portrait", "Portrait"], ["square", "Square"], ["landscape", "Landscape"]];
 const THIN = 0.3;  // a part of the noise scale that fewer than this share of the images teach is worth a warning
@@ -84,7 +84,7 @@ export class OverviewPanel {
       const n = me.captioned[c] || 0;
       const missing = me.images - n;
       return h("div", { class: "ov-row" },
-        h("span", { class: "ov-key", text: c }), new Meter(n / me.images).el,
+        h("span", { class: "ov-key", text: c }), new Meter(n / me.images, { goal: true }).el,
         h("span", { class: "ov-val", text: `${n} / ${me.images}` }),
         missing > 0 ? h("button", { class: "link", text: `${missing} missing`, onclick: () => this.state.setView({ missing: c, set: "all" }) }) : h("span", { class: "ov-val ok", text: "complete" }));
     });

@@ -42,9 +42,7 @@
 .chip-x { display: grid; place-items: center; padding: 0; background: none; border: 0; color: var(--text-dim); cursor: pointer; }
 .chip-x:hover { color: var(--red); }
 
-.meter { flex: 1; height: 6px; overflow: hidden; background: var(--surface-alt); border-radius: 3px; }
-.meter-fill { display: block; width: 0; height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s; }
-.meter.full .meter-fill { background: var(--green); }
+.meter { flex: 1; }
 
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > span { font-size: 12.5px; font-weight: 700; }

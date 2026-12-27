@@ -10,7 +10,7 @@
 import { h } from "../lib/dom.js";
 import { FormDialog } from "./form_dialog.js";
 import { icon } from "./icons.js";
-import { Meter } from "./meter.js";
+import { Meter } from "../lib/meter.js";
 
 const POLL_MS = 900;
 const RESULT_MS = 20000;
@@ -25,7 +25,7 @@ export class JobDialog extends FormDialog {
     this.state = state;
     this.timer = null;
     this.fading = null;
-    this.meter = new Meter();
+    this.meter = new Meter(0, { goal: true });
     this.meter.el.hidden = true;
     this.details = h("div", "dlg-details");
     this.pill = h("button", { type: "button", class: "job-pill", hidden: true, title: pillTitle, onclick: () => { this.pill.hidden = true; this.open(); } });

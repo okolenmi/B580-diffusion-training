@@ -6,7 +6,7 @@
    1. .panel   -- a titled block with padded body and optional footer
    2. .tiles   -- status tiles with a state dot
    3. .kv      -- label / value / action rows
-   4. .callout, .chip, .dot, .meter -- small state-bearing pieces
+   4. .callout, .chip, .dot -- small state-bearing pieces
    5. .field   -- labelled inputs
    6. .split   -- content with a sticky side menu
 --------------------------------------------------------------------------- */
@@ -147,9 +147,7 @@
 .callout-ok { border-color: rgba(16, 185, 129, 0.4); border-left-color: var(--green); }
 .callout + .callout, .callout + .kv, .kv + .callout { margin-top: 12px; }
 
-.meter { height: 8px; border-radius: 999px; background: var(--surface-alt); border: 1px solid var(--border); overflow: hidden; display: flex; }
-.meter > span { display: block; height: 100%; background: var(--accent); }
-.meter > span + span { background: #8b5cf6; }
+.panel-body .meter { --meter-h: 8px; }
 
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .btn-link { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }

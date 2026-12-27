@@ -282,7 +282,7 @@ def monitor_console(server, browser):
         return {font: getComputedStyle(b).fontFamily, bg: getComputedStyle(b).backgroundColor, level: Math.abs(t.getBoundingClientRect().top - c.querySelector('.bd-copyable > *').getBoundingClientRect().top) < 4, h: Math.round(c.getBoundingClientRect().height)}; }""")
     check("mono" in look["font"].lower() or "consolas" in look["font"].lower() or "courier" in look["font"].lower(), f"a status line is in a monospace console box ({look['font'][:40]})")
     check(look["level"] and look["h"] < 60, f"its name runs in line with the text, one short row ({look['level']}, {look['h']} px)")
-    progress = p.evaluate("""() => { const c = [...document.querySelectorAll('.mon-cell')].find((x) => x.querySelector('.mon-cell-title').textContent === 'Progress'); const t = c.querySelector('.mon-cell-title').getBoundingClientRect(); const bar = c.querySelector('.bd-progress-track').getBoundingClientRect(); return {titleBottom: t.bottom, barTop: bar.top, h: c.getBoundingClientRect().height}; }""")
+    progress = p.evaluate("""() => { const c = [...document.querySelectorAll('.mon-cell')].find((x) => x.querySelector('.mon-cell-title').textContent === 'Progress'); const t = c.querySelector('.mon-cell-title').getBoundingClientRect(); const bar = c.querySelector('.bd-progress .meter').getBoundingClientRect(); return {titleBottom: t.bottom, barTop: bar.top, h: c.getBoundingClientRect().height}; }""")
     check(progress["titleBottom"] > progress["barTop"] and progress["h"] < 70, f"a progress bar has its name beside it ({round(progress['h'])} px high)")
 
 

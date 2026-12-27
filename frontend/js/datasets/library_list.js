@@ -7,7 +7,7 @@ import { CHANNELS, datasets } from "./client.js";
 import { icon } from "./icons.js";
 import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
 import { confirmDialog } from "../lib/dialog.js";
-import { Meter } from "./meter.js";
+import { Meter } from "../lib/meter.js";
 
 export class LibraryList {
   constructor(root, { note, sub }) {
@@ -43,7 +43,7 @@ export class LibraryList {
         h("div", { class: "card-name", text: d.name }),
         h("div", { class: "card-line" }, h("strong", { text: fmtCount(d.images) }), " images", d.bytes ? h("span", { class: "text-dim", text: ` · ${fmtBytes(d.bytes)}` }) : ""),
         d.images ? h("div", { class: "card-caps", title: `${caps} of ${d.images} images have a text caption` },
-          new Meter(d.images ? caps / d.images : 0).el, h("span", { class: "text-dim", text: share === 100 ? "captioned" : `${share}% captioned` })) : "",
+          new Meter(d.images ? caps / d.images : 0, { goal: true }).el, h("span", { class: "text-dim", text: share === 100 ? "captioned" : `${share}% captioned` })) : "",
         h("div", { class: "card-tags text-dim", text: [sets ? plural(sets, "set") : "", d.caches.length ? `${plural(d.caches.length, "cache")} · ${fmtBytes(built)}` : ""].filter(Boolean).join(" · ") || "no sets or caches yet" })));
     const del = h("button", { class: "card-del icon-btn", title: "Delete this dataset", "aria-label": `Delete ${d.name}`, onclick: () => this.remove(d) }, icon("trash", 15));
     return h("div", { class: "ds-card-wrap" }, link, del);

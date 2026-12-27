@@ -11,25 +11,14 @@ import { checkEnvironment, venvFolder } from "../lib/environment_check.js";
 import { errText } from "../lib/errors.js";
 import { fmtMb, fmtTime } from "../lib/format.js";
 import { nodeHealth } from "../lib/home_model.js";
-import { logError } from "../lib/log.js";
+import { logError, quiet } from "../lib/log.js";
+import { kvRow, panel } from "../lib/panel.js";
 import { followScroll } from "../lib/side_nav.js";
 import { SettingsForm } from "../lib/settings_form.js";
 import { isActive } from "../lib/run_status.js";
 import { forget } from "../lib/storage.js";
 
 const CONSOLE_KEY = "shell.console.v1";
-const quiet = (promise) => promise.catch((err) => { logError(err); return null; });
-
-function panel(id, title, desc, body, foot = null) {
-  return h("section", { class: "panel", id },
-    h("div", { class: "panel-head" }, h("div", {}, h("div", { class: "panel-title" }, title), desc ? h("div", { class: "panel-desc" }, desc) : null)),
-    h("div", { class: "panel-body" }, body),
-    foot ? h("div", { class: "panel-foot" }, foot) : null);
-}
-
-const row = (key, value, action = null, note = null) => h("div", { class: "kv-row" },
-  h("span", { class: "kv-key" }, key), h("span", { class: "kv-value" }, value), action ? h("span", {}, action) : h("span", {}), note ? h("span", { class: "kv-note" }, note) : null);
-
 /* ---- Folders ------------------------------------------------------------- */
 
 class FoldersSection {
@@ -52,8 +41,8 @@ class FoldersSection {
       return list ? h("span", { class: `chip ${list.files.length ? "chip-ok" : ""}` }, `${list.files.length} ${noun}${list.files.length === 1 ? "" : "s"} found`) : null;
     };
     mount(this.counts,
-      row("Checkpoints are read from", h("span", { class: "mono" }, resolved.checkpoints_dir || "not set"), found("checkpoints_dir", checkpoints, "checkpoint")),
-      row("LoRAs are saved to", h("span", { class: "mono" }, resolved.loras_dir || "not set"), found("loras_dir", loras, "LoRA")));
+      kvRow("Checkpoints are read from", h("span", { class: "mono" }, resolved.checkpoints_dir || "not set"), { action: found("checkpoints_dir", checkpoints, "checkpoint") }),
+      kvRow("LoRAs are saved to", h("span", { class: "mono" }, resolved.loras_dir || "not set"), { action: found("loras_dir", loras, "LoRA") }));
   }
 
   load(view) {
@@ -64,11 +53,11 @@ class FoldersSection {
 
   render() {
     const f = this.form;
-    return panel("folders", "Folders", "Where models are read from and trained LoRAs are written. Leave a field empty to detect it.",
-      [f.field("models_dir"), this.counts,
+    return panel({ id: "folders", title: "Folders", desc: "Where models are read from and trained LoRAs are written. Leave a field empty to detect it.",
+      body: [f.field("models_dir"), this.counts,
         h("details", { class: "advanced" }, h("summary", {}, "Use different folders for checkpoints, LoRAs or ComfyUI"),
           f.field("checkpoints_dir"), f.field("loras_dir"), f.field("comfy_dir"))],
-      [f.saveButton, f.revertButton, f.status]);
+      foot: [f.saveButton, f.revertButton, f.status] });
   }
 }
 
@@ -96,7 +85,7 @@ class EnvironmentSection {
   async check() {
     const python = this.settings ? this.settings.resolved.venv_python : null;
     this.checkButton.disabled = true;
-    mount(this.report, row("Checking", h("span", { class: "say" }, "PyTorch is being asked in that environment…"), h("span", { class: "dot dot-busy" })));
+    mount(this.report, kvRow("Checking", h("span", { class: "say" }, "PyTorch is being asked in that environment…"), { action: h("span", { class: "dot dot-busy" }) }));
     const [env, health, catalog, tokenizers] = await Promise.all([
       checkEnvironment(python), quiet(api("/health")), quiet(api("/catalog")), quiet(api("/installer/tokenizers"))]);
     Object.assign(this, { health, catalog, tokenizers });
@@ -109,19 +98,18 @@ class EnvironmentSection {
     const serverFolder = this.health ? venvFolder(this.health.interpreter) : null;
     const same = serverFolder && env.folder ? serverFolder === env.folder : null;
     const serverRow = this.health
-      ? row("Server runs in", h("span", { class: "mono" }, this.health.interpreter),
-        same == null ? null : h("span", { class: `chip ${same ? "chip-ok" : "chip-bad"}` }, same ? "same environment" : "different environment"),
-        same === false ? "The nodes load PyTorch inside the server, so they cannot until the server runs in the chosen environment. Stop it and start it with the launcher." : null)
-      : row("Server runs in", "unknown");
+      ? kvRow("Server runs in", h("span", { class: "mono" }, this.health.interpreter), {
+        action: same == null ? null : h("span", { class: `chip ${same ? "chip-ok" : "chip-bad"}` }, same ? "same environment" : "different environment"),
+        note: same === false ? "The nodes load PyTorch inside the server, so they cannot until the server runs in the chosen environment. Stop it and start it with the launcher." : null })
+      : kvRow("Server runs in", "unknown");
     mount(this.report,
-      row("Interpreter in use", h("span", { class: "mono" }, python || "none"),
-        this.settings && this.settings.exists.venv_python === false ? h("span", { class: "chip chip-bad" }, "file does not exist") : null, env.folder ? null : env.reason),
+      kvRow("Interpreter in use", h("span", { class: "mono" }, python || "none"), {
+        action: this.settings && this.settings.exists.venv_python === false ? h("span", { class: "chip chip-bad" }, "file does not exist") : null,
+        note: env.folder ? null : env.reason }),
       serverRow,
-      row("PyTorch", env.torchVersion || "not found", h("span", { class: `chip ${env.torchVersion ? "chip-ok" : "chip-bad"}` }, env.torchVersion ? "found" : "missing"), env.torchVersion ? null : env.reason),
-      row("Graphics card", env.present ? `${env.name}, ${fmtMb(env.totalMemoryMb)}` : "not seen by PyTorch",
-        h("span", { class: `chip ${env.present ? "chip-ok" : "chip-bad"}` }, env.present ? "ready" : "not ready")),
-      row("Node library", nodes.state === "ok" ? "all modules loaded" : nodes.state === "bad" ? `${nodes.failed} modules failed to load` : "unknown",
-        h("span", { class: `chip ${nodes.state === "ok" ? "chip-ok" : nodes.state === "bad" ? "chip-bad" : ""}` }, nodes.state), nodes.reason),
+      kvRow("PyTorch", env.torchVersion || "not found", { action: h("span", { class: `chip ${env.torchVersion ? "chip-ok" : "chip-bad"}` }, env.torchVersion ? "found" : "missing"), note: env.torchVersion ? null : env.reason }),
+      kvRow("Graphics card", env.present ? `${env.name}, ${fmtMb(env.totalMemoryMb)}` : "not seen by PyTorch", { action: h("span", { class: `chip ${env.present ? "chip-ok" : "chip-bad"}` }, env.present ? "ready" : "not ready") }),
+      kvRow("Node library", nodes.state === "ok" ? "all modules loaded" : nodes.state === "bad" ? `${nodes.failed} modules failed to load` : "unknown", { action: h("span", { class: `chip ${nodes.state === "ok" ? "chip-ok" : nodes.state === "bad" ? "chip-bad" : ""}` }, nodes.state), note: nodes.reason }),
       (this.tokenizers || []).map((set) => this.tokenizerRow(set)));
   }
 
@@ -131,16 +119,16 @@ class EnvironmentSection {
       try { await api(`/installer/tokenizers/${set.key}`, { method: "POST" }); } catch (err) { logError(err); }
       this.check();
     } }, "Download");
-    return row(set.label, `for ${set.needed_for}`, button || h("span", { class: "chip chip-ok" }, "present"), null);
+    return kvRow(set.label, `for ${set.needed_for}`, { action: button || h("span", { class: "chip chip-ok" }, "present") });
   }
 
   render() {
     const f = this.form;
-    return panel("environment", "Python environment", "Training runs in a virtualenv with the Intel XPU build of PyTorch.",
-      [f.field("venv_python"), h("div", { class: "panel-sub-title" }, ""), this.report,
+    return panel({ id: "environment", title: "Python environment", desc: "Training runs in a virtualenv with the Intel XPU build of PyTorch.",
+      body: [f.field("venv_python"), h("div", { class: "panel-sub-title" }, ""), this.report,
         h("div", { class: "callout", style: "margin-top:14px" },
           "To rebuild a broken environment, delete its folder: setup opens again by itself and rebuilds it. ", h("a", { href: "/help#reinstall" }, "How that works"))],
-      [f.saveButton, f.revertButton, f.status, h("span", { class: "spacer" }), this.checkButton]);
+      foot: [f.saveButton, f.revertButton, f.status, h("span", { class: "spacer" }), this.checkButton] });
   }
 }
 
@@ -152,8 +140,8 @@ class InterfaceSection {
     const reset = h("button", { class: "btn btn-secondary", type: "button", onclick: () => {
       say.textContent = forget(CONSOLE_KEY) ? "Done. The console returns to its default place when a page opens." : "This browser does not let the page store anything.";
     } }, "Reset the console window");
-    return panel("interface", "Interface", "How the app looks in this browser.",
-      [h("div", { class: "field-label", style: "margin-bottom:8px" }, "Theme"),
+    return panel({ id: "interface", title: "Interface", desc: "How the app looks in this browser.",
+      body: [h("div", { class: "field-label", style: "margin-bottom:8px" }, "Theme"),
         h("div", { class: "theme-options", role: "radiogroup", "aria-label": "Design theme" },
           h("label", { class: "theme-option" }, h("input", { type: "radio", name: "theme", value: "dark", checked: true }),
             h("span", { class: "theme-swatch theme-swatch-dark", "aria-hidden": "true" }), h("span", { class: "theme-name" }, "Dark"), h("span", { class: "chip chip-accent" }, "current")),
@@ -161,8 +149,8 @@ class InterfaceSection {
             h("span", { class: "theme-swatch theme-swatch-light", "aria-hidden": "true" }), h("span", { class: "theme-name" }, "Light"), h("span", { class: "chip" }, "planned"))),
         h("p", { class: "field-hint", style: "margin-top:10px" }, "Every color comes from shared tokens, so Light is a token set, not a redesign. It is not built yet."),
         h("div", { class: "kv", style: "margin-top:12px" },
-          row("Console window", "The log window in the corner remembers its position and size in this browser.", reset)),
-        h("div", { style: "margin-top:8px" }, say)]);
+          kvRow("Console window", "The log window in the corner remembers its position and size in this browser.", { action: reset })),
+        h("div", { style: "margin-top:8px" }, say)] });
   }
 }
 
@@ -187,16 +175,16 @@ class MaintenanceSection {
       this.load();
     } }, this.armed && runs ? `Really delete ${runs.count} runs?` : "Delete run history");
     mount(this.body,
-      row("Run history", runs ? `${runs.count} run${runs.count === 1 ? "" : "s"}${active ? `, ${active} still active` : ""}` : "could not be read", wipe,
-        active ? "Stop the active runs first; deleting history would stop them." : "Removes every finished run with its charts. Trained LoRAs are files in your LoRA folder and stay."),
-      row("Saved graphs", graphs ? `${graphs.count}` : "could not be read", h("a", { class: "btn btn-secondary btn-link", href: "/graph" }, "Open editor")),
-      row("Datasets", datasets ? `${datasets.datasets.length}` : "could not be read", h("a", { class: "btn btn-secondary btn-link", href: "/datasets" }, "Open datasets")),
-      );
+      kvRow("Run history", runs ? `${runs.count} run${runs.count === 1 ? "" : "s"}${active ? `, ${active} still active` : ""}` : "could not be read", { action: wipe,
+        note: active ? "Stop the active runs first; deleting history would stop them." : "Removes every finished run with its charts. Trained LoRAs are files in your LoRA folder and stay." }),
+      kvRow("Saved graphs", graphs ? `${graphs.count}` : "could not be read", { action: h("a", { class: "btn btn-secondary btn-link", href: "/graph" }, "Open editor") }),
+      kvRow("Datasets", datasets ? `${datasets.datasets.length}` : "could not be read", { action: h("a", { class: "btn btn-secondary btn-link", href: "/datasets" }, "Open datasets") }),
+    );
     mount(this.note, say);
   }
 
   render() {
-    return panel("maintenance", "Housekeeping", "What the app keeps for you, and how to clear it.", [this.body, this.note]);
+    return panel({ id: "maintenance", title: "Housekeeping", desc: "What the app keeps for you, and how to clear it.", body: [this.body, this.note] });
   }
 }
 
@@ -209,16 +197,16 @@ class ServerSection {
     const health = await quiet(api("/health"));
     if (!health) { mount(this.body, h("div", { class: "callout callout-bad" }, "The server did not answer.")); return; }
     mount(this.body,
-      row("Version", health.version),
-      row("Started", health.started_at ? fmtTime(health.started_at) : "unknown"),
-      row("Python", `${health.python || "?"}`, null),
-      row("Address", h("span", { class: "mono" }, window.location.host)),
-      row("Start id", h("span", { class: "mono" }, (health.boot_id || "").slice(0, 8)), null, "Changes every time the server restarts."));
+      kvRow("Version", health.version),
+      kvRow("Started", health.started_at ? fmtTime(health.started_at) : "unknown"),
+      kvRow("Python", `${health.python || "?"}`),
+      kvRow("Address", h("span", { class: "mono" }, window.location.host)),
+      kvRow("Start id", h("span", { class: "mono" }, (health.boot_id || "").slice(0, 8)), { note: "Changes every time the server restarts." }));
   }
 
   render() {
-    return panel("server", "Server", "The process serving this page.", [this.body,
-      h("p", { class: "field-hint", style: "margin-top:12px" }, "To restart the server, stop it and start it with the launcher (run_server_linux.sh, or run_server_windows.bat).")]);
+    return panel({ id: "server", title: "Server", desc: "The process serving this page.", body: [this.body,
+      h("p", { class: "field-hint", style: "margin-top:12px" }, "To restart the server, stop it and start it with the launcher (run_server_linux.sh, or run_server_windows.bat).")] });
   }
 }
 

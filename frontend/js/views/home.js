@@ -11,7 +11,9 @@ import { checkEnvironment } from "../lib/environment_check.js";
 import { errText } from "../lib/errors.js";
 import { fmtDuration, fmtMb, fmtRel } from "../lib/format.js";
 import { checklist, memoryView, nodeHealth, remaining } from "../lib/home_model.js";
-import { logError } from "../lib/log.js";
+import { logError, quiet } from "../lib/log.js";
+import { Meter } from "../lib/meter.js";
+import { kvRow, panel } from "../lib/panel.js";
 import { statusBadge } from "../lib/run_status.js";
 
 const root = document.getElementById("home-root");
@@ -20,8 +22,6 @@ const data = {
   health: null, settings: null, catalog: null, runs: null, datasets: null, checkpoints: null, tokenizers: null,
   env: /** @type {Awaited<ReturnType<typeof checkEnvironment>>|null} */ (null),
 };
-
-const quiet = (promise) => promise.catch((err) => { logError(err); return null; });
 
 /* ---- tiles --------------------------------------------------------------- */
 
@@ -70,12 +70,6 @@ function nodesTile() {
 
 /* ---- panels -------------------------------------------------------------- */
 
-function panel(title, desc, ...body) {
-  return h("section", { class: "panel" },
-    h("div", { class: "panel-head" }, h("div", {}, h("div", { class: "panel-title" }, title), desc ? h("div", { class: "panel-desc" }, desc) : null)),
-    h("div", { class: "panel-body" }, ...body));
-}
-
 function gettingStarted() {
   const items = checklist({
     environmentReady: data.env ? Boolean(data.env.present) : null,
@@ -87,17 +81,15 @@ function gettingStarted() {
   const open = remaining(items);
   if (!open.length) return null;
   const next = open[0];
-  const head = h("div", { class: "panel-head" },
-    h("div", {}, h("div", { class: "panel-title" }, "Getting started"),
-      h("div", { class: "panel-desc" }, "What is left before the first training run.")),
-    h("span", { class: "chip chip-accent" }, `${items.length - open.length} of ${items.length} done`));
-  return h("section", { class: "panel", id: "getting-started" }, head,
-    h("div", { class: "panel-body" },
-      h("ol", { class: "todo" }, items.map((item, i) => h("li", { class: `todo-item${item.done ? " is-done" : item === next ? " is-next" : ""}` },
-        h("span", { class: "todo-mark", "aria-hidden": "true" }, item.done ? "✓" : String(i + 1)),
-        h("span", { class: "todo-title" }, item.title),
-        h("span", { class: "todo-detail" }, item.detail),
-        item.done ? null : h("a", { class: `btn btn-link ${item === next ? "btn-primary" : "btn-secondary"} btn-small`, href: item.href }, item.action))))));
+  return panel({
+    id: "getting-started", title: "Getting started", desc: "What is left before the first training run.",
+    aside: h("span", { class: "chip chip-accent" }, `${items.length - open.length} of ${items.length} done`),
+    body: h("ol", { class: "todo" }, items.map((item, i) => h("li", { class: `todo-item${item.done ? " is-done" : item === next ? " is-next" : ""}` },
+      h("span", { class: "todo-mark", "aria-hidden": "true" }, item.done ? "✓" : String(i + 1)),
+      h("span", { class: "todo-title" }, item.title),
+      h("span", { class: "todo-detail" }, item.detail),
+      item.done ? null : h("a", { class: `btn btn-link ${item === next ? "btn-primary" : "btn-secondary"} btn-small`, href: item.href }, item.action)))),
+  });
 }
 
 function runRow(run) {
@@ -120,36 +112,38 @@ function runRow(run) {
 function recentRuns() {
   const runs = data.runs ? data.runs.executions : null;
   const active = (runs || []).find((run) => run.status === "running");
-  return panel("Recent runs", "Every run is kept with its charts; open the graph editor and press Watch to look inside one.",
+  return panel({ title: "Recent runs", desc: "Every run is kept with its charts; open the graph editor and press Watch to look inside one.", body: [
     active ? h("div", { class: "callout callout-ok" }, `${active.name || `Run #${active.execution_id}`} is running. `, h("a", { href: "/graph" }, "Open the graph editor")) : null,
     runs === null ? h("div", { class: "empty" }, "The run history could not be read.")
       : runs.length ? h("div", { class: "runs" }, runs.slice(0, 6).map(runRow))
-        : h("div", { class: "empty" }, "No runs yet. A run starts from a graph: the editor's ", h("em", {}, "Quick workflow"), " builds a ready one."));
+        : h("div", { class: "empty" }, "No runs yet. A run starts from a graph: the editor's ", h("em", {}, "Quick workflow"), " builds a ready one."),
+  ] });
 }
 
 function startPanel() {
-  return panel("Start", null,
+  return panel({ title: "Start", body:
     h("div", { class: "start-links" },
       h("a", { class: "btn btn-primary btn-link", href: "/graph" }, "Open the graph editor"),
       h("a", { class: "btn btn-secondary btn-link", href: "/datasets" }, `Datasets${data.datasets != null ? ` (${data.datasets})` : ""}`),
       h("a", { class: "btn btn-secondary btn-link", href: "/settings" }, "Settings"),
-      h("a", { class: "btn btn-secondary btn-link", href: "/help" }, "Help")));
+      h("a", { class: "btn btn-secondary btn-link", href: "/help" }, "Help")) });
 }
 
 function memoryPanel() {
   const view = memoryView(data.health ? data.health.memory : null);
   if (!view.known) {
-    return panel("Card memory", null,
-      h("div", { class: "empty" }, "Not measured yet. The server learns the card's memory when the first run asks for it."));
+    return panel({ title: "Card memory", body: h("div", { class: "empty" }, "Not measured yet. The server learns the card's memory when the first run asks for it.") });
   }
-  const share = (mb) => `${Math.min(100, Math.max(0, (mb / view.totalMb) * 100)).toFixed(1)}%`;
-  return panel("Card memory", `${fmtMb(view.totalMb)} in total.`,
-    h("div", { class: "meter", role: "img", "aria-label": `${fmtMb(view.heldMb)} of ${fmtMb(view.totalMb)} held by runs` },
-      h("span", { style: `width:${share(view.heldMb)}` })),
+  const held = new Meter(view.heldMb / view.totalMb);
+  held.el.setAttribute("role", "img");
+  held.el.setAttribute("aria-label", `${fmtMb(view.heldMb)} of ${fmtMb(view.totalMb)} held by runs`);
+  return panel({ title: "Card memory", desc: `${fmtMb(view.totalMb)} in total.`, body: [
+    held.el,
     h("div", { class: "kv kv-tight", style: "margin-top:12px" },
-      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Held by runs"), h("span", { class: "kv-value" }, fmtMb(view.heldMb))),
-      h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, "Free for a new run"), h("span", { class: "kv-value" }, view.freeMb == null ? "—" : fmtMb(view.freeMb))),
-      view.holders.map((holder) => h("div", { class: "kv-row" }, h("span", { class: "kv-key" }, holder.owner), h("span", { class: "kv-value" }, fmtMb(holder.mb))))));
+      kvRow("Held by runs", fmtMb(view.heldMb)),
+      kvRow("Free for a new run", view.freeMb == null ? "—" : fmtMb(view.freeMb)),
+      view.holders.map((holder) => kvRow(holder.owner, fmtMb(holder.mb)))),
+  ] });
 }
 
 function render() {

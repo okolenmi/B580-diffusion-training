@@ -370,6 +370,11 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
 .dlg-foot { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--border); }
 .dlg-gap { flex: 1; }
 
+/* ---- meter (lib/meter.js) ---- */
+.meter { height: var(--meter-h, 6px); overflow: hidden; background: var(--meter-track, var(--surface-alt)); border-radius: 999px; }
+.meter-fill { display: block; width: 0; height: 100%; background: var(--accent); border-radius: inherit; transition: width var(--dur-med) ease; }
+.meter.done .meter-fill { background: var(--green); }
+
 /* A segmented switch (lib/choice.js): one of a few, side by side. `seg-fill` stretches it, `seg-accent` marks a mode. */
 .seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
 .seg-fill { display: flex; }

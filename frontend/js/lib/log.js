@@ -27,3 +27,6 @@ export function log(message, kind = "info") {
 export function logError(err) {
   log(errText(err), "error");
 }
+
+/** For a source a page can do without: what failed is logged and the answer is null. */
+export const quiet = (promise) => promise.catch((err) => { logError(err); return null; });

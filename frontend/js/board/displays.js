@@ -13,6 +13,7 @@
    block that is collapsed, removed and re-added shows the same thing.
    --------------------------------------------------------------------------- */
 
+import { Meter } from "../lib/meter.js";
 import { LossChart } from "../lib/loss_chart.js";
 import {
   barsOf, chartRows, decimate, lineOf, progressOf,
@@ -228,13 +229,8 @@ function barsDisplay({ module, state }) {
       for (const it of items) {
         const row = h("div", "bd-bar-row");
         const label = h("div", "bd-bar-label", it.label);
-        const track = h("div", "bd-bar-track");
-        const fill = h("div", "bd-bar-fill");
-        fill.style.width = `${Math.max(0, (it.value / max) * 100)}%`;
-        fill.style.background = it.color;
-        track.append(fill);
         const val = h("div", "bd-bar-value", `${fmtNum(it.value)}${it.unit ? " " + it.unit : ""}`);
-        row.append(label, track, val);
+        row.append(label, new Meter(it.value / max, { color: it.color }).el, val);
         root.append(row);
       }
     },
@@ -264,15 +260,13 @@ function progressDisplay({ module, state }) {
   const left = h("div", "bd-progress-count", "—");
   const right = h("div", "bd-progress-eta");
   head.append(left, right);
-  const track = h("div", "bd-progress-track");
-  const fill = h("div", "bd-progress-fill");
-  track.append(fill);
-  root.append(head, track);
+  const meter = new Meter();
+  root.append(head, meter.el);
   return {
     el: root,
     update() {
       const p = progressOf(module, state);
-      if (!p) { left.textContent = "waiting for data"; right.textContent = ""; fill.style.width = "0%"; return; }
+      if (!p) { left.textContent = "waiting for data"; right.textContent = ""; meter.set(0); return; }
       const pct = p.fraction === null ? null : Math.round(p.fraction * 1000) / 10;
       left.textContent = p.total
         ? `${fmtNum(p.value)} / ${fmtNum(p.total)}${pct === null ? "" : ` · ${pct}%`}`
@@ -282,8 +276,7 @@ function progressDisplay({ module, state }) {
       if (p.done) bits.push("finished");
       else if (p.eta !== null) bits.push(`ETA ${fmtDuration(p.eta)}`);
       right.textContent = bits.join(" · ");
-      fill.style.width = `${p.fraction === null ? 0 : p.fraction * 100}%`;
-      root.classList.toggle("is-done", p.done);
+      meter.set(p.fraction, p.done);
     },
     destroy() {},
   };

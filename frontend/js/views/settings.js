@@ -17,6 +17,7 @@ import { followScroll } from "../lib/side_nav.js";
 import { SettingsForm } from "../lib/settings_form.js";
 import { isActive } from "../lib/run_status.js";
 import { forget } from "../lib/storage.js";
+import { executions } from "../lib/executions.js";
 
 const CONSOLE_KEY = "shell.console.v1";
 /* ---- Folders ------------------------------------------------------------- */
@@ -166,12 +167,12 @@ class MaintenanceSection {
 
   async load() {
     const [runs, graphs, datasets] = await Promise.all([
-      quiet(api("/graphs/executions?limit=500")), quiet(api("/graphs/library")), quiet(api("/datasets"))]);
+      quiet(executions.list({ limit: 500 })), quiet(api("/graphs/library")), quiet(api("/datasets"))]);
     const active = runs ? runs.executions.filter((r) => isActive(r.status)).length : 0;
     const say = h("span", { class: "say", text: this.said });
     const wipe = h("button", { class: `btn ${this.armed ? "btn-danger" : "btn-secondary"}`, type: "button", disabled: !runs || !runs.count || active > 0, onclick: async () => {
       if (!this.armed) { this.armed = true; wipe.textContent = `Really delete ${runs.count} runs?`; wipe.classList.replace("btn-secondary", "btn-danger"); return; }
-      try { const done = await api("/graphs/executions", { method: "DELETE" }); this.armed = false; this.said = `Deleted ${done.deleted} runs.`; } catch (err) { this.said = errText(err); }
+      try { const done = await executions.wipe(); this.armed = false; this.said = `Deleted ${done.deleted} runs.`; } catch (err) { this.said = errText(err); }
       this.load();
     } }, this.armed && runs ? `Really delete ${runs.count} runs?` : "Delete run history");
     mount(this.body,

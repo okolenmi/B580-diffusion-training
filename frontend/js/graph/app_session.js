@@ -13,6 +13,7 @@
 import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
+import { Delayed } from "../lib/delayed.js";
 
 const enc = encodeURIComponent;
 
@@ -22,13 +23,13 @@ export class AppSession {
    *   saveBtn: HTMLElement, backLink: HTMLAnchorElement, onNote: Function, onChange?: (open: boolean) => void,
    *   timers?: {set: Function, clear: Function}}} parts
    */
-  constructor({ name, doc, canvas, saver, bar, title, saveBtn, backLink, onNote, onChange = () => {}, timers = { set: (f, ms) => setTimeout(f, ms), clear: (id) => clearTimeout(id) } }) {
-    Object.assign(this, { name, doc, canvas, saver, bar, title, saveBtn, onNote, onChange, timers });
+  constructor({ name, doc, canvas, saver, bar, title, saveBtn, backLink, onNote, onChange = () => {}, timers = undefined }) {
+    Object.assign(this, { name, doc, canvas, saver, bar, title, saveBtn, onNote, onChange });
     this.saved = null;     // the document as last loaded or saved, to tell what is unsaved
     this.dirty = false;
     this.version = 0;
     this.active = false;
-    this._timer = null;
+    this.later = new Delayed(() => this.refresh(), 150, { timers });
     backLink.href = `/apps/${enc(name)}`;
     saveBtn.addEventListener("click", () => this.save());
     doc.on("change", () => this._soon());
@@ -65,8 +66,7 @@ export class AppSession {
 
   _soon() {
     if (!this.active) return;
-    if (this._timer) this.timers.clear(this._timer);
-    this._timer = this.timers.set(() => { this._timer = null; this.refresh(); }, 150);
+    this.later.restart();
   }
 
   /** Whether the canvas differs from what the app holds, and what the bar says about it. */

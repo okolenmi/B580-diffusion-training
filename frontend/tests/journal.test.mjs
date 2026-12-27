@@ -42,7 +42,7 @@ test("a journal numbered below what the page has seen is a new one: the page sta
   assert.deepEqual(heard.at(-1)[0], [1], "the new journal's first line is shown");
   assert.deepEqual(heard.some(([, reset]) => reset), true, "and listeners were told to drop the old lines");
   assert.equal(c.cursor, 1);
-  clearTimeout(c.timer);
+  c.nextPoll.cancel();
 });
 
 test("the history comes first, then only what is new, asked from the last number", async () => {
@@ -55,7 +55,7 @@ test("the history comes first, then only what is new, asked from the last number
   await c.poll();
   assert.deepEqual(heard, [[[1, 2], true], [[3], false]]);
   assert.match(server.calls.at(-1)[0], /after=2/, "the second look starts after the last entry the first one returned");
-  clearTimeout(c.timer);
+  c.nextPoll.cancel();
 });
 
 test("an error that is new to the page asks the console to open; the history does not", async () => {
@@ -66,7 +66,7 @@ test("an error that is new to the page asks the console to open; the history doe
   server.rows.push(row(2, "warn"), row(3, "error"));
   await c.poll();
   assert.deepEqual(shouts, ["console:attention"]);
-  clearTimeout(c.timer);
+  c.nextPoll.cancel();
 });
 
 test("an error that is the very first entry ever is still news", async () => {
@@ -76,7 +76,7 @@ test("an error that is the very first entry ever is still news", async () => {
   server.rows.push(row(1, "error"));
   await c.poll();
   assert.deepEqual(shouts, ["console:attention"]);
-  clearTimeout(c.timer);
+  c.nextPoll.cancel();
 });
 
 test("a line written by the page goes to the server and comes back like any other", async () => {
@@ -88,7 +88,7 @@ test("a line written by the page goes to the server and comes back like any othe
   await c.write("success", "Saved \"x\".");
   await c.polling;
   assert.deepEqual(heard.map((e) => [e.seq, e.level, e.source, e.text]), [[1, "success", "page", "Saved \"x\"."]]);
-  clearTimeout(c.timer);
+  c.nextPoll.cancel();
 });
 
 test("when the server cannot be reached the line stays on this page, and the loss and the return are said once", async () => {
@@ -106,7 +106,7 @@ test("when the server cannot be reached the line stays on this page, and the los
   server.down.on = false;
   await c.poll();
   assert.equal(heard.at(-1).text, "The server answers again.");
-  clearTimeout(c.timer);
+  c.nextPoll.cancel();
 });
 
 test("a page that subscribes late is given what the client already holds", async () => {
@@ -116,7 +116,7 @@ test("a page that subscribes late is given what the client already holds", async
   const heard = [];
   c.subscribe((batch, info) => heard.push([batch.length, info.initial]));
   assert.deepEqual(heard, [[2, true]]);
-  clearTimeout(c.timer);
+  c.nextPoll.cancel();
 });
 
 test("the filter and the clear mark decide what is shown; local entries always show", () => {

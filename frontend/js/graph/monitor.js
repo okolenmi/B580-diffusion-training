@@ -13,11 +13,11 @@ import { createDisplay } from "../board/displays.js";
 import { GROUPS, containerOf, flows, groupOf, inlineLabel, lookOf, monitorPx, sizeOf } from "../board/looks.js";
 import { LiveStreams } from "../board/live.js";
 import { StreamState } from "../board/series.js";
-import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 import { readJson, writeJson } from "../lib/storage.js";
 import { Choice, choiceButtons } from "../lib/choice.js";
+import { executions } from "../lib/executions.js";
 
 const STORE = "graph2.monitor.modules";
 const LAYOUT = "graph2.monitor.layout"; // per node class and display: the height and width a person gave it
@@ -326,7 +326,7 @@ export class Monitor {
     const states = new Map();
     try {
       for (const uid of this.sections.keys()) {
-        const { frames } = await api(`/graphs/executions/${id}/monitor/${encodeURIComponent(`node:${uid}`)}`);
+        const { frames } = await executions.monitorFrames(id, `node:${uid}`);
         if (this._viewing !== token) return;
         const state = new StreamState();
         for (const frame of frames) state.applyFrame(frame);

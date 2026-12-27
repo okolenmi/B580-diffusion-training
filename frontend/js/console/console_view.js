@@ -3,7 +3,7 @@
 
 import { h } from "../lib/dom.js";
 import { DEFAULT_FILTER, FILTERS, asText, problemCount, stamp, visible } from "./journal_model.js";
-import { copyText } from "../lib/export.js";
+import { copiesText } from "../lib/export.js";
 import { readJson, writeJson } from "../lib/storage.js";
 
 const MAX_DRAWN = 500;
@@ -24,7 +24,7 @@ export class ConsoleView {
     parts.filter.value = this.filter;
     parts.filter.onchange = () => { this.filter = parts.filter.value; this.#keep(); this.draw(); };
     parts.clear.onclick = () => { this.#clear(); };
-    parts.copy.onclick = () => this.#copy();
+    copiesText(parts.copy, () => visible(this.entries, this.filter, this.clearedTo).map((e) => asText(e)).join("\n"));
   }
 
   /** The window was opened: what came in meanwhile is now seen. */
@@ -75,12 +75,6 @@ export class ConsoleView {
     this.entries = []; // lines of this page that never reached the journal (no number) go too: they have no place in the history to be hidden by a mark
     this.#keep();
     this.draw();
-  }
-
-  async #copy() {
-    const text = visible(this.entries, this.filter, this.clearedTo).map((e) => asText(e)).join("\n");
-    this.parts.copy.textContent = (await copyText(text)) ? "Copied" : "Not copied";
-    setTimeout(() => { this.parts.copy.textContent = "Copy"; }, 1200);
   }
 
   #keep() {

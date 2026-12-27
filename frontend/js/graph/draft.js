@@ -6,6 +6,7 @@
 
 import { GRAPH_FORMAT } from "./doc.js";
 import { readJson, forget, writeJson } from "../lib/storage.js";
+import { Delayed } from "../lib/delayed.js";
 
 const KEY = "g2.draft.v1";
 
@@ -15,32 +16,28 @@ export function readDraft(storage = globalThis.localStorage) {
 }
 
 export class DraftSaver {
-  constructor(doc, { storage = globalThis.localStorage, wait = 800, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) } } = {}) {
+  constructor(doc, { storage = globalThis.localStorage, wait = 800, timers = undefined } = {}) {
     this.doc = doc;
     this.storage = storage;
-    this.wait = wait;
-    this.timers = timers;
-    this._timer = null;
+    this.later = new Delayed(() => this.flush(), wait, { timers });
     this._held = false;
     doc.on("change", () => this.notify());
   }
 
   /** While held nothing is kept: the canvas shows something that is not the user's own work (a frozen run). */
   hold(on) {
-    if (on && this._timer) this.flush(); // an edit still waiting for its save must not be lost
+    if (on && this.later.pending) this.flush(); // an edit still waiting for its save must not be lost
     this._held = on;
   }
 
   notify() {
     if (this._held) return;
-    if (this._timer) this.timers.clear(this._timer);
-    this._timer = this.timers.set(() => this.flush(), this.wait);
+    this.later.restart();
   }
 
   flush() {
     if (this._held) return;
-    if (this._timer) this.timers.clear(this._timer);
-    this._timer = null;
+    this.later.cancel();
     if (!this.doc.nodes.size) forget(KEY, this.storage);
     else writeJson(KEY, this.doc.toJSON(), this.storage);
   }

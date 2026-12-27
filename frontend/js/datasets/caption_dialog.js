@@ -11,6 +11,7 @@ import { readJson, writeJson } from "../lib/storage.js";
 import { TaskProgress, describe } from "../lib/task_progress.js";
 import { checkField, field, setInput, textInput } from "./fields.js";
 import { JobDialog } from "./job_dialog.js";
+import { executions, logUrl } from "../lib/executions.js";
 
 const FORM_KEY = "ds.caption.form.v1";
 const RUN_KEY = "ds.caption.run.v1";
@@ -71,7 +72,7 @@ export class CaptionDialog extends JobDialog {
     writeJson(FORM_KEY, { tagsOn: this.tagsOn.checked, tagsFolder: this.tagsFolder.value.trim(), descOn: this.descOn.checked, descFolder: this.descFolder.value.trim(),
       threshold: values.threshold, style: values.style, limit: values.limit, replace: values.overwrite });
     const built = await api("/starters/caption-dataset", { method: "POST", body: { options: values } });
-    const run = await api("/graphs/run", { method: "POST", body: { graph: built, name: `Caption ${this.state.name}`, mode: "queue" } });
+    const run = await executions.start(built, { name: `Caption ${this.state.name}`, mode: "queue" });
     writeJson(RUN_KEY, { id: run.execution_id, dataset: this.state.name });
     this.details.replaceChildren();
     this.runId = run.execution_id;
@@ -81,14 +82,14 @@ export class CaptionDialog extends JobDialog {
 
   async halt() {
     this.stop.disabled = true;
-    try { await api(`/graphs/executions/${this.runId}/stop`, { method: "POST" }); } catch (err) { this.say(errText(err), "bad"); }
+    try { await executions.stop(this.runId); } catch (err) { this.say(errText(err), "bad"); }
   }
 
   /** The run being followed, which may be one that was started before this page was opened. */
   async read() {
     const id = this.runId;
     let run;
-    try { run = await api(`/graphs/executions/${id}`); } catch { writeJson(RUN_KEY, {}); return null; }
+    try { run = await executions.get(id); } catch { writeJson(RUN_KEY, {}); return null; }
     const nodes = run.graph?.nodes ?? [];
     const finished = new Set((run.results ?? []).map((r) => r.node_id));
     const active = isActive(run.status);
@@ -146,7 +147,7 @@ export class CaptionDialog extends JobDialog {
       pill: ok ? "Captioned" : stopped ? "Stopped" : "Captioning failed",
       note: ok ? `Captioning finished${lines.length ? `: ${lines[lines.length - 1]}` : ""}` : `Captioning ${run.status}.`,
       details: [...lines.map((l) => h("div", "text-dim cap-line", l)),
-        ...(ok ? [] : [h("a", { href: `/api/v1/graphs/executions/${run.execution_id}/log`, target: "_blank", rel: "noopener", text: "Full log" })])],
+        ...(ok ? [] : [h("a", { href: logUrl(run.execution_id), target: "_blank", rel: "noopener", text: "Full log" })])],
     };
   }
 }

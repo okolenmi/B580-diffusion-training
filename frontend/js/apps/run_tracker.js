@@ -5,6 +5,8 @@
 import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { isActive } from "../lib/run_status.js";
+import { Delayed } from "../lib/delayed.js";
+import { executions } from "../lib/executions.js";
 
 const enc = encodeURIComponent;
 
@@ -16,8 +18,8 @@ export class RunTracker {
     this.notify = notify;
     this.execution = null; // {execution_id, status, started_at, finished_at, error, done, total}
     this.runs = null;      // {history: this app's runs, planned: every run waiting for memory}, newest first; null before the first answer
-    this.pollTimer = 0;
-    this.refreshTimer = 0; // while this app has a run waiting and none is followed: look again, the waiting run starts a moment after the last one ends
+    this.nextPoll = new Delayed(() => this.poll(true), 1500);
+    this.nextLook = new Delayed(() => this.refresh(), 1500); // while this app has a run waiting and none is followed: look again, the waiting run starts a moment after the last one ends
   }
 
   get active() { return !!this.execution && isActive(this.execution.status); }
@@ -39,7 +41,7 @@ export class RunTracker {
   async stop() {
     if (!this.execution) return;
     const id = this.execution.execution_id;
-    await api(`/graphs/executions/${id}/stop`, { method: "POST" });
+    await executions.stop(id);
     this.schedulePoll(200);
     this.refresh();
   }
@@ -47,7 +49,7 @@ export class RunTracker {
   /** A waiting run is cancelled the way a running one is stopped. */
   async cancel(id) {
     try {
-      await api(`/graphs/executions/${id}/stop`, { method: "POST" });
+      await executions.stop(id);
     } finally {
       await this.refresh();
     }
@@ -58,8 +60,8 @@ export class RunTracker {
   async refresh() {
     try {
       const [mine, all] = await Promise.all([
-        api(`/graphs/executions?limit=30&app=${enc(this.name)}`),
-        api("/graphs/executions?limit=100"),
+        executions.list({ limit: 30, app: this.name }),
+        executions.list({ limit: 100 }),
       ]);
       this.runs = {
         history: mine.executions || [],
@@ -70,8 +72,7 @@ export class RunTracker {
         this.execution = { ...next, done: 0, total: 0 };
         this.schedulePoll(0);
       } else if (!this.active && this.runs.history.some((r) => r.status === "planned")) {
-        clearTimeout(this.refreshTimer);
-        this.refreshTimer = setTimeout(() => this.refresh(), 1500);
+        this.nextLook.restart();
       }
     } catch (err) {
       this.notify(`Could not read the run list: ${errText(err)}`, "warn");
@@ -82,8 +83,7 @@ export class RunTracker {
   /** On opening: follow whatever is running (from any page), or show how the latest run ended. */
   async adopt() {
     try {
-      const list = await api("/graphs/executions?limit=1");
-      const latest = (list.executions || [])[0];
+      const latest = (await executions.list({ limit: 1 })).executions?.[0];
       if (latest && isActive(latest.status)) {
         this.execution = { ...latest, done: 0, total: 0 };
         this.schedulePoll(0);
@@ -99,14 +99,13 @@ export class RunTracker {
   }
 
   schedulePoll(delay) {
-    clearTimeout(this.pollTimer);
-    this.pollTimer = setTimeout(() => this.poll(true), delay);
+    this.nextPoll.restart(delay);
   }
 
   async poll(again) {
     if (!this.execution) return;
     try {
-      const d = await api(`/graphs/executions/${this.execution.execution_id}`);
+      const d = await executions.get(this.execution.execution_id);
       this.execution = {
         execution_id: d.execution_id, status: d.status, error: d.error,
         started_at: d.started_at, finished_at: d.finished_at,
@@ -118,6 +117,6 @@ export class RunTracker {
     this.hooks.displays();
     this.hooks.state();
     this.refresh();
-    if (again && this.active) this.schedulePoll(1500);
+    if (again && this.active) this.schedulePoll();
   }
 }

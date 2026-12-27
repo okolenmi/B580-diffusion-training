@@ -26,6 +26,7 @@ import { h } from "./lib/dom.js";
 import { icon } from "./lib/icons.js";
 import { CONSOLE_ATTENTION, journal } from "./lib/journal_client.js";
 import { readJson, writeJson } from "./lib/storage.js";
+import { api } from "./lib/api.js";
 
 /* ---- rail --------------------------------------------------------------- */
 
@@ -87,8 +88,7 @@ function railParts(setup) {
 async function syncRail(nav) {
   let setup = null;
   try {
-    const response = await fetch("/api/v1/installer/state");
-    if (response.ok) setup = await response.json();
+    setup = await api("/installer/state");
   } catch (err) {
     console.warn("shell: installer state unavailable, showing the ordinary rail", err);
   }

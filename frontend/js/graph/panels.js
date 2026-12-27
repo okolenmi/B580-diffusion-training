@@ -10,6 +10,7 @@ import { errText } from "../lib/errors.js";
 import { issueLine } from "../lib/issue_list.js";
 import { describeRefusal, panelModel } from "../lib/memory_panel.js";
 import { h } from "../lib/dom.js";
+import { Delayed } from "../lib/delayed.js";
 
 const pair = (label, value) => h("div", "mem-row", h("span", "text-dim", label), h("span", { text: value }));
 
@@ -33,15 +34,13 @@ export class MemoryPanel {
     this.root = root;
     this.doc = doc;
     this.onNote = onNote;
-    this.wait = wait;
-    this._timer = null;
+    this.later = new Delayed(() => this.refresh(), wait);
     this._seq = 0;
   }
 
   /** The answer depends on the live ledger, so it is asked again after every change and every run. */
   refreshLater() {
-    clearTimeout(this._timer);
-    this._timer = setTimeout(() => this.refresh(), this.wait);
+    this.later.restart();
   }
 
   async refresh() {

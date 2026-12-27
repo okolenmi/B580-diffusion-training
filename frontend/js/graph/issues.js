@@ -7,6 +7,7 @@
 
 import { api } from "../lib/api.js";
 import { tabOfHidden } from "./node_tabs.js";
+import { Delayed } from "../lib/delayed.js";
 
 /** `Map<uid, issue[]>`: errors first, so a card's first message is the worst one. */
 export function groupByNode(issues) {
@@ -33,19 +34,17 @@ export class GraphChecker {
     this.doc = doc;
     this.onResult = onResult;
     this._request = request;
-    this.wait = wait;
     this.issues = [];
-    this._timer = null;
+    this.later = new Delayed(() => this.refresh(), wait);
     this._seq = 0;
   }
 
   refreshLater() {
-    clearTimeout(this._timer);
-    this._timer = setTimeout(() => this.refresh(), this.wait);
+    this.later.restart();
   }
 
   async refresh() {
-    clearTimeout(this._timer);
+    this.later.cancel();
     const seq = ++this._seq;
     if (!this.doc.nodes.size) return this.show([]);
     try {

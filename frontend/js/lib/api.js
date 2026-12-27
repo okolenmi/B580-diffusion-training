@@ -23,12 +23,13 @@ export class ApiError extends Error {
  * @param {string} path  path under /api/v1 (e.g. "/graphs?limit=20")
  * @param {object} [opts] {method, body} -- body objects are JSON-encoded
  *                        unless opts.rawBody is given (bytes/string sent as-is).
+ *                        `keepalive` lets a request outlive the page that sends it.
  * @returns {Promise<any>} parsed JSON body (or null for empty responses)
  * @throws {ApiError} on any non-2xx, envelope decoded when present
  */
 export async function api(path, opts = {}) {
-  const { method = "GET", body, rawBody, headers = {} } = opts;
-  const init = { method, headers: { ...headers } };
+  const { method = "GET", body, rawBody, headers = {}, keepalive = false } = opts;
+  const init = { method, headers: { ...headers }, keepalive };
   if (rawBody !== undefined) {
     init.body = rawBody;
   } else if (body !== undefined) {

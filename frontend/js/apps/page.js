@@ -28,6 +28,7 @@ import { Toolbar } from "./toolbar.js";
 import { BlockTray } from "../board/block_tray.js";
 import { confirmDialog } from "../lib/dialog.js";
 import { issueLine } from "../lib/issue_list.js";
+import { Delayed } from "../lib/delayed.js";
 
 function describeMemory(details) {
   if (!details || typeof details !== "object") return "";
@@ -61,7 +62,7 @@ export class AppPage {
     this.mode = "use";
     this.resolution = null;
     this.resolveSeq = 0;
-    this.resolveTimer = 0;
+    this.resolveSoon = new Delayed(() => this.#resolve(), 300);
     this.view = null;       // the ContainerView over doc.app.root
     this.inspector = null;
     this.inspectorEl = h("div", { id: "inspector", class: "bd-inspector", hidden: true });
@@ -206,21 +207,22 @@ export class AppPage {
 
   /* ---- resolving: what a card can bind to is the backend's answer ---------------- */
 
-  scheduleResolve(delay = 300) {
-    clearTimeout(this.resolveTimer);
-    this.resolveTimer = setTimeout(async () => {
-      const seq = ++this.resolveSeq;
-      try {
-        const res = await this.doc.resolve();
-        if (seq !== this.resolveSeq) return; // a newer edit superseded this answer
-        this.resolution = res;
-        this.view.setModules(res.modules);
-        this.applyResolution();
-        this.renderTray();
-      } catch (err) {
-        showMessage("page-error", `Could not check the app: ${errText(err)}`);
-      }
-    }, delay);
+  scheduleResolve(delay) {
+    this.resolveSoon.restart(delay);
+  }
+
+  async #resolve() {
+    const seq = ++this.resolveSeq;
+    try {
+      const res = await this.doc.resolve();
+      if (seq !== this.resolveSeq) return; // a newer edit superseded this answer
+      this.resolution = res;
+      this.view.setModules(res.modules);
+      this.applyResolution();
+      this.renderTray();
+    } catch (err) {
+      showMessage("page-error", `Could not check the app: ${errText(err)}`);
+    }
   }
 
   applyResolution() {

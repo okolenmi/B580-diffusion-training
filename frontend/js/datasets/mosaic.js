@@ -9,6 +9,7 @@ import { icon } from "../lib/icons.js";
 import { rowsLayout } from "./layout.js";
 import { pack } from "./packing.js";
 import { ThumbQueue } from "./thumb_queue.js";
+import { Delayed } from "../lib/delayed.js";
 
 const THUMB = 384;
 const GAP = 6;
@@ -41,8 +42,8 @@ export class Mosaic {
     this.scroller.addEventListener("keydown", (e) => this.key(e));
     new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting)) state.loadMore(true); }, { root: this.scroller, rootMargin: `${AHEAD}px` }).observe(this.sentinel);
 
-    let settle = null;
-    new ResizeObserver(() => { clearTimeout(settle); settle = setTimeout(() => this.layout(), 120); }).observe(this.grid);
+    const settled = new Delayed(() => this.layout(), 120);
+    new ResizeObserver(() => settled.restart()).observe(this.grid);
     state.addEventListener("shapes", () => this.layout());
     state.addEventListener("items", () => this.render());
     state.addEventListener("selection", () => this.paintSelection());

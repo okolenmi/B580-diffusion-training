@@ -17,6 +17,8 @@ import { fmtDuration } from "../lib/format.js";
 import { isActive } from "../lib/run_status.js";
 import { confirmDialog, promptDialog } from "../lib/dialog.js";
 import { h, iconButton } from "../lib/dom.js";
+import { Delayed } from "../lib/delayed.js";
+import { Executions } from "../lib/executions.js";
 
 const POLL_MS = 2500;
 
@@ -31,7 +33,7 @@ export class Runs {
   constructor(root, canvas, { onNote, onRunState, onIssues, onMemoryRefusal, onSelect, onOpen, onStatusRun, request = api }) {
     this.root = root;
     this.canvas = canvas;
-    this._request = request;
+    this._server = new Executions(request);
     this.onNote = onNote;
     this.onRunState = onRunState;
     this.onIssues = onIssues;
@@ -47,8 +49,8 @@ export class Runs {
     this._statusActive = false; // the status run was still going at the last detail read
     this._statusFailed = false; // the last detail read failed; keep polling until one succeeds
     this._refreshSeq = 0;
-    this._timer = null;
-    this._queued = false;
+    this._poll = new Delayed(() => this.refresh(), POLL_MS);
+    this._soon = new Delayed(() => this.refresh(), 200); // one read for a burst of lifecycle events
   }
 
   /** After the event stream (re)opens: the list and the run whose results are drawn are read again. */
@@ -58,12 +60,11 @@ export class Runs {
   }
 
   async refresh() {
-    clearTimeout(this._timer);
-    this._timer = null;
+    this._poll.cancel();
     const seq = ++this._refreshSeq;
     let failed = false;
     try {
-      const items = (await this._request("/graphs/executions?limit=50")).executions || [];
+      const items = (await this._server.list({ limit: 50 })).executions || [];
       if (seq !== this._refreshSeq) return; // a newer refresh owns the answer
       this.items = items;
       this.render();
@@ -85,7 +86,7 @@ export class Runs {
     if (this._statusRun !== null) await this._syncStatuses(this._statusRun);
     if (seq !== this._refreshSeq) return;
     const active = this.items.some((e) => isActive(e.status)) || this._statusActive;
-    if (active || failed || this._statusFailed) this._timer = setTimeout(() => this.refresh(), POLL_MS);
+    if (active || failed || this._statusFailed) this._poll.restart();
     if (!failed) this.onRunState(active);
     this._announce();
   }
@@ -102,7 +103,7 @@ export class Runs {
   async _syncStatuses(id) {
     let detail;
     try {
-      detail = await this._request(`/graphs/executions/${id}`);
+      detail = await this._server.get(id);
     } catch (err) {
       if (this._statusRun !== id) return null;
       // One line per failure, not one per poll; the poll keeps retrying.
@@ -140,7 +141,7 @@ export class Runs {
     this._announce();
     this.render();
     try {
-      const detail = await this._request(`/graphs/executions/${id}`);
+      const detail = await this._server.get(id);
       if (this._statusRun !== id) return; // another run was picked meanwhile
       if (open) this.onOpen(detail);
       this._statusActive = isActive(detail.status);
@@ -152,7 +153,7 @@ export class Runs {
       this.onNote(errText(err), "error");
       if (this._statusRun === id) {
         this._statusFailed = true; // the poll retries the read
-        if (!this._timer) this._timer = setTimeout(() => this.refresh(), POLL_MS);
+        if (!this._poll.pending) this._poll.restart();
       }
     }
   }
@@ -160,7 +161,7 @@ export class Runs {
   /** `mode`: what to do when the card has no room -- "auto" plans the run, "parallel" refuses, "queue" waits its turn. */
   async run(graph, mode = "auto", name = null) {
     try {
-      const exec = await this._request("/graphs/run", { method: "POST", body: { graph, mode, name } });
+      const exec = await this._server.start(graph, { mode, name });
       // The new run's cards start clean; `refresh` then reads its stored
       // results and keeps the poll going while it is active.
       this.selected = exec.execution_id;
@@ -195,7 +196,7 @@ export class Runs {
     const answer = await promptDialog({ title: `Name for run #${item.execution_id} (empty clears it)`, value: item.name || "" });
     if (answer === null) return;
     try {
-      await this._request(`/graphs/executions/${item.execution_id}`, { method: "PATCH", body: { name: answer } });
+      await this._server.rename(item.execution_id, answer);
       await this.refresh();
     } catch (err) {
       this.onNote(errText(err), "error");
@@ -220,7 +221,7 @@ export class Runs {
     const target = id ?? stopTarget(this.items, this.selected);
     if (target === null) return this.onNote("No active run to stop.", "warn");
     try {
-      const exec = await this._request(`/graphs/executions/${target}/stop`, { method: "POST" });
+      const exec = await this._server.stop(target);
       this.onNote(`Run #${exec.execution_id} stopped.`, "warn");
       await this.refresh();
     } catch (err) {
@@ -231,7 +232,7 @@ export class Runs {
   async wipe() {
     if (!(await confirmDialog({ title: "Delete all run history?" }))) return;
     try {
-      const res = await this._request("/graphs/executions", { method: "DELETE" });
+      const res = await this._server.wipe();
       this.canvas.clearStatuses();
       this.selected = null;
       this._statusRun = null;
@@ -272,9 +273,7 @@ export class Runs {
       return;
     }
     // How a run began and ended is told in the console by the server's journal, once for every page.
-    if (this._queued) return;
-    this._queued = true;
-    setTimeout(() => { this._queued = false; this.refresh(); }, 200);
+    if (!this._soon.pending) this._soon.restart();
   }
 
   render() {

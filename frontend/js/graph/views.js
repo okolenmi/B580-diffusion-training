@@ -18,6 +18,7 @@ import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 import { confirmDialog, promptDialog } from "../lib/dialog.js";
 import { Choice } from "../lib/choice.js";
+import { Delayed } from "../lib/delayed.js";
 
 
 export class Views {
@@ -34,7 +35,7 @@ export class Views {
     this.statuses = {};
     this._seed = null;
     this._seq = 0;
-    this._timer = 0;
+    this.resolveSoon = new Delayed(() => this.resolve(), 300);
     this._own = false;
     this._active = false;
 
@@ -201,9 +202,8 @@ export class Views {
 
   /* ---- what the blocks bind to ---- */
 
-  resolveLater(delay = 300) {
-    clearTimeout(this._timer);
-    this._timer = setTimeout(() => this.resolve(), delay);
+  resolveLater(delay) {
+    this.resolveSoon.restart(delay);
   }
 
   async resolve() {

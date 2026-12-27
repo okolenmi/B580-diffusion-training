@@ -8,6 +8,7 @@ import { fmtCount, plural } from "../lib/format.js";
 import { readText, writeText } from "../lib/storage.js";
 import { Choice } from "../lib/choice.js";
 import { channelChoice } from "./channels.js";
+import { Delayed } from "../lib/delayed.js";
 
 const SIZE_MIN = 110;
 const SIZE_MAX = 320;
@@ -25,8 +26,8 @@ export class Toolbar {
   constructor(root, state, mosaic) {
     this.state = state;
     this.search = h("input", { type: "search", class: "tb-search", placeholder: "Search…", title: "Search captions and file names", spellcheck: false, "aria-label": "Search captions and file names" });
-    let typing = null;
-    this.search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => state.setView({ q: this.search.value.trim() }), 280); });
+    const typed = new Delayed(() => state.setView({ q: this.search.value.trim() }), 280);
+    this.search.addEventListener("input", () => typed.restart());
     this.missing = h("select", { class: "tb-select", "aria-label": "Caption filter", onchange: () => state.setView({ missing: this.missing.value }) },
       h("option", { value: "", text: "All images" }),
       ...CHANNELS.map((c) => h("option", { value: c, text: `Without ${c} caption` })));

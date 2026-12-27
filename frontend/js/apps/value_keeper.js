@@ -4,6 +4,7 @@
    A change is written a moment after the last one; closing the page writes what is waiting at once (a request that is allowed to outlive it). */
 
 import { api } from "../lib/api.js";
+import { Delayed } from "../lib/delayed.js";
 
 const enc = encodeURIComponent;
 
@@ -13,9 +14,8 @@ export class ValueKeeper {
     this.name = name;
     this.values = values;
     this.enabled = enabled;
-    this.delay = delay;
     this.onError = onError;
-    this.timer = 0;
+    this.later = new Delayed(() => this.flush(), delay);
     this.waiting = false;
     this.last = null; // what the server holds, to skip a write that would change nothing
     addEventListener("pagehide", () => this.flush({ leaving: true }));
@@ -24,26 +24,23 @@ export class ValueKeeper {
   /** The value of a field changed. */
   touch() {
     this.waiting = true;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.flush(), this.delay);
+    this.later.restart();
   }
 
   /** What the server already holds (from loading the app), so the first write is not a repeat of it. */
   known(values) { this.last = JSON.stringify(values || {}); }
 
   async flush({ leaving = false } = {}) {
-    clearTimeout(this.timer);
+    this.later.cancel();
     if (!this.waiting || !this.enabled()) return;
     this.waiting = false;
     const body = JSON.stringify({ values: this.values() });
     const sent = JSON.stringify(JSON.parse(body).values);
     if (sent === this.last) return;
     try {
-      if (leaving) {
-        fetch(`/api/v1/apps/${enc(this.name)}/values`, { method: "PUT", headers: { "Content-Type": "application/json" }, body, keepalive: true });
-      } else {
-        await api(`/apps/${enc(this.name)}/values`, { method: "PUT", body: JSON.parse(body) });
-      }
+      const written = api(`/apps/${enc(this.name)}/values`, { method: "PUT", body: JSON.parse(body), keepalive: leaving });
+      if (!leaving) await written;
+      else written.catch(this.onError); // nothing waits for a page that is closing
       this.last = sent;
     } catch (err) {
       this.waiting = true;

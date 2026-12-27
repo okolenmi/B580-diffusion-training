@@ -11,6 +11,7 @@ import { h } from "../lib/dom.js";
 import { FormDialog } from "./form_dialog.js";
 import { icon } from "../lib/icons.js";
 import { Meter } from "../lib/meter.js";
+import { Delayed } from "../lib/delayed.js";
 
 const POLL_MS = 900;
 const RESULT_MS = 20000;
@@ -23,8 +24,8 @@ export class JobDialog extends FormDialog {
   constructor(state, { pillTitle, ...texts }) {
     super(texts);
     this.state = state;
-    this.timer = null;
-    this.fading = null;
+    this.nextRead = new Delayed(() => this.follow(), POLL_MS);
+    this.fade = new Delayed(() => this.clearPill(), RESULT_MS);
     this.meter = new Meter(0, { goal: true });
     this.meter.el.hidden = true;
     this.details = h("div", "dlg-details");
@@ -40,15 +41,15 @@ export class JobDialog extends FormDialog {
 
   /** Read the job and draw it, again and again until it ends. */
   async follow() {
-    clearTimeout(this.timer);
+    this.nextRead.cancel();
     const job = await this.read();
     if (!job) { this.start.disabled = false; return; }
     this.start.disabled = job.running;
     this.meter.el.hidden = !job.running;
     if (!job.running) return this.finish(job);
-    clearTimeout(this.fading);
+    this.fade.cancel();
     this.progress(job);
-    this.timer = setTimeout(() => this.follow(), POLL_MS);
+    this.nextRead.restart();
   }
 
   progress({ text, fraction, pill }) {
@@ -63,8 +64,7 @@ export class JobDialog extends FormDialog {
     if (!note) return this.clearPill();
     const ok = tone === "ok";
     this.showPill(ok ? "ok" : "bad", ok ? "check" : "x", pill);
-    clearTimeout(this.fading);
-    this.fading = setTimeout(() => this.clearPill(), RESULT_MS);
+    this.fade.restart();
     this.state.note(note, ok ? "success" : "error");
     this.state.refresh();
   }

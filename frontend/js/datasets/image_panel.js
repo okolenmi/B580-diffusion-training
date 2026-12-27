@@ -9,6 +9,7 @@ import { RangeControl } from "./range_control.js";
 import { fmtBytes } from "../lib/format.js";
 import { channelChoice } from "./channels.js";
 import { setInput } from "./fields.js";
+import { Delayed } from "../lib/delayed.js";
 
 const IDLE_MS = 900;
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
@@ -22,7 +23,7 @@ export class ImagePanel {
     this.hooks = hooks;
     this.item = null;
     this.dirty = false;
-    this.timer = null;
+    this.saveSoon = new Delayed(() => this.flush(), IDLE_MS);
     this.preview = h("img", { class: "ip-preview", alt: "", title: "Open full size", onclick: () => this.open() });
     this.name = h("div", { class: "ip-name" });
     this.meta = h("div", { class: "ip-meta text-dim" });
@@ -117,12 +118,11 @@ export class ImagePanel {
     this.status.className = "ip-status";
     this.status.textContent = "Editing…";
     this.countWords();
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.flush(), IDLE_MS);
+    this.saveSoon.restart();
   }
 
   async flush() {
-    clearTimeout(this.timer);
+    this.saveSoon.cancel();
     if (!this.dirty || !this.item) return;
     const { id } = this.item;
     const channel = this.state.channel;

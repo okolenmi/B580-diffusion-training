@@ -13,6 +13,8 @@
    `shape` events tell views what to patch.
    --------------------------------------------------------------------------- */
 
+import { Delayed, within } from "../lib/delayed.js";
+
 const DEFAULT_DEBOUNCE_MS = 300;
 /** A resolve the browser cannot even send (every per-host connection busy with streams) must fail visibly, not spin. */
 const RESOLVE_TIMEOUT_MS = 15000;
@@ -22,7 +24,7 @@ export class ShapeStore {
    * @param {{resolve: (className:string, body:object)=>Promise<object>, settings?: ()=>object,
    *          timers?: {set:Function, clear:Function}}} io  `resolve` posts to /graphs/nodes/{class}/resolve.
    */
-  constructor({ resolve, settings = () => ({}), wiredOf = () => ({}), timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) } }) {
+  constructor({ resolve, settings = () => ({}), wiredOf = () => ({}), timers = undefined }) {
     this._resolve = resolve;
     this._settings = settings;
     this._wiredOf = wiredOf;
@@ -30,7 +32,7 @@ export class ShapeStore {
     this.classes = new Map(); // class_name -> NodeInfo
     this.addonKinds = new Map(); // kind -> AddonInfo
     this.catalog = null;
-    this._state = new Map(); // uid -> {state, shape, info, message, focus, choices, detail, seq, timer}
+    this._state = new Map(); // uid -> {state, shape, info, message, focus, choices, detail, seq, node, later}
     this._handlers = new Set();
   }
 
@@ -73,7 +75,7 @@ export class ShapeStore {
   forget(uid) {
     const e = this._state.get(uid);
     if (!e) return;
-    if (e.timer) this._timers.clear(e.timer);
+    e.later.cancel();
     e.seq += 1; // an answer still on its way belongs to the forgotten node
     this._state.delete(uid);
   }
@@ -123,13 +125,10 @@ export class ShapeStore {
     const info = this.info(node.class_name);
     if (!info || !info.dynamic) return;
     const entry = this._entry(node.uid, node.class_name);
-    if (entry.timer) this._timers.clear(entry.timer);
+    entry.node = node;
     entry.state = "resolving";
     this._notify(node.uid);
-    entry.timer = this._timers.set(() => {
-      entry.timer = null;
-      this._run(node);
-    }, info.dynamic.debounce_ms ?? DEFAULT_DEBOUNCE_MS);
+    entry.later.restart(info.dynamic.debounce_ms ?? DEFAULT_DEBOUNCE_MS);
   }
 
   /** The entry for `uid`, replaced when the uid now belongs to another class (a reloaded document). */
@@ -137,33 +136,29 @@ export class ShapeStore {
     let entry = this._state.get(uid);
     if (!entry || entry.class_name !== className) {
       if (entry) {
-        if (entry.timer) this._timers.clear(entry.timer);
+        entry.later.cancel();
         entry.seq += 1; // an answer for the old class must not land on the new one
       }
-      entry = { class_name: className, state: "idle", shape: null, seq: 0, timer: null };
-      this._state.set(uid, entry);
+      const made = { class_name: className, state: "idle", shape: null, seq: 0, node: null, later: null };
+      made.later = new Delayed(() => this._run(made.node), DEFAULT_DEBOUNCE_MS, { timers: this._timers });
+      this._state.set(uid, made);
+      entry = made;
     }
     return entry;
   }
 
   async _run(node) {
     const entry = this._entry(node.uid, node.class_name);
-    if (entry.timer) {
-      this._timers.clear(entry.timer);
-      entry.timer = null;
-    }
+    entry.later.cancel();
     const seq = ++entry.seq;
     const seen = ShapeStore._key(this.info(node.class_name), node);
     entry.state = "resolving";
     this._notify(node.uid);
     let answer;
-    let timer = null;
     try {
-      const timedOut = new Promise((_, reject) => { timer = this._timers.set(() => reject(new Error("the server did not answer in time")), RESOLVE_TIMEOUT_MS); });
-      answer = await Promise.race([this._resolve(node.class_name, { params: node.params, settings: this._settings(), wired: this._wiredOf(node) }), timedOut]);
-      if (timer !== null) this._timers.clear(timer);
+      answer = await within(this._resolve(node.class_name, { params: node.params, settings: this._settings(), wired: this._wiredOf(node) }),
+        RESOLVE_TIMEOUT_MS, "the server did not answer in time", this._timers);
     } catch (err) {
-      if (timer !== null) this._timers.clear(timer);
       if (seq !== entry.seq) return;
       entry.seen = seen;
       entry.state = "error";

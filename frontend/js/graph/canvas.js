@@ -23,6 +23,7 @@ import { clampZoom, eventPath, toCanvas, wirePath, zoomAround } from "./geometry
 import { NodeView } from "./node_view.js";
 import { groupByNode } from "./issues.js";
 import { h, svg } from "../lib/dom.js";
+import { Delayed } from "../lib/delayed.js";
 
 const SPRING_MS = 400;
 const MIN_WIDTH = 200;
@@ -439,7 +440,7 @@ export class Canvas {
         if (events) this.doc.disconnectEvent(wire); else this.doc.disconnect(wire);
       }
     }
-    this._drag = { kind: "wire", from, reverse, picked, events, spring: [], hover: null, timer: null };
+    this._drag = { kind: "wire", from, reverse, picked, events, spring: [], hover: null, opening: null };
     this.root.classList.add("g2-wiring");
     this._lightSockets();
     this.root.setPointerCapture?.(e.pointerId);
@@ -472,21 +473,22 @@ export class Canvas {
     const tab = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".g2-tab");
     const key = tab ? `${this._uidOf(tab)}|${tab.dataset.id}` : null;
     if (key === drag.hover) return;
-    clearTimeout(drag.timer);
+    drag.opening?.cancel();
     drag.hover = key;
     if (!tab || tab.classList.contains("active")) return;
     const uid = this._uidOf(tab), id = tab.dataset.id;
-    drag.timer = setTimeout(() => {
+    drag.opening = new Delayed(() => {
       const node = this.doc.nodes.get(uid);
       if (!node) return;
       drag.spring.push({ uid, was: node.layout.tab });
       this.doc.setLayout(uid, { tab: id });
       this._lightSockets();
     }, SPRING_MS);
+    drag.opening.restart();
   }
 
   _endWire(e, drag) {
-    clearTimeout(drag.timer);
+    drag.opening?.cancel();
     this.root.classList.remove("g2-wiring");
     this.edges.endDrag();
     const under = document.elementFromPoint(e.clientX, e.clientY);

@@ -11,15 +11,7 @@
 
 import { h } from "../lib/dom.js";
 import { confirmDialog } from "../lib/dialog.js";
-
-async function postAction(executionId, node, action) {
-  const res = await fetch(`/api/v1/graphs/executions/${executionId}/actions`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ node, action }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body.error && body.error.message) || `HTTP ${res.status}`);
-  return body;
-}
+import { executions } from "../lib/executions.js";
 
 const SAYS = {
   queued: "Sent…",
@@ -39,7 +31,7 @@ export class ActionCard {
    * @param {Function} [p.post]    `(executionId, node, action) => Promise`; replaceable for tests
    * @param {(text: string) => boolean} [p.confirm]
    */
-  constructor({ descriptor, node, state, ctx, onNote = () => {}, post = postAction, confirm = (title, ok) => confirmDialog({ title, ok, danger: false }) }) {
+  constructor({ descriptor, node, state, ctx, onNote = () => {}, post = (id, node, action) => executions.act(id, node, action), confirm = (title, ok) => confirmDialog({ title, ok, danger: false }) }) {
     this.descriptor = descriptor;
     this.node = node;
     this.state = state;

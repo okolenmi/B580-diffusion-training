@@ -5,7 +5,7 @@
    --------------------------------------------------------------------------- */
 
 import { h } from "../lib/dom.js";
-import { copyText } from "../lib/export.js";
+import { copiesText } from "../lib/export.js";
 
 /**
  * @param {string} className  class of the text element (it keeps the look the display had)
@@ -37,17 +37,11 @@ export function liveText(className, initial = "—") {
   };
   document.addEventListener("selectionchange", release);
 
-  let flash = 0;
-  copy.addEventListener("click", async () => {
-    const ok = await copyText(waiting ?? shown);
-    copy.textContent = ok ? "Copied" : "Not copied";
-    clearTimeout(flash);
-    flash = setTimeout(() => { copy.textContent = "Copy"; }, 1200);
-  });
+  const stopCopy = copiesText(copy, () => waiting ?? shown);
 
   return {
     el, text, set,
     value: () => waiting ?? shown,
-    destroy() { document.removeEventListener("selectionchange", release); clearTimeout(flash); },
+    destroy() { document.removeEventListener("selectionchange", release); stopCopy(); },
   };
 }

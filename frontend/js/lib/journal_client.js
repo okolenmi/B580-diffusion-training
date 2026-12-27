@@ -5,6 +5,7 @@
    kept here, marked local, so a message about a failure is not lost to the failure. */
 
 import { api } from "./api.js";
+import { Delayed, within } from "./delayed.js";
 
 /** Fired on `window` when an error entry that is new to this page arrives: the docked console listens and opens itself, so a failure is seen. */
 export const CONSOLE_ATTENTION = "console:attention";
@@ -24,7 +25,7 @@ export class JournalClient {
     this.cursor = 0;
     this.loaded = false;
     this.listeners = new Set();
-    this.timer = 0;
+    this.nextPoll = new Delayed(() => this.poll(), POLL_MS);
     this.started = false;
     this.reachable = true;
     this.polling = null;
@@ -53,7 +54,7 @@ export class JournalClient {
   async #poll(initial) {
     try {
       const first = !this.loaded;
-      const got = await this.#within(this.call(`/journal?after=${this.cursor}&limit=${first ? FIRST_PAGE : 1000}`));
+      const got = await within(this.call(`/journal?after=${this.cursor}&limit=${first ? FIRST_PAGE : 1000}`), CALL_TIMEOUT_MS, "timed out");
       if (typeof got.last === "number" && got.last < this.cursor) { this.#restarted(); return this.#poll(true); }
       this.loaded = true;
       if (!this.reachable) { this.reachable = true; this.#local("success", "The server answers again."); }
@@ -71,13 +72,8 @@ export class JournalClient {
     for (const listener of this.listeners) listener([], { initial: true, reset: true });
   }
 
-  #within(promise) {
-    return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), CALL_TIMEOUT_MS))]);
-  }
-
   #again() {
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.poll(), this.hidden() ? HIDDEN_POLL_MS : POLL_MS);
+    this.nextPoll.restart(this.hidden() ? HIDDEN_POLL_MS : POLL_MS);
   }
 
   /** Send one line of this page to the journal. */

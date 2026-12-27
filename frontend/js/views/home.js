@@ -15,6 +15,7 @@ import { logError, quiet } from "../lib/log.js";
 import { Meter } from "../lib/meter.js";
 import { kvRow, panel } from "../lib/panel.js";
 import { statusBadge } from "../lib/run_status.js";
+import { executions, logUrl } from "../lib/executions.js";
 
 const root = document.getElementById("home-root");
 
@@ -102,7 +103,7 @@ function runRow(run) {
     statusBadge(run.status));
   if (run.status !== "error" && run.status !== "stopped") return row;
   // What went wrong stays one click away: the message the run ended with, and the process's own output while the server still keeps it.
-  const logLink = h("a", { href: `/api/v1/graphs/executions/${run.execution_id}/log`, target: "_blank", rel: "noopener" }, "Full log");
+  const logLink = h("a", { href: logUrl(run.execution_id), target: "_blank", rel: "noopener" }, "Full log");
   return h("details", { class: "run-more" },
     h("summary", {}, row),
     h("pre", { class: "run-error" }, run.error || "Stopped by request."),
@@ -158,7 +159,7 @@ function render() {
 
 async function loadFast() {
   const [health, catalog, runs, datasets, checkpoints, tokenizers] = await Promise.all([
-    quiet(api("/health")), quiet(api("/catalog")), quiet(api("/graphs/executions?limit=20")), quiet(api("/datasets")),
+    quiet(api("/health")), quiet(api("/catalog")), quiet(executions.list({ limit: 20 })), quiet(api("/datasets")),
     quiet(api("/catalog/models/checkpoints")), quiet(api("/installer/tokenizers")),
   ]);
   Object.assign(data, {
@@ -176,7 +177,7 @@ async function boot() {
   render();
   // Runs and memory change while the page is open; the environment does not, and re-importing torch every few seconds would be rude.
   setInterval(async () => {
-    const [health, runs] = await Promise.all([quiet(api("/health")), quiet(api("/graphs/executions?limit=20"))]);
+    const [health, runs] = await Promise.all([quiet(api("/health")), quiet(executions.list({ limit: 20 }))]);
     if (health) data.health = health;
     if (runs) data.runs = runs;
     render();

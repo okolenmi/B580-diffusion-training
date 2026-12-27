@@ -9,6 +9,7 @@
 import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
+import { Delayed } from "../lib/delayed.js";
 
 export class Inspector {
   constructor(root, { doc, shapes, views, wait = 500 }) {
@@ -16,11 +17,10 @@ export class Inspector {
     this.doc = doc;
     this.shapes = shapes;
     this.views = views;
-    this.wait = wait;
     this.uid = null;
-    this._timer = null;
+    this.askLater = new Delayed(() => this._ask(), wait);
     this._seq = 0;
-    doc.on("node:params", (e) => { if (e.uid === this.uid) this._askLater(); });
+    doc.on("node:params", (e) => { if (e.uid === this.uid) this.askLater.restart(); });
     doc.on("node:remove", (e) => { if (e.uid === this.uid) this.show(null); });
     shapes.onShape((e) => { if (e.uid === this.uid) this._draw(); });
   }
@@ -35,11 +35,6 @@ export class Inspector {
   /** A card's run badge changed: redraw when it is the node being shown. */
   statusChanged(uid) {
     if (uid === this.uid) this._draw();
-  }
-
-  _askLater() {
-    clearTimeout(this._timer);
-    this._timer = setTimeout(() => this._ask(), this.wait);
   }
 
   async _ask() {

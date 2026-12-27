@@ -1,7 +1,7 @@
 /* datasets/dialogs.js -- the full-size viewer of the images on screen. */
 
 import { h } from "../lib/dom.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 
 /** Full-size view of the images on screen, with ← → to move and Esc to close. */
 export class Lightbox {

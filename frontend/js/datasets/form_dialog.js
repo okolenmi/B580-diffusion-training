@@ -4,7 +4,7 @@
 import { h } from "../lib/dom.js";
 import { Dialog } from "../lib/dialog.js";
 import { errText } from "../lib/errors.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 
 export class FormDialog extends Dialog {
   /** @param {{title: string, intro: string, action: string, glyph: string}} texts  `glyph` names the action's icon. */

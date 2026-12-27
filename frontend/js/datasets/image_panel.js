@@ -4,7 +4,7 @@
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets } from "./client.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { RangeControl } from "./range_control.js";
 import { fmtBytes } from "../lib/format.js";
 import { channelChoice } from "./channels.js";

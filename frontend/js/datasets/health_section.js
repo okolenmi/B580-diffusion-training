@@ -4,7 +4,7 @@
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { datasets } from "./client.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { plural } from "../lib/format.js";
 import { confirmDialog } from "../lib/dialog.js";
 

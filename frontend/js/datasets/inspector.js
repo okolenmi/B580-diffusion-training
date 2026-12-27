@@ -4,7 +4,7 @@
 
 import { h } from "../lib/dom.js";
 import { BatchPanel } from "./batch_panel.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { ImagePanel } from "./image_panel.js";
 import { OverviewPanel } from "./overview_panel.js";
 import { Choice } from "../lib/choice.js";

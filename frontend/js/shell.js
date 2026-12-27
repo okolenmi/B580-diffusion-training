@@ -18,46 +18,31 @@
      * active rail item is derived from location.pathname -- no page
        passes anything.
 
-   Imports: only the console's own modules, which need nothing of any page.
+   Imports: only the console and lib/, which need nothing of any page.
 --------------------------------------------------------------------------- */
 
 import { ConsoleView } from "./console/console_view.js";
+import { h } from "./lib/dom.js";
+import { icon } from "./lib/icons.js";
 import { CONSOLE_ATTENTION, journal } from "./lib/journal_client.js";
 import { readJson, writeJson } from "./lib/storage.js";
-
-/* ---- icons (inline SVG: no font, no sprite fetch, no build step) -------- */
-
-const svg = (body) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-
-const ICONS = {
-  bolt: `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.2 2 5 13.6h5.1L9.4 22l8.6-11.8h-5.3L13.2 2Z"/></svg>`,
-  graph: svg(`<circle cx="6" cy="6.5" r="2.4"/><circle cx="17.8" cy="7.5" r="2.4"/><circle cx="12" cy="17.8" r="2.4"/><path d="M8.3 7 10.4 15.6M16.2 9.4 13.6 16.1M8.4 6.7h7"/>`),
-  layers: svg(`<path d="M12 3.2 3.4 7.4 12 11.6l8.6-4.2L12 3.2Z"/><path d="M3.4 12.1 12 16.3l8.6-4.2"/><path d="M3.4 16.7 12 20.9l8.6-4.2"/>`),
-  template: svg(`<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9.2h17M9.6 9.2v11.3"/>`),
-  pulse: svg(`<path d="M3 12h3.8l2.3-5.6 3.9 11.2 2.3-5.6H21"/>`),
-  help: svg(`<circle cx="12" cy="12" r="8.6"/><path d="M9.7 9.6a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9"/><path d="M12 16.8h.01" stroke-width="2.4"/>`),
-  sliders: svg(`<path d="M4 7.5h9M19.5 7.5h.5M4 16.5h3.5M13.5 16.5H20"/><circle cx="16" cy="7.5" r="2.4"/><circle cx="10" cy="16.5" r="2.4"/>`),
-  setup: svg(`<path d="M12 3.5v11.2M7.6 10.6l4.4 4.4 4.4-4.4"/><path d="M4.5 16.5v2.2c0 .9.7 1.6 1.6 1.6h11.8c.9 0 1.6-.7 1.6-1.6v-2.2"/>`),
-  terminal: svg(`<rect x="3" y="4.6" width="18" height="14.8" rx="2.5"/><path d="m7.6 10.2 2.4 2.1-2.4 2.1M13 14.4h3.6"/>`),
-};
 
 /* ---- rail --------------------------------------------------------------- */
 
 /* Order is the product spec (M8d): main tabs top, Settings at the end. */
 const MAIN_ITEMS = [
-  { id: "graph", href: "/graph", label: "Graph Editor", icon: ICONS.graph },
-  { id: "datasets", href: "/datasets", label: "Dataset manager", icon: ICONS.layers },
-  { id: "apps", href: "/apps", label: "Apps", icon: ICONS.template },
-  { id: "tracker", href: "/", label: "System tracker", icon: ICONS.pulse },
-  { id: "help", href: "/help", label: "Help", icon: ICONS.help },
+  { id: "graph", href: "/graph", label: "Graph Editor", icon: "graph" },
+  { id: "datasets", href: "/datasets", label: "Dataset manager", icon: "layers" },
+  { id: "apps", href: "/apps", label: "Apps", icon: "template" },
+  { id: "tracker", href: "/", label: "System tracker", icon: "pulse" },
+  { id: "help", href: "/help", label: "Help", icon: "help" },
 ];
 /* Shown first, only while the installation is not finished. */
-const SETUP_ITEM = { id: "setup", href: "/setup", label: "Setup", icon: ICONS.setup };
+const SETUP_ITEM = { id: "setup", href: "/setup", label: "Setup", icon: "setup" };
 /* What stays usable until setup is finished: setup itself, and the page that explains things. Nothing else can work without the packages. */
 const OPEN_BEFORE_SETUP = new Set(["setup", "help"]);
 const BOTTOM_ITEMS = [
-  { id: "settings", href: "/settings", label: "Settings", icon: ICONS.sliders },
+  { id: "settings", href: "/settings", label: "Settings", icon: "sliders" },
 ];
 
 function activeRailId() {
@@ -72,44 +57,29 @@ function activeRailId() {
   return null; // sub-pages (run detail, monitor, config) have no rail entry
 }
 
-function railItem(item, activeId, locked = false) {
-  const active = item.id === activeId;
+/* Line weight of the rail's icons: they are drawn larger than a page's, so a lighter line reads the same. */
+const railIcon = (name) => icon(name, 21, 1.75);
+
+function railItem(item, activeId, locked) {
+  const tip = (text) => h("span", { class: "rail-tip", text });
   if (locked && !OPEN_BEFORE_SETUP.has(item.id)) {
-    return `<span class="rail-item locked" data-rail="${item.id}" aria-disabled="true" aria-label="${item.label} (locked until setup is finished)">
-              ${item.icon}<span class="rail-tip">${item.label} -- locked until setup is finished</span></span>`;
+    return h("span", { class: "rail-item locked", "data-rail": item.id, "aria-disabled": "true", "aria-label": `${item.label} (locked until setup is finished)` },
+      railIcon(item.icon), tip(`${item.label} -- locked until setup is finished`));
   }
-  const tip = `<span class="rail-tip">${item.label}</span>`;
-  if (!item.href) {
-    // future feature: present, inert, and honest when clicked
-    return `<button class="rail-item rail-soon" data-rail="${item.id}" type="button"
-              aria-disabled="true" aria-label="${item.label} (coming soon)">
-              ${item.icon}${tip}</button>`;
-  }
-  const cls = active ? "rail-item active" : "rail-item";
-  const cur = active ? ` aria-current="page"` : "";
-  return `<a class="${cls}" data-rail="${item.id}" href="${item.href}"
-            aria-label="${item.label}"${cur}>${item.icon}${tip}</a>`;
+  const active = item.id === activeId;
+  return h("a", { class: active ? "rail-item active" : "rail-item", "data-rail": item.id, href: item.href, "aria-label": item.label, "aria-current": active ? "page" : null },
+    railIcon(item.icon), tip(item.label));
 }
 
 /* ``setup`` is the installer's state as the server reports it: null until known, which renders the ordinary rail. */
-function railHtml(setup) {
+function railParts(setup) {
   const activeId = activeRailId();
   const needsSetup = Boolean(setup) && setup.setup_open;
-  const locked = needsSetup;
-  const render = (items) => items.map((it) => railItem(it, activeId, locked)).join("\n");
-  const mainItems = needsSetup ? [SETUP_ITEM, ...MAIN_ITEMS] : MAIN_ITEMS;
-  const logo = locked
-    ? `<span class="rail-logo" aria-hidden="true">${ICONS.bolt}</span>`
-    : `<a class="rail-logo" href="/" aria-label="Distillation -- home">${ICONS.bolt}</a>`;
-  return `${logo}
-       <div class="rail-group">${render(mainItems)}</div>
-       <div class="rail-group rail-bottom">${render(BOTTOM_ITEMS)}</div>`;
-}
-
-function bindRail() {
-  document.querySelector(".rail-soon")?.addEventListener("click", () => {
-    logShell("Pre-built workflows: coming soon (future feature).", "warn");
-  });
+  const group = (items, extra = "") => h("div", `rail-group${extra}`, items.map((item) => railItem(item, activeId, needsSetup)));
+  const logo = needsSetup
+    ? h("span", { class: "rail-logo", "aria-hidden": "true" }, icon("bolt", 20))
+    : h("a", { class: "rail-logo", href: "/", "aria-label": "Distillation -- home" }, icon("bolt", 20));
+  return [logo, group(needsSetup ? [SETUP_ITEM, ...MAIN_ITEMS] : MAIN_ITEMS), group(BOTTOM_ITEMS, " rail-bottom")];
 }
 
 /* While setup is unfinished every page but Setup and Help sends the visitor to Setup, and the rail follows the server, so the lock
@@ -126,16 +96,15 @@ async function syncRail(nav) {
     window.location.replace("/setup");
     return;
   }
-  nav.innerHTML = railHtml(setup);
-  bindRail();
+  nav.replaceChildren(...railParts(setup));
   if (setup && setup.setup_open) setTimeout(() => syncRail(nav), 3000);
 }
 
 function mountRail() {
-  document.body.insertAdjacentHTML("afterbegin", `<nav class="rail" aria-label="Main navigation">${railHtml(null)}</nav>`);
+  const nav = h("nav", { class: "rail", "aria-label": "Main navigation" }, railParts(null));
+  document.body.prepend(nav);
   document.body.classList.add("has-rail");
-  bindRail();
-  syncRail(document.querySelector(".rail"));
+  syncRail(nav);
 }
 
 /* ---- floating console ---------------------------------------------------- */
@@ -146,37 +115,25 @@ const loadGeometry = () => readJson(STORE_KEY);
 
 const saveGeometry = (state) => writeJson(STORE_KEY, state);
 
-function logShell(message, kind = "info") {
-  journal.write(kind, message);
+/** The console window and the button it docks into; returns the parts the code works with. */
+function consoleParts() {
+  const filter = h("select", { class: "fconsole-filter", id: "fconsole-filter", "aria-label": "Show" });
+  const copy = h("button", { class: "fconsole-text-btn", id: "fconsole-copy", type: "button", title: "Copy the lines shown" }, "Copy");
+  const clear = h("button", { class: "fconsole-text-btn", id: "fconsole-clear", type: "button", title: "Hide what is shown now; the history stays on the server" }, "Clear");
+  const minBtn = h("button", { class: "fconsole-btn", id: "fconsole-min", type: "button", "aria-label": "Minimize console" }, "–");
+  const head = h("div", { class: "fconsole-head", id: "fconsole-head" }, h("span", { class: "fconsole-title" }, "System console"), filter, copy, clear, minBtn);
+  const lines = h("div", { class: "console-lines", id: "console-output" });
+  const win = h("div", { class: "fconsole", id: "fconsole", role: "log", "aria-label": "System console" }, head, lines);
+  const fab = h("button", { class: "fconsole-fab", id: "fconsole-fab", type: "button", "aria-label": "Show system console", hidden: true }, icon("terminal", 22, 1.75));
+  return { win, head, lines, filter, copy, clear, minBtn, fab };
 }
 
 function mountConsole() {
-  document.body.insertAdjacentHTML(
-    "beforeend",
-    `<div class="fconsole" id="fconsole" role="log" aria-label="System console">
-       <div class="fconsole-head" id="fconsole-head">
-         <span class="fconsole-title">System console</span>
-         <select class="fconsole-filter" id="fconsole-filter" aria-label="Show"></select>
-         <button class="fconsole-text-btn" id="fconsole-copy" type="button" title="Copy the lines shown">Copy</button>
-         <button class="fconsole-text-btn" id="fconsole-clear" type="button"
-                 title="Hide what is shown now; the history stays on the server">Clear</button>
-         <button class="fconsole-btn" id="fconsole-min" type="button"
-                 aria-label="Minimize console">–</button>
-       </div>
-       <div class="console-lines" id="console-output"></div>
-     </div>
-     <button class="fconsole-fab" id="fconsole-fab" type="button"
-             aria-label="Show system console" hidden>${ICONS.terminal}</button>`,
-  );
-
-  const win = document.getElementById("fconsole");
-  const head = document.getElementById("fconsole-head");
-  const minBtn = document.getElementById("fconsole-min");
-  const fab = document.getElementById("fconsole-fab");
+  const { win, head, lines, filter, copy, clear, minBtn, fab } = consoleParts();
+  document.body.append(win, fab);
 
   const view = new ConsoleView(
-    { lines: document.getElementById("console-output"), filter: document.getElementById("fconsole-filter"),
-      clear: document.getElementById("fconsole-clear"), copy: document.getElementById("fconsole-copy") },
+    { lines, filter, clear, copy },
     { isOpen: () => !win.hidden, onUnread: (n) => { fab.dataset.unread = n ? String(Math.min(n, 99)) : ""; } },
   );
   journal.subscribe((batch, info) => view.add(batch, info));
@@ -265,11 +222,11 @@ function mountConsole() {
      the next move() snap; the drag path clamps on its own. */
   new ResizeObserver(() => {
     if (state.min) return;
-    const w = win.offsetWidth;
-    const h = win.offsetHeight;
-    if (w && h && (w !== state.w || h !== state.h)) {
-      state.w = w;
-      state.h = h;
+    const width = win.offsetWidth;
+    const height = win.offsetHeight;
+    if (width && height && (width !== state.w || height !== state.h)) {
+      state.w = width;
+      state.h = height;
       persist();
     }
   }).observe(win);

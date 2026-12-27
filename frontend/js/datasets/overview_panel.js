@@ -6,7 +6,7 @@ import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets } from "./client.js";
 import { HealthSection } from "./health_section.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
 import { confirmDialog } from "../lib/dialog.js";
 import { Meter } from "../lib/meter.js";

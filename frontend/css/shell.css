@@ -110,8 +110,6 @@ body.has-rail { padding-left: var(--rail-w); }
 .rail-item.locked:hover { background: none; color: var(--text-dim); }
 
 /* Future feature: visible, inert, honest about it. */
-.rail-item.rail-soon { opacity: 0.45; }
-.rail-item.rail-soon:hover { background: none; color: var(--text-dim); }
 
 /* Hover label: the rail is icon-only, names live here. */
 .rail-tip {

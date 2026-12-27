@@ -18,7 +18,6 @@
 
 /* ---- 1. shared bits ---- */
 
-.ico { flex: none; }
 .error-inline { color: var(--red); font-size: 13px; }
 .back { color: var(--text-dim); text-decoration: none; font-size: 22px; font-weight: 600; margin-right: -6px; }
 .back:hover { color: var(--text); }

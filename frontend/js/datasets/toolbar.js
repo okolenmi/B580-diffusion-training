@@ -3,7 +3,7 @@
 
 import { h } from "../lib/dom.js";
 import { CHANNELS } from "./client.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { fmtCount, plural } from "../lib/format.js";
 import { readText, writeText } from "../lib/storage.js";
 import { Choice } from "../lib/choice.js";

@@ -24,7 +24,7 @@ window narrower than 900 px, unless a choice is kept in the browser.
 `frontend/js/` imports one way only: `lib/` imports nothing outside `lib/`; `board/` (monitor displays and boards) imports `lib/`; the
 editor, apps and datasets build on those; the page entry files sit on top (`frontend/tests/layers.test.mjs`). What more than one page does
 has one module in `lib/`: the server API (`api.js`), elements, HTML and SVG (`dom.js`), modal dialogs and the two questions asked in one
-(`dialog.js`), switches and tab strips (`choice.js`), progress bars (`meter.js`), titled blocks and "name: value" lines (`panel.js`), what the browser remembers (`storage.js`), quantity wording (`format.js`), run status
+(`dialog.js`), switches and tab strips (`choice.js`), icons (`icons.js`), progress bars (`meter.js`), titled blocks and "name: value" lines (`panel.js`), what the browser remembers (`storage.js`), quantity wording (`format.js`), run status
 (`run_status.js`), monitor streams (`monitor_stream.js`), input controls (`controls.js`, `ports.js`), clipboard and downloads (`export.js`),
 word search (`search.js`), CSV (`csv.js`), the journal (`journal_client.js`, `log.js`).
 

@@ -9,7 +9,7 @@
 
 import { h } from "../lib/dom.js";
 import { FormDialog } from "./form_dialog.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { Meter } from "../lib/meter.js";
 
 const POLL_MS = 900;

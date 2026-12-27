@@ -5,7 +5,7 @@ import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { applyEdit, EDITS } from "./caption_edit.js";
 import { datasets } from "./client.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { RangeControl } from "./range_control.js";
 import { fmtCount } from "../lib/format.js";
 import { channelChoice } from "./channels.js";

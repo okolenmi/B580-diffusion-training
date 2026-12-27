@@ -8,7 +8,7 @@ import { Lightbox } from "./dialogs.js";
 import { CaptionDialog } from "./caption_dialog.js";
 import { ExportDialog } from "./export_dialog.js";
 import { ImportDialog } from "./import_dialog.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { Inspector } from "./inspector.js";
 import { LibraryState } from "./library_state.js";
 import { Mosaic } from "./mosaic.js";

@@ -5,7 +5,7 @@
 
 import { h } from "../lib/dom.js";
 import { CHANNELS, datasets } from "./client.js";
-import { icon } from "./icons.js";
+import { icon } from "../lib/icons.js";
 import { rowsLayout } from "./layout.js";
 import { pack } from "./packing.js";
 import { ThumbQueue } from "./thumb_queue.js";

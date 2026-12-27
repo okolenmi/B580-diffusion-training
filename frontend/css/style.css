@@ -370,6 +370,9 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
 .dlg-foot { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--border); }
 .dlg-gap { flex: 1; }
 
+/* ---- icons (lib/icons.js) ---- */
+.ico { flex: none; }
+
 /* ---- meter (lib/meter.js) ---- */
 .meter { height: var(--meter-h, 6px); overflow: hidden; background: var(--meter-track, var(--surface-alt)); border-radius: 999px; }
 .meter-fill { display: block; width: 0; height: 100%; background: var(--accent); border-radius: inherit; transition: width var(--dur-med) ease; }

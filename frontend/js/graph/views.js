@@ -12,7 +12,8 @@
 
 import { api } from "../lib/api.js";
 import { Board, settleLayout } from "../board/board.js";
-import { buildAvailable, planMonitor } from "../board/model.js";
+import { BlockTray, trayItem } from "../board/block_tray.js";
+import { planMonitor } from "../board/model.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 import { confirmDialog, promptDialog } from "../lib/dialog.js";
@@ -54,16 +55,10 @@ export class Views {
         h("button", { class: "btn btn-secondary btn-small", type: "button", text: "New page", title: "An empty page to build yourself", onclick: () => this.create("page") }),
         this.renameBtn, this.deleteBtn));
     this.issues = h("div", { class: "error-box", role: "alert", hidden: true });
-    this.search = h("input", { class: "cfg-input", type: "search", placeholder: "Search…", "aria-label": "Search available blocks", oninput: () => this.renderTray() });
-    this.advanced = h("input", { type: "checkbox", onchange: () => this.renderTray() });
-    this.trayList = h("div");
-    this.columns = h("input", { type: "number", min: "1", max: "24", "aria-label": "Grid columns", onchange: () => this.setColumns() });
-    this.tray = h("aside", { class: "bd-tray", hidden: true, "aria-label": "Add blocks" },
-      h("div", { class: "bd-tray-head" }, h("strong", { text: "Add blocks" }), h("label", { class: "bd-adv" }, this.advanced, " advanced")),
-      this.search, this.trayList, h("div", { class: "bd-tray-foot" }, "Columns ", this.columns));
+    this.tray = new BlockTray({ title: "Add blocks", columnsLabel: "Columns", onAdd: (ref) => this.board.addRef(ref), onColumns: (n) => this.setColumns(n) });
     this.boardEl = h("div", { class: "bd-main" });
     this.empty = h("div", { class: "console-line info", text: "No views yet. A monitor view watches the live displays of your nodes; a page view also edits their values." });
-    this.work = h("div", { class: "bd-work" }, this.boardEl, this.tray);
+    this.work = h("div", { class: "bd-work" }, this.boardEl, this.tray.el);
     root.append(this.empty, this.bar, this.issues, this.work);
 
     this.board = new Board(this.boardEl, {
@@ -144,7 +139,7 @@ export class Views {
     if (!view) { this.board.setDoc({ kind: "monitor", columns: 12, blocks: [], graph: { nodes: [] } }); return; }
     this.runBtn.hidden = view.mode !== "page";
     this.stopBtn.hidden = view.mode !== "page" || !this._active;
-    this.columns.value = String(view.columns);
+    this.tray.showColumns(view.columns);
     this.board.setDoc(this.standIn(view.id));
     this.board.setMode(this.mode);
     this.board.setModules(this.modules);
@@ -156,7 +151,7 @@ export class Views {
   setMode(mode) {
     this.mode = mode;
     this.modes.select(mode);
-    this.tray.hidden = mode !== "edit";
+    this.tray.el.hidden = mode !== "edit";
     this.board.setMode(mode);
     this.renderTray();
   }
@@ -195,12 +190,9 @@ export class Views {
     if (reason === "value") this.resolveLater(600);
   }
 
-  setColumns() {
+  setColumns(n) {
     const view = this.current();
-    if (!view) return;
-    const n = Math.max(1, Math.min(24, parseInt(this.columns.value, 10) || view.columns));
-    this.columns.value = String(n);
-    if (n === view.columns) return;
+    if (!view || n === view.columns) return;
     view.columns = n;
     view.blocks = settleLayout(view.blocks, n);
     this.board.applyLayout();
@@ -255,36 +247,9 @@ export class Views {
   renderTray() {
     const view = this.current();
     if (!view || this.mode !== "edit" || !this.modules) return;
-    const needle = this.search.value.trim().toLowerCase();
-    let groups = buildAvailable(this.modules, view.blocks, { showAdvanced: this.advanced.checked });
-    if (view.mode === "monitor") groups = groups.map((g) => ({ ...g, items: g.items.filter((i) => i.kind === "display") }));
-    groups = groups
-      .map((g) => ({ ...g, items: needle ? g.items.filter((i) => `${i.label} ${g.title} ${i.sub}`.toLowerCase().includes(needle)) : g.items }))
-      .filter((g) => g.items.length);
-    const open = new Map([...this.trayList.querySelectorAll("details")].map((d) => [d.dataset.key, d.open]));
-    const note = h("button", { class: "bd-tray-item", type: "button", title: "Free text on the page, for whoever uses it", onclick: () => this.board.addNote() },
-      h("span", { text: "Note" }), h("span", { class: "bd-tray-tag", text: "+" }));
-    const reset = view.mode === "monitor"
-      ? [h("button", { class: "bd-tray-item", type: "button", title: "Rebuild this view: the displays that are on by default, grouped", onclick: () => this.resetLayout() },
-        h("span", { text: "Standard layout" }), h("span", { class: "bd-tray-tag", text: "reset" }))]
-      : [];
-    this.trayList.replaceChildren(note, ...reset, ...(groups.length ? groups.map((g) => this.trayGroup(g, open, groups.length, !!needle)) : [h("div", { class: "bd-tray-empty", text: needle ? "Nothing matches." : "Nothing more to add." })]));
-  }
-
-  trayGroup(g, open, count, searching) {
-    const details = h("details", { "data-key": g.key });
-    details.open = open.has(g.key) ? open.get(g.key) : g.scope === "graph" || count <= 3 || searching;
-    details.append(h("summary", { text: g.title }));
-    for (const kind of ["display", "field"]) {
-      const items = g.items.filter((i) => i.kind === kind);
-      if (!items.length) continue;
-      details.append(h("div", { class: "bd-tray-cap", text: kind === "display" ? "Live views" : "Settings" }));
-      for (const it of items) {
-        details.append(h("button", { class: "bd-tray-item", type: "button", disabled: it.placed, title: it.sub || it.label, onclick: () => this.board.addRef(it.ref) },
-          h("span", { text: it.label }), h("span", { class: "bd-tray-tag", text: it.placed ? "added" : it.advanced ? "advanced" : "+" })));
-      }
-    }
-    return details;
+    const first = [trayItem("Note", "+", { title: "Free text on the page, for whoever uses it", onclick: () => this.board.addNote() })];
+    if (view.mode === "monitor") first.push(trayItem("Standard layout", "reset", { title: "Rebuild this view: the displays that are on by default, grouped", onclick: () => this.resetLayout() }));
+    this.tray.show(this.modules, view.blocks, { displaysOnly: view.mode === "monitor", first });
   }
 
   /** The editor's run state, so a page's Stop shows only while something runs. */

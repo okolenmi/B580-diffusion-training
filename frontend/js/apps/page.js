@@ -17,7 +17,7 @@ import { LiveStreams } from "../board/live.js";
 import {
   applyValues, autoPage, collectIds, groupCards, locateCard, moveCard, moveTargets, refineContainer, statusByBlock, titleFor, valuesPayload, walkCards,
 } from "../board/model.js";
-import { el, showMessage } from "../lib/dom.js";
+import { el, h, showMessage } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { log } from "../lib/log.js";
 import { AppDocument } from "./document.js";
@@ -25,7 +25,7 @@ import { ValueKeeper } from "./value_keeper.js";
 import { RunTracker } from "./run_tracker.js";
 import { CardSelection } from "./selection.js";
 import { Toolbar } from "./toolbar.js";
-import { Tray } from "./tray.js";
+import { BlockTray } from "../board/block_tray.js";
 import { confirmDialog } from "../lib/dialog.js";
 
 function renderIssues(issues, heading) {
@@ -68,7 +68,6 @@ export class AppPage {
     this.history = new History();
     this.live = new LiveStreams();
     this.toolbar = new Toolbar();
-    this.tray = new Tray({ targetBoard: () => this.targetBoard() });
     this.tracker = new RunTracker({
       name,
       hooks: { displays: () => this.view && this.view.refreshDisplays(), state: () => this.updateState() },
@@ -86,7 +85,26 @@ export class AppPage {
     this.resolveTimer = 0;
     this.view = null;       // the ContainerView over doc.app.root
     this.inspector = null;
+    this.inspectorEl = h("div", { id: "inspector", class: "bd-inspector", hidden: true });
+    this.fillButton = h("button", { class: "bd-tray-item", type: "button", hidden: true, title: "Make a page from everything the graph offers (only while the page has no cards)",
+      onclick: () => this.fillPage() }, "+ Page from the graph");
+    this.tray = this.#buildTray();
     window.__app = this;    // inspectable from the console when something looks wrong
+  }
+
+  /** The add panel: what the graph offers, plus the cards only a page has (headings, notes, sections). */
+  #buildTray() {
+    const add = (id, label, onclick, title = null) => h("button", { id, class: "bd-tray-item", type: "button", title, onclick }, label);
+    const own = h("div", { class: "bd-tray-add", role: "group", "aria-label": "Add other cards" },
+      add("add-heading", "+ Heading", () => this.targetBoard().addNote("heading")),
+      add("add-note", "+ Note", () => this.targetBoard().addNote()),
+      add("add-section", "+ Section", () => this.targetBoard().addSection(), "A titled box that can hold cards and several tabs"));
+    return new BlockTray({
+      title: "Add cards", columnsLabel: "Columns here", above: [this.inspectorEl, this.fillButton, own],
+      onAdd: (ref) => this.targetBoard().addRef(ref),
+      onSection: (nodeId) => this.targetBoard().addNodeSection(nodeId),
+      onColumns: (n) => this.targetBoard().view.setColumns(n),
+    });
   }
 
   async show() {
@@ -104,10 +122,11 @@ export class AppPage {
     }
     this.#putBackValues();
     this.#buildView();
+    el("board").after(this.tray.el);
     this.view.setModules(this.resolution.modules);
     this.view.setContainer(this.doc.app.root, this.doc.draft);
     this.history.reset(JSON.stringify(this.doc.app.root));
-    this.toolbar.showColumns(this.doc.app.root.columns);
+    this.tray.showColumns(this.doc.app.root.columns);
     this.applyResolution();
     this.setMode(this.doc.isNew ? "edit" : "use");
     this.#wireToolbar();
@@ -143,7 +162,7 @@ export class AppPage {
       drag: { allows: (id, board) => this.canDropOn(id, board), drop: (id, board, cell) => this.dropOn(id, board, cell) },
     }, { onChange: (reason) => this.onBoardChange(reason) });
     const each = (ids, fn) => { for (const id of ids) { const hit = this.view.find(id); if (hit) fn(hit, id); } };
-    this.inspector = new Inspector(el("inspector"), {
+    this.inspector = new Inspector(this.inspectorEl, {
       patch: (id, patch) => { each([id], (hit) => hit.board.update(id, patch, "title")); this.renderInspector(); },
       move: (id, owner, tabId) => this.moveSelected(id, owner, tabId),
       remove: (id) => each([id], (hit) => hit.board.removeId(id)),
@@ -164,13 +183,7 @@ export class AppPage {
       graph: () => this.openGraphEditor(),
       undo: () => this.stepHistory(-1),
       redo: () => this.stepHistory(1),
-      note: () => this.targetBoard().addNote(),
-      heading: () => this.targetBoard().addNote("heading"),
-      section: () => this.targetBoard().addSection(),
-      columns: (raw) => this.setColumns(raw),
-      fill: () => this.fillPage(),
     });
-    this.tray.onChange(() => this.renderTray());
     document.addEventListener("keydown", (ev) => {
       if (this.mode === "edit" && ev.key === "Delete" && !ev.target.closest("input, textarea, select, [contenteditable]")) {
         if (this.removeSelected()) ev.preventDefault();
@@ -265,7 +278,7 @@ export class AppPage {
     this.selection.select(id, view ? view.activeBoard : board, extend);
     this.markSelection();
     this.renderInspector();
-    this.toolbar.showColumns(this.targetBoard().view.container.columns);
+    this.tray.showColumns(this.targetBoard().view.container.columns);
   }
 
   markSelection() {
@@ -345,7 +358,7 @@ export class AppPage {
     this.renderInspector();
     this.renderTray();
     this.toolbar.showHistory(this.history);
-    this.toolbar.showColumns(this.targetBoard().view.container.columns);
+    this.tray.showColumns(this.targetBoard().view.container.columns);
     this.updateState();
   }
 
@@ -354,16 +367,10 @@ export class AppPage {
     if (snap !== null) this.applyRoot(JSON.parse(snap), { record: false });
   }
 
-  setColumns(raw) {
-    const view = this.targetBoard().view;
-    const n = Math.max(1, Math.min(24, parseInt(raw, 10) || view.container.columns));
-    this.toolbar.showColumns(n);
-    view.setColumns(n);
-  }
-
   setMode(mode) {
     this.mode = mode;
     this.toolbar.showMode(mode);
+    this.tray.el.hidden = mode !== "edit";
     this.view.setMode(mode);
     if (mode !== "edit") { this.selection.clear(); this.view.mark(new Set(), null); }
     this.renderInspector();
@@ -372,8 +379,8 @@ export class AppPage {
   }
 
   renderTray() {
-    if (this.doc.app && this.resolution && this.mode === "edit") this.tray.render(this.resolution.modules, this.doc.rootBlocks());
-    el("add-auto").hidden = !(this.doc.app && this.doc.hasNodes && ![...walkCards(this.doc.rootBlocks())].length);
+    if (this.doc.app && this.resolution && this.mode === "edit") this.tray.show(this.resolution.modules, this.doc.rootBlocks());
+    this.fillButton.hidden = !(this.doc.app && this.doc.hasNodes && ![...walkCards(this.doc.rootBlocks())].length);
   }
 
   /* ---- save / delete / graph ------------------------------------------------------ */

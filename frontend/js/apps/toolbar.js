@@ -8,7 +8,7 @@ const NO_GRAPH = "This app has no nodes yet: use Edit graph to build its graph."
 const EXPOSURE = "Save the app first — it now shows fields the saved app does not.";
 
 export class Toolbar {
-  /** `on` maps button names to handlers: mode, save, run, queue, stop, remove, graph, undo, redo, note, heading, section, columns. */
+  /** `on` maps button names to handlers: mode, save, run, queue, stop, remove, graph, undo, redo. */
   wire(on) {
     el("mode-use").onclick = () => on.mode("use");
     el("mode-edit").onclick = () => on.mode("edit");
@@ -18,26 +18,18 @@ export class Toolbar {
     el("btn-stop").onclick = on.stop;
     el("btn-delete").onclick = on.remove;
     el("btn-graph").onclick = on.graph;
-    el("add-auto").onclick = on.fill;
     el("btn-undo").onclick = on.undo;
     el("btn-redo").onclick = on.redo;
     el("btn-phone").onclick = () => {
       const phone = el("board").classList.toggle("bd-phone");
       el("btn-phone").setAttribute("aria-pressed", String(phone));
     };
-    el("add-note").onclick = on.note;
-    el("add-heading").onclick = on.heading;
-    el("add-section").onclick = on.section;
-    el("cols").onchange = () => on.columns(el("cols").value);
   }
 
   showMode(mode) {
     markChoice([el("mode-use"), el("mode-edit")], (button) => button.id === `mode-${mode}`);
-    el("tray").hidden = mode !== "edit";
     document.body.classList.toggle("app-editing", mode === "edit");
   }
-
-  showColumns(n) { el("cols").value = String(n); }
 
   showHistory(history) {
     el("btn-undo").disabled = !history.canUndo;

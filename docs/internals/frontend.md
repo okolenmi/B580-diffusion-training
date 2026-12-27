@@ -31,6 +31,8 @@ word search (`search.js`), CSV (`csv.js`), the journal (`journal_client.js`, `lo
 On the dataset page a window that asks for a few answers and does one thing is a `datasets/form_dialog.js`; one whose work goes on in the
 background (import, captioning) is a `datasets/job_dialog.js`, which draws the progress, the header pill and the outcome.
 
+The panel that adds things to a board in edit mode (apps and graph views) is `board/block_tray.js`; what it offers is `board/tray.js`.
+
 ## Graph editor
 
 - **Two sessions:** a free canvas kept in the browser, and `/graph?app=<name>`, which edits an app's own graph with a Save bar

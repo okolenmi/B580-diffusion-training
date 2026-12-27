@@ -235,10 +235,10 @@
 .bd-tray[hidden] { display: none; }
 .bd-tray-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
 .bd-adv { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); cursor: pointer; }
-#tray-search { padding: 0.45rem 0.6rem; font-size: 13px; }
-#tray-list { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; }
-#tray-list details { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
-#tray-list summary { padding: 7px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.bd-tray-search { padding: 0.45rem 0.6rem; font-size: 13px; }
+.bd-tray-list { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; }
+.bd-tray-list details { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.bd-tray-list summary { padding: 7px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .bd-tray-cap { padding: 4px 10px 2px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
 .bd-tray-item {
     display: flex; justify-content: space-between; gap: 8px; width: calc(100% - 8px); margin: 0 4px 2px;

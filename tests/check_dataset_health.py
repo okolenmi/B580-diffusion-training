@@ -7,7 +7,6 @@ import shutil
 import tempfile
 from pathlib import Path
 
-import torch
 from PIL import Image
 
 from data.health import DatasetHealth
@@ -16,14 +15,10 @@ from data.latent_cache import LatentCache
 from data.store import DatasetStore
 from families.sdxl.latents import LATENTS
 from research.hex.heximage import HexStore
+from tests.check_data import FakeEncoder
 from tests.support import check, raises, run
 
 POLICY = SizePolicy(base=64, mode="fit", multiple=8)
-
-
-class FakeEncoder:
-    def encode(self, images: torch.Tensor) -> torch.Tensor:
-        return torch.nn.functional.avg_pool2d(images.float() / 255.0, 8)[:, :1].repeat(1, 4, 1, 1)
 
 
 class Dataset:

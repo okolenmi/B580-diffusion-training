@@ -45,6 +45,7 @@ from backend.tests.support import (
     fixture_tree_registry,
     uid,
     wait_until,
+    raised,
 )
 from graph.document import GraphDoc
 
@@ -58,16 +59,6 @@ W1, SC, SU, GHOST, ZZ, N1, S, M = (uid(n) for n in ("w1", "sc", "su", "ghost", "
 def registry():
     """The new tree's registry over the shared fixture nodes (WidgetNode lives there)."""
     return fixture_tree_registry()
-
-
-def raises(exc_type, fn) -> bool:
-    try:
-        fn()
-    except exc_type:
-        return True
-    except Exception:  # noqa: BLE001 -- wrong type is a failure, reported by the caller
-        return False
-    return False
 
 
 # ==========================================================================
@@ -252,7 +243,7 @@ check(status == {"ok": "ok", "wired": "wired", "nonode": "missing_node", "noclas
       f"statuses (got {status})")
 check(all(b["detail"] for b in res.blocks if b["status"] != "ok"), "every non-ok status says why")
 check(any(i["code"] == "unknown_class" for i in res.issues), "graph validation issues ride along")
-check(raises(Exception, lambda: resolver.execute({"mode": "zzz", "blocks": []}, graph=full_graph)),
+check(raised(Exception, lambda: resolver.execute({"mode": "zzz", "blocks": []}, graph=full_graph)) is not None,
       "a malformed draft is refused before resolving")
 mon = resolver.execute({"mode": "monitor", "blocks": [block("d", W1, "loss", kind="display")]}, graph=full_graph)
 check(mon.blocks[0]["status"] == "ok" and mon.issues == (),

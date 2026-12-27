@@ -36,6 +36,7 @@ from families.general.adapters.inject import descriptors_from_model
 from families.general.vae.codec import VAECodec
 from families.general.vae.wan import WanImageVAE, to_image_state
 from families.sdxl.latents import LATENTS as SDXL_LATENTS
+from .pipeline_nodes import WordTokenizer
 from .support import check, raises, run
 
 FIXTURE = Path(__file__).parent / "fixtures" / "anima_headers.json.gz"
@@ -109,17 +110,10 @@ def qwen_matches_file():
                           f"(missing {sorted(set(theirs) - set(ours))[:2]}, extra {sorted(set(ours) - set(theirs))[:2]})")
 
 
-class _Words:
-    """A stand-in tokenizer: one Qwen id per character, T5 ids are the character codes mod 100 plus ``</s>``."""
-
-    def tokenize(self, text):
-        return [10 + ord(c) % 50 for c in text] or [0], [2 + ord(c) % 90 for c in text] + [1]
-
-
 def _encoder(batch_size=16):
     torch.manual_seed(0)
     cfg = QwenConfig(vocab=100, width=1024, layers=1, heads=2, kv_heads=1, head_dim=64, mlp_width=64)
-    return AnimaTextEncoder(QwenEncoder(cfg), _Words(), out_dtype=torch.float32, tokens=32, batch_size=batch_size)
+    return AnimaTextEncoder(QwenEncoder(cfg), WordTokenizer(), out_dtype=torch.float32, tokens=32, batch_size=batch_size)
 
 
 def conditioning_batches():

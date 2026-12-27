@@ -43,6 +43,9 @@ from backend.application.memory_ledger import (
 from backend.application.graph_peak_source import GraphPeakSource
 from backend.application.graph_supervisor import GraphExecutionSupervisor
 from backend.application.event_publisher import EventPublisher
+from backend.bootstrap import Container, build_container
+from backend.config import Settings
+from backend.presentation.app import create_app
 from backend.application.lifecycle_writer import (
     ExecutionLifecycleWriter,
 )
@@ -157,6 +160,21 @@ def check(condition: bool, message: str) -> None:
     CHECKED.append(message)
     if not condition:
         FAILURES.append(message)
+
+
+def raised(exc_type: type[BaseException], fn) -> BaseException | None:
+    """What ``fn`` raised when it was an ``exc_type``; None when it raised nothing. Anything else propagates and fails the file."""
+    try:
+        fn()
+    except exc_type as exc:
+        return exc
+    return None
+
+
+def build_app(tmp: str) -> tuple[Container, object]:
+    """The real container and web app over a database in ``tmp``."""
+    container = build_container(Settings(project_root=Path(tmp), db_path=Path(tmp) / "backend.db"))
+    return container, create_app(container.services)
 
 
 def finish() -> None:

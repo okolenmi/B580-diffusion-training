@@ -13,11 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.bootstrap import Container, build_container
-from backend.config import Settings
-from backend.presentation.app import create_app
 from backend.domain.events import GraphExecutionFinished
 from backend.tests.support import (
+    build_app,
     sse_request,
     asgi_request,
     check,
@@ -25,16 +23,10 @@ from backend.tests.support import (
 )
 
 
-def _build(tmp: str) -> tuple[Container, object]:
-    settings = Settings(project_root=Path(tmp), db_path=Path(tmp) / "backend.db")
-    container = build_container(settings)
-    return container, create_app(container.services)
-
-
 def test_health() -> None:
     print("\n== GET /api/v1/health ==")
     with tempfile.TemporaryDirectory() as tmp:
-        _, app = _build(tmp)
+        _, app = build_app(tmp)
         status, _, body = asgi_request(app, "/api/v1/health")
         check(status == 200, f"status 200 (got {status})")
         check(
@@ -49,7 +41,7 @@ def test_health() -> None:
 def test_sse_stream() -> None:
     print("\n== GET /api/v1/events (SSE end-to-end) ==")
     with tempfile.TemporaryDirectory() as tmp:
-        container, app = _build(tmp)
+        container, app = build_app(tmp)
 
         published = []
 
@@ -84,7 +76,7 @@ def test_request_guard() -> None:
     # prevents -- a browser will happily send both.
     print("\n== Host / Origin guard (rebinding + cross-site writes) ==")
     with tempfile.TemporaryDirectory() as tmp:
-        _, app = _build(tmp)
+        _, app = build_app(tmp)
 
         status, _, body = asgi_request(
             app, "/api/v1/health", extra_headers={"host": "evil.example"}

@@ -112,7 +112,7 @@ class StageSink(Node):
         return {"taken": len(StageSink.SEEN)}
 
 
-class _Words:
+class WordTokenizer:
     """A tokenizer stand-in: one Qwen id per character, T5 ids from the character codes, then ``</s>``."""
 
     def tokenize(self, text):
@@ -131,7 +131,7 @@ class TinyAnimaFamily(AnimaFamily):
     def load_text_encoder(parts, *args, **kwargs):
         torch.manual_seed(0)
         cfg = QwenConfig(vocab=100, width=1024, layers=1, heads=2, kv_heads=1, head_dim=64, mlp_width=64)
-        return AnimaTextEncoder(QwenEncoder(cfg), _Words(), out_dtype=torch.float32, tokens=32)
+        return AnimaTextEncoder(QwenEncoder(cfg), WordTokenizer(), out_dtype=torch.float32, tokens=32)
 
     @staticmethod
     def load_vae(part, *, device="cpu", dtype=torch.float32):

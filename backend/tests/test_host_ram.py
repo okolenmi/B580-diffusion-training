@@ -33,34 +33,12 @@ from backend.infrastructure.graph_worker.telemetry import MemoryTelemetry
 from backend.infrastructure.graph_run.graph_task_gateway import SubprocessGraphTaskGateway
 from backend.infrastructure.environment.host_memory import parse_held_mb, parse_meminfo
 from backend.infrastructure.graph_worker.ram_guard import HostRamGuard
-from backend.tests.support import build_services, gdef, gedge, gnode, wait_until
+from backend.tests.support import build_services, check, finish, gdef, gedge, gnode, raised, wait_until
 
 VALID = gdef(
     (gnode("v", "ScaleNode", value=3.0, factor=5.0), gnode("s", "SumNode", b=1.0)),
     (gedge("v", "scaled", "s", "a"),),
 )
-
-PASSED = FAILED = 0
-
-
-def check(condition: bool, label: str) -> None:
-    global PASSED, FAILED
-    if condition:
-        PASSED += 1
-    else:
-        FAILED += 1
-        print(f"  FAIL: {label}")
-
-
-def raises(exc, fn, label: str):
-    try:
-        fn()
-    except exc as err:
-        check(True, label)
-        return err
-    check(False, f"{label} (nothing was raised)")
-    return None
-
 
 class FakeHost(HostMemory):
     def __init__(self, total_mb: float | None, available_mb: float = 0.0) -> None:
@@ -88,11 +66,14 @@ print("-- B: admission --")
 none_promised = lambda: {}
 HostRamAdmission(FakeHost(32000, 20000), none_promised).check(16000)
 check(True, "a ceiling the machine can give passes")
-err = raises(MemoryUnavailableError, lambda: HostRamAdmission(FakeHost(32000, 8000), none_promised).check(16000), "a ceiling above what is available now is refused")
+err = raised(MemoryUnavailableError, lambda: HostRamAdmission(FakeHost(32000, 8000), none_promised).check(16000))
+check(err is not None, "a ceiling above what is available now is refused")
 check(err is not None and err.details["reason"] == "host_memory" and err.details["holders"] == {} and "8000" in str(err), "the refusal names the reason and the numbers, and nobody holds anything to wait for")
-err = raises(MemoryUnavailableError, lambda: HostRamAdmission(FakeHost(32000, 30000), lambda: {"graph:1": 20000.0}).check(16000), "the total less the reserve less what running graphs were promised also limits")
+err = raised(MemoryUnavailableError, lambda: HostRamAdmission(FakeHost(32000, 30000), lambda: {"graph:1": 20000.0}).check(16000))
+check(err is not None, "the total less the reserve less what running graphs were promised also limits")
 check(err is not None and err.details["holders"] == {"graph:1": 20000.0} and err.details["promised_mb"] == 20000.0, "with promises held the refusal is worth waiting for and lists who holds them")
-err = raises(MemoryUnavailableError, lambda: HostRamAdmission(FakeHost(16000, 15000), lambda: {"graph:1": 2000.0}).check(16000), "a ceiling above the machine's whole total can never be given")
+err = raised(MemoryUnavailableError, lambda: HostRamAdmission(FakeHost(16000, 15000), lambda: {"graph:1": 2000.0}).check(16000))
+check(err is not None, "a ceiling above the machine's whole total can never be given")
 check(err is not None and err.details["holders"] == {}, "so waiting for the running graphs would not help")
 HostRamAdmission(FakeHost(32000, 20000), none_promised).check(32000 - HOST_RESERVE_MB - 12000 + 0.0)
 HostRamAdmission(FakeHost(None), none_promised).check(10**9)
@@ -100,7 +81,7 @@ check(True, "a machine that cannot report its RAM is not checked")
 
 ledgerless = ExecutionAdmission(ledger=lambda: None, peak_source=lambda g: None, host_ram=HostRamAdmission(host := FakeHost(32000, 1000), none_promised))
 settings = dict(vram_min_mb=0.0, vram_max_mb="auto", strict=True, policy="demand_driven", demand_mb=None, demand_source="unknown", fingerprint_key=None)
-raises(MemoryUnavailableError, lambda: ledgerless.claim(EffectiveMemory(ram_max_mb=16000.0, **settings)), "claim refuses a stated ceiling the machine cannot give")
+check(raised(MemoryUnavailableError, lambda: ledgerless.claim(EffectiveMemory(ram_max_mb=16000.0, **settings))) is not None, "claim refuses a stated ceiling the machine cannot give")
 before = host.reads
 try:
     ledgerless.claim(EffectiveMemory(ram_max_mb="auto", **settings))
@@ -120,10 +101,10 @@ db.initialize()
 repo = SqliteGraphExecutionRepository(db)
 host = FakeHost(32000, 4000)
 graphs = build_services(project_root=root, graph_executions=repo, host_memory=host).graphs
-raises(MemoryUnavailableError, lambda: graphs.start_execution.execute(VALID, memory_overrides={"ram_max_mb": 16000}, mode="parallel"),
-       "a run whose ceiling the machine cannot give is refused at the start")
-raises(MemoryUnavailableError, lambda: graphs.start_execution.execute(VALID, memory_overrides={"ram_max_mb": 16000}, mode="auto"),
-       "auto mode does not plan it either: nothing running will give the memory back")
+check(raised(MemoryUnavailableError, lambda: graphs.start_execution.execute(VALID, memory_overrides={"ram_max_mb": 16000}, mode="parallel")) is not None,
+      "a run whose ceiling the machine cannot give is refused at the start")
+check(raised(MemoryUnavailableError, lambda: graphs.start_execution.execute(VALID, memory_overrides={"ram_max_mb": 16000}, mode="auto")) is not None,
+      "auto mode does not plan it either: nothing running will give the memory back")
 check(repo.list_executions() == [], "a refusal writes no row")
 
 host.ram = HostRam(32000, 30000)
@@ -160,7 +141,7 @@ silent_cancel = threading.Event()
 unreadable = HostRamGuard(1.0, silent_cancel, read=lambda: None)
 unreadable.check()
 check(unreadable.breach is None and not silent_cancel.is_set(), "a process that cannot be read is not over its ceiling")
-raises(ValueError, lambda: HostRamGuard(0.0, threading.Event()), "a ceiling of zero is not a ceiling")
+check(raised(ValueError, lambda: HostRamGuard(0.0, threading.Event())) is not None, "a ceiling of zero is not a ceiling")
 
 
 class FakeDevice:
@@ -208,5 +189,4 @@ command = gateway._build_command(launch(ram_max_mb=2048.0))
 check(command[command.index("--ram-max-mb") + 1] == "2048.0", "a stated ceiling is on the worker's command line")
 check("--ram-max-mb" not in gateway._build_command(launch()), "and absent when there is none")
 
-print(f"\n{PASSED} checks passed, {FAILED} failed")
-sys.exit(1 if FAILED else 0)
+finish()

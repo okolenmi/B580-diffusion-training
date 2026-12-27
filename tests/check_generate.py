@@ -9,25 +9,19 @@ the recipe inside each file, stopping), and that the same recipe gives the same 
 from __future__ import annotations
 
 import tempfile
-import threading
 from pathlib import Path
 
 import torch
 
 import starters
-from console import NodeTrace
-from hardware.accelerator import Accelerator
 from engine.generate.artifacts import ArtifactFolder
 from engine.generate.recipe import ImageStore
-from engine.runtime.factory import make_runtime
-from graph import GraphRunner, NodeRegistry
-from graph.node import Environment
 from nodes.model.adapter_stack import adapter_rows, parse_stack
 
 from .pipeline_nodes import TinyFamily
+from .running import REGISTRY, run_document
 from .support import check, raises
 
-REGISTRY = NodeRegistry(packages=("nodes", "tests.pipeline_nodes"))
 SETTINGS = {"device.default": "cpu", "precision.denoiser": "fp32", "precision.encoders": "fp32", "precision.vae": "fp32"}
 
 
@@ -37,28 +31,12 @@ def graph(tmp: Path, **options):
                                source=("TinyModelSource", {"file": str(tmp / "model.safetensors")}), **options)
 
 
-class Trace:
-    def __init__(self, stop_after: int | None = None, cancel: threading.Event | None = None):
-        self.frames: list[tuple[str, dict]] = []
-        self.stop_after, self.cancel = stop_after, cancel
-
-    def report(self, stream, frame):
-        self.frames.append((stream, frame))
-        if self.stop_after and frame.get("step", 0) >= self.stop_after and stream.startswith("node:"):
-            self.cancel.set()
-
-
 def execute(doc, stop_after: int | None = None, artifacts: Path | None = None):
-    cancel = threading.Event()
-    trace = Trace(stop_after, cancel)
     services = {"families": lambda _id: FAMILY}
     if artifacts:
         services["artifacts"] = ArtifactFolder(artifacts)
-    env = Environment(services=services)
-    runner = GraphRunner(REGISTRY, reporter=trace, env=env, runtime_factory=make_runtime, observer=NodeTrace(doc, Accelerator("cpu"), None))
-    validation = runner.validate(doc)
-    outcome = runner.run(doc, cancel)
-    return validation, outcome, trace
+    stop = None if not stop_after else lambda trace, stream, frame: stream.startswith("node:") and frame.get("step", 0) >= stop_after
+    return run_document(doc, services, stop=stop)
 
 
 FAMILY = TinyFamily()

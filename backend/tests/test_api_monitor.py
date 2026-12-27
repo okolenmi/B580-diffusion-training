@@ -20,22 +20,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.application.limits import MONITOR_BACKLOG
-from backend.bootstrap import Container, build_container
-from backend.config import Settings
-from backend.presentation.app import create_app
-from backend.tests.support import asgi_request, check, finish, sse_request
-
-
-def _build(tmp: str) -> tuple[Container, object]:
-    settings = Settings(project_root=Path(tmp), db_path=Path(tmp) / "backend.db")
-    container = build_container(settings)
-    return container, create_app(container.services)
+from backend.tests.support import asgi_request, build_app, check, finish, sse_request
 
 
 def test_monitor_stream() -> None:
     print("\n== GET /api/v1/monitor/{id}/stream (SSE end-to-end) ==")
     with tempfile.TemporaryDirectory() as tmp:
-        container, app = _build(tmp)
+        container, app = build_app(tmp)
         bus = container.monitor_bus
         # History exists before anyone connects: a dashboard opened mid-run must get the run so far, not just future frames.
         bus.report("mon-e2e", {"step": 1, "loss": 0.5})
@@ -72,7 +63,7 @@ def test_monitor_stream() -> None:
 def test_api_miss_keeps_error_envelope() -> None:
     print("\n== pages never shadow the API error envelope ==")
     with tempfile.TemporaryDirectory() as tmp:
-        _, app = _build(tmp)
+        _, app = build_app(tmp)
         # No static_dir wired: page paths must still answer with the
         # JSON envelope, never static 404 HTML.
         status, _, body = asgi_request(app, "/")
@@ -91,7 +82,7 @@ def test_subscriber_backlog_is_bounded() -> None:
     # A subscriber that stops consuming must not grow the process's memory: step reports are dropped oldest-first, changes are kept.
     print("\n== monitor bus: a stalled subscriber's backlog stays bounded ==")
     with tempfile.TemporaryDirectory() as tmp:
-        container, _ = _build(tmp)
+        container, _ = build_app(tmp)
         bus = container.monitor_bus
 
         async def scenario() -> None:
@@ -116,7 +107,7 @@ def test_subscriber_backlog_is_bounded() -> None:
 def test_monitor_stream_many() -> None:
     print("\n== GET /api/v1/monitor/stream?ids=... (multiplexed buses, one connection) ==")
     with tempfile.TemporaryDirectory() as tmp:
-        container, app = _build(tmp)
+        container, app = build_app(tmp)
         bus = container.monitor_bus
         bus.report("mon-a", {"step": 1, "loss": 0.5})
         bus.report("mon-b", {"step": 3, "loss": 0.9})

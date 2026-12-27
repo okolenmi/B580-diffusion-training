@@ -14,25 +14,20 @@ import io
 import math
 import shutil
 import tempfile
-import threading
 from pathlib import Path
 
 import starters
 from data.store import DatasetStore
-from hardware.accelerator import Accelerator
-from engine.runtime.factory import make_runtime
-from console import NodeTrace
 from dataclasses import replace
 
-from graph import ActionDispatcher, Edge, GraphDoc, GraphRunner, NodeRegistry, NodeSpec
-from graph.node import Environment
+from graph import ActionDispatcher, Edge, GraphDoc, NodeSpec
 from .check_data import make_images
 from .pipeline_nodes import StageSink, TinyFamily
+from .running import run_document
 import torch
 
 from .support import check, run
 
-REGISTRY = NodeRegistry(packages=("nodes", "tests.pipeline_nodes"))
 SETTINGS = {"device.default": "cpu", "precision.denoiser": "fp32", "precision.encoders": "fp32", "precision.autocast": "off"}
 
 
@@ -43,33 +38,9 @@ def graph(tmp: Path, steps: int, captured: bool = False, **extra) -> GraphDoc:
                               overrides={"latents": {"batch_size": 2}, "buckets": {"multiple": 1}, "batcher": {"seed": 3}})
 
 
-class Trace:
-    """Collects reporter frames; can ask the run to stop once a step has finished."""
-
-    def __init__(self, stop_after: int | None = None, cancel: threading.Event | None = None, on_step=None):
-        self.frames: list[tuple[str, dict]] = []
-        self.stop_after, self.cancel, self.on_step = stop_after, cancel, on_step
-
-    def report(self, stream, frame):
-        self.frames.append((stream, frame))
-        if self.on_step is not None and frame.get("name") == "step_finished":
-            self.on_step(self.steps())
-        if self.stop_after and frame.get("name") == "step_finished" and self.steps() >= self.stop_after:
-            self.cancel.set()
-
-    def steps(self) -> int:
-        return sum(1 for _, f in self.frames if f.get("name") == "step_finished")
-
-
 def execute(store: DatasetStore, doc: GraphDoc, stop_after: int | None = None, family=TinyFamily, on_step=None, commands=None, services: dict | None = None):
-    cancel = threading.Event()
-    trace = Trace(stop_after, cancel, on_step)
-    node_trace = NodeTrace(doc, Accelerator("cpu"), None)
-    runner = GraphRunner(REGISTRY, reporter=trace, env=Environment(services={"datasets": store, "families": lambda _id: family(), **(services or {})}), runtime_factory=make_runtime,
-                         observer=node_trace, commands=commands)
-    validation = runner.validate(doc)
-    outcome = runner.run(doc, cancel)
-    return validation, outcome, trace
+    stop = None if not stop_after else lambda trace, stream, frame: frame.get("name") == "step_finished" and trace.steps() >= stop_after
+    return run_document(doc, {"datasets": store, "families": lambda _id: family(), **(services or {})}, stop=stop, on_step=on_step, commands=commands)
 
 
 def full_run():

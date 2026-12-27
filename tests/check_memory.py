@@ -515,7 +515,7 @@ def breakdown():
     check(m.trace[-1]["event"] == "breakdown" and m.trace[-1]["parts"] == parts, "the first step reports the breakdown for the monitor")
 
 
-class FakeEncoder:
+class FakeTextEncoder:
     def __init__(self, device: FakeDevice):
         self.device, self.moves, self.encoded = device, [], 0
 
@@ -530,7 +530,7 @@ class FakeEncoder:
 
 def on_demand_encoders():
     device = FakeDevice(ours=5000)
-    enc = FakeEncoder(device)
+    enc = FakeTextEncoder(device)
     resident = ModulesResident([], enc.move, "xpu")
     resident.size_bytes = lambda: 1000 * MB
     kit = OnDemandKit(enc, resident, device)
@@ -560,7 +560,7 @@ def on_demand_encoders():
         def restore(self, names):
             self.restored.append(names)
 
-    roomy = OnDemandKit(FakeEncoder(device), resident, device, Room())
+    roomy = OnDemandKit(FakeTextEncoder(device), resident, device, Room())
     roomy.encode_text(["a"])
     check(Room.restored == [["optimizer"]], "residents moved for the encoders return when the encoders leave")
 

@@ -11,7 +11,6 @@ from __future__ import annotations
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -24,7 +23,7 @@ from backend.application.ports.settings_store import SettingsChanges
 from backend.application.ports.tokenizer_files import check_content
 from backend.application.ports.venv_inspection import VenvInventory, find_interpreter
 from backend.presentation.app import create_app
-from backend.tests.support import FakeTokenizerFiles, FakeVenvInspector, asgi_request, build_services, check, finish
+from backend.tests.support import FakeTokenizerFiles, FakeVenvInspector, asgi_request, build_services, check, finish, wait_until
 
 NAMES = [r.distribution for r in REQUIREMENTS]
 SERVER = [r.distribution for r in REQUIREMENTS if r.tier == "required"]
@@ -59,13 +58,10 @@ def services_with(environments, installer=None, **kw):
 
 
 def wait(services, job_id, seconds=10):
-    end = time.time() + seconds
-    while time.time() < end:
-        snap = services.installer.install_status.execute(job_id)
-        if snap["terminal"]:
-            return snap
-        time.sleep(0.02)
-    raise AssertionError("install job did not finish")
+    status = services.installer.install_status.execute
+    if not wait_until(lambda: status(job_id)["terminal"], timeout=seconds):
+        raise AssertionError("install job did not finish")
+    return status(job_id)
 
 
 # ==========================================================================

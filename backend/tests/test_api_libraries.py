@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -16,7 +15,7 @@ from PIL import Image
 from backend.bootstrap import build_container
 from backend.config import Settings
 from backend.presentation.app import create_app
-from backend.tests.support import asgi_request, check, finish
+from backend.tests.support import asgi_request, check, finish, wait_until
 
 
 def main() -> None:
@@ -40,11 +39,11 @@ def main() -> None:
 
     status, job = call("/mine/imports", "POST", {"folder": str(pics)})
     check(status == 202 and job["state"] in ("running", "succeeded"), "an import starts in the background")
-    for _ in range(50):
-        latest = call("/mine/imports")[1]["imports"][0]
-        if latest["state"] != "running":
-            break
-        time.sleep(0.1)
+    def latest_import() -> dict:
+        return call("/mine/imports")[1]["imports"][0]
+
+    wait_until(lambda: latest_import()["state"] != "running", timeout=30)
+    latest = latest_import()
     check(latest["state"] == "succeeded" and latest["added"] == 4 and latest["total"] == 4, "the import finishes and reports what it added")
     check(call("/mine/imports", "POST", {"folder": str(root / "nowhere")})[0] == 422, "a folder that does not exist is refused")
 

@@ -235,15 +235,6 @@ def _supervisor(gateway, monitor_bus=None, poll: float = 0.02,
     )
 
 
-def _wait_for(predicate, timeout: float = 10.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.02)
-    return False
-
-
 class CollectingBus:
     """Monitor bus that keeps every report, so history can be asserted."""
 
@@ -298,7 +289,7 @@ def test_replay_skips_node_results_but_keeps_monitor_history() -> None:
     check(supervisor.adopt(ExecutionId(1)) == 4242,
           "the run is adopted by the pid the gateway found")
 
-    check(_wait_for(lambda: len(bus.reports) == 4),
+    check(wait_until(lambda: len(bus.reports) == 4, timeout=10.0),
           f"both missed reports are republished, each on the shared and the run's own stream (got {bus.reports})")
     check(bus.ids() == ["m1", "run:1:m1", "m1", "run:1:m1"], "under the monitor id the child used, and its per-run form")
 
@@ -307,7 +298,7 @@ def test_replay_skips_node_results_but_keeps_monitor_history() -> None:
     # reader: its offset starts at zero, so it is never caught up on a
     # file that has records, and the wait would spin until it timed out
     # rather than reporting the bug it was meant to detect.
-    check(_wait_for(lambda: supervisor._replayed(ExecutionId(1))),
+    check(wait_until(lambda: supervisor._replayed(ExecutionId(1)), timeout=10.0),
           "the replay window closed on a file the child is done with")
     gateway.write(
         {"kind": "node", "node_id": "c", "ok": True, "outputs": {}, "error": None,
@@ -318,7 +309,7 @@ def test_replay_skips_node_results_but_keeps_monitor_history() -> None:
     # waiting on the first commit would be satisfied by the very bug this
     # is checking for, since a replay that wrongly records the two
     # historical nodes commits them first and immediately.
-    check(_wait_for(lambda: "c" in writer.committed),
+    check(wait_until(lambda: "c" in writer.committed, timeout=10.0),
           f"the live node result reached the row (got {writer.committed})")
 
     check(
@@ -484,11 +475,11 @@ def test_a_run_that_finishes_while_the_watcher_is_busy_is_not_a_crash() -> None:
 
     check(supervisor.adopt(ExecutionId(9)) == 7777, "the run is adopted")
     check(
-        _wait_for(lambda: gateway.finished),
+        wait_until(lambda: gateway.finished, timeout=10.0),
         f"the child finished and exited (got finished={gateway.finished})",
     )
     check(
-        _wait_for(lambda: executions.get(ExecutionId(9)).status.is_terminal),
+        wait_until(lambda: executions.get(ExecutionId(9)).status.is_terminal, timeout=10.0),
         f"the watcher finalised the row (got "
         f"{executions.get(ExecutionId(9)).status})",
     )
@@ -645,7 +636,7 @@ def test_one_failed_poll_does_not_cost_a_run_its_supervisor() -> None:
     # survived, rather than merely that the row has not moved yet.
     gw.write({"kind": "node", "node_id": "a", "ok": True,
               "outputs": {"value": 1.0}, "error": None, "duration_ms": 1.0})
-    check(_wait_for(lambda: len(executions._execution.results) == 1),
+    check(wait_until(lambda: len(executions._execution.results) == 1, timeout=10.0),
           f"the node result was persisted across the failed poll "
           f"(got {len(executions._execution.results)})")
     check(executions._execution.status.value == "running",
@@ -689,7 +680,7 @@ def test_a_watcher_that_cannot_continue_stops_the_child_it_was_watching() -> Non
     sup._watcher.max_poll_failures = 2
     check(sup.adopt(1) == 4343, "adopted the live child")
 
-    finalised = _wait_for(lambda: executions._execution.status.is_terminal)
+    finalised = wait_until(lambda: executions._execution.status.is_terminal, timeout=10.0)
     check(finalised,
           "the row was finalised rather than left blocking the next start "
           f"(status {executions._execution.status.value})")
@@ -761,7 +752,7 @@ def test_a_failed_read_does_not_swallow_the_records_it_arrived_with() -> None:
     ]
     armed["yes"] = True
     gw.write(*batch)
-    check(_wait_for(lambda: len(executions._execution.results) >= len(batch)),
+    check(wait_until(lambda: len(executions._execution.results) >= len(batch), timeout=10.0),
           f"the batch was recorded despite the failure "
           f"({len(executions._execution.results)} of {len(batch)})")
     check(armed["fired"], "and the failure really did fire during the read")

@@ -18,7 +18,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 from unittest import mock
 
@@ -170,7 +169,7 @@ def test_vanished_and_zombie() -> None:
     # machine and stops holding the moment the suite has real work running
     # alongside it -- and it failed the *whole* file, on an assertion
     # about a process that had simply not exited yet.
-    check(_wait_until(lambda: _read_cmdline(zombie_pid) == ""),
+    check(wait_until(lambda: _read_cmdline(zombie_pid) == "", timeout=10.0),
           f"the unreaped child becomes a zombie, whose cmdline reads empty "
           f"(got {_read_cmdline(zombie_pid)!r})")
     check(_read_cmdline(zombie_pid) == "",
@@ -202,15 +201,6 @@ def test_parent_pid_parsing() -> None:
           "a pid with no /proc entry has no readable parent")
 
 
-def _wait_until(predicate, timeout: float = 10.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        time.sleep(0.005)
-    return False
-
-
 def _wait_for_readable_cmdline(pid: int, timeout: float = 5.0) -> str | None:
     """Poll until the pid's cmdline is readable at all.
 
@@ -222,25 +212,14 @@ def _wait_for_readable_cmdline(pid: int, timeout: float = 5.0) -> str | None:
     Returns None if it never becomes readable, so a caller asserting on the
     value reports that rather than raising.
     """
-    deadline = time.monotonic() + timeout
-    while True:
-        current = _read_cmdline(pid)
-        if current is not None:
-            return current
-        if time.monotonic() >= deadline:
-            return None
-        time.sleep(0.005)
+    wait_until(lambda: _read_cmdline(pid) is not None, timeout=timeout)
+    return _read_cmdline(pid)
 
 
 def _wait_for_cmdline(pid: int, timeout: float = 5.0) -> str | None:
     """Poll until the pid's cmdline is its own: not the parent's, and not the empty one read while exec swaps the address space."""
     own = _read_cmdline(os.getpid())
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        current = _read_cmdline(pid)
-        if current and current != own:
-            return current
-        time.sleep(0.005)
+    wait_until(lambda: _read_cmdline(pid) not in (None, "", own), timeout=timeout)
     return _read_cmdline(pid)
 
 

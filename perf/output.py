@@ -20,6 +20,12 @@ def write_json(path: str | Path, data: Any) -> Path:
     return AtomicFile(path).write_text(json.dumps(data, indent=1, default=str))
 
 
+def read_json(path: str | Path, missing: Any = None) -> Any:
+    """What ``write_json`` stored, or ``missing`` when there is no such file."""
+    path = Path(path)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else missing
+
+
 def write_result(folder: str | Path, name: str, markdown: str | Iterable[str], data: Any) -> Path:
     """``<folder>/<name>.json`` for programs and ``<name>.md`` for people; returns the Markdown file."""
     write_json(Path(folder) / f"{name}.json", data)

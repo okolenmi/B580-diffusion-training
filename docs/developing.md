@@ -142,7 +142,7 @@ explanation is needed to understand the code, simplify the code. `scripts/check_
 
 ## Writing lab code
 
-The labs keep results through `perf/output.py` (`write_result` for a Markdown report with its JSON, `write_markdown`, `write_json`: whole files, UTF-8)
+The labs keep results through `perf/output.py` (`write_result` for a Markdown report with its JSON, `write_markdown`, `write_json`: whole files, UTF-8; `read_json` reads one back)
 and draw tables with `perf/markdown.py`. A child run is `perf/process.py`: `training_command` builds it, `run_logged` keeps its output, limits its time
 and checks its exit code.
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
@@ -45,12 +46,6 @@ def ranks(values: Mapping[str, float]) -> dict[str, float]:
             out[key] = ((start + end) / 2) / max(len(order) - 1, 1)
         start = end + 1
     return out
-
-
-def median(values: Iterable[float]) -> float:
-    ordered = sorted(values)
-    middle = len(ordered) // 2
-    return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
 
 
 @dataclass(frozen=True)
@@ -127,8 +122,8 @@ class Strengths:
     def _middle(self, scores: Mapping[str, float], reference: list[float]) -> float:
         values = list(scores.values())
         if not reference:
-            return 0.5 if self.spec.normalise == "rank" else median(values)
-        where = median(reference)
+            return 0.5 if self.spec.normalise == "rank" else statistics.median(values)
+        where = statistics.median(reference)
         if self.spec.normalise == "linear":
             return where
         return (sum(1 for v in values if v < where) + 0.5 * sum(1 for v in values if v == where)) / len(values)  # the reference's place among the images

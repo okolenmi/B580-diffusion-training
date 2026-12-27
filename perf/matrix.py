@@ -21,7 +21,6 @@ Scenario file (TOML)::
 from __future__ import annotations
 
 import itertools
-import json
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,7 +28,7 @@ from typing import Protocol
 
 from .comparison import Comparison
 from .markdown import table
-from .output import write_markdown
+from .output import read_json, write_markdown
 from .process import run_logged
 
 
@@ -109,8 +108,7 @@ class SubprocessRunner:
 
 
 def load_report(folder: Path) -> dict | None:
-    path = folder / "report.json"
-    return json.loads(path.read_text()) if path.exists() else None
+    return read_json(folder / "report.json")
 
 
 @dataclass

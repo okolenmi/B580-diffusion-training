@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +10,7 @@ import torch
 
 from storage.record import Record
 
-from .output import write_json
+from .output import read_json, write_json
 
 
 @dataclass
@@ -92,7 +91,7 @@ class CeilingProbe:
 def load_or_measure(path: str | Path, device: str = "cpu", quick: bool = False) -> Ceilings:
     """The cached ceilings for this device and torch build, measured and stored when there are none."""
     path = Path(path)
-    cache = json.loads(path.read_text()) if path.exists() else {}
+    cache = read_json(path, {})
     key = f"{device}|{torch.__version__}|{'quick' if quick else 'full'}"
     if key in cache:
         return Ceilings.from_dict(cache[key])

@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import shutil
 import subprocess
@@ -26,7 +25,7 @@ from pathlib import Path
 from hardware.accelerator import Accelerator
 from engine.generate.recipe import ImageStore
 from families.general.adapters.schemes import read_adapter
-from perf.output import write_json
+from perf.output import read_json, write_json
 
 from storage.atomic import AtomicFile
 from storage.record import Record
@@ -210,16 +209,19 @@ class Lab:
     def folder(self, arm: Arm | str) -> Path:
         return self.root / (arm if isinstance(arm, str) else arm.name)
 
+    def training_record(self, arm: Arm | str) -> dict:
+        """The arm's ``train.json``; empty when it has not been trained or adopted."""
+        return read_json(self.folder(arm) / "train.json", {})
+
     def train(self, arms: list[Arm], force: bool = False) -> None:
         for arm in arms:
-            record = self.folder(arm) / "train.json"
             if arm.reuse:
                 self._borrow(arm)
                 continue
             if arm.lora:
                 self._adopt(arm)
                 continue
-            if record.exists() and not force and json.loads(record.read_text())["lora"]:
+            if not force and self.training_record(arm).get("lora"):
                 self.say(f"{arm.name}: trained already")
                 continue
             if force:  # not a continuation: forget the earlier session
@@ -235,7 +237,7 @@ class Lab:
             if result.returncode or not result.lora:
                 tail = (self.folder(arm) / "train.log").read_text(encoding="utf8", errors="replace").splitlines()[-8:]
                 self.say(f"{arm.name}: training failed (code {result.returncode}); the end of {self.folder(arm) / 'train.log'}:\n    " + "\n    ".join(tail))
-                if not any((self.folder(a) / "train.json").exists() and json.loads((self.folder(a) / "train.json").read_text())["lora"] for a in self.experiment.arms):
+                if not any(self.training_record(a).get("lora") for a in self.experiment.arms):
                     raise SystemExit("no arm has trained yet, so the arguments are probably wrong for this machine (memory, paths): fix them and run again")
             else:
                 self.say(f"{arm.name}: {result.steps} steps, {result.seconds / 60:.1f} min, {LossWindows.mean(result.losses[-WINDOW:]):.4f} mean loss of the last {min(WINDOW, len(result.losses))} steps")
@@ -251,8 +253,7 @@ class Lab:
 
     def _borrow(self, arm: Arm) -> None:
         """An arm that renders another arm's adapter gets a copy of that arm's training record; with ``ema`` the record points at the averaged file beside it."""
-        source = self.folder(arm.reuse) / "train.json"
-        record = json.loads(source.read_text()) if source.exists() else {}
+        record = self.training_record(arm.reuse)
         if not record.get("lora"):
             self.say(f"{arm.name}: {arm.reuse} has no adapter yet, so there is nothing to reuse")
             return
@@ -280,7 +281,7 @@ class Lab:
             if not force and self._rendered(arm):
                 self.say(f"{arm.name}: rendered already")
                 continue
-            lora = (json.loads((self.folder(arm) / "train.json").read_text()) if (self.folder(arm) / "train.json").exists() else {}).get("lora")
+            lora = self.training_record(arm).get("lora")
             if not lora:
                 self.say(f"{arm.name}: no adapter to render")
                 continue

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 from dataclasses import asdict
 from pathlib import Path
@@ -13,6 +12,7 @@ from accept.visual import ImageSheet
 from data.pixels import psnr
 from engine.generate.recipe import Recipe
 from perf.markdown import table
+from perf.output import write_json
 
 from .metrics import Change, Detail
 from .report import read_pixels
@@ -28,7 +28,7 @@ class EngineComparison:
     def render_theirs(self) -> None:
         self.theirs.mkdir(parents=True, exist_ok=True)
         spec = self.theirs / "recipes.json"
-        spec.write_text(json.dumps([{**asdict(r), "stem": r.stem} for r in self.recipes]), encoding="utf8")
+        write_json(spec, [{**asdict(r), "stem": r.stem} for r in self.recipes])
         command = [self.python, str(Path(__file__).resolve().parents[1] / "accept" / "comfy_render.py"), "--comfy", self.comfy, "--checkpoint", self.checkpoint,
                    "--recipes", str(spec), "--out", str(self.theirs), "--unet-dtype", self.dtype, "--device", self.device, *(["--lora", self.lora] if self.lora else [])]
         print("running ComfyUI:", " ".join(command), flush=True)

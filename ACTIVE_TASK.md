@@ -42,13 +42,11 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28, R29, R30, R31, R32, R33, R34 completed).** Notes carried to later regions:
+**Region in work: none. All regions and the final sweep are completed (2026-12-27).** What is left needs the owner: the card items in `TESTING.md`. Facts that stay true:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read` and `data/ids.weights_identity` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
-- Report writers (`perf/`, `lab/`, `accept/`: `json.dumps` into `write_text`) are outputs, not state; the lab regions R18-R20 decide whether one shared report writer replaces them.
 - Install ruff before running `scripts/check_quality.py` (without it the gate skips ruff silently enough to miss).
-- `lab/engines.psnr` repeats `data/pixels.psnr` (with infinity for equal pictures); R20 moves it over.
 - `npx jscpd` found little beyond import blocks, so the JS regions are read, not only scanned.
 - Browser checks of the editor can be flaky on a slow machine where the page redraws between two server frames; a failure that also shows on the untouched tree now and then is a page race to fix, not to rerun away.
 - After a change to a shared primitive (`storage`, `hardware`, `background`) run every `tests/check_*.py`, not only the ones near the change: `check_optim` was broken by R01 and nothing selected it.
@@ -93,8 +91,11 @@ The region table below was made with the same file lists. What the tool showed o
 | R33 | frontend: datasets | `frontend/js/datasets/` | 2004 | 22 | COMPLETED | |
 | R34 | frontend: views, apps, root pages | `frontend/js/` | 2711 | 17 | COMPLETED | `docs/internals/frontend.md` ("Code layout"). |
 
-Tests: trainer-side `tests/` (about 9.7k lines), `backend/tests` and `frontend/tests` are not regions of their own; each region's tests are changed with it. After the last region,
-sweep the tests for duplicated helpers and old names, put `tests/` under ruff (pyflakes rules), take the history comments out of `backend/` (AGENTS.md forbids them), look at `test_api_libraries` (failed once in a parallel run and passes alone), and rebuild the map to prove no parallel implementation is left.
+## Final sweep (after the last region)
 
-## Progress notes
-
+| ID | Item | Status |
+|---|---|---|
+| S1 | `tests/` under ruff (pyflakes rules); duplicated test helpers merged (`tests/running.py`, `backend/tests/support.py`) | COMPLETED |
+| S2 | History comments and ticket tags out of `backend/`, two frontend modules and three scripts | COMPLETED |
+| S3 | `test_api_libraries`: the five-second wait for an import was the likely cause (not reproduced); backend tests wait through `support.wait_until` | COMPLETED |
+| S4 | Code map rebuilt. `clones`: none. `similar`: only interfaces and their implementations. `idioms`: what is left is standard-library one-liners and report renderers over `perf/markdown.table` | COMPLETED |

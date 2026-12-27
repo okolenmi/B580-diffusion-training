@@ -27,6 +27,7 @@ from data.padding import FILLS
 from data.store import DatasetStore
 from hardware.accelerator import Accelerator, resolve_device
 from hardware.env import set_perf_env
+from storage.atomic import AtomicFile
 from graph.settings import SettingsRegistry
 from engine.runtime.factory import make_runtime
 from engine.runtime.sampler import MemorySampler
@@ -326,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(str(error)) from error
     doc = _with_addons(doc, args)
     if args.dump:
-        Path(args.dump).write_text(json.dumps(doc.as_dict(), indent=2), encoding="utf8")
+        AtomicFile(args.dump).write_json(doc.as_dict(), indent=2)
         return 0
     return _run(doc, args)
 

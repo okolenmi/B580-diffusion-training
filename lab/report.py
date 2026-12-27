@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -15,7 +14,7 @@ from accept.visual import ImageSheet
 from engine.generate.recipe import Recipe
 from families.general.adapters.schemes import read_adapter
 from perf.markdown import table
-from perf.output import write_json, write_markdown
+from perf.output import read_json, write_json, write_markdown
 
 from .experiment import Experiment
 from .metrics import Change, Detail, mean
@@ -37,15 +36,15 @@ class ImageMeasurements:
         self.experiment, self.root = experiment, experiment.root
 
     def _entries(self, folder: Path) -> list[dict]:
-        index = folder / "images" / "index.json"
-        return json.loads(index.read_text()) if index.exists() else []
+        return read_json(folder / "images" / "index.json", [])
 
     def of(self, name: str) -> list[dict]:
         folder = self.root / ("reference" if name == "reference" else name)
         cache = folder / "image_metrics.json"
         entries = self._entries(folder)
-        if cache.exists() and len(json.loads(cache.read_text())) == len(entries):
-            return json.loads(cache.read_text())
+        cached = read_json(cache)
+        if cached is not None and len(cached) == len(entries):
+            return cached
         rows = []
         for entry in entries:
             recipe = Recipe(**entry["recipe"])
@@ -75,8 +74,7 @@ class Report:
         self.trained = [a for a in experiment.arms if (self.root / a.name / "images" / "index.json").exists()]
 
     def _json(self, arm: str, name: str) -> dict:
-        path = self.root / arm / name
-        return json.loads(path.read_text()) if path.exists() else {}
+        return read_json(self.root / arm / name, {})
 
     def arms_table(self) -> list[str]:
         nan, rows = float("nan"), []

@@ -15,7 +15,7 @@ from .hardware import AllocatorProbe, HardwareReport
 from .hwcheck import HwCheck, TrainArguments
 from .ipc_probe import IpcProbe
 from .matrix import Matrix, MatrixSpec, SubprocessRunner
-from .output import write_result
+from .output import read_json, write_result
 from .probe import EventsProbe
 from .report import ReportWriter
 
@@ -101,14 +101,14 @@ def main(argv: list[str] | None = None) -> int:
         print(Matrix(spec, Path(args.out), SubprocessRunner(spec.command, spec.timeout_s), resume=args.resume).run())
         return 0
     if args.command == "compare":
-        load = lambda folder: json.loads((Path(folder) / "report.json").read_text())  # noqa: E731
-        print(Comparison(load(args.baseline), load(args.other), args.baseline, args.other).markdown())
+        before, after = (read_json(Path(folder) / "report.json") for folder in (args.baseline, args.other))
+        print(Comparison(before, after, args.baseline, args.other).markdown())
         return 0
     if args.command == "ceilings":
         print(json.dumps(load_or_measure(args.cache, args.device, args.quick).as_dict(), indent=1))
         return 0
     folder = Path(args.folder)
-    data = json.loads((folder / "report.json").read_text())
+    data = read_json(folder / "report.json")
     data["findings"] = [vars(f) for f in findings_for(data)]
     print(ReportWriter(folder).write(data))
     return 0

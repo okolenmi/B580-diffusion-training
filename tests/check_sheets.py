@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -17,15 +16,11 @@ from unittest import mock
 import torch
 from PIL import Image as PILImage
 
-from data.store import DatasetStore
 from engine.generate.artifacts import ArtifactFolder, Shown
 from engine.generate.decoding import LatentDecoder
 from engine.generate.grid import ImageGrid, SheetPainter
 from engine.generate.progress import ProgressSampler, Subject
-from engine.generate.recipe import Image, ImageStore, Recipe
-from .check_data import make_images
-from .check_pipeline import execute as pipeline_execute, graph
-from .pipeline_nodes import TinyFamily
+from engine.generate.recipe import Image, Recipe
 from .support import check, raises, run
 
 PROMPTS = "a red fox|a blue cat"

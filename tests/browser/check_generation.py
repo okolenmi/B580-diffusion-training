@@ -16,7 +16,7 @@ from PIL import Image
 
 from tests.support import check
 from . import fixtures
-from .actions import back_to_app, card, card_text, create_app, open_app_graph, open_tab, wait_card
+from .actions import back_to_app, card, card_text, create_app, open_app_graph, wait_card
 from .check_runs import executions, idle, stop_all, training_app
 from .server import ApiError, TestServer
 from .session import Chromium

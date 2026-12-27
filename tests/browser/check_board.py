@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from tests.support import check
 from . import fixtures
-from .actions import card, create_app, open_tab, wait_card
+from .actions import card, create_app, open_tab
 from .check_runs import idle, stop_all
 from .server import TestServer
 from .session import Chromium

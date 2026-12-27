@@ -8,7 +8,6 @@ memory ceiling. No model and no card are needed.
 from __future__ import annotations
 
 import re
-import time
 from pathlib import Path
 
 from tests.support import check

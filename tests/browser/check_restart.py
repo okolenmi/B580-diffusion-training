@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import signal
-import time
 
 from tests.support import check
 from . import fixtures
@@ -35,7 +34,7 @@ def survives(server, dataset, how: str, sig) -> None:
     server.restart(keep_runs=True, sig=sig)
     check(bool(kids) and all(_alive(k) for k in kids), f"{how}: the child is still alive after the server went away")
     check(_status(server, run_id) == "running", f"{how}: the new server shows the same run as running ({_status(server, run_id)})")
-    stop_now = server.api("POST", f"/api/v1/graphs/executions/{run_id}/stop")
+    server.api("POST", f"/api/v1/graphs/executions/{run_id}/stop")
     server.wait_for("the adopted run to stop", lambda: _status(server, run_id) in ("stopped", "finished", "error"), 60)
     check(_status(server, run_id) == "stopped", f"{how}: Stop on an adopted run ends it as stopped ({_status(server, run_id)})")
     idle(server)

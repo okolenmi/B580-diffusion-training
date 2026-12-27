@@ -56,7 +56,7 @@ def geometry() -> None:
           f"the default density is the peak-efficiency sqrt(3)/2 ({lattice.count()} for {32 * 40})")
     check(abs(lattice.cutoff - 0.5) < 1e-9, "at the default density the band reaches 0.5 cycles/px in every direction")
     check(HexLattice(32, 40, density=1.75).count() > 1.7 * 32 * 40 * 0.97, "density scales the number of samples")
-    fine, coarse = positions_of(lattice, 0)[2], positions_of(lattice, 1)
+    fine = positions_of(lattice, 0)[2]
     cx, cy = lattice.positions(1)
     inside = [(round(float(px) * 1000), round(float(py) * 1000)) for px, py in zip(cx.flatten(), cy.flatten()) if px >= 0 and py >= 0]
     check(sum(key in fine for key in inside) / len(inside) > 0.95, "a coarser lattice is made of points of the finer one")
@@ -132,7 +132,6 @@ def layers() -> None:
     coarse, fine = ramp(1)[None, None], ramp(0)
     up = HexGrid(lattice).up(0)
     got = up(coarse)[0, 0]
-    inner = (lattice.mask(0) > 0) & (fine.abs() < 1e9)
     edge = HexLattice(24, 30, levels=2).mask(0) > 0
     check(float(((got - fine).abs() * (edge & (torch.arange(lattice.shape[0])[None, :, None] < lattice.shape[0] - 4))).max()) < 1e-3,
           "up-sampling reproduces a linear field exactly away from the array's far edge")
@@ -197,8 +196,6 @@ def tiny_model() -> None:
 def trainer() -> None:
     """The loop on both grids with stand-in latents and text: the loss falls, a sample has the picture's shape, twins see the same data in the same order."""
     import tempfile
-    from pathlib import Path
-    from pathlib import Path
 
     from engine.savable import read, write
     from research.hex.saved import HexModel
@@ -636,7 +633,6 @@ def node() -> None:
     from pathlib import Path
     from types import SimpleNamespace
 
-    from data.latent_cache import LatentSet
     from engine.conditioner import Conditioner
     from families.api.parts import PartInfo, PartKind, make_part
     from graph import Environment, ExecutionContext
@@ -690,7 +686,6 @@ def node() -> None:
 def sizes_and_edges() -> None:
     """Training on several patch sizes with one set of weights (``sizes.py``, the trainer's siblings, the crops' shapes) and the edge term of the loss."""
     print("sizes and edges")
-    from research.hex.heximage import HexCrops, cell_patch
     from research.hex.sizes import ladder, tie
     from research.hex.spec import GridSpec, VAESpec
     from research.hex.vae_trainer import VAEConfig, VAETrainer, edge_cells

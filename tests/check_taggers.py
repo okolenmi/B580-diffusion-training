@@ -75,7 +75,6 @@ def policy():
     check(np.flatnonzero(np.array([0.9, 0.5, 0.8], dtype=np.float32) > chosen).tolist() == [0, 1, 2], "character tags are written by default")
     with tempfile.TemporaryDirectory() as raw:
         meta = Path(raw) / "meta.json"
-        tags = {str(i): f"tag_{i}" for i in (0, 1, 2, 10)}  # "10" sorts before "2" as text
         meta.write_text(json.dumps({"idx_to_tag": {**{str(i): f"tag_{i}" for i in range(11)}}, "tag_to_category": {"tag_3": "character", "tag_4": "rating"}}))
         found = TagVocabulary.load_camie(meta)
         check(found.names == [f"tag_{i}" for i in range(11)] and found.categories.tolist() == [0, 0, 0, 4, 9, 0, 0, 0, 0, 0, 0],

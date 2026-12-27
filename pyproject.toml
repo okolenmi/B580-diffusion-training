@@ -76,6 +76,8 @@ ignore = [
 "accept/recorder.py" = ["ARG"]
 # The probes run in a child and report whatever went wrong as their result; catching narrower would lose the report.
 "perf/ipc_probe.py" = ["BLE"]
+# The trainer's checks are held to pyflakes only (unused and undefined names): they assert, stub and lambda freely.
+"tests/*" = ["E", "B", "BLE", "UP", "SIM", "C901", "RET", "ARG", "ASYNC"]
 # A package's __init__ re-exports its public names; unused-import is the point there.
 "**/__init__.py" = ["F401"]
 

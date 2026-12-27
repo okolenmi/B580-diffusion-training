@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from tests.support import check
 from . import fixtures
-from .actions import open_app_graph, create_app, back_to_app
+from .actions import open_app_graph, create_app
 from .check_runs import executions, idle, stop_all
 from .server import TestServer
 from .session import Chromium

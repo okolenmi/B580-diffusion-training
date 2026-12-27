@@ -6,8 +6,8 @@ and the page's cards when the graph changes. A real server and a real Chromium; 
 
 from __future__ import annotations
 
-from tests.support import check, run
-from .server import ApiError, TestServer
+from tests.support import check
+from .server import TestServer
 from . import fixtures
 from .actions import add_number, back_to_app, card, create_app, node_count, open_app_graph, wait_url
 from .session import Chromium

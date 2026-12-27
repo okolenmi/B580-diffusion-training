@@ -12,9 +12,9 @@ from PIL import Image
 
 from tests.support import check
 from . import fixtures
-from .actions import back_to_app, create_app, node_count, open_app_graph
+from .actions import create_app, open_app_graph
 from .check_runs import idle, stop_all
-from .server import ROOT, TestServer
+from .server import TestServer
 from .session import Chromium
 
 SEEN = """() => { window.__seen = {texts: [], images: new Set(), live: 0};
@@ -68,7 +68,6 @@ def picture_and_size(server, browser):
     page.page.wait_for_function("() => { const i = document.querySelector('.g2-node .g2-preview img'); return !!i && i.naturalWidth > 0; }", timeout=20000)
     check(True, "Preview Image draws the picture on the canvas itself")
     node = preview_card(page)
-    uid = node.get_attribute("data-uid") or node.get_attribute("data-node") or ""
     before = node.bounding_box()
     grip = node.locator(".g2-grip")
     node.hover()

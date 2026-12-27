@@ -27,28 +27,7 @@ import { CardSelection } from "./selection.js";
 import { Toolbar } from "./toolbar.js";
 import { BlockTray } from "../board/block_tray.js";
 import { confirmDialog } from "../lib/dialog.js";
-
-function renderIssues(issues, heading) {
-  const box = el("issues");
-  const list = el("issues-list");
-  list.replaceChildren();
-  box.hidden = issues.length === 0;
-  if (box.hidden) return;
-  const errors = issues.filter((i) => i.severity === "error").length;
-  el("issues-summary").textContent = heading
-    || (errors
-      ? `${errors} problem${errors === 1 ? "" : "s"} — this app cannot run yet`
-      : `${issues.length} note${issues.length === 1 ? "" : "s"} about this graph`);
-  box.classList.toggle("has-errors", errors > 0);
-  box.open = errors > 0;
-  for (const i of issues) {
-    const li = document.createElement("li");
-    li.className = i.severity === "error" ? "error" : "warn";
-    const where = i.node_id ? `${i.node_id}${i.param ? "." + i.param : ""}: ` : "";
-    li.textContent = `${where}${i.message}`;
-    list.append(li);
-  }
-}
+import { issueLine } from "../lib/issue_list.js";
 
 function describeMemory(details) {
   if (!details || typeof details !== "object") return "";
@@ -248,9 +227,26 @@ export class AppPage {
     const statuses = {};
     for (const b of this.resolution.blocks) statuses[b.id] = { status: b.status, detail: b.detail };
     this.view.setStatuses(statuses);
-    renderIssues(this.resolution.issues || []);
+    this.#showIssues(this.resolution.issues || []);
     this.renderTray();
     this.updateState();
+  }
+
+  /** The strip above the page: what the server found wrong with the app's graph. It opens itself when there is an error. */
+  #showIssues(issues, heading) {
+    const box = el("issues");
+    box.hidden = !issues.length;
+    if (box.hidden) return;
+    const errors = issues.filter((i) => i.severity === "error").length;
+    el("issues-summary").textContent = heading
+      || (errors
+        ? `${errors} problem${errors === 1 ? "" : "s"} — this app cannot run yet`
+        : `${issues.length} note${issues.length === 1 ? "" : "s"} about this graph`);
+    box.classList.toggle("has-errors", errors > 0);
+    box.open = errors > 0;
+    const nodes = this.resolution?.modules?.nodes ?? [];
+    const labelOf = (uid) => { const node = nodes.find((n) => n.id === uid); return node?.display_name ? `${node.display_name} · ${uid}` : uid; };
+    el("issues-list").replaceChildren(...issues.map((issue) => issueLine(issue, { labelOf })));
   }
 
   /* ---- board events, selection, inspector, undo ---------------------------------- */
@@ -435,7 +431,7 @@ export class AppPage {
     } catch (err) {
       if (err instanceof ApiError && err.code === "graph_invalid") {
         const issues = Array.isArray(err.details) ? err.details : (err.details && err.details.issues) || [];
-        renderIssues(issues, `${issues.length} problem${issues.length === 1 ? "" : "s"} — the run was refused`);
+        this.#showIssues(issues, `${issues.length} problem${issues.length === 1 ? "" : "s"} — the run was refused`);
         el("issues").open = true;
         showMessage("page-error", "The graph is not valid with these values — see the list below.");
       } else if (err instanceof ApiError && err.code === "graph_execution_active") {

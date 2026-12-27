@@ -318,8 +318,6 @@ body.is-instance .g2-grip { display: none; }
 .g2-problem { margin-top: 0.25rem; padding: 0.2rem 0.4rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); font-size: 0.7rem; }
 .g2-problem.warn { color: #f59e0b; background: color-mix(in srgb, #f59e0b 14%, transparent); }
 g.bad > .g2-edge { stroke: var(--red); stroke-width: 3; }
-.issue.clickable { cursor: pointer; }
-.issue.clickable:hover { background: var(--surface-alt); }
 
 /* ---- what the run does: a line under the head that fills (or runs, when the end is unknown), and a card that is done, running or waiting ---- */
 .g2-head { position: relative; }

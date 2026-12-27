@@ -58,10 +58,7 @@
 .app-issues summary { padding: 8px 12px; cursor: pointer; color: var(--text-dim); font-weight: 600; }
 .app-issues.has-errors { border-color: rgba(239, 68, 68, 0.45); }
 .app-issues.has-errors summary { color: var(--red); }
-.app-issues ul { list-style: none; padding: 0 12px 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-.app-issues li { border-left: 2px solid var(--border); padding-left: 8px; }
-.app-issues li.error { border-color: var(--red); }
-.app-issues li.warn { border-color: #f59e0b; }
+#issues-list { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 4px; }
 
 .bd-work { display: flex; gap: 16px; align-items: flex-start; }
 .bd-main { flex: 1; min-width: 0; }

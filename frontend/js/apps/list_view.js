@@ -1,7 +1,7 @@
 /* The library of apps (/apps): the "new app" form (empty, or a copy of a saved graph) and the grid of existing apps. */
 
 import { api } from "../lib/api.js";
-import { el, showMessage } from "../lib/dom.js";
+import { el, h, showMessage } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { plural } from "../lib/format.js";
 
@@ -23,13 +23,8 @@ export async function showList() {
 
 function renderNewForm(graphs, taken) {
   const select = el("new-graph");
-  select.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: "An empty app" }));
-  for (const g of graphs) {
-    const o = document.createElement("option");
-    o.value = g.name;
-    o.textContent = `A copy of ${g.name} (${g.node_count} nodes)`;
-    select.append(o);
-  }
+  select.replaceChildren(h("option", { value: "", text: "An empty app" }),
+    ...graphs.map((g) => h("option", { value: g.name, text: `A copy of ${g.name} (${g.node_count} nodes)` })));
   const create = el("btn-new");
 
   const go = () => {
@@ -48,21 +43,8 @@ function renderCards(items) {
   el("list-state").textContent = "Nothing here yet — create an app above.";
   el("list-apps").hidden = items.length === 0;
   const grid = el("grid-apps");
-  grid.replaceChildren();
-  for (const t of items) {
-    const card = document.createElement("a");
-    card.className = "app-card";
-    card.href = `/apps/${enc(t.name)}`;
-    const name = document.createElement("div");
-    name.className = "app-card-name";
-    name.textContent = t.name;
-    const desc = document.createElement("div");
-    desc.className = "app-card-desc";
-    desc.textContent = t.description || "";
-    const meta = document.createElement("div");
-    meta.className = "app-card-meta";
-    meta.textContent = `v${t.version} · ${plural(t.card_count, "card")} · ${t.node_count ? plural(t.node_count, "node") : "no graph yet"} · ${new Date(t.updated_at).toLocaleDateString()}`;
-    card.append(name, desc, meta);
-    grid.append(card);
-  }
+  grid.replaceChildren(...items.map((t) => h("a", { class: "app-card", href: `/apps/${enc(t.name)}` },
+    h("div", { class: "app-card-name", text: t.name }),
+    h("div", { class: "app-card-desc", text: t.description || "" }),
+    h("div", { class: "app-card-meta", text: `v${t.version} · ${plural(t.card_count, "card")} · ${t.node_count ? plural(t.node_count, "node") : "no graph yet"} · ${new Date(t.updated_at).toLocaleDateString()}` }))));
 }

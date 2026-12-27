@@ -219,29 +219,6 @@ body.editor-body {
 .st-finished { color: var(--green); }
 .st-error { color: var(--red); }
 
-/* ---- issues ---- */
-
-.issue {
-    display: flex;
-    gap: 0.4rem;
-    align-items: baseline;
-    padding: 0.3rem 0.4rem;
-    border-radius: var(--radius-sm);
-    font-size: 0.76rem;
-    background: var(--surface-alt);
-    border: 1px solid var(--border);
-}
-.issue.error { color: var(--red); }
-.issue.warn { color: #f59e0b; }
-.issue.ok { color: var(--green); border-color: var(--green); }
-.issue-node {
-    color: var(--accent);
-    font-weight: 600;
-    cursor: pointer;
-    flex: none;
-}
-.issue-node:hover { text-decoration: underline; }
-
 /* ---- memory panel ---- */
 
 /* Reuses .issue's ok/warn/error colours for the verdict, so a refusal

@@ -7,6 +7,7 @@
 
 import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
+import { issueLine } from "../lib/issue_list.js";
 import { describeRefusal, panelModel } from "../lib/memory_panel.js";
 import { h } from "../lib/dom.js";
 
@@ -23,18 +24,7 @@ export class IssuesPanel {
   show(issues) {
     this.root.replaceChildren();
     if (!issues.length) return void this.root.append(h("div", "console-line success", "Graph is valid."));
-    for (const issue of issues) {
-      const line = h("div", `issue ${issue.severity === "error" ? "error" : "warn"}`, "");
-      if (issue.node_id) {
-        const chip = h("div", "issue-node", this.labelOf(issue.node_id));
-        chip.title = "Go to this node";
-        line.classList.add("clickable");
-        line.addEventListener("click", () => this.onFocus(issue));
-        line.append(chip);
-      }
-      line.append(h("span", { text: issue.message + (issue.param ? ` [${issue.param}]` : "") }));
-      this.root.append(line);
-    }
+    this.root.append(...issues.map((issue) => issueLine(issue, { labelOf: this.labelOf, onFocus: this.onFocus })));
   }
 }
 

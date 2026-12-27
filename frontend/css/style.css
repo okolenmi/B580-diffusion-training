@@ -373,6 +373,30 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
 /* ---- icons (lib/icons.js) ---- */
 .ico { flex: none; }
 
+/* ---- issue lines (lib/issue_list.js) ---- */
+
+.issue {
+    display: flex;
+    gap: 0.4rem;
+    align-items: baseline;
+    padding: 0.3rem 0.4rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.76rem;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+}
+.issue.error { color: var(--red); }
+.issue.warn { color: #f59e0b; }
+.issue.ok { color: var(--green); border-color: var(--green); }
+.issue-node {
+    color: var(--accent);
+    font-weight: 600;
+    flex: none;
+}
+.issue.clickable .issue-node:hover { text-decoration: underline; }
+.issue.clickable { cursor: pointer; }
+.issue.clickable:hover { background: var(--surface-alt); }
+
 /* ---- meter (lib/meter.js) ---- */
 .meter { height: var(--meter-h, 6px); overflow: hidden; background: var(--meter-track, var(--surface-alt)); border-radius: 999px; }
 .meter-fill { display: block; width: 0; height: 100%; background: var(--accent); border-radius: inherit; transition: width var(--dur-med) ease; }

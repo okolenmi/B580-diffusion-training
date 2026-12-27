@@ -1,4 +1,4 @@
-/* lib/csv.js -- the CSV the monitor page and the board's charts export. */
+/* lib/csv.js -- the CSV the board's charts export. */
 
 import assert from "node:assert/strict";
 import test from "node:test";

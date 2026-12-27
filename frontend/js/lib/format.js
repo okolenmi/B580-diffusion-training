@@ -96,3 +96,9 @@ export const percent = (part, total) => (total ? Math.round((100 * part) / total
 
 /** "1 image", "1,200 images". @param {number} n @param {string} one @param {string} [many] */
 export const plural = (n, one, many = `${one}s`) => `${fmtCount(n)} ${n === 1 ? one : many}`;
+
+const NONFINITE = { nan: "NaN", inf: "∞", "-inf": "−∞" };
+
+/** A measurement that came out as not a number. The server sends such a value as null with a `nonfinite` marker
+ *  ("nan" | "inf" | "-inf"); it is not the dash of a value nobody measured. */
+export const nonfiniteText = (kind) => `${NONFINITE[kind] || "NaN"} · diverged`;

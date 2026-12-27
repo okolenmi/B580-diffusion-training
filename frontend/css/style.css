@@ -385,3 +385,6 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
 .seg-btn.filled::after {
     content: ""; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--green);
 }
+
+/* a measurement that is not a number (a diverged loss) */
+.value-bad { color: var(--red); }

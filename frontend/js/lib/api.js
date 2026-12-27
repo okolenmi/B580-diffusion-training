@@ -78,9 +78,8 @@ export async function api(path, opts = {}) {
  * refetch belongs on the `stream_opened` frame and its
  * `resync_required` flag -- not on `onOpen`.
  *
- * The caller owns message routing (see monitor.js / editor.js),
- * including what to do with an unparsable frame -- it must be surfaced,
- * never dropped quietly.
+ * The caller owns message routing, including what to do with an unparsable
+ * frame -- it must be surfaced, never dropped quietly.
  */
 export function sse(path, { onMessage, onOpen, onError } = {}) {
   const source = new EventSource(BASE + path);

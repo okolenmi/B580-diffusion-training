@@ -7,22 +7,21 @@
    `StreamState` per id and each block *derives* what it draws from it --
    nothing is plotted twice and nothing is kept per block.
 
-   Frame contract (same as the old monitor page, backend/presentation/api/
-   monitor.py): `{"type":"connected"}`, raw step reports (a dict with `step`,
-   or `t` for graph-scope streams), `{"type":"clear"}`, `{"type":"run_end",
-   step, cancelled}`. A frame with some other `type`, or with no x at all, is
+   Frame contract (backend/presentation/api/monitor.py): `{"type":"connected"}`,
+   raw step reports (a dict with `step`, or `t` for graph-scope streams) and
+   `{"type":"clear"}`. A frame with some other `type`, or with no x at all, is
    not telemetry and is ignored rather than plotted as a hole.
 
-   Two rules carried over from the dashboard because they are the ones that
-   stop a chart lying:
+   Two rules stop a chart lying:
      * a key absent from a report is a **gap**, never zero;
-     * a non-finite number (the server sends null + a marker) is a gap too.
+     * a non-finite number (the server sends null and a `nonfinite` marker) is
+       a gap in a chart, and a readout says that it diverged.
 
    No DOM, no EventSource, no real clock: `applyFrame` takes the arrival time
    so tests drive it, and `decimate`/`progressOf` are plain functions.
    --------------------------------------------------------------------------- */
 
-import { fmtNum } from "../lib/format.js";
+import { fmtNum, nonfiniteText } from "../lib/format.js";
 
 /** Series colours for keys discovered at run time (stable per key). */
 export const PALETTE = [
@@ -50,7 +49,6 @@ export class StreamState {
     this.last = {};      // key -> {value, x}: latest present value (gap-proof)
     this.keys = new Set();  // numeric keys seen, in first-seen order
     this.t0 = null;      // first `t` after a clear: x=t is shown relative to it
-    this.runEnd = null;  // null while running, {step, cancelled} after run_end
     this.latestFrame = null;
     this.actions = new Map(); // command id -> {action, status, detail, at}: a node's answers to a page's actions
   }
@@ -70,10 +68,6 @@ export class StreamState {
       return { kind: "connected" };
     }
     if (frame.type === "clear") { this.reset(); return { kind: "clear" }; }
-    if (frame.type === "run_end") {
-      this.runEnd = { step: frame.step ?? null, cancelled: !!frame.cancelled };
-      return { kind: "run_end" };
-    }
     if (frame.type !== undefined) return { kind: "ignored" };
     if (frame.kind === "action") {
       this.actions.set(String(frame.id), { action: frame.action, status: frame.status, detail: frame.detail || "", at });
@@ -81,7 +75,6 @@ export class StreamState {
     }
     if (num(frame.step) === null && num(frame.t) === null) return { kind: "ignored" };
 
-    if (this.runEnd) this.runEnd = null; // a new report after run_end: new run
     if (this.t0 === null && num(frame.t) !== null) this.t0 = frame.t;
     this.rows.push({ frame, at });
     if (this.rows.length > this.maxRows) {
@@ -99,6 +92,10 @@ export class StreamState {
       } else if (typeof value === "string") {
         this.last[key] = { value, x };
       }
+    }
+    for (const [key, marker] of Object.entries(frame.nonfinite || {})) {
+      this.keys.add(key);
+      this.last[key] = { value: null, diverged: marker, x };
     }
     return { kind: "point" };
   }
@@ -238,11 +235,14 @@ export function scalarOf(module, state) {
   const series = seriesFor(module, state)[0];
   if (!series) return null;
   const last = state.last[series.key];
-  if (!last || typeof last.value !== "number") return null;
+  if (!last || (typeof last.value !== "number" && !last.diverged)) return null;
   const newest = state.latestFrame;
-  const stale = !newest || num(newest[series.key]) === null;
-  return { series, value: last.value, x: last.x, stale };
+  const stale = !newest || (num(newest[series.key]) === null && !newest.nonfinite?.[series.key]);
+  return { series, value: last.value, text: reading(last), diverged: !!last.diverged, x: last.x, stale };
 }
+
+/** What one of `StreamState.last` reads as: a number formatted, text as it came, or that it diverged. */
+const reading = (last) => (last.diverged ? nonfiniteText(last.diverged) : typeof last.value === "number" ? fmtNum(last.value) : String(last.value));
 
 /** bars: every series' newest present value, in series order. */
 export function barsOf(module, state) {
@@ -275,7 +275,7 @@ export function resultOf(module, state) {
     if (last === undefined) continue;
     rows.push({
       key: series.key, label: series.label || series.key, unit: series.unit || "",
-      text: typeof last.value === "number" ? fmtNum(last.value) : String(last.value),
+      text: reading(last), diverged: !!last.diverged,
     });
   }
   return rows;
@@ -297,7 +297,7 @@ export function progressOf(module, state, { window = 20 } = {}) {
     value: v.value, total,
     fraction: total ? Math.min(1, v.value / total) : null,
     rate: null, eta: null,
-    done: !!state.runEnd,
+    done: !!total && v.value >= total,
   };
   const recent = state.rows
     .filter((r) => num(r.frame[vk]) !== null)

@@ -44,7 +44,7 @@ const MAX_DRAWN_ROWS = 800;
 function chartDisplay({ module, state }) {
   const wrap = h("div", "bd-chart-wrap");
 
-  // ---- controls: the old Monitor page's window / freeze / export ----
+  // ---- controls: window (last N, slider), freeze, export ----
   const bar = h("div", "bd-chart-bar");
   const freeze = h("button", { type: "button", class: "bd-btn bd-freeze", text: "Freeze", title: "Hold the picture where it is while the run continues" });
   const counts = h("div", "bd-counts");
@@ -200,8 +200,9 @@ function scalarDisplay({ module, state }) {
     update() {
       const r = scalarOf(module, state);
       if (!r) { value.textContent = "—"; unit.textContent = ""; sub.textContent = "waiting for data"; return; }
-      value.textContent = fmtNum(r.value);
-      unit.textContent = r.series.unit || "";
+      value.textContent = r.text;
+      value.classList.toggle("value-bad", r.diverged);
+      unit.textContent = r.diverged ? "" : r.series.unit || "";
       const ref = referenceLines(module, state)[0];
       const against = ref ? ` · of ${fmtNum(ref.value)}${r.series.unit ? " " + r.series.unit : ""}` : "";
       sub.textContent = r.stale
@@ -278,7 +279,7 @@ function progressDisplay({ module, state }) {
         : fmtNum(p.value);
       const bits = [];
       if (p.rate) bits.push(`${p.rate >= 10 ? p.rate.toFixed(0) : p.rate.toFixed(2)}/s`);
-      if (p.done) bits.push(state.runEnd.cancelled ? "cancelled" : "finished");
+      if (p.done) bits.push("finished");
       else if (p.eta !== null) bits.push(`ETA ${fmtDuration(p.eta)}`);
       right.textContent = bits.join(" · ");
       fill.style.width = `${p.fraction === null ? 0 : p.fraction * 100}%`;
@@ -426,7 +427,7 @@ function resultDisplay({ module, state }) {
       if (!rows.length) { root.append(h("div", "bd-empty", "Nothing yet")); return; }
       for (const r of rows) {
         const row = h("div", "bd-result-row");
-        const value = h("div", "bd-result-value", r.unit ? `${r.text} ${r.unit}` : r.text);
+        const value = h("div", `bd-result-value${r.diverged ? " value-bad" : ""}`, r.unit && !r.diverged ? `${r.text} ${r.unit}` : r.text);
         value.title = r.text;
         row.append(h("div", "bd-result-label", r.label), value);
         root.append(row);

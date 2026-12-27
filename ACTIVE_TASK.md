@@ -42,7 +42,7 @@ The region table below was made with the same file lists. What the tool showed o
 
 ## Current work
 
-**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28, R29, R30, R31, R32, R33 completed; next is R34).** Notes carried to later regions:
+**Region in work: none (R01, R01b, R02, R03, R04, R05, R06, R07, R08, R09, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21, R22, R23, R24, R25, R26, R27, R28, R29, R30, R31, R32, R33 completed; R34 in progress).** Notes carried to later regions:
 
 - `accept/comfy_forward.py` writes with `safetensors` directly on purpose (it runs in ComfyUI's Python, nothing of this repository is importable there).
 - `accept/lora_map.weight_norms`, `data/latent_cache.read` and `data/ids.weights_identity` read single tensors or headers without loading the file: a different job from `TensorFile.read`; left.
@@ -94,11 +94,12 @@ The region table below was made with the same file lists. What the tool showed o
 | R31 | frontend: board | `frontend/js/board/` | 3644 | 27 | COMPLETED | |
 | R32 | frontend: graph editor | `frontend/js/graph/` | 4682 | 32 | COMPLETED | |
 | R33 | frontend: datasets | `frontend/js/datasets/` | 2004 | 22 | COMPLETED | |
-| R34 | frontend: views, apps, root pages | `frontend/js/` | 2711 | 17 | PENDING | `monitor.js` vs `graph/monitor.js` possible overlap (review 2026-11-30, not verified). |
+| R34 | frontend: views, apps, root pages | `frontend/js/` | 2711 | 17 | IN PROGRESS | `monitor.js` vs `graph/monitor.js` possible overlap (review 2026-11-30, not verified). |
 
 Tests: trainer-side `tests/` (about 9.7k lines), `backend/tests` and `frontend/tests` are not regions of their own; each region's tests are changed with it. After the last region,
 sweep the tests for duplicated helpers and old names, put `tests/` under ruff (pyflakes rules), take the history comments out of `backend/` (AGENTS.md forbids them), look at `test_api_libraries` (failed once in a parallel run and passes alone), and rebuild the map to prove no parallel implementation is left.
 
 ## Progress notes
 
-(none yet)
+R34. Done: the stale standalone `/monitor/<id>` page removed (its one missing feature, a diverged value saying so, moved to the board). Left: comments that
+still speak of that page; `apps/` and `views/` helpers; checks, docs, commit.

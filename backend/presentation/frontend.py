@@ -2,10 +2,10 @@
 
 Page routes, deliberately *not* a root mount:
 
-* ``/``, ``/monitor/{monitor_id}``, ``/graph``, ``/apps[/{name}]``,
+* ``/``, ``/graph``, ``/apps[/{name}]``,
   ``/datasets``, ``/datasets/{name}``, ``/help`` and ``/settings`` serve
-  the page files (monitor/dataset ids live in the URL; the HTML is
-  generic and the client script reads it, like the legacy dashboard);
+  the page files (app and dataset names live in the URL; the HTML is
+  generic and the client script reads it);
 * ``/run/{run_id}`` used to be here and is deliberately not any more. The
   run detail page went with the supervised-subprocess route (docs 11), and
   the route outlived its ``run.html`` -- so an old bookmark or a stale
@@ -137,12 +137,6 @@ def register_frontend(app: FastAPI, static_dir: Path) -> None:
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(static_dir / "index.html", headers=_NO_CACHE)
-
-    @app.get("/monitor/{monitor_id}", include_in_schema=False)
-    def monitor_page(monitor_id: str) -> FileResponse:
-        # The id is the page's own URL segment; the HTML is generic and
-        # the client script reads it (mirrors server/main.py's route).
-        return FileResponse(static_dir / "monitor.html", headers=_NO_CACHE)
 
     # The remaining pages are one static HTML each, so they are registered
     # from a table instead of ten near-identical functions. Order is the

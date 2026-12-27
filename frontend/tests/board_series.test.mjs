@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 
 import {
   StreamState, barsOf, chartRows, decimate, globToRegExp,
-  progressOf, referenceLines, scalarOf, seriesFor, textOf, xOf,
+  resultOf, progressOf, referenceLines, scalarOf, seriesFor, textOf, xOf,
 } from "../js/board/series.js";
 
 const step = (n, extra = {}) => ({ step: n, total_steps: 100, loss: 1 / n, ...extra });
 
-test("frames: connected / clear / run_end / unknown type / not-telemetry / garbage", () => {
+test("frames: connected / clear / unknown type / not-telemetry / garbage", () => {
   const s = new StreamState();
   assert.equal(s.applyFrame({ type: "connected" }).kind, "connected");
   assert.equal(s.conn, "live");
@@ -21,10 +21,6 @@ test("frames: connected / clear / run_end / unknown type / not-telemetry / garba
   assert.equal(s.applyFrame([1, 2]).kind, "bad");
   assert.equal(s.applyFrame(null).kind, "bad");
   assert.equal(s.bad, 3);
-  assert.equal(s.applyFrame({ type: "run_end", step: 100, cancelled: false }).kind, "run_end");
-  assert.deepEqual(s.runEnd, { step: 100, cancelled: false });
-  s.applyFrame(step(2));                     // new report after run_end = a new run
-  assert.equal(s.runEnd, null);
   s.applyFrame({ type: "clear" });
   assert.equal(s.rows.length, 0);
   assert.equal(s.conn, "live", "clear keeps the connection");
@@ -135,6 +131,17 @@ test("scalar: latest value, stale when the newest frame lacks the key", () => {
   assert.deepEqual([r.value, r.stale, r.x.step], [0.001, true, 1]);
 });
 
+test("a diverged value says so instead of leaving the last good number up", () => {
+  const mod = { series: [{ key: "loss" }] };
+  const s = new StreamState();
+  s.applyFrame({ step: 1, loss: 0.5 });
+  s.applyFrame({ step: 2, loss: null, nonfinite: { loss: "nan" } });
+  const r = scalarOf(mod, s);
+  assert.deepEqual([r.text, r.diverged, r.stale, r.x.step], ["NaN · diverged", true, false, 2]);
+  assert.equal(resultOf(mod, s)[0].text, "NaN · diverged");
+  assert.deepEqual(chartRows(s, mod, ["loss"]).map((row) => row.values.loss), [0.5, null], "a gap in the chart");
+});
+
 test("bars: newest present value per series, absent series omitted", () => {
   const mod = { series: [{ key: "a" }, { key: "b" }] };
   const s = new StreamState();
@@ -172,7 +179,7 @@ test("progress: fraction, rate and ETA from arrival times; none from a single sa
   s.applyFrame(step(20), 20_000);           // stalled: dv = 0 over the window? window still spans 10->20
   p = progressOf(mod, s);
   assert.ok(p.rate > 0 && p.rate < 1);
-  s.applyFrame({ type: "run_end", step: 100 });
+  s.applyFrame(step(100), 30_000);
   p = progressOf(mod, s);
   assert.equal(p.done, true);
   assert.equal(p.eta, null);

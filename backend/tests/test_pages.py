@@ -104,12 +104,6 @@ def test_pages_and_assets() -> None:
             f"/ content-type html (got {headers.get('content-type')!r})",
         )
 
-        status, _, body = asgi_request(app, "/monitor/mon-test")
-        check(
-            status == 200 and isinstance(body, str) and "mon-loss-chart" in body,
-            f"/monitor/{id} serves the monitor page (got {status})",
-        )
-
         status, _, body = asgi_request(app, "/graph")
         check(
             status == 200 and isinstance(body, str) and "g2-canvas" in body,
@@ -169,8 +163,8 @@ def test_every_page_route_has_a_file_behind_it() -> None:
         # not.
         #
         # A route's page is named by its last *non-parameter* segment, so
-        # `/monitor/{monitor_id}` and `/datasets/{name}` both resolve to the
-        # HTML for the segment before the id.
+        # `/datasets/{name}` resolves to the HTML for the segment before
+        # the name.
         page_routes = _page_routes(app)
         orphans = sorted(
             f"{path} -> {name}"
@@ -195,7 +189,7 @@ def test_every_page_route_has_a_file_behind_it() -> None:
             return
 
         served = ["/", "/graph", "/datasets", "/help", "/settings",
-                  "/monitor/mon-test", "/datasets/anything"]
+                  "/datasets/anything"]
         for path in served:
             status, _, body = asgi_request(app, path)
             check(
@@ -222,10 +216,10 @@ def test_no_static_dir_means_api_only() -> None:
             status == 404 and isinstance(body, dict) and "error" in body,
             f"/ is a 404 envelope when no frontend is wired (got {status} {body!r})",
         )
-        status, _, body = asgi_request(app, "/monitor/x")
+        status, _, body = asgi_request(app, "/graph")
         check(
             status == 404 and isinstance(body, dict) and "error" in body,
-            f"monitor page 404s the same way (got {status})",
+            f"a page route 404s the same way (got {status})",
         )
 
 
@@ -235,7 +229,7 @@ def test_static_cache_headers() -> None:
         app = create_app(_container(tmp).services, static_dir=FRONTEND)
 
         for path in ("/", "/graph", "/datasets",
-                     "/help", "/settings", "/monitor/mon-test",
+                     "/help", "/settings",
                      "/ui/css/style.css", "/ui/js/graph/app.js"):
             status, headers, _ = asgi_request(app, path)
             check(

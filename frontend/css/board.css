@@ -5,7 +5,7 @@
 .bd-empty[hidden] { display: none !important; } /* the card variants set display too, and a note beside pictures would stay */
 .bd-chart-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
 .bd-chart { flex: 1; min-height: 0; position: relative; }
-/* window / freeze / export: the old Monitor page's chart controls */
+/* a chart's controls: window, freeze, export */
 .bd-chart-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11px; }
 .bd-counts { display: flex; gap: 3px; }
 .bd-btn {

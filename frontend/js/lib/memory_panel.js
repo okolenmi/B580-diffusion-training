@@ -1,8 +1,7 @@
 /* ---------------------------------------------------------------------------
    lib/memory_panel.js -- what the graph's memory settings panel says.
 
-   Pure functions, no DOM: the same rule lib/format.js and lib/value.js
-   follow, so this is testable under plain `node --test` (see
+   Pure functions, no DOM, the same rule lib/format.js follows, so this is testable under plain `node --test` (see
    frontend/tests/memory_panel.test.mjs) and the panel itself stays a
    thin caller that only ever writes through textContent.
 

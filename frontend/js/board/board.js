@@ -725,7 +725,7 @@ export class Board {
     stream (a status block, or a descriptor from an older backend). */
 function emptyState() {
   return {
-    rows: [], last: {}, keys: new Set(), t0: null, runEnd: null, latestFrame: null,
+    rows: [], last: {}, keys: new Set(), t0: null, latestFrame: null,
     conn: "connecting", dropped: 0, bad: 0,
   };
 }

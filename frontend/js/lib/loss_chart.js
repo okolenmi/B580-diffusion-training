@@ -3,67 +3,27 @@
    25% for extreme values), so a loss curve with occasional spikes stays
    readable without the everyday range getting squashed to a flat line.
 
-   options.scale picks the y mapping: "symlog" (default, the paragraph
-   above) or "linear" -- a plain proportional mapping from the visible
-   data's padded min/max, with nice-step gridlines. Symlog is wrong for
-   magnitude data with no spike problem: VRAM usage living in an 8-9 GB
-   band would be squeezed into the center 50% of the plot and stretched
-   non-proportionally through the log wings above/below it, when what the
-   reader needs is "this bump is twice that one". The monitor dashboard
-   therefore builds its VRAM/residency and phase-timing charts with
-   {scale: "linear"} and only the loss chart on the default.
+   options.scale picks the y mapping: "symlog" (default, above) or "linear" -- a plain proportional mapping from the visible
+   data's padded min/max, with nice-step gridlines, for magnitudes with no spike problem (memory in an 8-9 GB band, time per
+   step), where symlog would squeeze the band into the middle and stretch it unevenly through the log wings.
 
-   Multi-series: options.series = [{key, label, color}] defines the lines
-   (default: a single "loss" series, so a canvas constructed without
-   options draws exactly what it used to). addPoint takes a values object
-   keyed by series key; a series absent from the object (or explicitly
-   null) has a *gap* at that step -- no raw dot, line broken -- because a
-   per-timestep-bucket loss genuinely has no value for a step whose
-   batches never sampled that bucket, and a fabricated flat segment would
-   lie about that. point.loss / point.smoothed keep tracking the primary
-   (first) series for callers that predate multi-series (the monitor
-   dashboard's metric readout reads point.smoothed directly).
+   options.series = [{key, label, color}] defines the lines (default: a single "loss" series). addPoint takes values keyed by
+   series key; a series absent from them (or null) has a *gap* at that step -- no dot, line broken -- because a value nobody
+   measured must not be drawn as a flat segment.
 
-   Two interaction features, both generic (nothing about loss specifically):
+   Interaction and overlays:
 
-   - Legend click toggles a series hidden: hidden series are excluded from
-     the line/dots/tooltip/range (so one spike can't keep compressing an
-     axis for a series the reader turned off) and drawn dimmed with a
-     strikethrough in the legend itself, so the state is visible where the
-     control is. Stored as `s.hidden` on the series object itself -- the
-     series list is the caller's data, and a toggle that mutated a copy
-     would silently stop persisting across draws.
-   - options.referenceLines (or setReferenceLines()) draws fixed dashed
-     horizontal lines with labels -- e.g. a VRAM budget ceiling -- and
-     joins their values to the axis bounds so an out-of-span reference
-     lands at its true position instead of clamping to the plot edge.
-   - setViewRange({min, max} in step units, or null for all data)
-     windows the x-axis. Points outside the window are clipped at the
-     plot border, and both the y-range (_computeRangeCore) and the
-     tooltip only consider in-window points -- the axis follows what's
-     on screen, so an out-of-window spike can't keep compressing a
-     panned-back view. The monitor dashboard's freeze / visible-count /
-     history-slider controls drive this.
-   - options.trend draws, per visible series, one straight start-to-
-     finish trend line: from the average of the first few present
-     values in the window to the average of the last few (gaps
-     skipped), and appends the movement -- end avg - begin avg -- to
-     that series' legend entry. The first and last raw points are
-     noise and say nothing on their own; the averaged straight line
-     through the middle of the noise is the honest "is this training
-     getting better or worse" statement. Legend color follows the loss
-     convention: green when the series moved down, red when it moved
-     up. Off by default; the monitor dashboard turns it on for the
-     loss chart only (a budget ceiling or a phase time has no
-     "progress" direction to report).
-
-   This is an instantiable class, not the page-level singleton
-   window.ChartManager the original dashboard tab (chart.js) uses -- same
-   scale math (ported, not reinvented; it's genuinely good), rebuilt as a
-   class so a page can own more than one, hand it any canvas element, and
-   tear it down cleanly. chart.js itself is untouched; the main dashboard
-   tab keeps working exactly as it did.
-   --------------------------------------------------------------------------- */
+   - Clicking a legend entry hides its series from the line, dots, tooltip and axis range (so one spike cannot keep
+     compressing the axis) and draws the entry dimmed and struck through. Stored as `s.hidden` on the caller's series object,
+     so it survives redraws.
+   - options.referenceLines (or setReferenceLines()) draws fixed dashed lines with labels, e.g. a memory budget, and joins
+     their values to the axis bounds so an out-of-span one lands at its true height instead of the plot edge.
+   - setViewRange({min, max} in step units, or null for everything) windows the x axis; the y range and the tooltip only
+     consider what is inside it.
+   - options.trend draws, per visible series, one straight line from the average of the first few values in the window to the
+     average of the last few, and adds the movement to the legend entry: the first and last raw points are noise. Green when
+     the series moved down, red when it moved up (the loss convention).
+--------------------------------------------------------------------------- */
 
 import { averageOf, formatAxisLabel, formatLinearTick, formatMovement, linearTicks, niceNum } from "./chart_format.js";
 import { fmtNum } from "./format.js";
@@ -95,7 +55,7 @@ class LossChart {
     this._trends = {}; // rebuilt per draw when trend is on: key -> _trendFor result
     this._legendHits = []; // rebuilt per draw: legend label boxes -> series, for click-to-hide
 
-    this.points = []; // {step, values: {key: v|null}, s: {key: smoothed|null}, loss, smoothed}
+    this.points = []; // {step, values: {key: v|null}, s: {key: smoothed|null}}
     this.dpr = window.devicePixelRatio || 1;
     this.margin = { top: 24, right: 20, bottom: 40, left: 80 };
     this.lastMouse = null;
@@ -127,17 +87,12 @@ class LossChart {
   }
 
   addPoint(step, values) {
-    // Legacy/number form: addPoint(step, 0.13) == single primary series.
-    if (values === null || typeof values !== "object") values = { [this.primaryKey]: values };
     const point = { step, values: {}, s: {} };
     for (const s of this.series) {
       const v = values[s.key];
       point.values[s.key] = v === undefined ? null : v;
       point.s[s.key] = this._smoothedFor(s.key, point.values[s.key]);
     }
-    // Primary-series compat fields (pre-multi-series callers/readouts).
-    point.loss = point.values[this.primaryKey];
-    point.smoothed = point.s[this.primaryKey];
     this.points.push(point);
     if (this.points.length > this.maxPoints) this.points.shift();
     this._requestDraw();
@@ -186,7 +141,6 @@ class LossChart {
     this.points = [];
     for (const p of raw) {  // each point is averaged against the ones before it, as when it arrived
       for (const s of this.series) p.s[s.key] = this._smoothedFor(s.key, p.values[s.key]);
-      p.smoothed = p.s[this.primaryKey];
       this.points.push(p);
     }
     this._requestDraw();

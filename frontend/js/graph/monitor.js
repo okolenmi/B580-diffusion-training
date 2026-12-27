@@ -17,6 +17,7 @@ import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 import { readJson, writeJson } from "../lib/storage.js";
+import { Choice, choiceButtons } from "../lib/choice.js";
 
 const STORE = "graph2.monitor.modules";
 const LAYOUT = "graph2.monitor.layout"; // per node class and display: the height and width a person gave it
@@ -114,9 +115,8 @@ class Section {
     const groups = this.groups();
     if (this.shown !== ALL && !groups.some(([key]) => key === this.shown)) this.shown = ALL;
     this.tabs.hidden = groups.length < 2;
-    this.tabs.replaceChildren(...[[ALL, "All"], ...groups].map(([key, title]) => h("button", {
-      class: "mon-tab", type: "button", role: "tab", text: title, "aria-selected": String(key === this.shown), onclick: () => this.show(key),
-    })));
+    this.tabs.replaceChildren(...choiceButtons([[ALL, "All"], ...groups].map(([id, label]) => ({ id, label })),
+      { itemClass: "mon-tab", tabs: true, chosen: this.shown, onPick: (id) => this.show(id) }));
     const inView = (m) => this.shown === ALL || groupOf(m) === this.shown;
     this.renderSide(chosen);
     for (const [name, entry] of this.displays) {
@@ -186,12 +186,12 @@ class Section {
     const head = h("div", { class: "mon-cell-head" }, title);
     if (kind === "picture") {
       const zoom = mine.zoom || "fit";
-      const set = (value) => {
-        cell.dataset.zoom = value;
-        for (const button of head.querySelectorAll(".mon-zoom")) button.setAttribute("aria-pressed", String(button.dataset.zoom === value));
-      };
-      head.append(...ZOOMS.map(([value, text]) => h("button", { class: "mon-zoom", type: "button", "data-zoom": value, text, title: `Pictures: ${text}`,
-        onclick: () => { set(value); this.keep(module.name, { zoom: value }); } })));
+      const choice = new Choice(ZOOMS.map(([id, label]) => ({ id, label, title: `Pictures: ${label}` })), {
+        className: "mon-zooms", itemClass: "mon-zoom", label: "Picture size",
+        onPick: (value) => { set(value); this.keep(module.name, { zoom: value }); },
+      });
+      const set = (value) => { cell.dataset.zoom = value; choice.select(value); };
+      head.append(choice.el);
       set(zoom);
     }
     if (tall) {

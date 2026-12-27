@@ -1,110 +1,69 @@
-/* datasets/import_dialog.js -- read a folder of pictures (and their caption files) into the open dataset. The server
-   does it in the background; this follows the job, and a small pill in the page header keeps showing its progress
-   after the dialog is closed, then says how it ended until it is clicked or a while has passed. */
+/* datasets/import_dialog.js -- read a folder of pictures (and their caption files) into the open dataset. */
 
 import { h } from "../lib/dom.js";
-import { errText } from "../lib/errors.js";
+import { fmtCount, percent, plural } from "../lib/format.js";
 import { datasets } from "./client.js";
-import { icon } from "./icons.js";
-import { fmtCount, plural } from "../lib/format.js";
-import { Dialog } from "../lib/dialog.js";
+import { checkField, field, setInput, textInput } from "./fields.js";
+import { JobDialog } from "./job_dialog.js";
 
-const POLL_MS = 900;
-const RESULT_MS = 20000;
+const SHOWN_SKIPPED = 8;
 
-export class ImportDialog {
+export class ImportDialog extends JobDialog {
   /** @param {import("./library_state.js").LibraryState} state */
   constructor(state) {
-    this.state = state;
-    this.timer = null;
-    this.watching = null;
-    this.folder = h("input", { type: "text", placeholder: "/home/me/pictures/portraits", spellcheck: false, autocomplete: "off", "aria-label": "Folder" });
-    this.folder.addEventListener("keydown", (e) => { if (e.key === "Enter") this.begin(); });
+    super(state, {
+      title: "Import images", action: "Import", glyph: "import", pillTitle: "Show the import",
+      intro: "Pictures are read where they are, not copied. A caption file beside a picture (name.txt, name.tags.txt, name.desc.txt) is imported with it; a picture already in the dataset keeps its captions unless a caption file exists.",
+    });
+    this.watching = null;  // the job this page saw running, whose end it announces
+    this.folder = textInput("Folder", { placeholder: "/home/me/pictures/portraits" });
     this.recursive = h("input", { type: "checkbox", checked: true });
-    this.into = h("input", { type: "text", list: "ds-set-names", placeholder: "none", spellcheck: false, "aria-label": "Also add to set" });
-    this.start = h("button", { class: "btn btn-start", onclick: () => this.begin() }, icon("import"), "Import");
-    this.fill = h("i", { class: "meter-fill" });
-    this.meter = h("div", { class: "meter", hidden: true }, this.fill);
-    this.status = h("div", { class: "imp-status" });
-    this.skipped = h("details", { class: "imp-skipped", hidden: true });
-    this.dialog = new Dialog("Import images");
-    this.dialog.body.append(
-        h("p", { class: "text-dim dlg-text", text: "Pictures are read where they are, not copied. A caption file beside a picture (name.txt, name.tags.txt, name.desc.txt) is imported with it; a picture already in the dataset keeps its captions unless a caption file exists." }),
-        h("label", { class: "field" }, h("span", { text: "Folder on this machine" }), this.folder),
-        h("div", { class: "imp-opts" },
-          h("label", { class: "check" }, this.recursive, "Include subfolders"),
-          h("label", { class: "field imp-into" }, h("span", { text: "Also add to set" }), this.into)),
-        this.meter, this.status, this.skipped);
-    this.dialog.buttons.append(this.dialog.closeButton(), this.start);
-    this.pill = h("button", { class: "imp-pill", hidden: true, title: "Show the import", onclick: () => { this.pill.hidden = true; this.open(); } });
-    this.fading = null;
+    this.into = setInput("Also add to set", { placeholder: "none" });
+    this.fill(
+      field("Folder on this machine", this.folder),
+      h("div", "dlg-opts", checkField(this.recursive, "Include subfolders"), field("Also add to set", this.into, "dlg-grow")));
     this.follow();
   }
 
   open() {
-    this.dialog.open();
+    super.open();
     this.folder.focus();
   }
 
-  async begin() {
+  async act() {
     const folder = this.folder.value.trim();
-    if (!folder) { this.folder.focus(); return; }
-    try {
-      const job = await datasets.startImport(this.state.name, folder, this.recursive.checked, this.into.value.trim() || "all");
-      this.watching = job.id;
-      this.status.className = "imp-status";
-      this.follow();
-    } catch (err) {
-      this.status.className = "imp-status bad";
-      this.status.textContent = errText(err);
-    }
+    if (!folder) { this.folder.focus(); return false; }
+    this.watching = (await datasets.startImport(this.state.name, folder, this.recursive.checked, this.into.value.trim() || "all")).id;
+    await this.follow();
+    return true;
   }
 
-  /** Follow the newest job to its end; also picks up one that was already running when the page opened. */
-  async follow() {
-    clearTimeout(this.timer);
+  /** The newest job; also one that was already running when the page opened. */
+  async read() {
     let job;
-    try { job = (await datasets.imports(this.state.name))[0]; } catch { return; }
-    if (!job) return;
-    const running = job.state === "running";
-    this.start.disabled = running;
-    this.meter.hidden = !running;
-    if (running) { clearTimeout(this.fading); this.pill.className = "imp-pill"; this.pill.hidden = false; } else if (this.watching !== job.id) this.pill.hidden = true;
-    const percent = job.total ? Math.round((100 * job.done) / job.total) : 0;
-    this.fill.style.width = `${percent}%`;
-    if (running) {
+    try { job = (await datasets.imports(this.state.name))[0]; } catch { return null; }
+    if (!job) return null;
+    if (job.state === "running") {
       this.watching = job.id;
-      const text = job.total ? `Reading ${fmtCount(job.done)} of ${fmtCount(job.total)} pictures…` : "Looking for pictures…";
-      this.status.className = "imp-status";
-      this.status.textContent = text;
-      this.pill.replaceChildren(icon("import", 13), job.total ? `${percent}%` : "…");
-      this.timer = setTimeout(() => this.follow(), POLL_MS);
-      return;
+      return {
+        running: true, fraction: job.total ? job.done / job.total : 0, pill: job.total ? `${percent(job.done, job.total)}%` : "…",
+        text: job.total ? `Reading ${fmtCount(job.done)} of ${fmtCount(job.total)} pictures…` : "Looking for pictures…",
+      };
     }
-    this.drawResult(job);
-    if (this.watching === job.id) {
-      this.watching = null;
-      this.pill.className = `imp-pill ${job.state === "succeeded" ? "ok" : "bad"}`;
-      this.pill.replaceChildren(icon(job.state === "succeeded" ? "check" : "x", 13), job.state === "succeeded" ? `${job.added} added` : "Import failed");
-      this.pill.hidden = false;
-      this.fading = setTimeout(() => { this.pill.hidden = true; }, RESULT_MS);
-      this.state.note(job.state === "succeeded" ? `Import finished: ${job.added} added, ${job.known} already known.` : `Import failed: ${job.error}`, job.state === "succeeded" ? "success" : "error");
-      this.state.refresh();
-    }
+    const watched = this.watching === job.id;
+    this.watching = null;
+    const ok = job.state !== "failed";
+    return {
+      running: false, tone: ok ? "ok" : "bad",
+      text: ok ? `Last import: ${plural(job.added, "picture")} added, ${job.known} already in the dataset.` : `The last import failed: ${job.error}`,
+      pill: ok ? `${job.added} added` : "Import failed",
+      note: watched ? (ok ? `Import finished: ${job.added} added, ${job.known} already known.` : `Import failed: ${job.error}`) : null,
+      details: ok && job.skipped?.length ? [this.skipped(job.skipped)] : [],
+    };
   }
 
-  drawResult(job) {
-    this.skipped.hidden = !(job.skipped?.length);
-    if (job.state === "failed") {
-      this.status.className = "imp-status bad";
-      this.status.textContent = `The last import failed: ${job.error}`;
-      return;
-    }
-    this.status.className = "imp-status ok";
-    this.status.textContent = `Last import: ${plural(job.added, "picture")} added, ${job.known} already in the dataset.`;
-    if (job.skipped?.length) {
-      this.skipped.replaceChildren(h("summary", { text: `${plural(job.skipped.length, "file")} skipped` }),
-        ...job.skipped.slice(0, 8).map(([path, why]) => h("div", { class: "imp-skip text-dim" }, h("code", { text: path.split("/").pop() }), ` — ${why}`)));
-    }
+  skipped(files) {
+    return h("details", "imp-skipped", h("summary", { text: `${plural(files.length, "file")} skipped` }),
+      ...files.slice(0, SHOWN_SKIPPED).map(([path, why]) => h("div", "imp-skip text-dim", h("code", { text: path.split("/").pop() }), ` — ${why}`)));
   }
 }

@@ -277,7 +277,7 @@
     color: var(--text-dim); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; padding: 3px 13px; cursor: pointer; white-space: nowrap;
 }
 .bd-tab:hover { color: var(--text); background: var(--surface-alt); }
-.bd-tab.is-active { color: var(--text); background: var(--surface); border-color: var(--border); border-bottom: 1px solid var(--surface); }
+.bd-tab.active { color: var(--text); background: var(--surface); border-color: var(--border); border-bottom: 1px solid var(--surface); }
 .bd-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bd-tab-rename { width: 9em; }
 .bd-tab-tool {

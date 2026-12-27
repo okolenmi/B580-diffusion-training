@@ -30,6 +30,7 @@ import { toCsv } from "../lib/csv.js";
 import { download } from "../lib/export.js";
 import { badgeClass } from "../lib/run_status.js";
 import { readText, writeText } from "../lib/storage.js";
+import { markChoice } from "../lib/choice.js";
 
 /** Pictures up to this wide are shown at their own size (a grid of previews or reconstructions); larger ones are thumbnails of the grid's cell. */
 const NATURAL_MAX = 640;
@@ -116,7 +117,7 @@ function chartDisplay({ module, state }) {
   };
 
   const syncControls = (v) => {
-    for (const [b, value] of countButtons) b.classList.toggle("active", value === view.count);
+    markChoice(countButtons.map(([b]) => b), (b) => b === countButtons.find(([, value]) => value === view.count)?.[0]);
     freeze.textContent = v.frozen ? "Resume" : "Freeze";
     freeze.classList.toggle("is-on", v.frozen);
     slider.disabled = v.sliderDisabled;

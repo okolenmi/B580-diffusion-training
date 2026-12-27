@@ -17,6 +17,7 @@ import { addTab, MAX_TABS, moveTab, removeTab, renameTab, withColumns } from "./
 import { h, iconButton } from "../lib/dom.js";
 import { confirmDialog } from "../lib/dialog.js";
 import { plural } from "../lib/format.js";
+import { choiceButtons } from "../lib/choice.js";
 
 const tool = (label, title) => iconButton(label, title, { class: "bd-tab-tool" });
 
@@ -160,16 +161,10 @@ export class ContainerView {
     if (!container) return;
     const editing = this.mode === "edit";
     this.strip.hidden = container.tabs.length < 2 && !editing;
-    for (const tab of container.tabs) {
-      const b = h("button", "bd-tab", tab.title);
-      b.type = "button";
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", String(tab.id === this.activeId));
-      b.classList.toggle("is-active", tab.id === this.activeId);
-      b.addEventListener("click", () => this.select(tab.id));
-      b.addEventListener("dblclick", () => { if (editing) this._rename(b, tab); });
-      this.strip.append(b);
-    }
+    const buttons = choiceButtons(container.tabs.map((tab) => ({ id: tab.id, label: tab.title })),
+      { itemClass: "bd-tab", tabs: true, chosen: this.activeId, onPick: (id) => this.select(id) });
+    buttons.forEach((b, i) => b.addEventListener("dblclick", () => { if (editing) this._rename(b, container.tabs[i]); }));
+    this.strip.append(...buttons);
     if (!editing) return;
     const active = this.activeId;
     const add = tool("+", "Add a tab");

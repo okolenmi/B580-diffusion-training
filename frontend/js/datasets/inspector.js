@@ -7,6 +7,10 @@ import { BatchPanel } from "./batch_panel.js";
 import { icon } from "./icons.js";
 import { ImagePanel } from "./image_panel.js";
 import { OverviewPanel } from "./overview_panel.js";
+import { Choice } from "../lib/choice.js";
+import { SET_LIST_ID } from "./fields.js";
+
+const TABS = [["selection", "Selection", "image"], ["library", "Library", "database"]];
 
 export class Inspector {
   /** @param {import("./library_state.js").LibraryState} state
@@ -15,8 +19,8 @@ export class Inspector {
     this.state = state;
     this.tab = "library";
     this.hadSelection = false;
-    this.tabs = h("div", { class: "ins-tabs", role: "tablist" },
-      this.tabButton("selection", "Selection", "image"), this.tabButton("library", "Library", "database"));
+    this.tabs = new Choice(TABS.map(([id, label, glyph]) => ({ id, label: [icon(glyph, 15), label] })),
+      { className: "ins-tabs", itemClass: "ins-tab", label: "Inspector", tabs: true, chosen: this.tab, onPick: (id) => { this.tab = id; this.draw(); } });
     this.hint = h("div", { class: "ins-hint" }, icon("image", 32), h("h3", { text: "Nothing selected" }),
       h("p", { class: "text-dim", text: "Click an image to caption it. Shift-click selects a range, Ctrl-click adds one, and the arrow keys move." }),
       h("p", { class: "text-dim", text: "Space opens it full size. Drag a selection onto a set tab to file it." }));
@@ -29,16 +33,12 @@ export class Inspector {
     this.imageRoot = imageRoot;
     this.batchRoot = batchRoot;
     this.body = h("div", { class: "ins-body" }, this.hint, imageRoot, batchRoot, this.overviewRoot);
-    this.sets = h("datalist", { id: "ds-set-names" });
-    root.append(this.tabs, this.body, this.sets);
+    this.sets = h("datalist", { id: SET_LIST_ID });
+    root.append(this.tabs.el, this.body, this.sets);
     state.addEventListener("selection", () => this.onSelection());
     state.addEventListener("summary", () => this.sets.replaceChildren(...this.state.setNames().map((n) => h("option", { value: n }))));
     state.addEventListener("items", () => { if (this.state.selection.size === 1) this.image.sync(); });
     this.draw();
-  }
-
-  tabButton(id, label, glyph) {
-    return h("button", { class: "ins-tab", role: "tab", "data-tab": id, onclick: () => { this.tab = id; this.draw(); } }, icon(glyph, 15), label);
   }
 
   onSelection() {
@@ -57,10 +57,7 @@ export class Inspector {
 
   draw() {
     const n = this.state.selection.size;
-    for (const b of this.tabs.children) {
-      b.classList.toggle("active", b.dataset.tab === this.tab);
-      b.setAttribute("aria-selected", String(b.dataset.tab === this.tab));
-    }
+    this.tabs.select(this.tab);
     const selectionTab = this.tab === "selection";
     this.hint.hidden = !(selectionTab && n === 0);
     this.imageRoot.hidden = !(selectionTab && n === 1);

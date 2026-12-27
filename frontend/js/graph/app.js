@@ -33,6 +33,7 @@ import { ShapeStore } from "./shapes.js";
 import { StarterDialog } from "./starters.js";
 import { confirmDialog } from "../lib/dialog.js";
 import { readJson, readText, writeJson, writeText } from "../lib/storage.js";
+import { markChoice } from "../lib/choice.js";
 
 const LAYOUT_KEY = "g2.layout.v1";
 const MODE_KEY = "g2.mode";
@@ -63,7 +64,7 @@ function bindLayout(onMode) {
   let tab = WATCH_TABS.includes(keptTab) ? keptTab : "monitor";
   const apply = () => {
     document.body.dataset.watch = tab;
-    for (const b of document.querySelectorAll(".watch-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    markChoice(document.querySelectorAll(".watch-tab"), (b) => b.dataset.tab === tab);
     const watching = mode === "watch";
     document.body.classList.toggle("mode-watch", watching);
     document.body.classList.toggle("mode-build", !watching);
@@ -71,10 +72,7 @@ function bindLayout(onMode) {
     document.body.classList.toggle("ed-right-off", watching || !layout.right);
     el("btn-toggle-left").setAttribute("aria-pressed", String(layout.left));
     el("btn-toggle-right").setAttribute("aria-pressed", String(layout.right));
-    for (const [id, on] of [["mode-build", !watching], ["mode-watch", watching]]) {
-      el(id).classList.toggle("active", on);
-      el(id).setAttribute("aria-selected", String(on));
-    }
+    markChoice([el("mode-build"), el("mode-watch")], (b) => b.id === `mode-${mode}`);
     // Watch gives every section the whole window, so none of them is folded.
     for (const id of ["monitor-section", "views-section", "exec-section"]) el(id).open = watching;
   };

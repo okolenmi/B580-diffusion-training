@@ -369,3 +369,19 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
 .dlg-text { font-size: 13.5px; line-height: 1.55; color: var(--text-dim); }
 .dlg-foot { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--border); }
 .dlg-gap { flex: 1; }
+
+/* A segmented switch (lib/choice.js): one of a few, side by side. `seg-fill` stretches it, `seg-accent` marks a mode. */
+.seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.seg-fill { display: flex; }
+.seg-btn {
+    position: relative; flex: none; padding: 4px 11px; background: transparent; border: 0; border-radius: 6px;
+    color: var(--text-dim); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.seg-fill .seg-btn { flex: 1; }
+.seg-btn:hover { color: var(--text); }
+.seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg-btn.active { background: var(--surface-alt); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.seg-accent .seg-btn.active { background: var(--accent); color: #fff; box-shadow: none; }
+.seg-btn.filled::after {
+    content: ""; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--green);
+}

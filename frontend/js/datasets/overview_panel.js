@@ -7,11 +7,11 @@ import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets } from "./client.js";
 import { HealthSection } from "./health_section.js";
 import { icon } from "./icons.js";
-import { fmtBytes, fmtCount, plural } from "../lib/format.js";
+import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
 import { confirmDialog } from "../lib/dialog.js";
+import { Meter } from "./meter.js";
 
 const SHAPES = [["portrait", "Portrait"], ["square", "Square"], ["landscape", "Landscape"]];
-const pct = (n, total) => (total ? Math.round((100 * n) / total) : 0);
 const THIN = 0.3;  // a part of the noise scale that fewer than this share of the images teach is worth a warning
 
 export class OverviewPanel {
@@ -74,7 +74,7 @@ export class OverviewPanel {
       part.style.flexGrow = me.orientation[k];
       return part;
     }));
-    const legend = h("div", { class: "legend" }, ...SHAPES.map(([k, t]) => h("span", { class: `legend-item ${k}` }, `${t} ${pct(me.orientation[k], total)}%`)));
+    const legend = h("div", { class: "legend" }, ...SHAPES.map(([k, t]) => h("span", { class: `legend-item ${k}` }, `${t} ${percent(me.orientation[k], total)}%`)));
     return h("div", {}, bar, legend);
   }
 
@@ -82,11 +82,9 @@ export class OverviewPanel {
     if (!me.images) return this.section("Captions", h("p", { class: "text-dim", text: "Nothing to caption yet." }));
     const rows = CHANNELS.map((c) => {
       const n = me.captioned[c] || 0;
-      const fill = h("i", { class: "meter-fill" });
-      fill.style.width = `${pct(n, me.images)}%`;
       const missing = me.images - n;
       return h("div", { class: "ov-row" },
-        h("span", { class: "ov-key", text: c }), h("div", { class: `meter${missing === 0 && me.images ? " full" : ""}` }, fill),
+        h("span", { class: "ov-key", text: c }), new Meter(n / me.images).el,
         h("span", { class: "ov-val", text: `${n} / ${me.images}` }),
         missing > 0 ? h("button", { class: "link", text: `${missing} missing`, onclick: () => this.state.setView({ missing: c, set: "all" }) }) : h("span", { class: "ov-val ok", text: "complete" }));
     });
@@ -99,18 +97,18 @@ export class OverviewPanel {
     if (!ranged) return this.section("Noise ranges", h("p", { class: "text-dim", text: "No image has a range, so every image trains the whole noise scale. Set one on an image to keep it to the part it is good at." }));
     const total = me.noise.images;
     const bars = bins.map((n, i) => {
-      const bar = h("i", { class: `nc-bar${n / total < THIN ? " thin" : ""}`, title: `${Math.round((100 * i) / bins.length)}–${Math.round((100 * (i + 1)) / bins.length)}% clean: ${plural(n, "image")}` });
-      bar.style.height = `${Math.max(3, pct(n, total))}%`;
+      const bar = h("i", { class: `nc-bar${n / total < THIN ? " thin" : ""}`, title: `${percent(i, bins.length)}–${percent(i + 1, bins.length)}% clean: ${plural(n, "image")}` });
+      bar.style.height = `${Math.max(3, percent(n, total))}%`;
       return bar;
     });
     const out = [h("div", { class: "nc-chart" }, ...bars), h("div", { class: "nc-scale text-dim" }, h("span", { text: "noise" }), h("span", { text: "clean" })),
       h("div", { class: "ov-note", text: `${plural(ranged, "image")} with a range` })];
     const runs = this.thinRuns(bins, total);
     for (const { from, to, least } of runs) {
-      const where = `${Math.round((100 * from) / bins.length)}–${Math.round((100 * (to + 1)) / bins.length)}% clean`;
+      const where = `${percent(from, bins.length)}–${percent(to + 1, bins.length)}% clean`;
       out.push(h("div", { class: "ov-note warn", text: least === 0
         ? `Nothing trains ${where}: that part of the scale is left as it is in the model.`
-        : `${where} is taught by only ${pct(least, total)}% of the images, so it counts for less in training than the rest.` }));
+        : `${where} is taught by only ${percent(least, total)}% of the images, so it counts for less in training than the rest.` }));
     }
     if (!runs.length) out.push(h("div", { class: "ov-note good" }, icon("check", 14), "Every part of the scale is taught by most images."));
     return this.section("Noise ranges", ...out);

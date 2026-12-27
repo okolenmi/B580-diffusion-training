@@ -25,9 +25,12 @@ window narrower than 900 px, unless a choice is kept in the browser.
 `frontend/js/` imports one way only: `lib/` imports nothing outside `lib/`; `board/` (monitor displays and boards) imports `lib/`; the
 editor, apps and datasets build on those; the page entry files sit on top (`frontend/tests/layers.test.mjs`). What more than one page does
 has one module in `lib/`: the server API (`api.js`), elements, HTML and SVG (`dom.js`), modal dialogs and the two questions asked in one
-(`dialog.js`), what the browser remembers (`storage.js`), quantity wording (`format.js`), run status (`run_status.js`), monitor streams
-(`monitor_stream.js`), input controls (`controls.js`, `ports.js`), clipboard and downloads (`export.js`), word search (`search.js`), CSV
-(`csv.js`), the journal (`journal_client.js`, `log.js`).
+(`dialog.js`), switches and tab strips (`choice.js`), what the browser remembers (`storage.js`), quantity wording (`format.js`), run status
+(`run_status.js`), monitor streams (`monitor_stream.js`), input controls (`controls.js`, `ports.js`), clipboard and downloads (`export.js`),
+word search (`search.js`), CSV (`csv.js`), the journal (`journal_client.js`, `log.js`).
+
+On the dataset page a window that asks for a few answers and does one thing is a `datasets/form_dialog.js`; one whose work goes on in the
+background (import, captioning) is a `datasets/job_dialog.js`, which draws the progress, the header pill and the outcome.
 
 ## Graph editor
 

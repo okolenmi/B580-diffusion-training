@@ -25,17 +25,17 @@ def caption_dialog(server, browser, dataset):
     page.page.fill('input[aria-label="Tagger folder"]', "")
     page.page.fill('input[aria-label="Describer folder"]', "")
     page.page.click('dialog.dlg[open] button:has-text("Caption")')
-    check("folder" in page.text("dialog.dlg[open] .imp-status"), f"with no model folder it says what is missing ({page.text('dialog.dlg[open] .imp-status')!r})")
+    check("folder" in page.text("dialog.dlg[open] .dlg-status"), f"with no model folder it says what is missing ({page.text('dialog.dlg[open] .dlg-status')!r})")
     page.page.fill('input[aria-label="Tagger folder"]', str(server.home / "no-such-model"))
     page.page.click('dialog.dlg[open] button:has-text("Caption")')
-    told = page.wait_text("dialog.dlg[open] .imp-status", "Failed:", 120000)
-    reason = page.text("dialog.dlg[open] .imp-status")
+    told = page.wait_text("dialog.dlg[open] .dlg-status", "Failed:", 120000)
+    reason = page.text("dialog.dlg[open] .dlg-status")
     check(told and len(reason) > len("Failed: "), f"a run that cannot work ends as a failed run with its reason ({reason!r})")
     runs = server.api("GET", "/api/v1/graphs/executions?limit=5")["executions"]
     check(any(r.get("name") == f"Caption {dataset}" and r["status"] == "error" for r in runs), f"the run is in the list under its name ({[(r.get('name'), r['status']) for r in runs]})")
     page.page.click('dialog.dlg[open] button:has-text("Close")')
-    page.page.wait_for_selector(".imp-pill.bad:not([hidden])", state="attached", timeout=3000)
-    check(page.visible(".imp-pill.bad:not([hidden])"), "the failure stays as a pill in the page header")
+    page.page.wait_for_selector(".job-pill.bad:not([hidden])", state="attached", timeout=3000)
+    check(page.visible(".job-pill.bad:not([hidden])"), "the failure stays as a pill in the page header")
 
 
 def export_dialog(server, browser, dataset):
@@ -49,11 +49,11 @@ def export_dialog(server, browser, dataset):
     target = server.home / "kohya-out"
     page.page.fill('input[aria-label="Output folder"]', str(target))
     page.page.click('dialog.dlg[open] button:has-text("Export")')
-    told = page.wait_text("dialog.dlg[open] .imp-status", "written to", 20000)
+    told = page.wait_text("dialog.dlg[open] .dlg-status", "written to", 20000)
     check(told and (target / "dataset.toml").exists(),
-          f"the dialog says what it wrote and the files are there ({page.text('dialog.dlg[open] .imp-status')!r})")
+          f"the dialog says what it wrote and the files are there ({page.text('dialog.dlg[open] .dlg-status')!r})")
     page.page.click('dialog.dlg[open] button:has-text("Export")')
-    check(page.wait_text("dialog.dlg[open] .imp-status", "not empty", 20000), "a second export into the same folder is refused with a reason")
+    check(page.wait_text("dialog.dlg[open] .dlg-status", "not empty", 20000), "a second export into the same folder is refused with a reason")
 
 
 def main() -> None:

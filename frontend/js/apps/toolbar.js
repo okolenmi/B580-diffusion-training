@@ -1,6 +1,7 @@
 /* The page's toolbar: buttons, the mode switch, undo/redo state, and what Save and Run say about the document. */
 
 import { el } from "../lib/dom.js";
+import { markChoice } from "../lib/choice.js";
 
 const SAVE_FIRST = "Save this app first.";
 const NO_GRAPH = "This app has no nodes yet: use Edit graph to build its graph.";
@@ -31,10 +32,7 @@ export class Toolbar {
   }
 
   showMode(mode) {
-    el("mode-use").classList.toggle("active", mode === "use");
-    el("mode-edit").classList.toggle("active", mode === "edit");
-    el("mode-use").setAttribute("aria-pressed", String(mode === "use"));
-    el("mode-edit").setAttribute("aria-pressed", String(mode === "edit"));
+    markChoice([el("mode-use"), el("mode-edit")], (button) => button.id === `mode-${mode}`);
     el("tray").hidden = mode !== "edit";
     document.body.classList.toggle("app-editing", mode === "edit");
   }

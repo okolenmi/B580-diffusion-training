@@ -199,6 +199,7 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .mon-cell.kind-meter.is-inline .mon-cell-body { flex-direction: row; align-items: center; gap: 10px; }
 .mon-cell.kind-meter.is-inline .mon-cell-title { float: none; margin: 0; padding: 0; border: 0; color: var(--text-dim); min-width: 64px; }
 .mon-cell.kind-meter.is-inline .bd-progress { flex: 1; min-width: 0; height: auto; }
+.mon-zooms { display: inline-flex; }
 .mon-zoom { padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--text-dim); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
 .mon-zoom + .mon-zoom { margin-left: -5px; border-radius: 0 4px 4px 0; } .mon-zoom:has(+ .mon-zoom) { border-radius: 4px 0 0 4px; }
 .mon-zoom[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: var(--surface-2, transparent); position: relative; }
@@ -234,10 +235,6 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .vw-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .vw-bar.is-bare { background: none; border: 0; padding: 0; }
 .vw-bar.is-bare .vw-actions { margin-left: 0; }
-.bd-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.bd-seg-btn { background: var(--surface-alt); color: var(--text-dim); border: 0; font: inherit; font-size: 12.5px; font-weight: 700; padding: 0.35rem 0.85rem; cursor: pointer; }
-.bd-seg-btn + .bd-seg-btn { border-left: 1px solid var(--border); }
-.bd-seg-btn.active { background: var(--accent); color: var(--bg); }
 .bd-state { color: var(--text-dim); font-size: 12.5px; }
 .bd-work { display: flex; gap: 16px; align-items: flex-start; max-height: 60vh; overflow: auto; }
 .bd-main { flex: 1; min-width: 0; }
@@ -251,10 +248,6 @@ body.is-instance :is(.g2-canvas, .gs-overlay, #inspector) :is(input, select, tex
 body.is-instance .ed-palette .ed-scroll { opacity: 0.5; pointer-events: none; }
 
 /* ---- Build / Watch: one job at a time gets the whole window ---- */
-.ed-toolbar .seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
-.ed-toolbar .seg-btn { border: 0; background: transparent; color: var(--text-dim); font: inherit; font-size: 12px; padding: 3px 12px; border-radius: 4px; cursor: pointer; }
-.ed-toolbar .seg-btn:hover { color: var(--text); }
-.ed-toolbar .seg-btn.active { background: var(--surface-alt); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 .ed-toolbar .seg-btn.running::after { content: " \25CF"; color: var(--green); }
 
 body.mode-build .ed-monitor, body.mode-build .ed-views, body.mode-build .ed-executions { display: none; }

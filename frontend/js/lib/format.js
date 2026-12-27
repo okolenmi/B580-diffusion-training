@@ -91,5 +91,8 @@ export function fmtBytes(n) {
 /** A count with thousands separators. @param {number} n */
 export const fmtCount = (n) => n.toLocaleString("en-US");
 
+/** `part` of `total` in whole percent; 0 of nothing. */
+export const percent = (part, total) => (total ? Math.round((100 * part) / total) : 0);
+
 /** "1 image", "1,200 images". @param {number} n @param {string} one @param {string} [many] */
 export const plural = (n, one, many = `${one}s`) => `${fmtCount(n)} ${n === 1 ? one : many}`;

@@ -7,6 +7,8 @@ import { CHANNELS, datasets } from "./client.js";
 import { icon } from "./icons.js";
 import { RangeControl } from "./range_control.js";
 import { fmtBytes } from "../lib/format.js";
+import { channelChoice } from "./channels.js";
+import { setInput } from "./fields.js";
 
 const IDLE_MS = 900;
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
@@ -25,9 +27,8 @@ export class ImagePanel {
     this.name = h("div", { class: "ip-name" });
     this.meta = h("div", { class: "ip-meta text-dim" });
     this.sets = h("div", { class: "ip-sets" });
-    this.setInput = h("input", { type: "text", list: "ds-set-names", placeholder: "Add to set…", spellcheck: false, "aria-label": "Add to set" });
-    this.setInput.addEventListener("keydown", (e) => { if (e.key === "Enter") this.addToSet(); });
-    this.tabs = h("div", { class: "seg seg-fill", role: "tablist" }, ...CHANNELS.map((c) => h("button", { class: "seg-btn", role: "tab", "data-channel": c, text: c, onclick: () => state.setChannel(c) })));
+    this.setInput = setInput("Add to set", { placeholder: "Add to set…", onEnter: (name) => this.addToSet(name) });
+    this.tabs = channelChoice(state, { label: "Caption to edit", tabs: true });
     this.field = h("textarea", { class: "ip-caption", rows: 7, spellcheck: false, "aria-label": "Caption" });
     this.field.addEventListener("input", () => this.edited());
     this.field.addEventListener("blur", () => this.flush());
@@ -37,7 +38,7 @@ export class ImagePanel {
     this.status = h("span", { class: "ip-status" });
     root.append(
       this.preview, this.name, this.meta,
-      h("div", { class: "ip-block" }, this.tabs, this.field, h("div", { class: "ip-foot" }, this.count, this.status)),
+      h("div", { class: "ip-block" }, this.tabs.el, this.field, h("div", { class: "ip-foot" }, this.count, this.status)),
       h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Noise range" }), this.range.root),
       h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Sets" }), this.sets, this.setInput),
       h("button", { class: "btn btn-kill btn-small ip-remove", onclick: () => hooks.onRemove() }, icon("trash", 14), "Remove from dataset"));
@@ -84,11 +85,8 @@ export class ImagePanel {
       : [h("span", { class: "text-dim ip-none", text: "Not in any set yet" })]));
   }
 
-  async addToSet() {
-    const name = this.setInput.value.trim();
-    if (!name || !this.item) return;
-    this.setInput.value = "";
-    await this.state.addToSet([this.item.id], name);
+  addToSet(name) {
+    if (this.item) return this.state.addToSet([this.item.id], name);
   }
 
   saveRange(range) {
@@ -100,11 +98,7 @@ export class ImagePanel {
   drawCaption() {
     if (!this.item) return;
     const channel = this.state.channel;
-    for (const b of this.tabs.children) {
-      b.classList.toggle("active", b.dataset.channel === channel);
-      b.setAttribute("aria-selected", String(b.dataset.channel === channel));
-      b.classList.toggle("filled", Boolean((this.item.captions[b.dataset.channel] || "").trim()));
-    }
+    for (const c of CHANNELS) this.tabs.button(c).classList.toggle("filled", Boolean((this.item.captions[c] || "").trim()));
     this.field.value = this.item.captions[channel] || "";
     this.field.placeholder = channel === "tags" ? "comma, separated, tags" : channel === "desc" ? "A sentence describing the picture" : "The caption this picture trains with";
     this.dirty = false;

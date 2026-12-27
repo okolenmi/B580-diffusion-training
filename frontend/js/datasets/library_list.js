@@ -5,10 +5,9 @@ import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets } from "./client.js";
 import { icon } from "./icons.js";
-import { fmtBytes, fmtCount, plural } from "../lib/format.js";
+import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
 import { confirmDialog } from "../lib/dialog.js";
-
-const pct = (n, total) => (total ? Math.round((100 * n) / total) : 0);
+import { Meter } from "./meter.js";
 
 export class LibraryList {
   constructor(root, { note, sub }) {
@@ -34,11 +33,9 @@ export class LibraryList {
 
   card(d) {
     const caps = d.captioned[CHANNELS[0]] || 0;
-    const share = pct(caps, d.images);
+    const share = percent(caps, d.images);
     const covers = d.covers.map((id) => h("img", { src: datasets.imageUrl(d.name, id, 256), alt: "", loading: "lazy" }));
     const cover = h("div", { class: `card-cover n${covers.length}` }, ...(covers.length ? covers : [icon("image", 30), h("span", { text: "empty" })]));
-    const fill = h("i", { class: "meter-fill" });
-    fill.style.width = `${share}%`;
     const sets = Object.keys(d.sets).length - 1;
     const built = d.caches.reduce((n, c) => n + c.bytes, 0);
     const link = h("a", { class: "ds-card", href: `/datasets/${encodeURIComponent(d.name)}` }, cover,
@@ -46,7 +43,7 @@ export class LibraryList {
         h("div", { class: "card-name", text: d.name }),
         h("div", { class: "card-line" }, h("strong", { text: fmtCount(d.images) }), " images", d.bytes ? h("span", { class: "text-dim", text: ` · ${fmtBytes(d.bytes)}` }) : ""),
         d.images ? h("div", { class: "card-caps", title: `${caps} of ${d.images} images have a text caption` },
-          h("div", { class: `meter${share === 100 ? " full" : ""}` }, fill), h("span", { class: "text-dim", text: share === 100 ? "captioned" : `${share}% captioned` })) : "",
+          new Meter(d.images ? caps / d.images : 0).el, h("span", { class: "text-dim", text: share === 100 ? "captioned" : `${share}% captioned` })) : "",
         h("div", { class: "card-tags text-dim", text: [sets ? plural(sets, "set") : "", d.caches.length ? `${plural(d.caches.length, "cache")} · ${fmtBytes(built)}` : ""].filter(Boolean).join(" · ") || "no sets or caches yet" })));
     const del = h("button", { class: "card-del icon-btn", title: "Delete this dataset", "aria-label": `Delete ${d.name}`, onclick: () => this.remove(d) }, icon("trash", 15));
     return h("div", { class: "ds-card-wrap" }, link, del);

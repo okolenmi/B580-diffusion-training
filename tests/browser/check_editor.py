@@ -129,7 +129,7 @@ def vae_on_addon(server, browser):
     page = app_in_editor(server, browser, "vae", fixtures.image_graph(server.home, steps=3, out="vae-out"))
     p = page.page
     sampler = p.locator(".g2-node", has=p.locator(".g2-head", has_text="sampler")).first
-    sampler.locator('.g2-tab[data-tab="addons"]').click()
+    sampler.locator('.g2-tab[data-id="addons"]').click()
     check(sampler.locator('.g2-row[data-port$=".vae"]').count() == 0, "with latent2rgb the VAE section of the addon is not drawn")
     sampler.locator('.g2-row[data-port$=".method"] select').select_option("vae")
     p.wait_for_timeout(300)

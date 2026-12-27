@@ -4,10 +4,12 @@
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { applyEdit, EDITS } from "./caption_edit.js";
-import { CHANNELS, datasets } from "./client.js";
+import { datasets } from "./client.js";
 import { icon } from "./icons.js";
 import { RangeControl } from "./range_control.js";
 import { fmtCount } from "../lib/format.js";
+import { channelChoice } from "./channels.js";
+import { setInput } from "./fields.js";
 
 const STACK = 5;
 
@@ -24,20 +26,18 @@ export class BatchPanel {
       input.addEventListener("input", () => this.preview());
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") this.apply(); });
     }
-    this.tabs = h("div", { class: "seg seg-fill", role: "tablist", "aria-label": "Caption to edit" },
-      ...CHANNELS.map((c) => h("button", { class: "seg-btn", role: "tab", "data-channel": c, text: c, onclick: () => state.setChannel(c) })));
+    this.tabs = channelChoice(state, { label: "Caption to edit", tabs: true });
     this.before = h("div", { class: "bp-diff dim" });
     this.after = h("div", { class: "bp-diff" });
     this.diff = h("div", { class: "bp-preview" }, this.before, this.after);
     this.applyBtn = h("button", { class: "btn btn-start btn-small", text: "Apply to all", onclick: () => this.apply() });
-    this.setInput = h("input", { type: "text", list: "ds-set-names", placeholder: "Set name…", spellcheck: false, "aria-label": "Set name" });
-    this.setInput.addEventListener("keydown", (e) => { if (e.key === "Enter") this.addToSet(); });
-    this.addBtn = h("button", { class: "btn btn-secondary btn-small", text: "Add", onclick: () => this.addToSet() });
+    this.setInput = setInput("Set name", { placeholder: "Set name…", onEnter: (name) => this.addToSet(name) });
+    this.addBtn = h("button", { class: "btn btn-secondary btn-small", text: "Add", onclick: () => this.takeSetName() });
     this.range = new RangeControl({ button: "Apply to all", onApply: (range) => this.applyRange(range) });
     this.leaveBtn = h("button", { class: "btn btn-secondary btn-small bp-wide", onclick: () => state.removeFromSet(state.selection.list(), state.view.set) });
     root.append(
       h("div", { class: "bp-head" }, this.stack, this.title),
-      h("div", { class: "ip-block" }, this.tabs, this.mode, h("div", { class: "bp-pair" }, this.find, this.text), this.diff, this.applyBtn),
+      h("div", { class: "ip-block" }, this.tabs.el, this.mode, h("div", { class: "bp-pair" }, this.find, this.text), this.diff, this.applyBtn),
       h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Noise range" }), this.range.root),
       h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Set" }), h("div", { class: "bp-pair bp-set" }, this.setInput, this.addBtn), this.leaveBtn),
       h("button", { class: "btn btn-kill btn-small ip-remove", onclick: () => hooks.onRemove() }, icon("trash", 14), "Remove from dataset"));
@@ -64,10 +64,6 @@ export class BatchPanel {
     const mode = this.mode.value;
     this.find.hidden = mode !== "replace";
     this.text.hidden = mode === "clear";
-    for (const b of this.tabs.children) {
-      b.classList.toggle("active", b.dataset.channel === this.state.channel);
-      b.setAttribute("aria-selected", String(b.dataset.channel === this.state.channel));
-    }
     this.preview();
   }
 
@@ -98,10 +94,13 @@ export class BatchPanel {
     }
   }
 
-  async addToSet() {
+  takeSetName() {
     const name = this.setInput.value.trim();
-    if (!name) return;
     this.setInput.value = "";
-    await this.state.addToSet(this.state.selection.list(), name);
+    if (name) this.addToSet(name);
+  }
+
+  addToSet(name) {
+    return this.state.addToSet(this.state.selection.list(), name);
   }
 }

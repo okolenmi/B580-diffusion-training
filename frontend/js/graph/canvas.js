@@ -470,12 +470,12 @@ export class Canvas {
       this.edges.drag((drag.events ? eventPath : wirePath)(a.x, a.y, b.x, b.y), drag.events ? "event" : "data");
     }
     const tab = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".g2-tab");
-    const key = tab ? `${this._uidOf(tab)}|${tab.dataset.tab}` : null;
+    const key = tab ? `${this._uidOf(tab)}|${tab.dataset.id}` : null;
     if (key === drag.hover) return;
     clearTimeout(drag.timer);
     drag.hover = key;
     if (!tab || tab.classList.contains("active")) return;
-    const uid = this._uidOf(tab), id = tab.dataset.tab;
+    const uid = this._uidOf(tab), id = tab.dataset.id;
     drag.timer = setTimeout(() => {
       const node = this.doc.nodes.get(uid);
       if (!node) return;

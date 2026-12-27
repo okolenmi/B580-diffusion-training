@@ -6,6 +6,8 @@ import { CHANNELS } from "./client.js";
 import { icon } from "./icons.js";
 import { fmtCount, plural } from "../lib/format.js";
 import { readText, writeText } from "../lib/storage.js";
+import { Choice } from "../lib/choice.js";
+import { channelChoice } from "./channels.js";
 
 const SIZE_MIN = 110;
 const SIZE_MAX = 320;
@@ -28,29 +30,28 @@ export class Toolbar {
     this.missing = h("select", { class: "tb-select", "aria-label": "Caption filter", onchange: () => state.setView({ missing: this.missing.value }) },
       h("option", { value: "", text: "All images" }),
       ...CHANNELS.map((c) => h("option", { value: c, text: `Without ${c} caption` })));
-    this.channels = h("div", { class: "seg", role: "group", "aria-label": "Caption shown" },
-      ...CHANNELS.map((c) => h("button", { class: "seg-btn", "data-channel": c, text: c, title: `Show and edit the ${c} caption`, onclick: () => state.setChannel(c) })));
+    this.channels = channelChoice(state, { label: "Caption shown", hint: (c) => `Show and edit the ${c} caption` });
     this.size = h("input", { type: "range", class: "tb-size", min: SIZE_MIN, max: SIZE_MAX, step: 10, "aria-label": "Tile size", title: "Tile size" });
     this.size.value = sizeStore.get();
     mosaic.size = Number(this.size.value);
     this.size.addEventListener("input", () => { mosaic.setSize(Number(this.size.value)); sizeStore.set(this.size.value); });
-    this.mode = h("div", { class: "seg", role: "group", "aria-label": "Layout" },
-      ...MODES.map(([id, label, hint]) => h("button", { class: "seg-btn", "data-mode": id, text: label, title: hint, onclick: () => this.setMode(id) })));
+    this.mode = new Choice(MODES.map(([id, label, title]) => ({ id, label, title })),
+      { className: "seg", itemClass: "seg-btn", label: "Layout", onPick: (id) => this.setMode(id) });
     this.mosaic = mosaic;
     this.setMode(MODES.some(([id]) => id === modeStore.get()) ? modeStore.get() : "balanced", false);
     this.count = h("span", { class: "tb-count" });
     this.picked = h("span", { class: "tb-picked", hidden: true });
     root.append(
       h("div", { class: "tb-search-wrap" }, icon("search", 15), this.search),
-      this.missing, this.channels, this.mode,
+      this.missing, this.channels.el, this.mode.el,
       h("label", { class: "tb-size-wrap" }, icon("image", 13), this.size, icon("image", 18)),
       h("span", { class: "tb-gap" }), this.picked, this.count);
-    for (const type of ["items", "selection", "channel", "summary"]) state.addEventListener(type, () => this.sync());
+    for (const type of ["items", "selection", "summary"]) state.addEventListener(type, () => this.sync());
     this.sync();
   }
 
   setMode(id, apply = true) {
-    for (const b of this.mode.children) b.classList.toggle("active", b.dataset.mode === id);
+    this.mode.select(id);
     modeStore.set(id);
     if (apply) this.mosaic.setMode(id);
     else this.mosaic.mode = id;
@@ -58,7 +59,6 @@ export class Toolbar {
 
   sync() {
     const { state } = this;
-    for (const b of this.channels.children) b.classList.toggle("active", b.dataset.channel === state.channel);
     this.missing.value = state.view.missing;
     if (document.activeElement !== this.search) this.search.value = state.view.q;
     const filtered = state.view.q || state.view.missing;

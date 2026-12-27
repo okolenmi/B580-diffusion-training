@@ -20,6 +20,7 @@ import { activeTab, addonChoices, optionalSockets, shownOptional, tabOfHidden, t
 import { fieldValues, groupPorts, groupVisible, hasSocket, isField, portVisible } from "../lib/ports.js";
 import { buildControl, isBlockControl } from "../lib/controls.js";
 import { h } from "../lib/dom.js";
+import { choiceButtons } from "../lib/choice.js";
 
 /** Whether any of these ports or groups shows itself only for some value of the port `name`. */
 const readsParam = (gated, name) => gated.some((x) => x.visible_when && x.visible_when[0] === name);
@@ -104,7 +105,7 @@ export class NodeView {
     if (!shape) return;
     for (const issue of this.issues) {
       const tab = tabOf(issue, shape, this.node);
-      if (tab) this.el.querySelector(`.g2-tab[data-tab="${tab}"]`)?.classList.add("has-issue");
+      if (tab) this.el.querySelector(`.g2-tab[data-id="${tab}"]`)?.classList.add("has-issue");
       if (!issue.param) continue;
       const addon = this.el.querySelector(`.g2-addon[data-addon="${CSS.escape(issue.param)}"]`);
       const row = addon ? null : this.el.querySelector(`.g2-row[data-port="${CSS.escape(issue.param)}"]`);
@@ -236,19 +237,9 @@ export class NodeView {
   /* ----- tabs and the hub ----- */
 
   _tabStrip(tabs, active) {
-    const strip = h("div", "g2-tabs");
-    strip.setAttribute("role", "tablist");
-    for (const tab of tabs) {
-      const button = h("button", `g2-tab${tab.id === active ? " active" : ""}`, tab.label);
-      button.type = "button";
-      button.dataset.tab = tab.id;
-      button.setAttribute("role", "tab");
-      button.setAttribute("aria-selected", String(tab.id === active));
-      if (tab.count) button.append(h("span", "g2-tab-count", String(tab.count)));
-      button.addEventListener("click", () => this.doc.setLayout(this.node.uid, { tab: tab.id }));
-      strip.append(button);
-    }
-    return strip;
+    const options = tabs.map((tab) => ({ id: tab.id, label: [tab.label, tab.count ? h("span", "g2-tab-count", String(tab.count)) : null] }));
+    return h("div", { class: "g2-tabs", role: "tablist" },
+      ...choiceButtons(options, { itemClass: "g2-tab", tabs: true, chosen: active, onPick: (id) => this.doc.setLayout(this.node.uid, { tab: id }) }));
   }
 
   /** Wires that end on a port with no socket on the card gather at one circle on the left edge. */

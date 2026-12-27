@@ -16,6 +16,7 @@ import { buildAvailable, planMonitor } from "../board/model.js";
 import { errText } from "../lib/errors.js";
 import { h } from "../lib/dom.js";
 import { confirmDialog, promptDialog } from "../lib/dialog.js";
+import { Choice } from "../lib/choice.js";
 
 
 export class Views {
@@ -37,8 +38,8 @@ export class Views {
     this._active = false;
 
     this.pick = h("select", { class: "vw-pick", "aria-label": "View", onchange: () => this.open(this.pick.value) });
-    this.useBtn = h("button", { class: "bd-seg-btn active", type: "button", text: "Use", onclick: () => this.setMode("use") });
-    this.editBtn = h("button", { class: "bd-seg-btn", type: "button", text: "Edit", onclick: () => this.setMode("edit") });
+    this.modes = new Choice([{ id: "use", label: "Use" }, { id: "edit", label: "Edit" }],
+      { className: "seg seg-accent", itemClass: "seg-btn", label: "Mode", chosen: "use", onPick: (mode) => this.setMode(mode) });
     this.runBtn = h("button", { class: "btn btn-start btn-small", type: "button", text: "▶ Run", onclick: () => hooks.onRun() });
     this.stopBtn = h("button", { class: "btn btn-danger btn-small", type: "button", text: "■ Stop", onclick: () => hooks.onStop() });
     this.state = h("span", { class: "bd-state" });
@@ -46,7 +47,7 @@ export class Views {
     this.deleteBtn = h("button", { class: "btn btn-kill btn-small", type: "button", text: "Delete", onclick: () => this.remove() });
     this.bar = h("div", { class: "vw-bar" },
       this.pick,
-      h("span", { class: "bd-seg", role: "group", "aria-label": "Mode" }, this.useBtn, this.editBtn),
+      this.modes.el,
       this.runBtn, this.stopBtn, this.state,
       h("span", { class: "vw-actions" },
         h("button", { class: "btn btn-secondary btn-small", type: "button", text: "New monitor", title: "A view laid out from the displays of this graph's nodes", onclick: () => this.create("monitor") }),
@@ -139,7 +140,7 @@ export class Views {
     this.empty.hidden = !!view;
     this.bar.classList.toggle("is-bare", !view);
     this.work.hidden = !view;
-    for (const b of [this.pick, this.useBtn.parentElement, this.renameBtn, this.deleteBtn, this.useBtn, this.editBtn, this.runBtn, this.stopBtn]) b.hidden = !view;
+    for (const b of [this.pick, this.modes.el, this.renameBtn, this.deleteBtn, this.runBtn, this.stopBtn]) b.hidden = !view;
     if (!view) { this.board.setDoc({ kind: "monitor", columns: 12, blocks: [], graph: { nodes: [] } }); return; }
     this.runBtn.hidden = view.mode !== "page";
     this.stopBtn.hidden = view.mode !== "page" || !this._active;
@@ -154,8 +155,7 @@ export class Views {
 
   setMode(mode) {
     this.mode = mode;
-    this.useBtn.classList.toggle("active", mode === "use");
-    this.editBtn.classList.toggle("active", mode === "edit");
+    this.modes.select(mode);
     this.tray.hidden = mode !== "edit";
     this.board.setMode(mode);
     this.renderTray();

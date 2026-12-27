@@ -154,7 +154,7 @@ def host_memory_ceiling(server, browser):
     page.page.wait_for_selector("#btn-run")
     page.page.wait_for_timeout(800)
     page.page.click("#btn-run")
-    server.wait_for("the run to start", lambda: executions(server)[0].get("status") != "finished" or len(executions(server)) > before, 20)
+    server.wait_for("the run to start", lambda: len(executions(server)) > before, 20)  # the run before this one may have ended any way
     idle(server, 90)
     last = executions(server)[0]
     check(last.get("status") == "error" and "host memory" in str(last.get("error", "")), f"a ceiling below what the run holds ends it as an error ({last.get('status')}: {str(last.get('error'))[:90]})")

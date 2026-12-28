@@ -1,14 +1,13 @@
-/* datasets/image_panel.js -- the inspector for ONE selected image: preview, sets, and the caption editor, which saves
+/* datasets/image_panel.js -- the inspector for ONE selected image: preview, scores, sets, and the caption editor, which saves
    by itself (idle, leaving the field, changing image or channel) so there is no Save button to forget. */
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets } from "./client.js";
 import { icon } from "../lib/icons.js";
-import { RangeControl } from "./range_control.js";
+import { RangeFold } from "./range_fold.js";
 import { fmtBytes } from "../lib/format.js";
 import { channelChoice } from "./channels.js";
-import { setInput } from "./fields.js";
 import { Delayed } from "../lib/delayed.js";
 
 const IDLE_MS = 900;
@@ -16,8 +15,7 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const ratio = (w, h) => { const d = gcd(w, h); return w / d <= 32 ? `${w / d}:${h / d}` : (w / h).toFixed(2); };
 
 export class ImagePanel {
-  /** @param {import("./library_state.js").LibraryState} state
-   *  @param {{lightbox: import("./dialogs.js").Lightbox, onRemove: () => void}} hooks */
+  /** @param {import("./library_state.js").LibraryState} state  @param {{lightbox: import("./dialogs.js").Lightbox}} hooks */
   constructor(root, state, hooks) {
     this.state = state;
     this.hooks = hooks;
@@ -27,22 +25,21 @@ export class ImagePanel {
     this.preview = h("img", { class: "ip-preview", alt: "", title: "Open full size", onclick: () => this.open() });
     this.name = h("div", { class: "ip-name" });
     this.meta = h("div", { class: "ip-meta text-dim" });
+    this.scores = h("div", { class: "ip-sets" });
     this.sets = h("div", { class: "ip-sets" });
-    this.setInput = setInput("Add to set", { placeholder: "Add to set…", onEnter: (name) => this.addToSet(name) });
     this.tabs = channelChoice(state, { label: "Caption to edit", tabs: true });
     this.field = h("textarea", { class: "ip-caption", rows: 7, spellcheck: false, "aria-label": "Caption" });
     this.field.addEventListener("input", () => this.edited());
     this.field.addEventListener("blur", () => this.flush());
     this.field.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.flush(); } });
-    this.range = new RangeControl({ onApply: (range) => this.saveRange(range) });
+    this.range = new RangeFold({ onApply: (range) => this.saveRange(range) });
     this.count = h("span", { class: "text-dim" });
     this.status = h("span", { class: "ip-status" });
     root.append(
-      this.preview, this.name, this.meta,
+      this.preview, this.name, this.meta, this.scores,
       h("div", { class: "ip-block" }, this.tabs.el, this.field, h("div", { class: "ip-foot" }, this.count, this.status)),
-      h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Noise range" }), this.range.root),
-      h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Sets" }), this.sets, this.setInput),
-      h("button", { class: "btn btn-kill btn-small ip-remove", onclick: () => hooks.onRemove() }, icon("trash", 14), "Remove from dataset"));
+      h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Sets" }), this.sets),
+      this.range.el);
     state.addEventListener("channel", () => { this.flush(); this.drawCaption(); });
     state.addEventListener("items", () => this.sync());
   }
@@ -57,7 +54,7 @@ export class ImagePanel {
     this.meta.textContent = `${item.width} × ${item.height} · ${ratio(item.width, item.height)} · ${fmtBytes(item.bytes)}`;
     this.status.textContent = "";
     this.drawSets();
-    this.range.set(item.range);
+    this.range.show(item.range);
     this.drawCaption();
   }
 
@@ -80,14 +77,13 @@ export class ImagePanel {
   /* ---- sets ---- */
 
   drawSets() {
+    const scores = Object.entries(this.item.scores);
+    this.scores.hidden = !scores.length;
+    this.scores.replaceChildren(...scores.map(([name, value]) => h("span", { class: "chip", title: "Score given by a scoring model" }, name, h("span", { class: "chip-n", text: value.toFixed(2) }))));
     const names = this.item.sets;
     this.sets.replaceChildren(...(names.length ? names.map((n) => h("span", { class: "chip" }, n,
       h("button", { class: "chip-x", title: `Take out of ${n}`, "aria-label": `Take out of ${n}`, onclick: () => this.state.removeFromSet([this.item.id], n).then(() => this.state.select(this.item.id, "only")) }, icon("x", 11))))
       : [h("span", { class: "text-dim ip-none", text: "Not in any set yet" })]));
-  }
-
-  addToSet(name) {
-    if (this.item) return this.state.addToSet([this.item.id], name);
   }
 
   saveRange(range) {

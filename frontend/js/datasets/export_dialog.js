@@ -1,11 +1,12 @@
-/* datasets/export_dialog.js -- write a set out as a kohya sd-scripts dataset: pictures with .txt captions of one channel,
+/* datasets/export_dialog.js -- write images out as a kohya sd-scripts dataset: pictures with .txt captions of one channel,
    and a dataset.toml that points at them. */
 
 import { h } from "../lib/dom.js";
 import { plural } from "../lib/format.js";
 import { CHANNELS, datasets } from "./client.js";
-import { checkField, field, setInput, textInput } from "./fields.js";
+import { checkField, field, textInput } from "./fields.js";
 import { FormDialog } from "./form_dialog.js";
+import { ScopeChoice } from "./scope.js";
 
 export class ExportDialog extends FormDialog {
   /** @param {import("./library_state.js").LibraryState} state */
@@ -17,18 +18,21 @@ export class ExportDialog extends FormDialog {
     this.state = state;
     this.folder = textInput("Output folder", { placeholder: "/home/me/kohya/datasets/portraits" });
     this.name = textInput("Dataset name");
-    this.set = setInput("Set", { value: "all" });
+    this.scope = new ScopeChoice(state);
     this.channel = h("select", { "aria-label": "Caption channel" }, ...CHANNELS.map((c) => h("option", { value: c, text: c })));
     this.repeats = h("input", { type: "number", min: 1, value: 1, "aria-label": "Repeats" });
     this.resolution = h("input", { type: "number", min: 64, step: 64, value: 1024, "aria-label": "Resolution" });
     this.link = h("input", { type: "checkbox" });
     this.fill(
+      this.scope.el,
       field("Output folder on this machine", this.folder),
-      h("div", "dlg-opts", field("Name", this.name), field("Set", this.set), field("Caption", this.channel)),
+      h("div", "dlg-opts", field("Name", this.name, "dlg-grow"), field("Caption", this.channel)),
       h("div", "dlg-opts", field("Repeats", this.repeats), field("Resolution", this.resolution), checkField(this.link, "Hard-link instead of copying")));
   }
 
-  open() {
+  /** @param {{kind?: string}} [ask]  which images to start from */
+  open({ kind = "" } = {}) {
+    this.scope.offer(kind);
     this.name.value ||= this.state.name;
     this.channel.value = this.state.channel;
     super.open();
@@ -40,7 +44,7 @@ export class ExportDialog extends FormDialog {
     if (!folder) { this.folder.focus(); return false; }
     this.say("Writing…");
     const done = await datasets.exportKohya(this.state.name, {
-      folder, name: this.name.value.trim() || this.state.name, set: this.set.value.trim() || "all", channel: this.channel.value,
+      folder, name: this.name.value.trim() || this.state.name, ...this.scope.value.body, channel: this.channel.value,
       repeats: Number(this.repeats.value) || 1, resolution: Number(this.resolution.value) || 1024, link: this.link.checked,
     });
     const empty = done.empty ? `, ${plural(done.empty, "caption")} empty` : "";

@@ -6,7 +6,7 @@ import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets } from "./client.js";
 import { icon } from "../lib/icons.js";
 import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
-import { confirmDialog } from "../lib/dialog.js";
+import { deleteDataset } from "./delete_dataset.js";
 import { Meter } from "../lib/meter.js";
 
 export class LibraryList {
@@ -50,16 +50,7 @@ export class LibraryList {
   }
 
   async remove(d) {
-    const ok = await confirmDialog({
-      title: `Delete “${d.name}”?`,
-      text: `Its ${plural(d.images, "image")}, captions, sets and latent caches are removed from the dataset folder. The picture files themselves are not touched.`,
-    });
-    if (!ok) return;
-    try {
-      await datasets.remove(d.name);
-      this.note(`Deleted ${d.name}.`);
-      this.refresh();
-    } catch (err) { this.note(errText(err), "error"); }
+    if (await deleteDataset(d, this.note)) this.refresh();
   }
 }
 

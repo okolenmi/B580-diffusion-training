@@ -7,6 +7,9 @@ export const SET_LIST_ID = "ds-set-names";
 
 export const field = (label, control, className = "") => h("label", { class: `field ${className}`.trim() }, h("span", { text: label }), control);
 
+/** A titled block of a side panel or a dialog. */
+export const section = (title, ...children) => h("section", { class: "ov-section" }, h("h3", { class: "ov-title", text: title }), ...children);
+
 export const checkField = (control, label) => h("label", { class: "check" }, control, label);
 
 /** A line of text that names something on disk or in the dataset: never spell-checked or auto-filled. */

@@ -1,28 +1,27 @@
-/* datasets/overview_panel.js -- the inspector's "Library" tab: how complete and how varied the dataset is, how evenly its
-   noise ranges cover the noise scale, the problems worth fixing before a run (the report), its sets, the latent caches
-   runs built for it, and the check for broken files and caches. */
+/* datasets/overview_panel.js -- the inspector with nothing selected: how complete and how varied the dataset is, how evenly
+   its noise ranges cover the noise scale, and the problems worth fixing before a run (the report). */
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { CHANNELS, datasets } from "./client.js";
-import { HealthSection } from "./health_section.js";
+import { section } from "./fields.js";
 import { icon } from "../lib/icons.js";
 import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
-import { confirmDialog } from "../lib/dialog.js";
 import { Meter } from "../lib/meter.js";
 
 const SHAPES = [["portrait", "Portrait"], ["square", "Square"], ["landscape", "Landscape"]];
+const MODELS = [["tags", "Tag images…"], ["desc", "Describe images…"]];
 const THIN = 0.3;  // a part of the noise scale that fewer than this share of the images teach is worth a warning
 
 export class OverviewPanel {
-  /** @param {import("./library_state.js").LibraryState} state */
-  constructor(root, state) {
+  /** @param {import("./library_state.js").LibraryState} state  @param {{onCaption: (ask: object) => void}} hooks */
+  constructor(root, state, hooks) {
     this.state = state;
+    this.hooks = hooks;
     this.root = root;
     this.report = null;
     this.reportKey = "";
     this.visible = false;
-    this.health = new HealthSection(state, () => this.visible && this.draw());
     state.addEventListener("summary", () => this.visible && this.draw());
     state.addEventListener("channel", () => this.visible && this.loadReport());
   }
@@ -50,14 +49,11 @@ export class OverviewPanel {
   draw() {
     const me = this.state.summary;
     if (!me) return;
-    this.root.replaceChildren(this.facts(me), this.coverage(me), this.noise(me), this.problems(me), this.setList(me), this.cacheList(me), this.section("Files and caches", ...this.health.render()));
+    const hint = "Click a picture to edit its caption. Shift-click selects a range, Ctrl-click adds one, Space opens a picture full size, and a selection can be dragged onto a set tab.";
+    this.root.replaceChildren(...[this.facts(me), this.coverage(me), this.noise(me), this.problems(me), h("p", { class: "text-dim ov-hint", text: hint })].filter(Boolean));
   }
 
   /* ---- pieces ---- */
-
-  section(title, ...children) {
-    return h("section", { class: "ov-section" }, h("h3", { class: "ov-title", text: title }), ...children);
-  }
 
   facts(me) {
     const cell = (value, label) => h("div", { class: "ov-fact" }, h("strong", { text: value }), h("span", { class: "text-dim", text: label }));
@@ -79,22 +75,24 @@ export class OverviewPanel {
   }
 
   coverage(me) {
-    if (!me.images) return this.section("Captions", h("p", { class: "text-dim", text: "Nothing to caption yet." }));
+    if (!me.images) return section("Captions", h("p", { class: "text-dim", text: "Nothing to caption yet." }));
     const rows = CHANNELS.map((c) => {
       const n = me.captioned[c] || 0;
       const missing = me.images - n;
       return h("div", { class: "ov-row" },
         h("span", { class: "ov-key", text: c }), new Meter(n / me.images, { goal: true }).el,
         h("span", { class: "ov-val", text: `${n} / ${me.images}` }),
-        missing > 0 ? h("button", { class: "link", text: `${missing} missing`, onclick: () => this.state.setView({ missing: c, set: "all" }) }) : h("span", { class: "ov-val ok", text: "complete" }));
+        missing > 0 ? h("button", { class: "link", text: `${missing} missing`, title: "Show them", onclick: () => this.state.setView({ missing: c, set: "all" }) }) : h("span", { class: "ov-val ok", text: "complete" }));
     });
-    return this.section("Captions", ...rows);
+    const models = h("div", { class: "ov-actions" }, ...MODELS.map(([step, label]) => h("button",
+      { class: "btn btn-secondary btn-small", onclick: () => this.hooks.onCaption({ kind: "all", step }) }, icon("sparkle", 13), label)));
+    return section("Captions", ...rows, models);
   }
 
-  /** How many images teach each part of the noise scale. Without ranges every image teaches all of it, so there is nothing to show. */
+  /** How many images teach each part of the noise scale; null without ranges, where every image teaches all of it. */
   noise(me) {
     const { ranged, bins } = me.noise;
-    if (!ranged) return this.section("Noise ranges", h("p", { class: "text-dim", text: "No image has a range, so every image trains the whole noise scale. Set one on an image to keep it to the part it is good at." }));
+    if (!ranged) return null;
     const total = me.noise.images;
     const bars = bins.map((n, i) => {
       const bar = h("i", { class: `nc-bar${n / total < THIN ? " thin" : ""}`, title: `${percent(i, bins.length)}–${percent(i + 1, bins.length)}% clean: ${plural(n, "image")}` });
@@ -111,7 +109,7 @@ export class OverviewPanel {
         : `${where} is taught by only ${percent(least, total)}% of the images, so it counts for less in training than the rest.` }));
     }
     if (!runs.length) out.push(h("div", { class: "ov-note good" }, icon("check", 14), "Every part of the scale is taught by most images."));
-    return this.section("Noise ranges", ...out);
+    return section("Noise ranges", ...out);
   }
 
   /** Neighbouring bins below the thin line, as runs: {from, to, least} with the bin indices and the lowest count in the run. */
@@ -128,9 +126,9 @@ export class OverviewPanel {
   problems(me) {
     const r = this.report;
     const title = `Check · ${this.state.channel} captions`;
-    if (!r) return this.section(title, h("p", { class: "text-dim", text: "Reading…" }));
-    if (r.error) return this.section(title, h("p", { class: "error-inline", text: r.error }));
-    if (!me.images) return this.section(title, h("p", { class: "text-dim", text: "Nothing to check yet." }));
+    if (!r) return section(title, h("p", { class: "text-dim", text: "Reading…" }));
+    if (r.error) return section(title, h("p", { class: "error-inline", text: r.error }));
+    if (!me.images) return section(title, h("p", { class: "text-dim", text: "Nothing to check yet." }));
     const out = [];
     const search = (q) => this.state.setView({ q, set: "all", missing: "" });
     if (r.repeated_captions.length) {
@@ -147,36 +145,11 @@ export class OverviewPanel {
       out.push(this.fold(`Most used tags (${plural(r.distinct_tags, "tag")})`,
         r.tags.slice(0, 16).map(([tag, n]) => h("button", { class: "chip chip-btn", title: "Search for it", onclick: () => search(tag) }, tag, h("span", { class: "chip-n", text: n })))));
     }
-    return this.section(title, ...out);
+    return section(title, ...out);
   }
 
   /** A list nobody reads every time, closed until asked for. */
   fold(title, chips) {
     return h("details", { class: "ov-fold" }, h("summary", { class: "ov-sub", text: title }), h("div", { class: "ov-sizes" }, ...chips));
-  }
-
-  setList(me) {
-    const names = Object.keys(me.sets).filter((n) => n !== "all");
-    const rows = names.map((n) => h("div", { class: "ov-row" },
-      h("button", { class: "link ov-name", text: n, title: `Show set ${n}`, onclick: () => this.state.setView({ set: n }) }),
-      h("span", { class: "ov-val ov-grow", text: plural(me.sets[n], "image") }),
-      h("button", { class: "icon-btn", title: `Delete set ${n}`, "aria-label": `Delete set ${n}`, onclick: () => this.removeSet(n) }, icon("trash", 14))));
-    return this.section("Sets", ...(rows.length ? rows : [h("p", { class: "text-dim", text: "A set is a subset a run can train on. Select images and add them to one, or drag them onto a set tab." })]));
-  }
-
-  async removeSet(name) {
-    if (await confirmDialog({ title: `Delete set “${name}”?`, text: "The images stay in the dataset; only the grouping goes." })) this.state.deleteSet(name);
-  }
-
-  cacheList(me) {
-    const rows = me.caches.map((c) => h("div", { class: "ov-row" },
-      h("span", { class: "ov-name", text: c.label || c.vae, title: c.label ? `${c.label} (${c.vae})` : c.vae }), h("span", { class: "ov-val ov-grow ov-right", text: `${plural(c.files, "file")} · ${fmtBytes(c.bytes)}` }),
-      h("button", { class: "icon-btn", title: "Delete this cache", "aria-label": `Delete cache ${c.label || c.vae}`, onclick: () => this.removeCache(c.vae, c.label || c.vae) }, icon("trash", 14))));
-    return this.section("Latent caches", ...(rows.length ? rows : [h("p", { class: "text-dim", text: "None yet. A run that trains on this dataset builds one per VAE." })]),
-      rows.length ? h("p", { class: "text-dim ov-hint", text: "Rebuilt by the next run; delete one after changing the images or the bucket settings." }) : "");
-  }
-
-  async removeCache(vae, label) {
-    if (await confirmDialog({ title: `Delete the cache for ${label}?`, text: "The next run that trains on this dataset builds it again." })) this.state.deleteCache(vae);
   }
 }

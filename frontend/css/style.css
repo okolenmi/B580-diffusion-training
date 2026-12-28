@@ -21,7 +21,6 @@
     --rail-w: 64px;
     --z-rail: 40;
     --z-console: 60;
-    --z-menu: 70;   /* dataset item context menu: over console, under tips */
     --z-tip: 80;
     --dur-fast: 120ms;
     --dur-med: 220ms;
@@ -417,6 +416,19 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
 .seg-btn.filled::after {
     content: ""; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--green);
 }
+
+/* A panel beside its button (lib/popover.js) and the menu of actions built on it (lib/menu.js). It lives in the top layer. */
+.pop-wrap { display: contents; }
+.pop { position: fixed; inset: auto; margin: 0; padding: 6px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
+.pop:popover-open { display: flex; flex-direction: column; gap: 2px; }
+.pop:not(.placed) { visibility: hidden; }
+.menu { min-width: 190px; max-width: 320px; max-height: 60vh; overflow-y: auto; }
+.menu-item {
+    display: flex; flex: none; align-items: center; gap: 9px; padding: 7px 10px; background: none; border: 0; border-radius: 6px;
+    color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-alt); outline: none; }
+.menu-item.danger { color: var(--red); }
 
 /* a measurement that is not a number (a diverged loss) */
 .value-bad { color: var(--red); }

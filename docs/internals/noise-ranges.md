@@ -29,5 +29,5 @@ blur. No range means all of the scale. A range covering the whole scale is store
 
 The images do not teach outside their window, and nothing protects what the model already knows there. A part of the scale reached by
 few images counts for less than the rest (the sample share of that part falls), and a part reached by none is not trained. The dataset's
-Library tab draws the coverage and names thin and empty parts; it is a warning, the run is not stopped. A global range (the same for
+page, with nothing selected, draws the coverage and names thin and empty parts; it is a warning, the run is not stopped. A global range (the same for
 every image) is a different thing and was found harmful: training only one direction of the scale damages the other.

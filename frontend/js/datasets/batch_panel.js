@@ -1,21 +1,19 @@
 /* datasets/batch_panel.js -- the inspector for SEVERAL selected images: edit one caption channel in bulk (with a
-   preview of the result on the first image), file them into a set, or remove them. */
+   preview of the result on the first image), or give them one noise range. */
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { applyEdit, EDITS } from "./caption_edit.js";
 import { datasets } from "./client.js";
-import { icon } from "../lib/icons.js";
-import { RangeControl } from "./range_control.js";
+import { RangeFold } from "./range_fold.js";
 import { fmtCount } from "../lib/format.js";
 import { channelChoice } from "./channels.js";
-import { setInput } from "./fields.js";
 
 const STACK = 5;
 
 export class BatchPanel {
-  /** @param {import("./library_state.js").LibraryState} state  @param {{onRemove: () => void}} hooks */
-  constructor(root, state, hooks) {
+  /** @param {import("./library_state.js").LibraryState} state */
+  constructor(root, state) {
     this.state = state;
     this.stack = h("div", { class: "bp-stack" });
     this.title = h("div", { class: "bp-title" });
@@ -31,16 +29,11 @@ export class BatchPanel {
     this.after = h("div", { class: "bp-diff" });
     this.diff = h("div", { class: "bp-preview" }, this.before, this.after);
     this.applyBtn = h("button", { class: "btn btn-start btn-small", text: "Apply to all", onclick: () => this.apply() });
-    this.setInput = setInput("Set name", { placeholder: "Set name…", onEnter: (name) => this.addToSet(name) });
-    this.addBtn = h("button", { class: "btn btn-secondary btn-small", text: "Add", onclick: () => this.takeSetName() });
-    this.range = new RangeControl({ button: "Apply to all", onApply: (range) => this.applyRange(range) });
-    this.leaveBtn = h("button", { class: "btn btn-secondary btn-small bp-wide", onclick: () => state.removeFromSet(state.selection.list(), state.view.set) });
+    this.range = new RangeFold({ button: "Apply to all", onApply: (range) => this.applyRange(range) });
     root.append(
       h("div", { class: "bp-head" }, this.stack, this.title),
       h("div", { class: "ip-block" }, this.tabs.el, this.mode, h("div", { class: "bp-pair" }, this.find, this.text), this.diff, this.applyBtn),
-      h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Noise range" }), this.range.root),
-      h("div", { class: "ip-block" }, h("div", { class: "ip-label", text: "Set" }), h("div", { class: "bp-pair bp-set" }, this.setInput, this.addBtn), this.leaveBtn),
-      h("button", { class: "btn btn-kill btn-small ip-remove", onclick: () => hooks.onRemove() }, icon("trash", 14), "Remove from dataset"));
+      this.range.el);
     state.addEventListener("channel", () => this.sync());
     state.addEventListener("items", () => this.preview());
   }
@@ -54,9 +47,7 @@ export class BatchPanel {
     }));
     this.title.replaceChildren(h("strong", { text: `${fmtCount(this.state.selection.size)} images` }), h("span", { class: "text-dim", text: "selected" }));
     const ranges = new Set(this.state.selectedItems().map((i) => JSON.stringify(i.range)));
-    this.range.set(ranges.size === 1 ? JSON.parse([...ranges][0]) : null);  // a mixed selection starts from the whole scale
-    this.leaveBtn.hidden = this.state.view.set === "all";
-    this.leaveBtn.textContent = `Take out of “${this.state.view.set}”`;
+    this.range.show(ranges.size === 1 ? JSON.parse([...ranges][0]) : null);  // a mixed selection starts from the whole scale
     this.sync();
   }
 
@@ -92,15 +83,5 @@ export class BatchPanel {
     } catch (err) {
       this.state.note(errText(err), "error");
     }
-  }
-
-  takeSetName() {
-    const name = this.setInput.value.trim();
-    this.setInput.value = "";
-    if (name) this.addToSet(name);
-  }
-
-  addToSet(name) {
-    return this.state.addToSet(this.state.selection.list(), name);
   }
 }

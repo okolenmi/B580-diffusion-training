@@ -9,7 +9,10 @@ import { openMonitor } from "../lib/monitor_stream.js";
 import { isActive } from "../lib/run_status.js";
 import { readJson, writeJson } from "../lib/storage.js";
 import { TaskProgress, describe } from "../lib/task_progress.js";
-import { checkField, field, setInput, textInput } from "./fields.js";
+import { captionPlan } from "./caption_edit.js";
+import { datasets } from "./client.js";
+import { checkField, field, textInput } from "./fields.js";
+import { ScopeChoice } from "./scope.js";
 import { JobDialog } from "./job_dialog.js";
 import { executions, logUrl } from "../lib/executions.js";
 
@@ -33,15 +36,21 @@ export class CaptionDialog extends JobDialog {
     this.descOn = h("input", { type: "checkbox", checked: saved.descOn ?? true });
     this.descFolder = textInput("Describer folder", { placeholder: "Folder of the downloaded JoyCaption model", value: saved.descFolder ?? "" });
     this.style = h("select", { "aria-label": "Description style" }, ...STYLES.map((s) => h("option", { value: s, text: s, selected: s === (saved.style ?? "descriptive") })));
-    this.set = setInput("Set");
+    this.scope = new ScopeChoice(state, () => this.preview());
+    this.plan = h("div", "cap-plan text-dim");
+    this.asked = 0;
     this.limit = h("input", { type: "number", min: 0, step: 1, value: saved.limit ?? 0, "aria-label": "Limit" });
     this.replace = h("input", { type: "checkbox", checked: saved.replace ?? false });
     this.stop = h("button", { type: "button", class: "btn btn-secondary", text: "Stop", hidden: true, onclick: () => this.halt() });
     this.buttons.insertBefore(this.stop, this.start.previousSibling);
     this.fill(
+      this.scope.el,
       h("div", "cap-step", checkField(this.tagsOn, "Tags"), this.tagsFolder, field("Threshold", this.threshold)),
       h("div", "cap-step", checkField(this.descOn, "Description"), this.descFolder, field("Style", this.style)),
-      h("div", "dlg-opts", field("Set", this.set), field("Limit (0 = all)", this.limit), checkField(this.replace, "Replace existing captions")));
+      h("div", "dlg-opts", field("Limit (0 = all)", this.limit), checkField(this.replace, "Replace existing captions")),
+      this.plan);
+    for (const input of [this.tagsOn, this.descOn, this.replace, this.limit]) input.addEventListener("change", () => this.preview());
+    state.addEventListener("summary", () => this.isOpen && this.preview());
     const last = readJson(RUN_KEY, {});
     if (last.dataset === state.name && last.id) {
       this.runId = last.id;
@@ -49,15 +58,31 @@ export class CaptionDialog extends JobDialog {
     }
   }
 
-  open() {
-    this.set.value = this.state.view.set === "all" ? "" : this.state.view.set;
-    this.set.placeholder = "all images";
+  /** @param {{kind?: string, step?: "tags"|"desc"}} [ask]  which images to start from, and the one step to tick */
+  open({ kind = "", step = "" } = {}) {
+    if (step) {
+      this.tagsOn.checked = step === "tags";
+      this.descOn.checked = step === "desc";
+    }
+    this.scope.offer(kind);
     super.open();
+  }
+
+  /** Say what the run would write before it is started. */
+  async preview() {
+    const asked = ++this.asked;
+    const channels = [this.tagsOn.checked && "tags", this.descOn.checked && "desc"].filter(Boolean);
+    let lines;
+    try {
+      const counts = await datasets.scope(this.state.name, this.scope.value.body);
+      lines = captionPlan(counts, { channels, replace: this.replace.checked, limit: this.values().limit });
+    } catch (err) { lines = [errText(err)]; }
+    if (asked === this.asked) this.plan.replaceChildren(...lines.map((text) => h("div", { text })));
   }
 
   values() {
     return {
-      dataset: this.state.name, set: this.set.value.trim() || "all",
+      dataset: this.state.name, ...this.scope.value.options,
       tags_folder: this.tagsOn.checked ? this.tagsFolder.value.trim() : "", describe_folder: this.descOn.checked ? this.descFolder.value.trim() : "",
       threshold: Number(this.threshold.value), style: this.style.value, limit: Math.max(0, Math.floor(Number(this.limit.value) || 0)), overwrite: this.replace.checked,
     };

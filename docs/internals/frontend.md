@@ -24,12 +24,13 @@ window narrower than 900 px, unless a choice is kept in the browser.
 `frontend/js/` imports one way only: `lib/` imports nothing outside `lib/`; `board/` (monitor displays and boards) imports `lib/`; the
 editor, apps and datasets build on those; the page entry files sit on top (`frontend/tests/layers.test.mjs`). What more than one page does
 has one module in `lib/`: the server API (`api.js`), elements, HTML and SVG (`dom.js`), modal dialogs and the two questions asked in one
-(`dialog.js`), switches and tab strips (`choice.js`), icons (`icons.js`), progress bars (`meter.js`), titled blocks and "name: value" lines (`panel.js`), a graph's problem lines (`issue_list.js`), the server's runs as calls (`executions.js`), a call waiting its turn and an answer with a time limit (`delayed.js`), what the browser remembers (`storage.js`), quantity wording (`format.js`), run status
+(`dialog.js`), a panel beside its button (`popover.js`) and the menu of actions built on it (`menu.js`), switches and tab strips (`choice.js`), icons (`icons.js`), progress bars (`meter.js`), titled blocks and "name: value" lines (`panel.js`), a graph's problem lines (`issue_list.js`), the server's runs as calls (`executions.js`), a call waiting its turn and an answer with a time limit (`delayed.js`), what the browser remembers (`storage.js`), quantity wording (`format.js`), run status
 (`run_status.js`), monitor streams (`monitor_stream.js`), input controls (`controls.js`, `ports.js`), clipboard and downloads (`export.js`),
 word search (`search.js`), CSV (`csv.js`), the journal (`journal_client.js`, `log.js`).
 
 On the dataset page a window that asks for a few answers and does one thing is a `datasets/form_dialog.js`; one whose work goes on in the
-background (import, captioning) is a `datasets/job_dialog.js`, which draws the progress, the header pill and the outcome.
+background (import, captioning) is a `datasets/job_dialog.js`, which draws the progress, the header pill and the outcome. A dialog that acts on images
+asks which ones with `datasets/scope.js`, never with a field of its own.
 
 The panel that adds things to a board in edit mode (apps and graph views) is `board/block_tray.js`; what it offers is `board/tray.js`.
 

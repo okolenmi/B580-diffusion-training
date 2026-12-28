@@ -26,6 +26,7 @@ export class ImportDialog extends JobDialog {
   }
 
   open() {
+    this.into.value = this.state.view.set === "all" ? "" : this.state.view.set;  // a set being looked at is where new pictures are wanted
     super.open();
     this.folder.focus();
   }

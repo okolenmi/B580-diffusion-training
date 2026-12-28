@@ -184,13 +184,14 @@ def datasets_balance(server, browser):
 
 
 def noise_ranges(server, browser, dataset):
-    """A noise range is set from the slider of a selected picture, shows on its tile, and the Library tab counts it."""
+    """A noise range is set from the slider of a selected picture, shows on its tile, and the dataset overview counts it."""
     page = browser.new_page()
     page.goto("/datasets", settle_ms=1000)
     page.page.click(f'a.ds-card[href$="{dataset}"]')
     page.page.wait_for_selector(".tile", timeout=10000)
     page.page.wait_for_timeout(500)
     page.page.locator(".tile").nth(0).click(position={"x": 40, "y": 40})
+    page.page.click(".ip-fold:visible > summary")
     page.page.wait_for_selector(".rc input", timeout=5000)
     check(page.visible(".rc-read") and "Whole scale" in page.text(".rc-read"), "a picture without a range reads the whole scale")
     page.page.evaluate("""() => {
@@ -199,15 +200,15 @@ def noise_ranges(server, browser, dataset):
     }""")
     page.page.wait_for_selector(".tile-range:not([hidden])", timeout=5000)
     check("0–70% clean" in page.text(".rc-read"), f"the slider reads the range ({page.text('.rc-read')})")
-    page.page.click('.ins-tab:has-text("Library")')
+    page.page.click('.selbar button:has-text("Clear")')
     page.page.wait_for_selector(".nc-chart", timeout=5000)
-    check(page.page.locator(".nc-bar").count() == 20 and "1 image with a range" in page.text(".ins-body"), "the Library tab draws the coverage of the noise scale")
+    check(page.page.locator(".nc-bar").count() == 20 and "1 image with a range" in page.text(".ins-body"), "with nothing selected the panel draws the coverage of the noise scale")
     check("clean" in page.text(".ins-body") and "taught by only" in page.text(".ins-body") or "Nothing trains" in page.text(".ins-body") or "Every part" in page.text(".ins-body"),
           "it says whether any part of the scale is thin")
 
 
 def dataset_health(server, browser):
-    """Files and caches on the Library tab: a moved picture is reported, found again in the folder typed, and the check then has nothing."""
+    """Files and caches, from the dataset's menu: a moved picture is reported, found again in the folder typed, and the check then has nothing."""
     name = fixtures.shaped_dataset(server.home, "health", [(90, 90)] * 4)
     pictures = server.home / "images-health"
     moved = server.home / "moved-health"
@@ -218,14 +219,16 @@ def dataset_health(server, browser):
     page.goto("/datasets", settle_ms=1000)
     page.page.click(f'a.ds-card[href$="{name}"]')
     page.page.wait_for_selector(".tile", timeout=10000)
-    page.page.click('.ins-body button:has-text("Check"):not(:has-text("thoroughly"))')
+    page.page.click('button[aria-label="More actions"]')
+    page.page.click('.menu-item:has-text("Files and caches")')
+    page.page.click('dialog[open] button:has-text("Check"):not(:has-text("thoroughly"))')
     page.page.wait_for_selector(".ov-health", timeout=10000)
-    check("Picture files not found · 1" in page.text(".ins-body").replace("PICTURE", "Picture") and "p00002.png" in page.text(".ov-health"), "a moved picture is listed with its old path")
+    check("Picture files not found · 1" in page.text(".ds-files") and "p00002.png" in page.text(".ov-health"), "a moved picture is listed with its old path")
     page.page.locator(".ov-health").first.scroll_into_view_if_needed()
     page.page.screenshot(path=str(server.home / "dataset-health.png"))
     page.page.fill(".ov-health input", str(moved))
     page.page.click('.ov-health button:has-text("Find moved files")')
-    check(page.wait_text(".ins-body", "Nothing is broken.", 15000), "it is found in the folder typed, and the section says nothing is broken")
+    check(page.wait_text(".ds-files", "Nothing is broken.", 15000), "it is found in the folder typed, and the section says nothing is broken")
 
 
 def console_on_error(server, browser, dataset):

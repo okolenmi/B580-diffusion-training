@@ -1,5 +1,6 @@
-"""The Caption images dialog of the Datasets page (TESTING 117, front half): it asks for a model folder, starts the server's caption graph as a run, follows it, and
-says why a run that cannot work failed (on the fake card of this profile no model can load). The models themselves are not run here.
+"""The dialogs of the Datasets page that act on images, and which images they act on. The Caption images dialog (TESTING 117, front half) asks for a model folder,
+starts the server's caption graph as a run, follows it, and says why a run that cannot work failed (on the fake card of this profile no model can load); the models
+themselves are not run here. Export writes what was chosen.
 A real server and Chromium.
 
     python -m tests.browser.check_captions
@@ -38,21 +39,67 @@ def caption_dialog(server, browser, dataset):
     check(page.visible(".job-pill.bad:not([hidden])"), "the failure stays as a pill in the page header")
 
 
+def selection_scope(server, browser, dataset):
+    """With pictures selected, both dialogs work on those: the caption run is told their ids, and the export writes only them. Sets are made from the selection bar."""
+    page = browser.new_page()
+    page.goto(f"/datasets/{dataset}", settle_ms=1000)
+    page.page.wait_for_selector(".tile", timeout=10000)
+    tiles = page.page.locator(".tile")
+    tiles.nth(1).locator(".tile-check").click()
+    tiles.nth(2).locator(".tile-check").click()
+    ids = [tiles.nth(n).get_attribute("data-id") for n in (1, 2)]
+    check("2 of 6 selected" in page.text(".selbar"), f"the bar under the pictures counts the selection ({page.text('.selbar')!r})")
+
+    page.page.click('.selbar button:has-text("Caption")')
+    page.page.wait_for_selector("dialog.dlg[open] .cap-plan div", timeout=5000)
+    check("Selected" in page.text("dialog.dlg[open] .seg-btn.active") and "all 2 will be tagged" in page.text("dialog.dlg[open] .cap-plan"),
+          f"the caption dialog starts on the selection and says what it will write ({page.text('dialog.dlg[open] .cap-plan')!r})")
+    page.page.fill('input[aria-label="Tagger folder"]', str(server.home / "no-such-model"))
+    page.page.fill('input[aria-label="Describer folder"]', "")
+    page.page.click('dialog.dlg[open] button:has-text("Caption")')
+    page.wait_text("dialog.dlg[open] .dlg-status", "Failed:", 120000)
+    newest = server.api("GET", "/api/v1/graphs/executions?limit=1")["executions"][0]
+    graph = server.api("GET", f"/api/v1/graphs/executions/{newest['execution_id']}")["graph"]
+    library = next(n for n in graph["nodes"] if n["class_name"] == "DatasetLibraryNode")
+    check(sorted(str(library).count(i) for i in ids) == [1, 1], f"the run is told exactly the selected pictures ({library})")
+    page.page.click('dialog.dlg[open] button:has-text("Close")')
+
+    page.page.click('.selbar button:has-text("Export")')
+    target = server.home / "kohya-picked"
+    page.page.fill('input[aria-label="Output folder"]', str(target))
+    page.page.click('dialog.dlg[open] button.btn-start:has-text("Export")')
+    check(page.wait_text("dialog.dlg[open] .dlg-status", "2 pictures written", 20000), f"the export writes the two selected ({page.text('dialog.dlg[open] .dlg-status')!r})")
+    page.page.click('dialog.dlg[open] button:has-text("Close")')
+
+    page.page.click('.selbar button:has-text("Add to set")')
+    page.page.click('.menu-item:has-text("New set")')
+    page.page.fill("dialog.dlg-small[open] input", "pair")
+    page.page.click('dialog.dlg-small[open] button:has-text("Add")')
+    check(page.wait_text(".settabs", "pair", 10000), "a new set made from the selection shows as a tab")
+    page.page.click('.settab:has-text("pair")')
+    page.page.click('button[aria-label="Actions on set pair"]')
+    page.page.click('.menu-item:has-text("Delete set")')
+    page.page.click('dialog.dlg-small[open] button:has-text("Delete")')
+    page.page.wait_for_selector(".settabs", state="hidden", timeout=10000)
+    check(True, "and it is deleted from its tab")
+
+
 def export_dialog(server, browser, dataset):
-    """The Export for kohya dialog writes the dataset where asked and says what it wrote; a second export into the same folder is refused."""
+    """The Export for kohya dialog, from the dataset's menu, writes the dataset where asked and says what it wrote; a second export into the same folder is refused."""
     page = browser.new_page()
     page.goto("/datasets", settle_ms=1000)
     page.page.click(f'a.ds-card[href$="{dataset}"]')
     page.page.wait_for_selector(".tile", timeout=10000)
-    page.page.click('button:has-text("Export for kohya")')
+    page.page.click('button[aria-label="More actions"]')
+    page.page.click('.menu-item:has-text("Export for kohya")')
     page.page.wait_for_selector("dialog.dlg[open]", timeout=5000)
     target = server.home / "kohya-out"
     page.page.fill('input[aria-label="Output folder"]', str(target))
-    page.page.click('dialog.dlg[open] button:has-text("Export")')
+    page.page.click('dialog.dlg[open] button.btn-start:has-text("Export")')
     told = page.wait_text("dialog.dlg[open] .dlg-status", "written to", 20000)
     check(told and (target / "dataset.toml").exists(),
           f"the dialog says what it wrote and the files are there ({page.text('dialog.dlg[open] .dlg-status')!r})")
-    page.page.click('dialog.dlg[open] button:has-text("Export")')
+    page.page.click('dialog.dlg[open] button.btn-start:has-text("Export")')
     check(page.wait_text("dialog.dlg[open] .dlg-status", "not empty", 20000), "a second export into the same folder is refused with a reason")
 
 
@@ -61,6 +108,7 @@ def main() -> None:
         dataset = fixtures.toy_dataset(server.home)
         try:
             caption_dialog(server, browser, dataset)
+            selection_scope(server, browser, dataset)
             export_dialog(server, browser, dataset)
         except Exception as error:  # noqa: BLE001
             check(False, f"caption_dialog stopped: {type(error).__name__}: {str(error)[:300]}")

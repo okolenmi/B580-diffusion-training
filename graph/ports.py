@@ -144,6 +144,12 @@ def is_resource(t: Any) -> bool:
     return bool(getattr(t, "RESOURCE", False))
 
 
+def is_incorporated(t: Any) -> bool:
+    """A part of its host's mechanism (``INCORPORATED = True`` on its class): the host drives it while it works, so one output
+    feeds one host, and the host reads the part's settings when it uses them, not once."""
+    return bool(getattr(t, "INCORPORATED", False))
+
+
 def type_mro_names(t: Any) -> list[str]:
     mro = getattr(t, "__mro__", None)
     return [c.__name__ for c in mro] if mro else [type_name(t)]

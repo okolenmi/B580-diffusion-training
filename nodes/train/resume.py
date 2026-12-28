@@ -20,7 +20,7 @@ class ResumePointNode(Node):
     }
     OUTPUTS = {"point": Port("point", ResumePoint, doc="Wire to Resume Saver."),
                "start_step": Port("start_step", int, doc="Wire to the Trainer's `start_step`: the step the saved state was taken after (0 for a fresh run)."),
-               "skip": Port("skip", int, doc="Wire to the Batcher's `skip`: the batches already handed out.")}
+               "skip": Port("skip", int, doc="Wire to Batch Order's `skip`: the batches already handed out.")}
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         store = ResumeStore(inp.directory)

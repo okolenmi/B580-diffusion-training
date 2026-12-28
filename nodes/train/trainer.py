@@ -10,6 +10,7 @@ from typing import Any
 import torch
 
 from data.batcher import Batcher
+from data.order import BatchOrder
 from data.scores import Strengths
 from engine.conditioner import Conditioner
 from engine.adapter_build import AdapterBuilder
@@ -44,6 +45,7 @@ class DiffusionTrainerNode(EngineNode):
     READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance", "seed.base", "conditioning.prewarm")
     GROUPS = (Group("loop", "Loop"), Group("speed", "Speed", collapsed=True), Group("diagnostics", "Diagnostics", collapsed=True, advanced=True))
     ADDON_SLOTS = (AddonSlot("perceptual", TrainerPartAddon, doc="An extra loss term from the base network's features."),
+                   AddonSlot("order", BatchOrder, doc="The order the batches are served in and where the run starts (Batch Order)."),
                    AddonSlot("initializer", TrainerPartAddon, doc="Sets the adapter's starting point from the first batches."),
                    AddonSlot("warmup", TrainerPartAddon, doc="The ramp at the start of the run; as a scout it only looks for directions and the adapter starts over where it ends."),
                    AddonSlot("gradient_policy", GradientPolicyAddon, doc="How the regions of a batch are reconciled (the plain mean without it)."),
@@ -187,6 +189,8 @@ class DiffusionTrainerNode(EngineNode):
         checkpointing = self._checkpoint_choice(residency, model, accelerator, inp)
         weighting = self._weighting(inp)
         graph = self._graph_factory(inp, model, optimizer, accelerator, residency) if inp.graph else None
+        if order := self.addons.one("order"):
+            inp.batches.follow(order)
         total = self._total_steps(inp)
         schedule = inp.schedule.fitted(total)
         setup = TrainerSetup(model, inp.batches, inp.conditioner, optimizer, session.ema, inp.accumulation)

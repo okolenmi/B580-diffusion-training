@@ -116,6 +116,7 @@ export class EdgeLayer {
         entry.hit.setAttribute("d", shape.d);
         entry.line.setAttribute("d", shape.d);
         entry.line.classList.toggle("dangling", shape.broken);
+        entry.line.classList.toggle("incorporation", kind === "data" && this.doc.isIncorporation(edge));
       }
     }
     for (const [k, entry] of [...this.paths]) {

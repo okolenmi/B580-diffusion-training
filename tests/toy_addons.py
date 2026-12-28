@@ -56,6 +56,27 @@ class CalcTwo(Calc):
     """Same slots as Calc under another class name, for FITS."""
 
 
+class Clutch:
+    """An incorporated part: the node that makes it becomes a piece of the machine it is wired into."""
+
+    INCORPORATED = True
+
+
+class ClutchNode(Node):
+    OUTPUTS = {"clutch": Port("clutch", Clutch)}
+
+    def make(self, inputs):
+        return {"clutch": Clutch()}
+
+
+class Machine(Node):
+    ADDON_SLOTS = (AddonSlot("clutch", Clutch),)
+    OUTPUTS = {"fitted": Port("fitted", bool)}
+
+    def make(self, inputs):
+        return {"fitted": self.addons.one("clutch") is not None}
+
+
 class Number(Node):
     INPUTS = {"value": Port("value", float, required=False, default=1.0)}
     OUTPUTS = {"value": Port("value", float)}

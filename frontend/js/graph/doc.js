@@ -226,6 +226,11 @@ export class GraphDoc {
     return this.edges.filter((e) => e.to_node === uid && e.to_port === port);
   }
 
+  /** Whether a data wire makes its source a part of its target. */
+  isIncorporation(edge) {
+    return this._port(edge.from_node, "outputs", edge.from_port)?.incorporated === true;
+  }
+
   edgesFrom(uid, port) {
     return this.edges.filter((e) => e.from_node === uid && (port === undefined || e.from_port === port));
   }
@@ -279,6 +284,8 @@ export class GraphDoc {
     if (this.edges.some((e) => sameEdge(e, edge))) return { ok: true, replaced: [] };
     const inp = this._port(toUid, "inputs", toPort);
     const replaced = inp && inp.multi ? [] : this.edgesInto(toUid, toPort);
+    // A part belongs to one host: wiring it somewhere else moves it.
+    if (this._port(fromUid, "outputs", fromPort)?.incorporated) replaced.push(...this.edgesFrom(fromUid, fromPort).filter((e) => !replaced.includes(e)));
     for (const old of replaced) this.disconnect(old);
     this.edges.push(edge);
     this._emit({ type: "edge:add", edge });

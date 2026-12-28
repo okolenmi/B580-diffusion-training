@@ -320,9 +320,10 @@ class _LoraGraph:
         shaping = {k: v for k, v in asdict(o).items() if k not in ("steps", "epochs", "save_every", "save_every_epoch", "resume_every", "name") and not k.startswith("samples_")}
         identity = Digest().add_json([shaping, self.model, self.dataset, settings, overrides, self.source], default=str).hex(16)
         b.add("resume", "ResumePointNode", directory=f"{self.output}/resume", identity=identity)
+        b.add("order", "BatchOrderNode")
         b.add("resume_saver", "ResumeSaverNode", every=o.resume_every)
         b.wires += [("trainer", "session", "resume_saver", "session"), ("resume", "point", "resume_saver", "point"),
-                    ("resume", "start_step", "trainer", "start_step"), ("resume", "skip", "batcher", "skip")]
+                    ("resume", "start_step", "trainer", "start_step"), ("resume", "skip", "order", "skip"), ("order", "order", "trainer", "slot:order")]
         b.events += [("trainer", "opening", "resume_saver", "opening"), ("trainer", "step_finished", "resume_saver", "step"),
                      ("trainer", "ended", "resume_saver", "checkpoint")]
 

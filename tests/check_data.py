@@ -23,6 +23,7 @@ from data.cache_index import INDEX
 from data.latent_cache import CacheMismatch, LatentCache
 from data.library import ImageLibrary, report
 from data.noise import Noiser
+from data.order import BatchOrder
 from data.prompts import CaptionDropout, PromptTable, TagShuffle, TagSwap
 from families.api.header import read_header
 from families.sdxl.latents import LATENTS
@@ -361,11 +362,29 @@ def resumed_stream():
         with tempfile.TemporaryDirectory() as raw:
             whole, position = take(Path(raw) / "a", 9, ramp=ramp)
             for skip in (2, 4, 7):  # inside the first epoch, at a ramp edge, inside the second epoch
-                tail, start = take(Path(raw) / f"b{skip}", 9 - skip, skip=skip, ramp=ramp)
+                tail, start = take(Path(raw) / f"b{skip}", 9 - skip, order=BatchOrder(skip=skip), ramp=ramp)
                 check(tail == whole[skip:] and start == 9, f"{label}: after {skip} batches the stream continues exactly where it was ({len(tail)} batches compared)")
     check(position == 9, "the position counts the batches handed out")
     with tempfile.TemporaryDirectory() as raw:
-        raises(ValueError, lambda: build(Path(raw), skip=3, start_epoch=1), "an epoch and a batch count cannot both say where to start", "not both")
+        raises(ValueError, lambda: BatchOrder(skip=3, start_epoch=1), "an epoch and a batch count cannot both say where to start", "not both")
+
+
+def batch_order():
+    """An order changes when batches are served, never what is in them, and can move the stream while a run holds the batcher."""
+    with tempfile.TemporaryDirectory() as raw:
+        *_, batcher, _events, _result, _stats = build(Path(raw), batch_size=2, multiple=1)
+        planned = list(batcher.plan_for(0).batches)
+        weight = lambda batch: len(batch[0]) * batch[1][0] * batch[1][1]  # noqa: E731
+        batcher.follow(BatchOrder("largest-first"))
+        served = [tuple(b["samples"]) for b in batcher]
+        check(sorted(served) == sorted(ids for ids, _ in planned) and served == [ids for ids, _ in sorted(planned, key=lambda b: -weight(b))],
+              "largest-first serves the planned batches, heaviest first")
+        batcher.order.sequence = "planned"
+        check([tuple(b["samples"]) for b in batcher] == [ids for ids, _ in batcher.plan_for(1).batches],
+              "a changed setting applies from the next epoch that is laid out")
+        batcher.seek(1)
+        check([tuple(b["samples"]) for b in batcher] == [ids for ids, _ in planned[1:]] and batcher.position == len(planned),
+              "seeking back serves an earlier part of the run again")
 
 
 def padding_fill():
@@ -717,4 +736,4 @@ def image_decoding() -> None:
 
 
 if __name__ == "__main__":
-    run(main, broken_encoder, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_while_importing, default_set_holds_everything, library_browsing)
+    run(main, broken_encoder, image_decoding, shape_limit, batch_area_limit, batch_ramp, resumed_stream, batch_order, packing, padding_fill, captioning, prompt_lifetimes_and_store, library_while_importing, default_set_holds_everything, library_browsing)

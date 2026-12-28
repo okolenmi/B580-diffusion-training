@@ -17,6 +17,19 @@ addon classes live beside their hosts (`nodes/train/addons.py`, `nodes/dataset/a
 - The validator reports problems with `addon_*` codes (unknown kind, not offered by this host, duplicate or bad id, slot taken, requires or
   conflicts, wired). `graph.addon_edit` (enable, configure, disable, remove, load an addon-set file) raises `AddonError` with the same messages.
 
+## Incorporated parts: a node that becomes a piece of its host
+
+A slot can also be filled by a node whose output type says `INCORPORATED = True` (`graph/ports.is_incorporated`). The wire then means more
+than a value handed over: the host drives the object while it works (`BatchOrder` under the trainer's `order` socket).
+
+- One output feeds one host. The validator refuses a second wire (`incorporation_shared`), and the editor moves the wire instead. Two hosts
+  sharing a part with a state or a limit would undo each other's work.
+- The host reads the part's settings at the time it uses them, so a change from outside applies without the host being rebuilt.
+- The node that makes a part does no work itself; what the part does happens at the host's stage.
+- The editor draws the wire thick and the sockets as diamonds.
+
+Use it for what is a piece of a mechanism: an iterator, a budget, a cache. A value a node only reads is an ordinary input.
+
 ## Events travel up a chain of scopes
 
 An event is offered to the handlers at its source, then to each enclosing scope up to the graph (`graph.events.GRAPH`), and a handler

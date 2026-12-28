@@ -19,6 +19,7 @@
 /* ---- wires ---- */
 .g2-edge { fill: none; stroke: var(--text-dim); stroke-width: 2; pointer-events: none; }
 .g2-edge.event { stroke: var(--accent); stroke-dasharray: 5 4; }
+.g2-edge.incorporation { stroke: var(--accent); stroke-width: 5; stroke-dasharray: 10 3; }
 .g2-edge.dangling { stroke: var(--red); stroke-dasharray: 3 3; }
 .g2-edge.ghost { opacity: 0.7; }
 .g2-edge-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
@@ -118,6 +119,8 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .g2-socket.wired { background: var(--text-dim); }
 .g2-socket.resource { border-radius: 2px; border-color: var(--accent); }
 .g2-socket.resource.wired { background: var(--accent); }
+.g2-socket.incorporated { border-radius: 0; transform: rotate(45deg); border-color: var(--accent); }
+.g2-socket.incorporated.wired { background: var(--accent); }
 .g2-socket.late { border-style: dashed; }
 .g2-socket.event { border-radius: 2px; transform: rotate(45deg); border-color: var(--accent); width: 0.7rem; height: 0.7rem; }
 .g2-socket.event.wired { background: var(--accent); }

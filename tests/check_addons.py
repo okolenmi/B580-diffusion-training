@@ -83,6 +83,12 @@ def validation():
     wired = doc([spec(CALC, "Calc", addons=[scale()]), spec(FACTOR, "FactorNode")], [(FACTOR, "factor", CALC, "slot:factor")])
     check("addon_slot_taken" in codes(wired), "a slot filled by an addon and by a wire")
 
+    part, first, second = spec(FACTOR, "ClutchNode"), spec(CALC, "Machine"), spec(OTHER, "Machine")
+    one = [(FACTOR, "clutch", CALC, "slot:clutch")]
+    check(codes(doc([part, first, second], one)) == set()
+          and "incorporation_shared" in codes(doc([part, first, second], [*one, (FACTOR, "clutch", OTHER, "slot:clutch")])),
+          "an incorporated part belongs to one host; wiring it into a second is refused")
+
 
 def building():
     d = lambda *addons, x=2.0: doc([spec(CALC, "Calc", {"x": x}, addons)])  # noqa: E731

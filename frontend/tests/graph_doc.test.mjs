@@ -178,3 +178,16 @@ test("an addon's input takes a wire like a node's, and is typed like one", () =>
   assert.equal(d.connect(source.uid, "y", sink.uid, `${id}.label`).ok, false, "a wrong type is refused for an addon's input too");
   assert.equal(d.connect(source.uid, "y", sink.uid, `${id}.nope`).ok, false, "and so is an input the addon does not have");
 });
+
+test("an incorporated part belongs to one host: wiring it elsewhere moves it", () => {
+  const shapes = {
+    Part: { inputs: [], outputs: [port("part", "Clutch", { incorporated: true })], events_in: [], events_out: [] },
+    Host: { inputs: [port("slot:clutch", "Clutch")], outputs: [], events_in: [], events_out: [] },
+  };
+  const d = new GraphDoc({ shapeOf: (node) => shapes[node.class_name] || null });
+  const part = d.addNode("Part"), first = d.addNode("Host"), second = d.addNode("Host");
+  assert.ok(d.connect(part.uid, "part", first.uid, "slot:clutch").ok);
+  assert.ok(d.isIncorporation(d.edges[0]));
+  assert.equal(d.connect(part.uid, "part", second.uid, "slot:clutch").replaced.length, 1);
+  assert.deepEqual(d.edges.map((e) => e.to_node), [second.uid]);
+});

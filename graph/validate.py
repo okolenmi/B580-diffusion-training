@@ -12,7 +12,7 @@ from storage.record import Record, is_int, is_number
 from .addons import ADDON_ID, GRAPH, end_of, slot_sockets, slots_of, split_port
 from .document import UID_PATTERN, Edge, GraphDoc
 from .node import Environment, Node, Resolution
-from .ports import SLOT_PREFIX, type_name, types_compatible
+from .ports import SLOT_PREFIX, is_incorporated, type_name, types_compatible
 from .registry import NodeRegistry
 from .schedule import BUILD, Schedule, Step
 from .settings import SettingsRegistry
@@ -239,6 +239,7 @@ class _Validator:
 
     def _data_wires(self) -> None:
         wires_in: dict[tuple[str, str], int] = {}
+        incorporated: set[tuple[str, str]] = set()
         for index, edge in enumerate(self.doc.edges):
             src, dst = self.doc.node(edge.from_node), self.doc.node(edge.to_node)
             if src is None or dst is None:
@@ -260,6 +261,12 @@ class _Validator:
                          f"{src.class_name}.{edge.from_port} ({type_name(out_port.type)}) does not satisfy "
                          f"{dst.class_name}.{edge.to_port} ({type_name(in_port.type)})",
                          uid=dst.uid, port=edge.to_port, edge_index=index)
+            if out_port and is_incorporated(out_port.type):
+                if (src.uid, edge.from_port) in incorporated:
+                    self.add(ERROR, "incorporation_shared",
+                             f"{src.class_name} is a part of the node it is wired into and cannot be part of a second one",
+                             uid=src.uid, port=edge.from_port, edge_index=index)
+                incorporated.add((src.uid, edge.from_port))
             if in_port is not None and not in_port.multi:
                 key = (dst.uid, edge.to_port)
                 wires_in[key] = wires_in.get(key, 0) + 1

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 
@@ -17,6 +17,7 @@ from graph.events import EpochEnding, EpochStarted, EventType
 from .bucketing import Plan, bucket_map, make_plan, padding_stats
 from .latent_cache import LatentSet
 from .noise import Noiser
+from .order import BatchOrder
 from .padding import FILLS, mirror_fill
 from .prefetch import Prefetch
 from .ramp import BatchRamp
@@ -40,7 +41,7 @@ class Example:
 class Batcher:
     def __init__(self, latents: LatentSet, noiser: Noiser, *, batch_size: int = 1,
                  shuffle: bool = True, keep_incomplete: bool = False, multiple: int = 1, max_shapes: int = 0, batch_area: float = 0.0, pack: float = 0.0, fill: str = "zero", seed: int = 0,
-                 depth: int = 2, pin: bool = False, start_epoch: int = 0, skip: int = 0, ramp: BatchRamp | None = None,
+                 depth: int = 2, pin: bool = False, order: BatchOrder | None = None, ramp: BatchRamp | None = None,
                  emit: Callable[[EventType], None] | None = None):
         self.latents, self.noiser = latents, noiser
         self.batch_size, self.shuffle, self.keep_incomplete = batch_size, shuffle, keep_incomplete
@@ -48,21 +49,27 @@ class Batcher:
         if fill not in FILLS:
             raise ValueError(f"fill must be one of {FILLS}, got {fill!r}")
         self.batch_area, self.pack, self.fill = batch_area, pack, fill
-        if skip and start_epoch:
-            raise ValueError("start at an epoch or after a number of batches, not both")
-        self.epoch, self.ramp = start_epoch, ramp
+        self.ramp, self.emit = ramp, emit or (lambda event: None)
         self._plans: dict[int, Plan] = {}
-        self._before: dict[int, int] = {0: 0}
-        self.position, self._offset = skip, 0  # batches handed out since the start of the run; those of a first, partly done epoch to pass over
-        self.emit = emit or (lambda event: None)
         self._factor = int(latents.spec["spatial_factor"])
         self.full_batch_area = int(batch_area * (latents.policy.base // self._factor) ** 2)
-        self.plan_for(start_epoch)  # an impossible configuration fails now, not on the first step
-        if skip:
+        self.follow(order or BatchOrder())
+
+    def follow(self, order: BatchOrder) -> None:
+        """Serve in ``order`` from where it starts. An impossible configuration fails here, not on the first step."""
+        self.order = order
+        self.seek(order.skip, order.start_epoch)
+
+    def seek(self, batches: int = 0, epoch: int = 0) -> None:
+        """Go to the start of ``epoch``, or past the first ``batches`` batches of the run, forwards or back."""
+        self._before: dict[int, int] = {0: 0}
+        self.epoch, self.position, self._offset = epoch, batches, 0  # position counts batches handed out; _offset those of a partly done epoch to pass over
+        self.plan_for(epoch)
+        if batches:
             self.epoch = 0
-            while self.batches_before(self.epoch + 1) <= skip:
+            while self.batches_before(self.epoch + 1) <= batches:
                 self.epoch += 1
-            self._offset = skip - self.batches_before(self.epoch)
+            self._offset = batches - self.batches_before(self.epoch)
 
     def base_plan(self, epoch: int) -> Plan:
         """The epoch's batches at the full batch size (what the memory planning sizes for)."""
@@ -73,8 +80,9 @@ class Batcher:
         return self._plans[epoch]
 
     def plan_for(self, epoch: int) -> Plan:
-        """The epoch's batches; with a ramp the first ones of the run are cut smaller."""
+        """The epoch's batches as they will be served; with a ramp the first ones of the run are cut smaller."""
         plan = self.base_plan(epoch)
+        plan = replace(plan, batches=tuple(self.order.arrange(epoch, plan.batches)))
         return plan if self.ramp is None else plan.split_front(self.ramp.size, self.ramp.left(self.batches_before(epoch)))
 
     def batches_before(self, epoch: int) -> int:

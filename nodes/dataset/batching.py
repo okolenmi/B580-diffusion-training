@@ -138,10 +138,6 @@ class BatcherNode(Node):
         "shuffle": Port("shuffle", bool, required=False, default=True, group="batching"),
         "seed": Port("seed", int, required=False, minimum=0, group="batching",
                      doc="One number for data order, padding offsets, timesteps and noise; empty derives it from the graph's base seed."),
-        "start_epoch": Port("start_epoch", int, required=False, default=0, minimum=0, group="batching",
-                            doc="Epoch to start from when resuming; captions and data order follow from it."),
-        "skip": Port("skip", int, required=False, default=0, minimum=0, group="batching",
-                     doc="Batches already handed out, when a run is resumed (wire it from Resume): the data continues from there, in the middle of an epoch if need be."),
         "prefetch": Port("prefetch", int, required=False, default=2, minimum=1, group="worker",
                          doc="Batches prepared ahead of the training step."),
     }
@@ -158,6 +154,6 @@ class BatcherNode(Node):
         batcher = Batcher(inp.latents, inp.noiser, batch_size=inp.batch_size, shuffle=inp.shuffle,
                           keep_incomplete=buckets.keep_incomplete, multiple=buckets.multiple, max_shapes=buckets.max_shapes,
                           batch_area=buckets.batch_area, pack=buckets.pack, fill=buckets.fill, seed=self.derived_seed(inp.seed),
-                          depth=inp.prefetch, start_epoch=inp.start_epoch, skip=inp.skip, ramp=self.addons.one("ramp"), emit=emit)
+                          depth=inp.prefetch, ramp=self.addons.one("ramp"), emit=emit)
         self.note("buckets", **batcher.shape_summary())
         return {"batches": batcher}

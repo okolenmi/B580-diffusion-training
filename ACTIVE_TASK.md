@@ -28,17 +28,15 @@ Branch `clip-captions`. When a step is built, `docs/status.md` says so and the s
 ## Steps (in order; commit each)
 
 1. **Captions per encoder.** Built (`docs/status.md`).
-2. **Incorporation wire.** A part's output type derives from a part base; the validator refuses a part wired to two hosts; the editor draws the wire
-   differently; contracts (`graph-json.md`, `catalog.md`) say so.
-3. **Ordering** part on the trainer (slot `order`): the run's cursor over planned batches (`upcoming`, `seek`, a version that invalidates prefetched
-   work). `shuffle`, `start_epoch`, `skip` move here from the Batcher if the design holds. Without it: today's order.
+2. **Incorporation wire.** Built (`docs/status.md`, `internals/addons.md`).
+3. **Ordering.** Built: `Batch Order` (`data/order.py`); `shuffle` stayed on the Batcher, which decides what a batch is.
 4. **Budget** part on the trainer (slot `budget`): `ram_mb`, `vram_mb`, never above the graph's caps.
 5. **Cache manager** (slot `caches`) and **Conditioning Cache** node: fixed or adaptive size; encodes ahead in the Order's sequence within its
    limit; `cache_mb`, `persist`, `max_disk_mb` move off the Conditioner; setting `conditioning.prewarm` goes.
 
 ## Progress
 
-- Step 1 committed. Next: step 2.
+- Steps 1-3 committed. Next: step 4.
 
 ## Open points to tell the owner
 

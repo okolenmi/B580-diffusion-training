@@ -14,9 +14,9 @@ from engine.step.balance import TimeBalance
 from families.api.parts import DenoiserPart
 from graph import AddonSlot, EventOut, Group, Inputs, Node, Port
 from nodes.base import EngineNode
-from graph.events import EpochEnding, EpochStarted, PromptsChanged
+from graph.events import EpochEnding, EpochStarted
 from storage.text import items
-from .handles import LatentSet, PromptTable
+from .handles import LatentSet
 
 
 class BucketerNode(Node):
@@ -132,7 +132,6 @@ class BatcherNode(Node):
     MEMORY_FIELDS = ("batch_size",)
     INPUTS = {
         "latents": Port("latents", LatentSet),
-        "prompts": Port("prompts", PromptTable),
         "noiser": Port("noiser", Noiser),
         "buckets": Port("buckets", BucketPolicy, required=False),
         "batch_size": Port("batch_size", int, required=False, default=1, minimum=1, group="batching"),
@@ -140,7 +139,7 @@ class BatcherNode(Node):
         "seed": Port("seed", int, required=False, minimum=0, group="batching",
                      doc="One number for data order, padding offsets, timesteps and noise; empty derives it from the graph's base seed."),
         "start_epoch": Port("start_epoch", int, required=False, default=0, minimum=0, group="batching",
-                            doc="Epoch to start from when resuming; prompts and data order follow from it."),
+                            doc="Epoch to start from when resuming; captions and data order follow from it."),
         "skip": Port("skip", int, required=False, default=0, minimum=0, group="batching",
                      doc="Batches already handed out, when a run is resumed (wire it from Resume): the data continues from there, in the middle of an epoch if need be."),
         "prefetch": Port("prefetch", int, required=False, default=2, minimum=1, group="worker",
@@ -148,18 +147,15 @@ class BatcherNode(Node):
     }
     OUTPUTS = {"batches": Port("batches", Batcher, doc="Iterable of batches; one pass is one epoch.")}
     EVENTS_OUT = {
-        "epoch_started": EventOut(EpochStarted, doc="Before the epoch's prompts are computed; handlers may edit captions."),
+        "epoch_started": EventOut(EpochStarted, doc="Before the first batch of the epoch is made."),
         "epoch_ending": EventOut(EpochEnding, doc="After the last batch has been handed out."),
-        "prompts_changed": EventOut(PromptsChanged, doc="The active prompts differ from the previous epoch's."),
     }
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         buckets = inp.buckets or BucketPolicy()
-        port = {EpochStarted: "epoch_started", EpochEnding: "epoch_ending", PromptsChanged: "prompts_changed"}
+        port = {EpochStarted: "epoch_started", EpochEnding: "epoch_ending"}
         emit = lambda event: self.emit(port[type(event)], event)  # noqa: E731
-        prompts: PromptTable = inp.prompts
-        prompts.listener = emit
-        batcher = Batcher(inp.latents, prompts, inp.noiser, batch_size=inp.batch_size, shuffle=inp.shuffle,
+        batcher = Batcher(inp.latents, inp.noiser, batch_size=inp.batch_size, shuffle=inp.shuffle,
                           keep_incomplete=buckets.keep_incomplete, multiple=buckets.multiple, max_shapes=buckets.max_shapes,
                           batch_area=buckets.batch_area, pack=buckets.pack, fill=buckets.fill, seed=self.derived_seed(inp.seed),
                           depth=inp.prefetch, start_epoch=inp.start_epoch, skip=inp.skip, ramp=self.addons.one("ramp"), emit=emit)

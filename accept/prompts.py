@@ -36,11 +36,7 @@ class PromptAudit:
         table = PromptTable.from_images(self.images, self.channel, seed=self.seed)
         if self.tag_swap:
             table = table.with_stage(TagSwap("random", 0))
-        out = []
-        for epoch in range(self.epochs):
-            table.set_epoch(epoch)
-            out.append((epoch, table.snapshot()[1]))
-        return out
+        return [(epoch, table.at(epoch)) for epoch in range(self.epochs)]
 
     def _stats(self, texts: list[str]) -> str:
         empty = sum(1 for t in texts if not t.strip())

@@ -52,6 +52,8 @@ from .support import check, raises, run
 class FakeKit:
     """Deterministic embeddings per prompt in the tiny UNet's widths."""
 
+    split_roles = ("clip_l", "clip_g")  # as SDXL's kit, so a run with a caption chain per encoder can use it
+
     def cache_key(self, prompt):
         return ("fake", prompt)
 
@@ -93,7 +95,7 @@ def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3
     cache = LatentCache(tmp / "caches", "v", LATENTS)
     policy = SizePolicy(base=128, mode="center_crop", multiple=8)
     cache.build(images, policy, FakeEncoder(), batch_size=2)
-    batcher = Batcher(cache.view(images, policy), PromptTable.from_images(images), Noiser(DDPMObjective()),
+    batcher = Batcher(cache.view(images, policy), Noiser(DDPMObjective()),
                       batch_size=2, keep_incomplete=True, seed=7)
     torch.manual_seed(0)
     denoiser = SDXLDenoiser(UNetModel(**TINY_UNET), device=device, dtype=torch.float32)
@@ -115,7 +117,7 @@ def rig(tmp: Path, *, fused: bool = False, accumulation: int = 1, steps: int = 3
         optimizer.hold_grads()
         graph = lambda eager: GraphedCompute(eager=eager, optimizer=optimizer, graph_api=graph_api,  # noqa: E731
                                              synchronize=synchronize, say=lambda text: None, clock=graph_clock)
-    trainer = Trainer(batches=batcher, denoiser=denoiser, conditioner=Conditioner(ConditioningCache(FakeKit()), device=device, dtype=torch.float32),
+    trainer = Trainer(batches=batcher, denoiser=denoiser, conditioner=Conditioner(ConditioningCache(FakeKit()), device=device, dtype=torch.float32, captions=PromptTable.from_images(images)),
                       optimizer=optimizer, schedule=Constant(1e-3), weighting=Uniform(), steps=steps, accumulation=accumulation,
                       gate=adapted.gate, emit=events.append, graph=graph, device=device, **extra)
     if isinstance(graph_api, FakeGraphs):

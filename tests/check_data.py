@@ -15,6 +15,8 @@ import torch
 from PIL import Image
 
 from data.batcher import Batcher
+from data.conditioning_cache import ConditioningCache
+from engine.conditioner import Conditioner
 from data.ids import vae_identity
 from data.images import SizePolicy, image_size, load_crops
 from data.cache_index import INDEX
@@ -25,7 +27,7 @@ from data.prompts import CaptionDropout, PromptTable, TagShuffle, TagSwap
 from families.api.header import read_header
 from families.sdxl.latents import LATENTS
 from diffusion.ddpm import DDPMObjective
-from graph.events import EpochEnding, PromptsChanged
+from graph.events import EpochEnding
 from .support import check, raises, run
 
 TAGS = ["a girl", "red hair", "smiling", "outdoors", "sunset", "hat"]
@@ -59,10 +61,9 @@ def build(tmp: Path, **batcher_kwargs):
     latents = cache.view(images, policy)
     events: list = []
     prompts = PromptTable.from_images(images, seed=3).with_stage(TagSwap("random", keep_first=1))
-    prompts.listener = events.append
     kwargs = dict(batch_size=2, shuffle=True, keep_incomplete=True, seed=5)
     kwargs.update(batcher_kwargs)
-    batcher = Batcher(latents, prompts, Noiser(DDPMObjective()), emit=events.append, **kwargs)
+    batcher = Batcher(latents, Noiser(DDPMObjective()), emit=events.append, **kwargs)
     return library, images, cache, latents, prompts, batcher, events, result, stats
 
 
@@ -92,42 +93,34 @@ def main() -> None:
             order.append("batch")
             seen.append(batch["samples"])
         check(order[0] == "EpochStarted" and order[-1] == "EpochEnding", "events frame the epoch")
-        check("PromptsChanged" not in order[1:-1], "prompts do not change mid-epoch")
         check(sorted(s for b in seen for s in b) == sorted(latents.samples), "each sample served once")
         check(batcher.epoch == 1, "epoch advances after the last batch")
         ending = [e for e in events if isinstance(e, EpochEnding)][-1]
         check(ending.samples == 6, "EpochEnding counts served samples")
 
         print("prompts")
-        first = dict(prompts.snapshot()[1])
-        started = [e for e in events if isinstance(e, PromptsChanged)]
-        check(bool(started), "first epoch announces PromptsChanged")
-        list(batcher)
-        second = dict(prompts.snapshot()[1])
+        first, second = prompts.at(0), prompts.at(1)
         check(first != second, "tag swap picks different tags in the next epoch")
-        resumed = PromptTable.from_images(images, seed=3).with_stage(TagSwap("random", keep_first=1))
-        resumed.set_epoch(1)
-        check(resumed.snapshot()[1] == second, "resuming at epoch 1 reproduces the same prompts")
+        check(all(prompts.prompt_at(i, 1) == second[i] for i in second), "any epoch can be asked for, in any order, with the same answer")
         shuffled = PromptTable.from_images(images, seed=3).with_stage(TagShuffle(keep_first=1))
-        shuffled.set_epoch(0)
-        check(all(p.split(", ")[0] == "a girl" for p in shuffled.snapshot()[1].values()), "shuffle keeps leading tags")
+        check(all(p.split(", ")[0] == "a girl" for p in shuffled.at(0).values()), "shuffle keeps leading tags")
         dropout = PromptTable.from_images(images, seed=3).with_stage(CaptionDropout(1.0, "empty"))
-        dropout.set_epoch(0)
-        check(set(dropout.snapshot()[1].values()) == {""}, "dropout with p=1 empties every prompt")
+        check(set(dropout.at(0).values()) == {""}, "dropout with p=1 empties every prompt")
 
         print("batch contents")
         batch = next(iter(batcher))
         check(batch["x_t"].shape == batch["target"].shape and batch["x_t"].shape[1] == 4, "x_t and target share a shape")
-        check(len(batch["prompts"]) == batch["x_t"].shape[0] == len(batch["t"]), "one prompt and one t per sample")
-        check(batch["prompts_version"] >= 1 and "sigma" in batch, "batch carries prompts version and sigma")
+        check(len(batch["samples"]) == batch["x_t"].shape[0] == len(batch["t"]), "one sample name and one t per sample")
+        check("sigma" in batch and "epoch" in batch, "batch carries sigma and the epoch its captions are read for")
 
         print("shape bucketing")
         _, _, _, latents2, _, padded, _, _, _ = build(tmp / "b", multiple=16, batch_size=3)
         padded2 = list(padded)
         shapes = {tuple(b["x_t"].shape[-2:]) for b in padded2}
         check(shapes == {(16, 16)} and all("valid_mask" in b for b in padded2), "mixed latent shapes bucket to one 16x16 shape with a valid mask")
-        raises(ValueError, lambda: Batcher(latents2, PromptTable({}), Noiser(DDPMObjective())),
-               "latents without prompts are refused at construction", "no prompt entry")
+        from .check_engine import FakeKit
+        raises(ValueError, lambda: Conditioner(ConditioningCache(FakeKit()), captions=PromptTable({})).require(latents2.samples),
+               "samples without captions are refused before training", "no caption entry")
 
         print("nodes")
         from families.api.parts import PartInfo, PartKind, make_part
@@ -135,6 +128,7 @@ def main() -> None:
         from data.store import DatasetStore
         from nodes.dataset.batching import BatcherNode, BucketerNode, NoiserNode
         from nodes.dataset.images import DatasetLibraryNode
+        from nodes.conditioning.conditioner import ConditionerNode
         from nodes.dataset.prompts import CaptionsNode, TagSwapNode
 
         store = DatasetStore(tmp / "store")
@@ -155,14 +149,11 @@ def main() -> None:
         tags_chain = node(CaptionsNode).build(dataset=got, channel="tags", seed=1)["prompts"]
         raises(ValueError, lambda: node(CaptionsNode).build(dataset=got, channel="desc", seed=1),
                "a caption channel empty for every image while another is filled is refused", "empty for every image")
-        from data.prompts import SplitTable
-        paired = SplitTable({"l": tags_chain, "g": table})
-        paired.set_epoch(0)
-        check(len(paired) == 6 and set(paired.parts) == {"l", "g"}, "two chains over the same images pair into one table")
-        from nodes.conditioning.conditioner import ConditionerNode
-        none, two = ConditionerNode.resolve({}, None, None), ConditionerNode.resolve({}, None, {"encoders": ["clip_l", "clip_g"]})
-        check("prompts_clip_l" not in none.inputs and {"prompts_clip_l", "prompts_clip_g"} <= set(two.inputs) and two.inputs["prompts_clip_g"].label == "CLIP-G prompts",
-              "the Conditioner grows a prompts input for each wired encoder, and none when nothing is wired")
+        ports = ConditionerNode.resolve({}, wired={"encoders": ["clip_l", "clip_g"]}).inputs
+        check([n for n in ports if n.startswith("captions_")] == ["captions_clip_l", "captions_clip_g"]
+              and not any(n.startswith("captions_") for n in ConditionerNode.resolve({}).inputs),
+              "the Conditioner offers one captions input for every encoder wired into it")
+        check(tags_chain.empty_like().at(0) == dict.fromkeys(got.ids, ""), "an encoder left without captions reads nothing for the same images")
         seeded = lambda base, uid: ExecutionContext(settings=SettingsRegistry().snapshot({"seed.base": base})).scoped(  # noqa: E731
             uid, ("seed.base",), "n")
         derive = lambda base, uid, value=None: CaptionsNode(seeded(base, uid)).derived_seed(value)  # noqa: E731
@@ -179,7 +170,7 @@ def main() -> None:
         check(advice("logit_normal") == {} and "uniform" in advice("sigmoid")["mode"][0] and "logit_normal" in advice("sigmoid")["mode"][0],
               "a mode the connected model does not take is explained before the run, with the ones it takes")
         buckets = node(BucketerNode).build(latents=latents, multiple=1)["buckets"]
-        fed = node(BatcherNode).build(latents=latents, prompts=table, noiser=noiser, buckets=buckets, batch_size=2)["batches"]
+        fed = node(BatcherNode).build(latents=latents, noiser=noiser, buckets=buckets, batch_size=2)["batches"]
         check(len(list(fed)) == len(fed), "Batcher node serves one epoch of the planned length")
 
         print("vae identity")
@@ -235,7 +226,6 @@ def training_pictures(tmp: Path) -> None:
           "the offset and size are those of the validity mask the step gets")
     check(list(map(tuple, batch["sizes_px"][placed].tolist() if hasattr(batch["sizes_px"], "tolist") else [batch["sizes_px"][placed]])) == [tuple(first.size_px)],
           "and the true size is the one the batch reports")
-    check([e.prompt for e in seen] == [padded.prompts.prompt_at(e.sample, 0) for e in seen], "prompts are those of the epoch, computed without changing the table")
     check(batch_indices(10, 4) == [0, 3, 6, 9] and batch_indices(2, 5) == [0, 1] and batch_indices(5, 0) == list(range(5)),
           "batches are spread evenly over the epoch; 0 or too many means all")
 
@@ -243,11 +233,13 @@ def training_pictures(tmp: Path) -> None:
     node = TrainingPicturesNode(ctx.scoped("n", TrainingPicturesNode.READS_SETTINGS, "TrainingPicturesNode"))
     part = make_part("sdxl", "vae.safetensors", PartInfo(PartKind.VAE, "vae", "", 1, "F16", 1))
     out = tmp / "out"
-    saved = node.build(batches=padded, vae=part, batches_shown=0, directory=str(out))["saved"]
+    from .check_engine import FakeKit
+    conditioner = Conditioner(ConditioningCache(FakeKit()), captions=prompts)
+    saved = node.build(batches=padded, conditioner=conditioner, vae=part, batches_shown=0, directory=str(out))["saved"]
     index = json.loads((out / "index.json").read_text(encoding="utf8"))
     sizes = {Image.open(out / e["file"]).size for e in index}
     check(saved == 6 and len(index) == 6 and sizes == {(64, 96), (96, 64)}, f"six PNGs at the pictures' own sizes, not the canvas's ({sizes})")
-    check(all(e["prompt"] and e["canvas_latent"] == [16, 16] and "offset_latent" in e for e in index), "the index lists prompt, canvas and offset of each")
+    check(all(e["prompt"] == prompts.prompt_at(e["sample"], 0) and e["canvas_latent"] == [16, 16] and "offset_latent" in e for e in index), "the index lists prompt, canvas and offset of each")
     node.build(batches=padded, vae=part, batches_shown=1, directory=str(out))
     check(len(list(out.glob("*.png"))) == 3 and len(json.loads((out / "index.json").read_text(encoding="utf8"))) == 3,
           "a second export replaces the files of the first")
@@ -485,39 +477,35 @@ def prompt_lifetimes_and_store() -> None:
     from data.conditioning_cache import ConditioningCache
     from data.conditioning_store import ConditioningStore
     from data.prompts import CaptionDropout, Lifetime, Prompt, PromptTable, TagShuffle, lifetime_of
+
     from .check_engine import FakeKit
 
     tmp = Path(tempfile.mkdtemp())
     base = {"a": "red, round, small", "b": "blue, square, big", "c": "green, flat, wide"}
     plain = PromptTable(base)
-    plain.set_epoch(0)
-    check(all(lifetime_of(t) is Lifetime.STABLE for t in plain.snapshot()[1].values()), "base captions are stable")
+    check(all(lifetime_of(t) is Lifetime.STABLE for t in plain.at(0).values()), "base captions are stable")
     shuffled = PromptTable(base, (TagShuffle(),), seed=3)
-    shuffled.set_epoch(0)
-    kinds = {t: lifetime_of(t) for t in shuffled.snapshot()[1].values()}
+    kinds = {t: lifetime_of(t) for t in shuffled.at(0).values()}
     check(any(k is Lifetime.FLEETING for k in kinds.values()) and all(isinstance(t, str) for t in kinds),
           "a shuffled caption is fleeting, and still an ordinary string")
     swapped = PromptTable(base, (CaptionDropout(p=1.0, mode="substitute"),), seed=5)
     own = 0
     for epoch in range(30):
-        swapped.set_epoch(epoch)
-        own += sum(swapped.prompt_for(i) == base[i] for i in base)
+        own += sum(swapped.prompt_at(i, epoch) == base[i] for i in base)
     check(own == 0, "a substituted caption is always another image's, never the image's own")
     drop = PromptTable(base, (CaptionDropout(p=1.0, mode="empty"),))
-    drop.set_epoch(0)
-    check(all(lifetime_of(t) is Lifetime.STABLE for t in drop.snapshot()[1].values()), "dropout draws from a few results and stays stable")
+    check(all(lifetime_of(t) is Lifetime.STABLE for t in drop.at(0).values()), "dropout draws from a few results and stays stable")
     check(lifetime_of("plain str") is Lifetime.STABLE and Prompt("x", Lifetime.FLEETING) == "x", "a plain str counts as stable and a Prompt equals its text")
 
     from data.prompts import SplitTable
     tags = PromptTable(base)
     descriptions = PromptTable({"a": "a red ball, on grass, sunny", "b": "a blue box, on sand, cloudy", "c": "a green mat, on wood, dim"}, (TagShuffle(),), seed=1)
-    split = SplitTable({"l": tags, "g": descriptions})
-    split.set_epoch(0)
-    sample = split.snapshot()[1]["a"]
-    check(sample.text_for("l") == "red, round, small" and sample.text_for("g") and lifetime_of(sample) is Lifetime.FLEETING,
+    split = SplitTable({"clip_l": tags, "clip_g": descriptions})
+    sample = split.at(0)["a"]
+    check(sample.text_for("clip_l") == "red, round, small" and sample.text_for("clip_g") and lifetime_of(sample) is Lifetime.FLEETING,
           "a split table gives each role its own chain; one fleeting part makes the prompt fleeting")
-    check(len(split) == 3 and len(split.universe()) == 3 and split.snapshot()[1]["b"] != split.snapshot()[1]["c"], "one split prompt per image")
-    raises(ValueError, lambda: split.with_stage(TagShuffle()), "stages after the split are refused", "before the captions are split")
+    check(len(split) == 3 and len(split.universe(0)) == 3 and split.at(0)["b"] != split.at(0)["c"], "one split prompt per image")
+    raises(ValueError, lambda: split.with_stage(TagShuffle()), "stages after the pairing are refused", "before the captions are paired")
 
     kit = FakeKit()
     store = ConditioningStore(tmp / "cond", "ident", kit)

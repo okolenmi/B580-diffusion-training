@@ -166,11 +166,11 @@ def validation():
     # events
     check("event_incompatible" in codes(runner().validate(doc(
         [("EpochLoopNode", {}), ("ListenerNode", {}), ("TableNode", {})],
-        edges=[], event_edges=[(0, "epoch_ending", 1, "prompts_changed")]))), "event payload mismatch")
+        edges=[], event_edges=[(0, "epoch_ending", 1, "counter_changed")]))), "event payload mismatch")
     check("unknown_event_in" in codes(runner().validate(doc(
         [("EpochLoopNode", {}), ("ListenerNode", {})], event_edges=[(0, "epoch_ending", 1, "nope")]))), "unknown event in")
     check("unknown_event_out" in codes(runner().validate(doc(
-        [("EpochLoopNode", {}), ("ListenerNode", {})], event_edges=[(0, "nope", 1, "prompts_changed")]))), "unknown event out")
+        [("EpochLoopNode", {}), ("ListenerNode", {})], event_edges=[(0, "nope", 1, "counter_changed")]))), "unknown event out")
     # dynamic shape
     dyn = lambda f: doc([("DynamicNode", {"file": f}), ("SaverNode", {})], edges=[(0, "denoiser", 1, "model")])  # noqa: E731
     check("unknown_output_port" in codes(runner().validate(dyn("small"))), "wire to a vanished port is reported")
@@ -232,7 +232,7 @@ def events():
     toy_nodes.ListenerNode.log.clear()
     nodes = [("TableNode", {}), ("SwapNode", {}), ("ListenerNode", {}), ("EpochLoopNode", {"epochs": 3})]
     edges = [(0, "table", 1, "table"), (1, "table", 3, "table")]
-    wires = [(3, "epoch_ending", 1, "epoch_ending"), (1, "prompts_changed", 2, "prompts_changed")]
+    wires = [(3, "epoch_ending", 1, "epoch_ending"), (1, "counter_changed", 2, "counter_changed")]
     d = doc(nodes, edges, wires)
     v = runner().validate(d)
     check(v.ok and v.order.index(uid(2)) < v.order.index(uid(1)), f"subscriber is built before its emitter: {v.order}")

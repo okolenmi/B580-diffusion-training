@@ -277,6 +277,10 @@ def _parser() -> argparse.ArgumentParser:
         else:
             _add_model_files(p, name == "anima-lora")
             _add_run_options(p)
+            if name == "sdxl-lora":
+                p.add_argument("--clip-g-channel", default=DEFAULTS.clip_g_channel, choices=("text", "tags", "desc"),
+                               help="caption channel CLIP-G reads, CLIP-L keeping --caption-channel (default: both read the same); only images "
+                                    "captioned in both train")
             _add_step_shaping(p)
             _add_cleaning(p)
             _add_guidance(p)

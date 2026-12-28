@@ -1,10 +1,8 @@
 """Prompts: base captions plus an ordered list of stages, evaluated per epoch.
 
 Base captions come from the library and are never rewritten by a stage. Every stage is a pure function
-of (seed, stage position, epoch, image id, text), so the prompts of epoch 7 are the same whether the run
-got there straight or resumed at 7. The table keeps the prompts of the current epoch; ``set_epoch``
-(called by the batcher before an epoch starts) recomputes them and announces ``PromptsChanged`` when
-any differ, which is how the conditioning cache learns what to warm and what to drop.
+of (seed, stage position, epoch, image id, text), so a table holds no state: whoever asks for the prompts
+of epoch 7 gets the same ones, in any order, whether the run got there straight or resumed at 7.
 """
 
 from __future__ import annotations
@@ -15,10 +13,9 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 
 from families.api.conditioning import SplitPrompt
-from graph.events import PromptsChanged
 from .ids import image_of
 from .library import split_tags
 
@@ -179,16 +176,11 @@ class TagShuffle:
 class PromptTable:
     """Prompts for the images of one set. Chain tables with ``with_stage``; each keeps the same base."""
 
-    def __init__(self, base: Mapping[str, str], stages: tuple[Stage, ...] = (), *, seed: int = 0,
-                 listener: Callable[[PromptsChanged], None] | None = None, dataset: str = ""):
+    def __init__(self, base: Mapping[str, str], stages: tuple[Stage, ...] = (), *, seed: int = 0, dataset: str = ""):
         self.dataset = dataset  # the dataset the images belong to (where its stored encodings live)
         self._base = dict(base)
         self.stages = tuple(stages)
         self.seed = seed
-        self.listener = listener
-        self.version = 0
-        self.epoch = -1
-        self._active: dict[str, str] = {}
         self._distinct = self._distinct_of(self._base)
 
     @classmethod
@@ -215,35 +207,16 @@ class PromptTable:
             text = changed
         return Prompt(text, Lifetime.FLEETING if fleeting else Lifetime.STABLE)
 
-    def set_epoch(self, epoch: int) -> int:
-        """Recompute every prompt for ``epoch``; returns how many differ from the previous epoch's."""
-        fresh = {i: self._compute(i, epoch) for i in self._base}
-        changed = sum(1 for i, t in fresh.items() if self._active.get(i) != t)
-        self._active, self.epoch = fresh, epoch
-        if changed:
-            self._announce(changed)
-        return changed
-
-    def _announce(self, changed: int) -> None:
-        self.version += 1
-        if self.listener:
-            self.listener(PromptsChanged(self.version, changed, len(self._base)))
-
-    def prompt_at(self, sample: str, epoch: int) -> str:
-        """The prompt ``sample`` gets in ``epoch``, computed without touching the table's state."""
+    def prompt_at(self, sample: str, epoch: int) -> Prompt:
+        """The prompt ``sample`` gets in ``epoch``."""
         return self._compute(image_of(sample), epoch)
 
-    def prompt_for(self, sample: str) -> str:
-        if self.epoch < 0:
-            raise RuntimeError("PromptTable.set_epoch() has not been called; the batcher does this before each epoch")
-        return self._active[image_of(sample)]
+    def at(self, epoch: int) -> dict[str, Prompt]:
+        """The prompt of every image in ``epoch``."""
+        return {i: self._compute(i, epoch) for i in self._base}
 
-    def snapshot(self) -> tuple[int, dict[str, str]]:
-        """(version, prompts by image id) as of now; a pass reads from this copy."""
-        return self.version, dict(self._active)
-
-    def universe(self) -> set[str]:
-        return set(self._active.values())
+    def universe(self, epoch: int) -> set[str]:
+        return set(self.at(epoch).values())
 
     def vocabulary(self) -> Counter:
         """How often each tag occurs in the base captions."""
@@ -252,21 +225,27 @@ class PromptTable:
     def knows(self, image_id: str) -> bool:
         return image_id in self._base
 
+    def empty_like(self) -> PromptTable:
+        """A table of the same images whose prompts are all empty."""
+        return PromptTable(dict.fromkeys(self._base, ""), seed=self.seed, dataset=self.dataset)
+
 
 class SplitTable(PromptTable):
-    """Pairs one table per encoder role: every prompt is a ``SplitPrompt`` whose parts each come from their own table
-    (its own captions and its own stages). Stages cannot be appended after the pairing; append them to the parts."""
+    """Pairs one table per text encoder, named by the encoder's part (``clip_l``): every prompt is a ``SplitPrompt`` whose parts each
+    come from their own table (its own captions and its own stages). Stages cannot be appended after the pairing; append them to the parts."""
 
     def __init__(self, parts: Mapping[str, PromptTable]):
         if len(parts) < 2:
             raise ValueError("a split table needs at least two roles")
         first = next(iter(parts.values()))
+        if any(table._base.keys() != first._base.keys() or table.dataset != first.dataset for table in parts.values()):
+            raise ValueError("the prompt chains of the encoders must start from the same images")
         super().__init__({i: "" for i in first._base}, seed=first.seed, dataset=first.dataset)
         self.parts = dict(parts)
         self._distinct = ()
 
     def with_stage(self, stage: Stage) -> PromptTable:  # noqa: ARG002 -- the table interface
-        raise ValueError("append stages before the captions are split per encoder, to the table of the role they are for")
+        raise ValueError("append stages before the captions are paired, to the chain of the encoder they are for")
 
     def _compute(self, image_id: str, epoch: int) -> Prompt:
         computed = {role: table._compute(image_id, epoch) for role, table in self.parts.items()}

@@ -18,6 +18,7 @@ from pathlib import Path
 
 import starters
 from data.store import DatasetStore
+from families.api.conditioning import SplitPrompt
 from dataclasses import replace
 
 from graph import ActionDispatcher, Edge, GraphDoc, NodeSpec
@@ -160,6 +161,48 @@ def muon_run() -> None:
                   "the adapter it saved is finite and its up factors have moved off zero")
 
 
+def two_caption_chains() -> None:
+    """With a CLIP-G channel the starter's graph trains every step on both captions: what reaches the encoders is what each was given."""
+    encoded: list[str] = []
+
+    class Heard(TinyFamily):
+        @staticmethod
+        def conditioning_kit(encoder):
+            kit = TinyFamily.conditioning_kit(encoder)
+            encode = kit.encode_text
+            kit.encode_text = lambda prompts: (encoded.extend(prompts), encode(prompts))[1]
+            return kit
+
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        folder = tmp / "images"
+        folder.mkdir()
+        make_images(folder)
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(folder)
+        ids = library.ids()
+        for image_id in ids:
+            library.set_caption(image_id, f"tags of {image_id}", channel="tags")
+        for image_id in ids[1:]:
+            library.set_caption(image_id, f"words about {image_id}", channel="desc")
+        library.close()
+        validation, outcome, _ = execute(store, graph(tmp, 2, caption_channel="tags", clip_g_channel="desc"), family=Heard)
+        check(validation.ok and outcome.ok, f"a run with a caption channel per CLIP finishes ({outcome.error})")
+        texts = [p for p in encoded if p]
+        check(texts and all(isinstance(p, SplitPrompt) and p.text_for("clip_l") == "tags of " + p.text_for("clip_g").removeprefix("words about ") for p in texts),
+              f"every prompt encoded gives CLIP-L the tags and CLIP-G the description of one image ({texts[:1]})")
+        check(len(set(texts)) == len(ids) - 1, f"only the images captioned in both channels train ({len(set(texts))} of {len(ids)})")
+
+        encoded.clear()
+        doc = graph(tmp, 2, caption_channel="tags", clip_g_channel="desc")
+        edges = tuple(e for e in doc.edges if e.to_port != "captions_clip_g")
+        validation, outcome, _ = execute(store, replace(doc, edges=edges), family=Heard)
+        texts = [p for p in encoded if p]
+        check(validation.ok and outcome.ok and texts and all(isinstance(p, SplitPrompt) and p.text_for("clip_l") and not p.text_for("clip_g") for p in texts),
+              f"an encoder with its captions input left empty reads nothing ({outcome.error})")
+
+
 def trainer_stages() -> None:
     """What the trainer hands out after training: the stage as a denoiser part, the adapter alone, and every adapter of the stage."""
     with tempfile.TemporaryDirectory() as raw:
@@ -230,4 +273,4 @@ def sessions_from_one_plan() -> None:
 
 
 if __name__ == "__main__":
-    run(full_run, muon_run, trainer_stages, sessions_from_one_plan)
+    run(full_run, muon_run, two_caption_chains, trainer_stages, sessions_from_one_plan)

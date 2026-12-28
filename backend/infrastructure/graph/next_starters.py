@@ -42,7 +42,13 @@ class _Starter:
     build: tree.Starter
 
 
-_SDXL_FIELDS = (("model", "Checkpoint", "string", {"picker": "model_file", "scope": "checkpoints"}, "The SDXL checkpoint to train on."), *_COMMON)
+_SDXL_FIELDS = (
+    ("model", "Checkpoint", "string", {"picker": "model_file", "scope": "checkpoints"}, "The SDXL checkpoint to train on."), *_COMMON,
+    ("caption_channel", "Caption channel", "string", {"choices": ["text", "tags", "desc"]},
+     "Captions the training prompts are read from; images without a caption in this channel are skipped. (default): the text channel, none skipped."),
+    ("clip_g_channel", "CLIP-G caption channel", "string", {"choices": ["text", "tags", "desc"]},
+     "SDXL has two text encoders. Give CLIP-G captions of its own, say desc while CLIP-L reads tags; (default): both read the caption channel. "
+     "Set, only images captioned in both channels train."))
 
 _SDXL = _Starter(
     "sdxl-lora", "SDXL LoRA training",
@@ -65,7 +71,6 @@ _SDXL_FIXED = _Starter(
     "sdxl-lora-fixed", "SDXL LoRA training: fixed bucketing",
     "The fixed-bucketing route verified against Kohya on the card: 512px, 64px-grid buckets with no shape merging or packing, fp32 LoRA path, uniform loss weighting, tags caption channel (only images captioned there train), and sample pictures every 250 steps. Every value can be changed here or on the canvas.",
     (*_SDXL_FIELDS,
-     ("caption_channel", "Caption channel", "string", {"choices": ["text", "tags", "desc"]}, "Captions the training prompts are read from; images without a caption in this channel are skipped."),
      ("lora_compute", "LoRA precision", "string", {"choices": ["float32", "activation"]}, "float32 keeps the adapter math in full precision; activation runs the low-rank path in bf16 (faster)."),
      ("weighting", "Loss weighting", "string", {"choices": ["uniform", "min_snr", "p2"]}, "How each sample counts by its noise level.")),
     ("model", "dataset", "output"), tree.sdxl_fixed)

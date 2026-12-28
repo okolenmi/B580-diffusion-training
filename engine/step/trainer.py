@@ -78,7 +78,8 @@ class Trainer:
                  perceptual: SelfPerceptualLoss | None = None, calibrate_every: int = 0, initializer: AlignedInit | None = None,
                  trend: TrendTracker | None = None, anchor: AnchorLoss | None = None, cleaner: LoraCleaner | None = None,
                  warmup: Warmup | None = None, say: Callable[[str], None] | None = None,
-                 started: Callable[[], None] | None = None, opening: Callable[[], None] | None = None):
+                 started: Callable[[], None] | None = None, opening: Callable[[], None] | None = None,
+                 arriving: Callable[[dict], None] | None = None):
         if accumulation < 1 or steps < 0:
             raise ValueError("steps must not be negative and accumulation must be at least 1")
         self.optimizer, self.schedule, self.steps, self.accumulation = optimizer, schedule, steps, accumulation
@@ -95,7 +96,7 @@ class Trainer:
         self._task = task or _untitled
         self._fused = isinstance(optimizer, FusedOptimizer)
         self._batches = batches
-        self._fetch = FetchBatch(batches)
+        self._fetch = FetchBatch(batches, arriving)
         self.warmup, self._cleaner = warmup, cleaner
         restart = warmup.scout if warmup is not None else None
         # The order matters where two parts act at the same point: the restart puts the adapter back before a cleaning looks at it.

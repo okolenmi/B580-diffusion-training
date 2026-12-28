@@ -366,8 +366,9 @@ class ImageLibrary(SqliteFile):
         with self.transaction() as db:
             db.execute("delete from sets where name=?", (set_name,))
 
-    def snapshot(self, set_name: str = DEFAULT_SET, *, min_side: int = 0, caption_required: str | None = None, only: Iterable[str] | None = None) -> ImageSet:
-        """An immutable ``ImageSet`` of one set, optionally filtered by size, by a required caption channel or to the ids of ``only``."""
+    def snapshot(self, set_name: str = DEFAULT_SET, *, min_side: int = 0, caption_required: Iterable[str] = (), only: Iterable[str] | None = None) -> ImageSet:
+        """An immutable ``ImageSet`` of one set, optionally filtered by size, to the images with a caption in every channel of ``caption_required``,
+        or to the ids of ``only``."""
         rows = self._db.execute(
             "select i.id, i.path, i.width, i.height from images i join members m on m.id=i.id "
             "where m.set_name=? and min(i.width, i.height) >= ? order by i.id", (set_name, min_side)).fetchall()
@@ -379,8 +380,8 @@ class ImageLibrary(SqliteFile):
         if only is not None:
             wanted = set(only)
             rows = [r for r in rows if r[0] in wanted]
-        if caption_required:
-            rows = [r for r in rows if caps.get(caption_required, {}).get(r[0], "").strip()]
+        for channel in caption_required:
+            rows = [r for r in rows if caps[channel].get(r[0], "").strip()]
         ids = tuple(r[0] for r in rows)
         kept = set(ids)
         ranges = {i: (low, high) for i, low, high in self._db.execute("select r.id, r.low, r.high from ranges r join members m on m.id=r.id where m.set_name=?", (set_name,))

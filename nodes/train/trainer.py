@@ -26,6 +26,7 @@ from engine.step.balance import TimeBalance
 from engine.step.ema import EmaSpec
 from engine.step.graphed import GraphedCompute
 from engine.step.loss import LossWeighting
+from engine.step.precompute import CaptionPrecompute
 from engine.step.probe import TimeProbe
 from engine.step.schedule import LRSchedule
 from engine.step.trainer import Trainer
@@ -40,7 +41,7 @@ from .addons import GradientPolicyAddon, TrainerPartAddon, TrainerSetup
 class DiffusionTrainerNode(EngineNode):
     DISPLAY_NAME = "Diffusion Trainer"
     CATEGORY = "Training"
-    READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance", "seed.base")
+    READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance", "seed.base", "conditioning.prewarm")
     GROUPS = (Group("loop", "Loop"), Group("speed", "Speed", collapsed=True), Group("diagnostics", "Diagnostics", collapsed=True, advanced=True))
     ADDON_SLOTS = (AddonSlot("perceptual", TrainerPartAddon, doc="An extra loss term from the base network's features."),
                    AddonSlot("initializer", TrainerPartAddon, doc="Sets the adapter's starting point from the first batches."),
@@ -195,6 +196,9 @@ class DiffusionTrainerNode(EngineNode):
         # Reported, not warned: a low mean against the peak is what a cosine decay (or a scout warmup) is for, and a warning
         # would fire on every such run. The numbers are on the schedule stream for whoever wants them.
         self.note("schedule", **schedule.summary(total, warmup))
+        inp.conditioner.require(inp.batches.latents.samples)
+        precompute = CaptionPrecompute(inp.conditioner, ahead=bool(self.context.settings.get("conditioning.prewarm")),
+                                       task=self.context.task, note=self.note)
         trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
                           optimizer=optimizer, schedule=schedule, weighting=weighting,
                           steps=total, accumulation=inp.accumulation, device=model.device,
@@ -209,7 +213,7 @@ class DiffusionTrainerNode(EngineNode):
                           perceptual=self._part("perceptual", setup), calibrate_every=self._calibrate_every(setup),
                           initializer=self._part("initializer", setup), trend=self._part("region_weights", setup),
                           anchor=self._part("anchor", setup), cleaner=self._part("cleaner", setup),
-                          warmup=warmup,
+                          warmup=warmup, arriving=precompute,
                           say=lambda message: self.note("notes", message),
                           started=lambda: self.emit("started", RunStarted(inp.start_step)),
                           opening=lambda: self.emit("opening", RunOpening(inp.start_step)),

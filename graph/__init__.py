@@ -10,7 +10,7 @@ from .catalog import CATALOG_FORMAT, build_catalog, node_info
 from .document import FORMAT, Edge, GraphDoc, GraphFormatError, NodeSpec, new_uid, parse
 from .element import GraphElement
 from .events import (CheckpointDue, EpochEnding, EpochStarted, EventContext, EventHub, EventType, MemoryPressure,
-                     PromptsChanged, RunOpening, RunStarted, RunStopped, SaveRequested, StepFinished, StopRequested)
+                     RunOpening, RunStarted, RunStopped, SaveRequested, StepFinished, StopRequested)
 from .modules import ActionModule, DisplayModule, Series
 from .inputs import Inputs
 from .node import COMPLETE, Completion, Environment, ExecutionContext, Node, Resolution

@@ -2,7 +2,7 @@
 
 The cache holds conditionings on the CPU (the text encoders can then leave the device) and is bounded
 by bytes. ``warm`` encodes only what is missing, in batches; ``retain`` drops entries whose prompt no
-longer occurs, which is what a ``PromptsChanged`` event asks for.
+longer occurs, which the trainer asks for at every new epoch.
 
 With a ``store``, encodings of STABLE prompts are read from disk when present and written after being computed;
 FLEETING prompts (see ``prompts.Lifetime``) live in memory only, for as long as their epoch needs them.

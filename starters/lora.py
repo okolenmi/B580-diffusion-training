@@ -13,8 +13,9 @@ from .models import LoadedModel, anima_model, sdxl_model
 
 
 @dataclass(frozen=True)
-class SdxlLoraOptions:
-    """The choices of the SDXL LoRA starter, with the defaults the command line also uses. Optional features are off at their defaults."""
+class LoraOptions:
+    """What the LoRA starters of every family choose, with the defaults the command line also uses. Optional features are off at their
+    defaults."""
 
     name: str = "lora"
     resolution: int = 1024
@@ -95,6 +96,13 @@ class SdxlLoraOptions:
 
 
 @dataclass(frozen=True)
+class SdxlLoraOptions(LoraOptions):
+    """The SDXL LoRA starter. SDXL has two text encoders, so the second may read captions of its own."""
+
+    clip_g_channel: str = ""  # empty: CLIP-G reads the caption channel, like CLIP-L
+
+
+@dataclass(frozen=True)
 class Stage:
     """One stretch of a staged run: ``steps`` at ``lr`` (None: the run's rate), ended by a cleaning to ``keep`` of the adapter (0: none)."""
 
@@ -124,8 +132,8 @@ def parse_stages(specs: tuple[str, ...] | list[str]) -> tuple[Stage, ...]:
     return tuple(stages)
 
 
-class _SdxlLora:
-    """Builds the SDXL LoRA graph in groups: data, model and optimizer, trainer and saver, then the optional extras.
+class _LoraGraph:
+    """Builds a LoRA graph in groups: data, model and optimizer, trainer and saver, then the optional extras.
 
     A family with other model files, encoders or objective subclasses it and overrides the hooks below."""
 
@@ -141,16 +149,15 @@ class _SdxlLora:
     def _noiser_params(self) -> dict:
         return {}
 
-    def __init__(self, model: str, dataset: str, output: str, options: SdxlLoraOptions, source: tuple[str, dict] | None):
+    def __init__(self, model: str, dataset: str, output: str, options: LoraOptions, source: tuple[str, dict] | None):
         self.o, self.dataset, self.output, self.source, self.model = options, dataset, output, source, model
         self.b = Builder()
-        self.prompts = "tag_swap" if options.tag_swap else "captions"
         self.stages = parse_stages(options.stages)
         if self.stages and options.clean:
             raise ValueError("--stage describes the cleanings of the run; it cannot be combined with --clean")
 
     @classmethod
-    def graph(cls, options: SdxlLoraOptions, *, model: str, dataset: str, output: str, settings: dict | None = None,
+    def graph(cls, options: LoraOptions, *, model: str, dataset: str, output: str, settings: dict | None = None,
               source: tuple[str, dict] | None = None, overrides: dict[str, dict] | None = None) -> GraphDoc:
         return cls(model, dataset, output, options, source).build(settings, overrides)
 
@@ -164,32 +171,47 @@ class _SdxlLora:
         self.b.override(overrides)
         return self.b.doc(settings or {})
 
+    def _required_channels(self) -> list[str]:
+        """The caption channels an image needs a caption in to be trained on."""
+        return [self.o.caption_channel] if self.o.caption_channel else []
+
+    def _captions(self, source: str) -> dict[str, str]:
+        """Adds what reads the images of ``source``; returns, for each text encoder, the node whose captions it reads."""
+        chain = self._caption_chain(source)
+        return {role: chain for _, role in self.loaded.encoders}
+
+    def _caption_chain(self, source: str) -> str:
+        o, b = self.o, self.b
+        b.add("captions", "CaptionsNode", **({"channel": o.caption_channel} if o.caption_channel else {}))
+        b.wires.append((source, "dataset", "captions", "dataset"))
+        if not o.tag_swap:  # tag swap reduces every caption to one random tag per epoch: an experiment, not a default
+            return "captions"
+        b.add("tag_swap", "TagSwapNode")
+        b.wires.append(("captions", "prompts", "tag_swap", "prompts"))
+        return "tag_swap"
+
     def _data(self) -> None:
         o, b, dataset = self.o, self.b, self.dataset
         self.loaded = self._load_models()
-        b.add("images", "DatasetLibraryNode", dataset=dataset,
-              **({"caption_required": o.caption_channel} if o.caption_channel else {}))
+        required = self._required_channels()
+        b.add("images", "DatasetLibraryNode", dataset=dataset, **({"caption_required": " ".join(required)} if required else {}))
         b.add("latents", "LatentCacheNode", base=o.resolution, mode=o.latent_mode, **self.LATENT_STEP)
-        b.add("captions", "CaptionsNode", **({"channel": o.caption_channel} if o.caption_channel else {}))
+        source = "images"
         if o.auto_caption:  # fills empty captions in the library first, then the prompts read them
             b.add("autocaption", "AutoCaptionNode")
-        if o.tag_swap:  # reduces every caption to one random tag per epoch: an experiment, not a default
-            b.add("tag_swap", "TagSwapNode")
+            b.wires.append(("images", "dataset", "autocaption", "dataset"))
+            source = "autocaption"
+        captions = self._captions(source)
         b.add("buckets", "BucketerNode", multiple=self.BUCKET_MULTIPLE, max_shapes=o.max_shapes, batch_area=o.batch_area, pack=o.pack, fill=o.fill, keep_incomplete=True)
         b.add("noiser", "NoiserNode", **self._noiser_params(), **({"regions": o.regions, "layout": "strata"} if o.regions > 1 else {}))
         b.add("batcher", "BatcherNode", batch_size=o.batch_size)
         b.add("blend", "BlendConditioningNode")  # identity until its strength is raised
         b.add("conditioner", "ConditionerNode", persist=o.persist_conditioning)
-        captioned = [("images", "dataset", "autocaption", "dataset"), ("autocaption", "dataset", "captions", "dataset")] if o.auto_caption \
-            else [("images", "dataset", "captions", "dataset")]
-        if o.tag_swap:
-            b.wires.append(("captions", "prompts", "tag_swap", "prompts"))
-        b.wires += [*captioned, (self.loaded.vae_node, "vae", "latents", "vae"), ("images", "dataset", "latents", "dataset"),
+        b.wires += [(self.loaded.vae_node, "vae", "latents", "vae"), ("images", "dataset", "latents", "dataset"),
                     ("latents", "latents", "buckets", "latents"),
                     ("model", "denoiser", "noiser", "denoiser"), ("latents", "latents", "batcher", "latents"),
-                    (self.prompts, "prompts", "batcher", "prompts"), ("noiser", "noiser", "batcher", "noiser"),
-                    ("buckets", "buckets", "batcher", "buckets"), *self.loaded.encoder_wires("conditioner"), (self.prompts, "prompts", "conditioner", "prompts")]
-        b.events.append(("batcher", "prompts_changed", "conditioner", "prompts_changed"))
+                    ("noiser", "noiser", "batcher", "noiser"), ("buckets", "buckets", "batcher", "buckets"),
+                    *self.loaded.encoder_wires("conditioner"), *((node, "prompts", "conditioner", f"captions_{role}") for role, node in captions.items())]
 
     def _model_and_optimizer(self) -> None:
         o, b = self.o, self.b
@@ -305,9 +327,30 @@ class _SdxlLora:
                      ("trainer", "ended", "resume_saver", "checkpoint")]
 
 
+class _SdxlLora(_LoraGraph):
+    """SDXL: one checkpoint, and a second caption chain for CLIP-G when it is to read other captions than CLIP-L."""
+
+    def _clip_g_channel(self) -> str:
+        """CLIP-G's own channel, or "" when both encoders read the same."""
+        return self.o.clip_g_channel if self.o.clip_g_channel != (self.o.caption_channel or "text") else ""
+
+    def _required_channels(self) -> list[str]:
+        if not self._clip_g_channel():
+            return super()._required_channels()
+        return [self.o.caption_channel or "text", self._clip_g_channel()]
+
+    def _captions(self, source: str) -> dict[str, str]:
+        captions = super()._captions(source)
+        if not self._clip_g_channel():
+            return captions
+        self.b.add("captions_g", "CaptionsNode", channel=self._clip_g_channel())
+        self.b.wires.append((source, "dataset", "captions_g", "dataset"))
+        return {**captions, "clip_g": "captions_g"}
+
+
 @dataclass(frozen=True)
-class AnimaLoraOptions(SdxlLoraOptions):
-    """The Anima LoRA starter: SDXL's choices plus the two files Anima keeps apart from the DiT, and the flow objective's."""
+class AnimaLoraOptions(LoraOptions):
+    """The Anima LoRA starter: the common choices plus the two files Anima keeps apart from the DiT, and the flow objective's."""
 
     text_encoder: str = ""
     vae: str = ""
@@ -317,7 +360,7 @@ class AnimaLoraOptions(SdxlLoraOptions):
     pack: float = 0.3
 
 
-class _AnimaLora(_SdxlLora):
+class _AnimaLora(_LoraGraph):
     """Anima: three files (DiT with its text adapter, Qwen3, VAE), flow matching, latents on a 16 px grid."""
 
     LATENT_STEP = {"step": 16}

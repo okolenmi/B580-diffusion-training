@@ -9,6 +9,7 @@ from typing import Any
 import torch
 
 from data.batcher import Batcher, Example
+from engine.conditioner import Conditioner
 from engine.generate.recipe import Image, ImageStore, Recipe
 from families.api.conditioning import prompt_line
 from families.api.parts import VAEPart
@@ -29,7 +30,7 @@ def batch_indices(total: int, wanted: int) -> list[int]:
 
 class TrainingPicturesNode(EngineNode):
     """Decodes the latents of chosen batches the way the step sees them: cut out of the bucket's canvas by the validity mask, so the padding is not
-    there, with the prompt each gets in that epoch. What looks wrong here (a stretched, shifted, flipped, cropped or broken picture) is what
+    there, with the prompt each gets in that epoch (with a conditioner wired). What looks wrong here (a stretched, shifted, flipped, cropped or broken picture) is what
     the model is trained on. The batches are rebuilt from the batcher's own plan and seed, so the same ones are trained on."""
 
     DISPLAY_NAME = "Training Pictures"
@@ -37,6 +38,7 @@ class TrainingPicturesNode(EngineNode):
     READS_SETTINGS = ("device.default", "precision.vae")
     INPUTS = {
         "batches": Port("batches", Batcher),
+        "conditioner": Port("conditioner", Conditioner, required=False, doc="Shows with each picture the captions it is trained with."),
         "vae": Port("vae", VAEPart, doc="Decodes the cached latents; the one the cache was built with shows what the model really gets."),
         "epoch": Port("epoch", int, required=False, default=0, minimum=0, doc="The epoch whose plan, padding offsets and prompts are shown."),
         "batches_shown": Port("batches_shown", int, required=False, default=4, minimum=0,
@@ -58,17 +60,18 @@ class TrainingPicturesNode(EngineNode):
         images: list[Image] = []
         with self.machine.vae_decoder(part) as decode, torch.no_grad(), self.context.task("Decoding", total=len(examples)) as task:
             for n, example in enumerate(examples):
-                images.append(self._image(example, decode(example.latent[None])[0].cpu()))
+                prompt = inp.conditioner.texts([example.sample], example.epoch)[0] if inp.conditioner is not None else ""
+                images.append(self._image(example, decode(example.latent[None])[0].cpu(), prompt))
                 task.update(n + 1)
         paths = self._save(Path(inp.directory), images)
         self._show(images)
         return {"saved": len(paths)}
 
     @staticmethod
-    def _image(example: Example, pixels: torch.Tensor) -> Image:
+    def _image(example: Example, pixels: torch.Tensor, prompt: str) -> Image:
         height, width = pixels.shape[-2:]
         meta = {"sample": example.sample, "epoch": example.epoch, "batch": example.batch, "canvas_latent": list(example.canvas),
-                "offset_latent": list(example.offset), "size_px": list(example.size_px), "prompt": prompt_line(example.prompt)}
+                "offset_latent": list(example.offset), "size_px": list(example.size_px), "prompt": prompt_line(prompt)}
         return Image(Recipe(prompt=meta["prompt"], width=width, height=height), pixels, meta)
 
     @staticmethod

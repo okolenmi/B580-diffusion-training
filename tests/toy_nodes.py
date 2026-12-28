@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 
 from graph import (ActionModule, CheckpointDue, Completion, DynamicShape, EpochEnding, EventIn, EventOut, Group, Node,
-                     Port, PromptsChanged, Resolution, SaveRequested, StepFinished, StopRequested)
+                     Port, Resolution, SaveRequested, StepFinished, StopRequested)
+from graph.events import EventType
+
+
+@dataclass(frozen=True)
+class CounterChanged(EventType):
+    """An event with a payload of its own, for the toy emitter and listener."""
+
+    version: int
+    changed: int
+    of: int
 
 
 class Table(list):
@@ -62,7 +74,7 @@ class SwapNode(Node):
     INPUTS = {"table": Port("table", Table)}
     OUTPUTS = {"table": Port("table", Table)}
     EVENTS_IN = {"epoch_ending": EventIn(EpochEnding, handler="on_epoch_ending")}
-    EVENTS_OUT = {"prompts_changed": EventOut(PromptsChanged)}
+    EVENTS_OUT = {"counter_changed": EventOut(CounterChanged)}
     log: list = []
 
     def make(self, inputs):
@@ -74,13 +86,13 @@ class SwapNode(Node):
         self.version += 1
         self.table[:] = [f"tag-{event.epoch + 1}"]
         SwapNode.log.append(("swap", event.epoch))
-        ctx.emit("prompts_changed", PromptsChanged(self.version, 1, 1))
+        ctx.emit("counter_changed", CounterChanged(self.version, 1, 1))
 
 
 class ListenerNode(Node):
     INPUTS = {}
     OUTPUTS = {"ready": Port("ready", bool)}
-    EVENTS_IN = {"prompts_changed": EventIn(PromptsChanged, handler="on_changed")}
+    EVENTS_IN = {"counter_changed": EventIn(CounterChanged, handler="on_changed")}
     log: list = []
 
     def make(self, inputs):

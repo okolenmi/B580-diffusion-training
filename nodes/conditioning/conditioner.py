@@ -16,11 +16,10 @@ from engine.runtime.encoders import OnDemandKit
 from engine.runtime.residents import ModulesResident
 from families.api.header import read_header
 from families.api.parts import ModelPart
-from graph import DynamicShape, EventIn, Group, Inputs, Port, Resolution
+from graph import DynamicShape, Group, Inputs, Port, Resolution
 from nodes.base import EngineNode
 from nodes.datasets import datasets_of
 from graph.settings import AUTO
-from graph.events import PromptsChanged
 from storage.digest import Digest
 
 DEFAULT_CACHE_MB = 4096
@@ -29,17 +28,15 @@ DEFAULT_CACHE_MB = 4096
 class ConditionerNode(EngineNode):
     DISPLAY_NAME = "Conditioner"
     CATEGORY = "Conditioning"
-    READS_SETTINGS = ("device.default", "precision.encoders", "precision.autocast", "conditioning.cache_mb", "conditioning.prewarm")
+    READS_SETTINGS = ("device.default", "precision.encoders", "precision.autocast", "conditioning.cache_mb")
     GROUPS = (Group("cache", "Cache", collapsed=True),)
     INPUTS = {
         "encoders": Port("encoders", ModelPart, multi=True, doc="The text-encoder parts of the model family (wire each)."),
-        "prompts": Port("prompts", PromptTable, required=False,
-                        doc="When wired, every prompt of the coming epoch is encoded as soon as the epoch's prompts are known."),
         "release_encoders": Port("release_encoders", bool, required=False, default=True, group="cache",
-                                 doc="Keep the encoders on the host and bring them to the device only to encode (wire prompts so the whole set is encoded up front)."),
+                                 doc="Keep the encoders on the host and bring them to the device only to encode."),
         "persist": Port("persist", bool, required=False, default=False, group="cache",
                         doc="Keep the encodings of stable prompts (captions of the set and the few variants of dropout) on disk next to the "
-                            "dataset of the wired prompts, so a later run neither loads the encoders nor encodes. Fleeting prompts (shuffles, pools) are never written."),
+                            "dataset of the wired captions, so a later run neither loads the encoders nor encodes. Fleeting prompts (shuffles, pools) are never written."),
         "max_disk_mb": Port("max_disk_mb", int, required=False, default=4096, minimum=16, unit="MB", group="cache",
                             visible_when=("persist", True), doc="The store stops writing here; the run carries on from memory."),
         "cache_mb": Port("cache_mb", int, required=False, minimum=64, unit="MB", group="cache",
@@ -47,17 +44,17 @@ class ConditionerNode(EngineNode):
     }
     OUTPUTS = {"conditioner": Port("conditioner", Conditioner)}
     DYNAMIC = DynamicShape(wired=("encoders",))
-    EVENTS_IN = {"prompts_changed": EventIn(PromptsChanged, handler="on_prompts_changed")}
 
     @classmethod
     def resolve(cls, params: dict, env=None, wired: dict | None = None) -> Resolution:  # noqa: ARG003 -- the hook's signature
-        """One prompts input per wired encoder: each text encoder may read its own prompts (tags for CLIP-L, a description for CLIP-G)."""
+        """One captions input for every wired encoder: each may read its own captions (tags for CLIP-L, a description for CLIP-G)."""
         inputs = dict(cls.INPUTS)
         for role in dict.fromkeys((wired or {}).get("encoders", [])):
-            name = f"prompts_{role}"
-            label = role.upper().replace("_", "-")
-            inputs[name] = Port(name, PromptTable, required=False, label=f"{label} prompts",
-                                doc=f"What {label} reads. Give every wired encoder its own, or wire the single `prompts` for all of them.")
+            name = f"captions_{role}"
+            label = role.upper().replace("_", "-") if role.startswith("clip") else "Text encoder"
+            inputs[name] = Port(name, PromptTable, required=False, label=f"{label} captions",
+                                doc=f"What {label} reads for each training picture. Left empty it reads nothing; to have two encoders read "
+                                    f"the same captions, wire them into both.")
         return Resolution("ready", inputs, dict(cls.OUTPUTS))
 
     def make(self, inp: Inputs) -> dict[str, Any]:
@@ -73,34 +70,28 @@ class ConditionerNode(EngineNode):
             residency.ensure_started()
             residency.claim(f"encoders {self.uid}", resident, pinned=True, purpose="text encoders; on the host except while prompts are encoded")
         kit = family.conditioning_kit(self.encoder)
-        prompts = self._prompts(inp, parts, kit, family_id)
+        captions = self._captions(inp, parts, kit, family_id)
         self.kit = OnDemandKit(kit, resident, accelerator, residency)
         store = None
         if inp.persist:
-            if prompts is None or not prompts.dataset:
-                raise self.error("persist needs prompts wired from a dataset: the encodings are stored in that dataset's folder")
-            store = ConditioningStore(datasets_of(self.context).caches(prompts.dataset) / "conditioning",
+            if captions is None or not captions.dataset:
+                raise self.error("persist needs captions wired from a dataset: the encodings are stored in that dataset's folder")
+            store = ConditioningStore(datasets_of(self.context).caches(captions.dataset) / "conditioning",
                                       self._identity(parts, dtype, out), self.kit, max_bytes=inp.max_disk_mb << 20)
         cache = ConditioningCache(self.kit, max_bytes=self._cache_mb(inp) << 20, store=store)
-        self.conditioner = Conditioner(cache, device, out)
-        self.prompts, self.release = prompts, inp.release_encoders
-        self.kit.hold = not self.release
-        return {"conditioner": self.conditioner}
+        self.kit.hold = not inp.release_encoders
+        return {"conditioner": Conditioner(cache, device, out, captions=captions, encoders=self.kit, release=inp.release_encoders)}
 
-    def _prompts(self, inp: Inputs, parts: dict[str, ModelPart], kit, family_id: str) -> PromptTable | None:
-        own = {role: inp.get(f"prompts_{role}") for role in parts if inp.get(f"prompts_{role}") is not None}
-        if not own:
-            return inp.prompts
-        if inp.prompts is not None:
-            raise self.error("wire either the single prompts or one prompts input per encoder, not both")
-        if set(own) != set(parts):
-            raise self.error(f"every encoder needs its prompts; missing for {sorted(set(parts) - set(own))}")
-        towers = getattr(kit, "split_parts", {})
-        if set(towers) != set(parts):
-            raise self.error(f"the {family_id} encoders cannot read separate prompts (it has {sorted(towers) or 'no'} such encoders)")
-        if len({len(t) for t in own.values()}) != 1:
-            raise self.error("the prompts of the encoders must start from the same images")
-        return SplitTable({towers[role]: table for role, table in own.items()})
+    def _captions(self, inp: Inputs, parts: dict[str, ModelPart], kit, family_id: str) -> PromptTable | None:
+        own = {role: inp.get(f"captions_{role}") for role in parts}
+        wired = [table for table in own.values() if table is not None]
+        if not wired:
+            return None
+        if all(table is wired[0] for table in own.values()):
+            return wired[0]
+        if set(parts) != set(kit.split_roles):
+            raise self.error(f"the text encoders of {family_id} cannot each read their own captions")
+        return SplitTable({role: table if table is not None else wired[0].empty_like() for role, table in own.items()})
 
     def _cache_mb(self, inp: Inputs) -> int:
         if inp.cache_mb:
@@ -114,17 +105,3 @@ class ConditionerNode(EngineNode):
         return Digest().add_text("".join(weights_identity(read_header(p.source.path), p.source.prefix,
                                                           {"dtype": str(dtype[role]), "out": str(out), "role": role})
                                          for role, p in sorted(parts.items()))).hex(16)
-
-    def on_prompts_changed(self, event: PromptsChanged, ctx) -> None:
-        if self.prompts is None:
-            return
-        universe = self.prompts.universe() | self.conditioner.extra
-        if not self.context.settings.get("conditioning.prewarm"):
-            self.conditioner.cache.retain(universe)
-            return
-        self.kit.hold = not self.release or not self.conditioner.cache.fits(len(universe))
-        with self.kit.session(between_steps=True), self.context.task("Encoding prompts", total=len(universe)):
-            self.conditioner.on_prompts_changed(event, universe)
-        cache = self.conditioner.cache
-        if cache.store is not None:
-            self.note("conditioning_cache", prompts=len(universe), from_disk=cache.loaded, on_disk_mb=round(cache.store.nbytes / 2**20, 1), disk_full=cache.store.full)

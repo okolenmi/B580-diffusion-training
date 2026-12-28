@@ -1,6 +1,6 @@
-"""The Batcher: where latents and prompts meet, and who owns the epoch.
+"""The Batcher: latents and noise made into batches, and who owns the epoch.
 
-``iter(batcher)`` is one epoch. It announces the epoch, brings the prompts up to date for it, runs a fresh
+``iter(batcher)`` is one epoch. It announces the epoch, runs a fresh
 prefetch worker over the epoch's plan, and announces the end only after the last batch has been handed out,
 so a handler of ``EpochEnding`` runs while nothing of the next epoch has been read.
 """
@@ -20,7 +20,6 @@ from .noise import Noiser
 from .padding import FILLS, mirror_fill
 from .prefetch import Prefetch
 from .ramp import BatchRamp
-from .prompts import PromptTable
 from .ids import image_of
 
 
@@ -36,19 +35,14 @@ class Example:
     offset: tuple[int, int]
     canvas: tuple[int, int]
     size_px: tuple[int, int]
-    prompt: str
 
 
 class Batcher:
-    def __init__(self, latents: LatentSet, prompts: PromptTable, noiser: Noiser, *, batch_size: int = 1,
+    def __init__(self, latents: LatentSet, noiser: Noiser, *, batch_size: int = 1,
                  shuffle: bool = True, keep_incomplete: bool = False, multiple: int = 1, max_shapes: int = 0, batch_area: float = 0.0, pack: float = 0.0, fill: str = "zero", seed: int = 0,
                  depth: int = 2, pin: bool = False, start_epoch: int = 0, skip: int = 0, ramp: BatchRamp | None = None,
                  emit: Callable[[EventType], None] | None = None):
-        orphans = [s for s in latents.samples if not prompts.knows(image_of(s))]
-        if orphans:
-            raise ValueError(f"{len(orphans)} sample(s) have latents but no prompt entry (first: {orphans[0]}); "
-                             f"the prompt table must be built from the same images")
-        self.latents, self.prompts, self.noiser = latents, prompts, noiser
+        self.latents, self.noiser = latents, noiser
         self.batch_size, self.shuffle, self.keep_incomplete = batch_size, shuffle, keep_incomplete
         self.multiple, self.max_shapes, self.seed, self.depth, self.pin = multiple, max_shapes, seed, depth, pin
         if fill not in FILLS:
@@ -143,13 +137,13 @@ class Batcher:
         return (regions or self.noiser.max_regions) * max(len(ids) for ids, _ in self.base_plan(self.epoch).batches)
 
     def probe_batch(self, like: dict, count: int = 1) -> dict:
-        """``count`` samples at the largest shape of the data, noised like a real batch, wearing the prompt of ``like``'s
-        first sample: what a memory probe runs through the model."""
+        """``count`` samples at the largest shape of the data, noised like a real batch of ``like``'s epoch: what a memory
+        probe runs through the model."""
         ids, (height, width) = max(self.base_plan(self.epoch).batches, key=lambda b: b[1][0] * b[1][1])
         x0 = torch.zeros(count, int(self.latents.spec["channels"]), height, width)
         batch = self.noiser(x0, torch.Generator().manual_seed(self.seed))
-        batch.update({"samples": [ids[i % len(ids)] for i in range(count)], "prompts": list(like["prompts"][:1]) * count, "epoch": self.epoch,
-                      "prompts_version": like.get("prompts_version"), "sizes_px": [(height * self._factor, width * self._factor)] * count,
+        batch.update({"samples": [ids[i % len(ids)] for i in range(count)], "epoch": like["epoch"],
+                      "sizes_px": [(height * self._factor, width * self._factor)] * count,
                       "cond_sizes": [(height * self._factor, width * self._factor, 0, 0, height * self._factor, width * self._factor)] * count})
         return batch
 
@@ -160,12 +154,10 @@ class Batcher:
     def __iter__(self) -> Iterator[dict]:
         epoch = self.epoch
         self.emit(EpochStarted(epoch))
-        self.prompts.set_epoch(epoch)
         plan = self.plan_for(epoch)
-        version, texts = self.prompts.snapshot()
         last = len(plan.batches) - 1
         offset, self._offset = self._offset, 0
-        worker = Prefetch(lambda: (self._make(i, ids, shape, epoch, version, texts, i == last, self.batches_before(epoch))
+        worker = Prefetch(lambda: (self._make(i, ids, shape, epoch, i == last, self.batches_before(epoch))
                                    for i, (ids, shape) in enumerate(plan.batches) if i >= offset), self.depth)
         served = 0
         try:
@@ -204,7 +196,7 @@ class Batcher:
 
     def examples(self, epoch: int, indices: Iterable[int]) -> Iterator[Example]:
         """The pictures of the given batches of ``epoch`` as the step sees them: each latent cut out of the canvas by its validity mask,
-        with the prompt it gets. Reads nothing the run changes (no events, no epoch change), so it can run beside a training run."""
+        Reads nothing the run changes (no events, no epoch change), so it can run beside a training run."""
         plan = self.plan_for(epoch)
         for index in indices:
             ids, shape = plan.batches[index]
@@ -214,10 +206,9 @@ class Batcher:
                 crop = valid[k, :, top:top + h, left:left + w]
                 if not bool(crop.all()):
                     raise RuntimeError(f"the validity mask of {sample} does not cover its own latent")
-                yield Example(sample, epoch, index, x0[k, :, top:top + h, left:left + w], (top, left), shape, true_sizes[k], self.prompts.prompt_at(sample, epoch))
+                yield Example(sample, epoch, index, x0[k, :, top:top + h, left:left + w], (top, left), shape, true_sizes[k])
 
-    def _make(self, index: int, ids: tuple[str, ...], shape: tuple[int, int], epoch: int, version: int,
-              texts: dict[str, str], last: bool = False, first: int = 0) -> dict:
+    def _make(self, index: int, ids: tuple[str, ...], shape: tuple[int, int], epoch: int, last: bool = False, first: int = 0) -> dict:
         generator, x0, valid, true_sizes, placed = self._canvas(index, ids, shape, epoch)
         height, width = shape
         copies = self.noiser.regions_at(first + index) if len(ids) else 1
@@ -230,10 +221,8 @@ class Batcher:
                     batch["x_t"][k] = mirror_fill(batch["x_t"][k], top, left, h, w)
         batch.update({
             "samples": list(ids),
-            "prompts": [texts[image_of(s)] for s in ids],
             "epoch": epoch,
             "last_in_epoch": last,
-            "prompts_version": version,
             "sizes_px": true_sizes,
             # (true h, w, crop top, crop left, canvas h, canvas w) in px: what size conditioning must report
             # for a sample placed at a random offset in a padded canvas; plain sizes_px would claim (0, 0) crops.

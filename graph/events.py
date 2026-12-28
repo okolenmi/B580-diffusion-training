@@ -93,13 +93,6 @@ class EpochStarted(EventType):
 
 
 @dataclass(frozen=True)
-class PromptsChanged(EventType):
-    version: int
-    changed: int
-    of: int
-
-
-@dataclass(frozen=True)
 class CheckpointDue(EventType):
     step: int
     reason: str

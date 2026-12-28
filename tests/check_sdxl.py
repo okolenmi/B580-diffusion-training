@@ -92,7 +92,7 @@ def encoder_cases():
         check(enc.encode_text([]) == [], "no prompts, no work")
         half_l, half_g = towers(torch.float16)
         check(not SDXLTextEncoder(half_l, half_g, tokenizer).batching_available(), "float16 towers do not batch")
-        split = enc.encode_text([SplitPrompt({"l": "cat", "g": "cat cat"}), SplitPrompt({"l": "cat " * 100, "g": "cat"}), SplitPrompt({"l": "cat", "g": "cat"})])
+        split = enc.encode_text([SplitPrompt({"clip_l": "cat", "clip_g": "cat cat"}), SplitPrompt({"clip_l": "cat " * 100, "clip_g": "cat"}), SplitPrompt({"clip_l": "cat", "clip_g": "cat"})])
         cat, cat_cat, blank = enc.encode_text(["cat", "cat cat", ""])
         check(torch.allclose(split[0].ctx[..., :768], cat.ctx[..., :768], atol=1e-5) and torch.allclose(split[0].ctx[..., 768:], cat_cat.ctx[..., 768:], atol=1e-5)
               and torch.allclose(split[0].pooled, cat_cat.pooled, atol=1e-5),

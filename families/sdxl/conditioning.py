@@ -133,8 +133,8 @@ class SDXLTextEncoder(TextEncoder):
         if not isinstance(prompt, SplitPrompt):
             both = self.tokenizer.tokenize(prompt)
             return both["l"], both["g"]
-        sec_l = self.tokenizer.tokenize(prompt.text_for("l"))["l"]
-        sec_g = self.tokenizer.tokenize(prompt.text_for("g"))["g"]
+        sec_l = self.tokenizer.tokenize(prompt.text_for("clip_l"))["l"]
+        sec_g = self.tokenizer.tokenize(prompt.text_for("clip_g"))["g"]
         blank = self.tokenizer.tokenize("")
         while len(sec_l) < len(sec_g):
             sec_l = sec_l + blank["l"]
@@ -148,8 +148,7 @@ class SDXLConditioningKit(CachedTextKit):
     ENCODING = TextEncoding
     CONDITIONING = SDXLConditioning
 
-    split_roles = ("l", "g")  # the towers that may read different texts (``SplitPrompt``)
-    split_parts = {"clip_l": "l", "clip_g": "g"}  # which encoder part feeds which tower
+    split_roles = ("clip_l", "clip_g")
 
     def __init__(self, encoder: SDXLTextEncoder, default_size: tuple[int, int] = (1024, 1024)):
         super().__init__(encoder)

@@ -31,6 +31,9 @@ class Conditioning(Protocol):
 
 
 class ConditioningKit(Protocol):
+    split_roles: tuple[str, ...]
+    """The text-encoder parts that may each read a text of their own (``SplitPrompt``); empty when the family reads one."""
+
     def cache_key(self, prompt: str) -> Hashable: ...
 
     def encode_text(self, prompts: Sequence[str]) -> list[Any]:
@@ -55,7 +58,7 @@ class ConditioningKit(Protocol):
 
 
 class SplitPrompt(str):
-    """One text per encoder tower, for kits that declare ``split_roles``. The string value joins the parts, so two
+    """One text per text encoder, by part name, for kits that declare ``split_roles``. The string value joins the parts, so two
     prompts with the same parts are one prompt to caches and stores. ``lifetime`` is set by whoever builds it (the
     data layer), and read back the same way as for any prompt."""
 

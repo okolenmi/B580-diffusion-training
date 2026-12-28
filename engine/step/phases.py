@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 from abc import ABC, abstractmethod
 from typing import Any, override
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 
 from torch import Tensor
 
@@ -47,10 +47,10 @@ class ExtraTerm(StepPhase, RunPart):
 
 
 class FetchBatch(StepPhase):
-    """Next batch; when an epoch ends the batcher announces it and a fresh pass starts here."""
+    """Next batch; when an epoch ends the batcher announces it and a fresh pass starts here. ``arriving`` sees every batch as it is read."""
 
-    def __init__(self, batches: Iterable[dict]):
-        self._batches = batches
+    def __init__(self, batches: Iterable[dict], arriving: Callable[[dict], None] | None = None):
+        self._batches, self._arriving = batches, arriving
         self._iterator: Iterator[dict] = iter(batches)
         self._peeked: list[dict] = []
 
@@ -62,10 +62,13 @@ class FetchBatch(StepPhase):
 
     def _next(self) -> dict:
         try:
-            return next(self._iterator)
+            batch = next(self._iterator)
         except StopIteration:
             self._iterator = iter(self._batches)
-            return next(self._iterator)
+            batch = next(self._iterator)
+        if self._arriving is not None:
+            self._arriving(batch)
+        return batch
 
     def run(self, state: StepState) -> None:
         state.batch = self._peeked.pop() if self._peeked else self._next()
@@ -104,7 +107,9 @@ class EncodeConditioning(StepPhase):
         self._conditioner = conditioner
 
     def run(self, state: StepState) -> None:
-        state.conditioning = self._conditioner.encode(state.batch["prompts"], state.batch.get("cond_sizes") or state.batch.get("sizes_px"))
+        batch = state.batch
+        prompts = self._conditioner.texts(batch["samples"], batch["epoch"])
+        state.conditioning = self._conditioner.encode(prompts, batch.get("cond_sizes") or batch.get("sizes_px"))
 
 
 class Forward(StepPhase):

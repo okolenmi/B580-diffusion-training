@@ -135,6 +135,7 @@ class CachedTextKit(ABC):
     FAMILY: ClassVar[str]
     ENCODING: ClassVar[type[TensorGroup]]
     CONDITIONING: ClassVar[type[TensorConditioning]]
+    split_roles: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self, encoder: TextEncoder):
         self.encoder = encoder

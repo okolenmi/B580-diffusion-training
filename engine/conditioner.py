@@ -3,18 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import nullcontext
 
 import torch
 
 from data.conditioning_cache import ConditioningCache, Size
+from data.ids import image_of
+from data.prompts import PromptTable
+from engine.runtime.encoders import OnDemandKit
 from families.api.conditioning import Conditioning
-from graph.events import PromptsChanged
 
 
 class Conditioner:
-    def __init__(self, cache: ConditioningCache, device: str | torch.device = "cpu", dtype: torch.dtype = torch.bfloat16):
+    """Text to conditioning, and the captions each training picture is read with (``captions``, when there are any)."""
+
+    def __init__(self, cache: ConditioningCache, device: str | torch.device = "cpu", dtype: torch.dtype = torch.bfloat16, *,
+                 captions: PromptTable | None = None, encoders: OnDemandKit | None = None, release: bool = True):
         self.cache, self.device, self.dtype = cache, device, dtype
-        self.extra: set[str] = set()  # prompts beyond the dataset's that must stay encoded (blend partners)
+        self.captions, self.encoders, self.release = captions, encoders, release
+        self.extra: set[str] = set()  # prompts beyond the captions that must stay encoded (blend partners, anchors)
 
     def encode(self, prompts: Sequence[str], sizes: Sequence[Size] | Size | None = None) -> Conditioning:
         return self.cache.get(prompts, sizes).to(self.device, self.dtype)
@@ -27,11 +34,34 @@ class Conditioner:
         """The conditioner of the captions as they are written, for what must not see a training-time blend."""
         return self
 
-    def on_prompts_changed(self, event: PromptsChanged, universe: set[str]) -> None:
-        """Drop cached prompts outside ``universe``, then encode the ones that are missing."""
-        universe = universe | self.extra
+    def require(self, samples: Sequence[str]) -> None:
+        """Refuse samples that have no caption entry: training them would silently read an empty prompt."""
+        if self.captions is None:
+            raise ValueError("training needs captions: wire them into the Conditioner's captions inputs")
+        missing = [s for s in samples if not self.captions.knows(image_of(s))]
+        if missing:
+            raise ValueError(f"{len(missing)} sample(s) have latents but no caption entry (first: {missing[0]}); "
+                             f"the captions must come from the images the latents were made from")
+
+    def texts(self, samples: Sequence[str], epoch: int) -> list[str]:
+        """The prompts the samples are trained with in ``epoch``."""
+        if self.captions is None:
+            raise ValueError("there are no captions wired into the Conditioner")
+        return [self.captions.prompt_at(sample, epoch) for sample in samples]
+
+    def retain_epoch(self, epoch: int) -> set[str]:
+        """Forget what ``epoch`` does not use; returns the prompts it does."""
+        universe = self.captions.universe(epoch) | self.extra
         self.cache.retain(universe)
-        self.cache.warm(sorted(universe))
+        return universe
+
+    def precompute(self, universe: set[str]) -> None:
+        """Encode all of ``universe`` in one visit of the encoders. They stay on the device for the run when the cache cannot hold it,
+        since they would otherwise travel every step."""
+        if self.encoders is not None:
+            self.encoders.hold = not self.release or not self.cache.fits(len(universe))
+        with self.encoders.session(between_steps=True) if self.encoders is not None else nullcontext():
+            self.cache.warm(sorted(universe))
 
 
 class BlendedConditioner(Conditioner):
@@ -45,7 +75,8 @@ class BlendedConditioner(Conditioner):
         low, high = strength
         if not partners or not 0.0 <= low <= high <= 1.0 or not 0.0 <= probability <= 1.0:
             raise ValueError("a blend needs partners, 0 <= strength min <= max <= 1 and a probability within 0..1")
-        super().__init__(inner.cache, inner.device, inner.dtype)
+        super().__init__(inner.cache, inner.device, inner.dtype, captions=inner.captions, encoders=inner.encoders, release=inner.release)
+        self.extra = inner.extra  # one set, whichever of the two is asked to precompute
         self.inner, self.partners, self.segments = inner, list(partners), segments
         self.strength, self.probability = (low, high), probability
         self.generator = generator or torch.Generator().manual_seed(0)

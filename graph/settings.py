@@ -144,7 +144,7 @@ CORE_SETTINGS: tuple[SettingSpec, ...] = (
                 minimum=0, group="Conditioning", advanced=True,
                 doc="Size of the encoded-prompt cache; 'auto' derives it from the budget."),
     SettingSpec("conditioning.prewarm", "Prewarm encoder cache", "bool", True, group="Conditioning",
-                doc="Encode the prompts before training starts."),
+                doc="The trainer encodes an epoch's captions when its first batch arrives, not one by one as steps need them."),
     SettingSpec("graph.research", "Research mode", "bool", False, group="Graph",
                 doc="Offer the research nodes (experiments that are not proven; docs/research/) in the node list and accept them in this graph."),
     SettingSpec("seed.base", "Base seed", "int", -1, minimum=-1, group="Reproducibility",

@@ -52,7 +52,7 @@ class TimeProbe(RunPart):
 
     def capture(self, batch: dict) -> None:
         """Take the first samples seen as probe items, until there are enough."""
-        for sample, prompt in zip(batch["samples"], batch["prompts"]):
+        for sample, prompt in zip(batch["samples"], self.conditioner.texts(batch["samples"], batch["epoch"]), strict=True):
             if self.ready:
                 return
             if sample not in self._seen:

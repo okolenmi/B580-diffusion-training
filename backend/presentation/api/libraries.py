@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from ...application.services import ApplicationServices
 from ..deps import get_services
-from ..schemas import CaptionEditIn, CreateIn, ExportIn, IdsIn, ImportIn, LookUpIn, RangeIn, RepairIn, SetIn
+from ..schemas import CaptionEditIn, CreateIn, ExportIn, IdsIn, ImportIn, LookUpIn, RangeIn, RepairIn, ScopeIn, SetIn
 
 router = APIRouter(prefix="/api/v1/datasets", tags=["datasets"])
 
@@ -74,16 +74,21 @@ def read_image(name: str, image_id: str, thumb: int | None = Query(None, ge=16, 
 
 @router.post("/{name}/captions")
 def edit_captions(name: str, body: CaptionEditIn, services: ApplicationServices = Depends(get_services)) -> dict:
-    changed = services.libraries.edit_captions.execute(
-        name, ids=body.ids, set_name=body.set, query=body.query, channel=body.channel, mode=body.mode, text=body.text, find=body.find)
+    changed = services.libraries.edit_captions.execute(name, scope=body.scope(), channel=body.channel, mode=body.mode, text=body.text, find=body.find)
     return {"changed": changed}
+
+
+@router.post("/{name}/scope")
+def describe_scope(name: str, body: ScopeIn, services: ApplicationServices = Depends(get_services)) -> dict:
+    """How many images a request with this scope would work on, and how many of them lack each caption."""
+    return services.libraries.describe_scope.execute(name, body.scope())
 
 
 @router.post("/{name}/export/kohya")
 def export_kohya(name: str, body: ExportIn, services: ApplicationServices = Depends(get_services)) -> dict:
-    """Write one set as a kohya sd-scripts dataset (images, ``.txt`` captions of one channel, ``dataset.toml``)."""
+    """Write the images of the scope as a kohya sd-scripts dataset (images, ``.txt`` captions of one channel, ``dataset.toml``)."""
     return services.libraries.export_kohya.execute(
-        name, set_name=body.set, channel=body.channel, folder=body.folder, dataset_name=body.name, repeats=body.repeats, resolution=body.resolution, link=body.link)
+        name, scope=body.scope(), channel=body.channel, folder=body.folder, dataset_name=body.name, repeats=body.repeats, resolution=body.resolution, link=body.link)
 
 
 @router.post("/{name}/ranges")

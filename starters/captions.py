@@ -15,6 +15,7 @@ class CaptionOptions:
 
     dataset: str = ""
     set: str = "all"
+    only: str = ""  # image ids: caption just these of the set
     tags_folder: str = ""
     describe_folder: str = ""
     limit: int = 0
@@ -35,7 +36,7 @@ def _caption_dataset(o: CaptionOptions, *, settings: dict | None = None) -> Grap
     b = Builder()
     if not o.tags_folder.strip() and not o.describe_folder.strip():
         raise ValueError("give the folder of the tagger, of the describer, or both")
-    b.add("library", "DatasetLibraryNode", dataset=o.dataset, set=o.set)
+    b.add("library", "DatasetLibraryNode", dataset=o.dataset, set=o.set, only=o.only)
     last = "library"
     common = {"limit": o.limit, "overwrite": o.overwrite}
     if o.tags_folder.strip():

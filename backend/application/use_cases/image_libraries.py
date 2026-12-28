@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..ports.image_libraries import ImageLibraries
+from ..ports.image_libraries import ImageLibraries, ImageScope
 
 
 class _UseCase:
@@ -40,6 +40,11 @@ class ListImageShapes(_UseCase):
 class LookUpImages(_UseCase):
     def execute(self, name: str, ids: list[str]) -> list[dict]:
         return self._libraries.items(name, ids)
+
+
+class DescribeScope(_UseCase):
+    def execute(self, name: str, scope: ImageScope) -> dict:
+        return self._libraries.describe_scope(name, scope)
 
 
 class ExportKohya(_UseCase):

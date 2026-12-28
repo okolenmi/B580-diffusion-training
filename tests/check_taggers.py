@@ -310,6 +310,15 @@ def starter_graph():
 
         doc = starters.caption_dataset(dataset="toy", tags_folder=str(model), limit=0, settings={"device.default": "cpu"})
         check([n.class_name for n in doc.nodes] == ["DatasetLibraryNode", "AutoTagNode"], "only the step with a folder is in the graph")
+        chosen = store.library("toy")
+        first, second = chosen.ids()
+        chosen.close()
+        picked = starters.caption_dataset(dataset="toy", only=second, tags_folder=str(model), limit=0, settings={"device.default": "cpu"})
+        check(execute(store, picked)[1].ok, "a run over chosen images finishes")
+        chosen = store.library("toy")
+        check(not chosen.snapshot().caption(first, "tags") and chosen.snapshot().caption(second, "tags"), "and tags just those")
+        chosen.close()
+
         validation, outcome, _trace = execute(store, doc)
         check(validation.ok and outcome.ok, f"the starter's graph validates and runs ({outcome.error})")
         library = store.library("toy")

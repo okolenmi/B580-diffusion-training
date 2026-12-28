@@ -115,6 +115,7 @@ _CAPTIONS = _Starter(
     "Tags (Kagami-24k or a WD tagger) and descriptions (JoyCaption) written into the dataset's caption channels; only images without that caption are captioned, so a rerun resumes.",
     (("dataset", "Dataset", "string", {"picker": "dataset"}, "The dataset whose images are captioned."),
      ("set", "Set", "string", {}, "Only the images of this set; 'all' is every image."),
+     ("only", "Only these images", "string", {}, "Image ids separated by spaces; empty is every image of the set. The Datasets page fills it in for a selection."),
      ("tags_folder", "Tagger folder", "string", {}, "The folder with model_prob.onnx and selected_tags.csv. Empty: no tags."),
      ("describe_folder", "Describer folder", "string", {}, "The folder of a downloaded JoyCaption. Empty: no descriptions."),
      ("limit", "Limit", "int", {}, "Caption at most this many images per step; 0 is all. A cheap trial before the full pass."),

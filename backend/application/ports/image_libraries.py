@@ -7,7 +7,18 @@ size and captions. Answers are plain documents shaped for the Datasets page (doc
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class ImageScope:
+    """Which images an operation works on: ``ids``, or when None everything the set, search and missing-caption filter select."""
+
+    ids: tuple[str, ...] | None = None
+    set_name: str = "all"
+    query: str = ""
+    missing: str = ""
 
 
 class ImageLibraries(ABC):
@@ -25,7 +36,7 @@ class ImageLibraries(ABC):
 
     @abstractmethod
     def page(self, name: str, *, set_name: str, query: str, missing: str, offset: int, limit: int) -> dict:
-        """``{total, items: [{id, width, height, bytes, path, captions, sets}]}`` of one set, newest first; ``missing`` is a caption channel the images must lack."""
+        """``{total, items: [{id, width, height, bytes, path, captions, sets, range, scores}]}`` of one set, newest first; ``missing`` is a caption channel the images must lack."""
 
     @abstractmethod
     def shapes(self, name: str, *, set_name: str, query: str, missing: str) -> dict:
@@ -49,16 +60,20 @@ class ImageLibraries(ABC):
         Raises ``InvalidQueryError`` while an import is running."""
 
     @abstractmethod
-    def export_kohya(self, name: str, *, set_name: str, channel: str, folder: str, dataset_name: str, repeats: int, resolution: int, link: bool) -> dict:
-        """The set written as a kohya dataset under ``folder``: ``{folder, images, empty, config}``. Raises ``InvalidQueryError`` for a bad option or a folder in use."""
+    def describe_scope(self, name: str, scope: ImageScope) -> dict:
+        """``{images, uncaptioned: {channel: count}}`` of the images in the scope: what an operation on them would find."""
+
+    @abstractmethod
+    def export_kohya(self, name: str, *, scope: ImageScope, channel: str, folder: str, dataset_name: str, repeats: int, resolution: int, link: bool) -> dict:
+        """The images of the scope written as a kohya dataset under ``folder``: ``{folder, images, empty, config}``. Raises ``InvalidQueryError`` for a bad option or a folder in use."""
 
     @abstractmethod
     def image(self, name: str, image_id: str, *, thumb: int | None) -> tuple[bytes, str]:
         """The picture bytes and media type, or a thumbnail no larger than ``thumb`` pixels. Raises ``DatasetFileNotFoundError``."""
 
     @abstractmethod
-    def edit_captions(self, name: str, *, ids: list[str] | None, set_name: str, query: str, channel: str, mode: str, text: str, find: str) -> int:
-        """Change one caption channel of ``ids``, or of everything the set and query select when ``ids`` is None; returns how many changed."""
+    def edit_captions(self, name: str, *, scope: ImageScope, channel: str, mode: str, text: str, find: str) -> int:
+        """Change one caption channel of the images in the scope; returns how many changed."""
 
     @abstractmethod
     def set_ranges(self, name: str, *, ids: list[str], low: float | None, high: float | None) -> int:

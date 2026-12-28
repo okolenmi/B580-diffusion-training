@@ -72,6 +72,13 @@ def main() -> None:
 
     check(call("/mine/captions", "POST", {"mode": "prepend", "text": "trigger"}) == (200, {"changed": 4}), "a caption edit without ids applies to everything selected by set and search")
     check(call("/mine/captions", "POST", {"mode": "nonsense"})[0] == 422, "an unknown edit kind is refused")
+    check(call("/mine/captions", "POST", {"missing": "text", "mode": "set", "text": "x"}) == (200, {"changed": 0}), "an edit follows the missing-caption filter of the view")
+    two = call("/mine/image-shapes")[1]["ids"][:2]
+    check(call("/mine/scope", "POST", {"ids": [*two, "gone"]}) == (200, {"images": 2, "uncaptioned": {"text": 0, "tags": 2, "desc": 2}}), "a scope says how many images it holds and what they lack")
+    check(call("/mine/scope", "POST", {"set": "all", "q": "", "query": "n2"})[1]["images"] == 1, "a scope without ids follows the set and search")
+    check(call("/mine/scope", "POST", {"missing": "nope"})[0] == 422, "a scope with an unknown channel is refused")
+    picked = call("/mine/export/kohya", "POST", {"folder": str(root / "two"), "ids": two})
+    check(picked[0] == 200 and picked[1]["images"] == 2, f"an export can write just the chosen images ({picked})")
     out = root / "kohya"
     status, done = call("/mine/export/kohya", "POST", {"folder": str(out), "name": "set", "repeats": 3, "channel": "text"})
     written = sorted(p.name for p in (out / "3_set").iterdir())

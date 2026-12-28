@@ -194,12 +194,16 @@ class ImageLibrary(SqliteFile):
         for image_id, channel, text in self._db.execute(
                 f"select id, channel, text from captions where id in ({','.join('?' * len(rows))})", [r[0] for r in rows]) if rows else ():
             caps[image_id][channel] = text
+        scores: dict[str, dict[str, float]] = {r[0]: {} for r in rows}
+        for image_id, channel, value in self._db.execute(
+                f"select id, channel, value from scores where id in ({','.join('?' * len(rows))}) order by channel", [r[0] for r in rows]) if rows else ():
+            scores[image_id][channel] = value
         member_of: dict[str, list[str]] = {r[0]: [] for r in rows}
         for image_id, name in self._db.execute(
                 f"select id, set_name from members where set_name != ? and id in ({','.join('?' * len(rows))}) order by set_name",
                 [DEFAULT_SET, *member_of]) if rows else ():
             member_of[image_id].append(name)
-        return [{"id": i, "path": p, "width": w, "height": h, "bytes": b, "captions": caps[i], "sets": member_of[i], "range": marks.get(i)}
+        return [{"id": i, "path": p, "width": w, "height": h, "bytes": b, "captions": caps[i], "sets": member_of[i], "range": marks.get(i), "scores": scores[i]}
                 for i, p, w, h, b in rows]
 
     def set_ranges(self, ids: Iterable[str], low: float | None, high: float | None = None) -> int:
@@ -281,6 +285,21 @@ class ImageLibrary(SqliteFile):
         where, args = self._filter(set_name, query, missing)
         return [r[0] for r in self._db.execute(f"select i.id from images i {where} order by i.added desc, i.id", args)]
 
+    def select(self, ids: Iterable[str] | None = None, set_name: str = DEFAULT_SET, *, query: str = "", missing: str = "") -> list[str]:
+        """The images an operation works on: ``ids`` when given (those the library has, in the order given), else what the set and filters select."""
+        if ids is None:
+            return self.ids(set_name, query=query, missing=missing)
+        known = {i for i, in self._db.execute("select id from images")}
+        return [i for i in dict.fromkeys(ids) if i in known]
+
+    def uncaptioned(self, ids: Iterable[str]) -> dict[str, int]:
+        """Per caption channel, how many of ``ids`` have no caption there."""
+        wanted = set(ids)
+        filled = {channel: set() for channel in CHANNELS}
+        for image_id, channel in self._db.execute("select id, channel from captions where trim(text) != ''"):
+            filled[channel].add(image_id)
+        return {channel: len(wanted - have) for channel, have in filled.items()}
+
     def shapes(self, set_name: str = DEFAULT_SET, *, query: str = "", missing: str = "") -> list[tuple[str, float]]:
         """Every selected image as ``(id, width / height)``, in the order of ``ids``: enough to lay a whole set out before any of it is loaded."""
         where, args = self._filter(set_name, query, missing)
@@ -347,8 +366,8 @@ class ImageLibrary(SqliteFile):
         with self.transaction() as db:
             db.execute("delete from sets where name=?", (set_name,))
 
-    def snapshot(self, set_name: str = DEFAULT_SET, *, min_side: int = 0, caption_required: str | None = None) -> ImageSet:
-        """An immutable ``ImageSet`` of one set, optionally filtered by size or by a required caption channel."""
+    def snapshot(self, set_name: str = DEFAULT_SET, *, min_side: int = 0, caption_required: str | None = None, only: Iterable[str] | None = None) -> ImageSet:
+        """An immutable ``ImageSet`` of one set, optionally filtered by size, by a required caption channel or to the ids of ``only``."""
         rows = self._db.execute(
             "select i.id, i.path, i.width, i.height from images i join members m on m.id=i.id "
             "where m.set_name=? and min(i.width, i.height) >= ? order by i.id", (set_name, min_side)).fetchall()
@@ -357,6 +376,9 @@ class ImageLibrary(SqliteFile):
                 "select c.id, c.channel, c.text from captions c join members m on m.id=c.id where m.set_name=?",
                 (set_name,)):
             caps[channel][image_id] = text
+        if only is not None:
+            wanted = set(only)
+            rows = [r for r in rows if r[0] in wanted]
         if caption_required:
             rows = [r for r in rows if caps.get(caption_required, {}).get(r[0], "").strip()]
         ids = tuple(r[0] for r in rows)

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ...application.errors import DatasetAlreadyExistsError, DatasetFileNotFoundError, DatasetNotFoundError, InvalidQueryError
 from ...application.jobs import Job, Jobs
-from ...application.ports.image_libraries import ImageLibraries
+from ...application.ports.image_libraries import ImageLibraries, ImageScope
 from ..graph import tree
 from .workspace import WorkspacePaths
 
@@ -115,10 +115,25 @@ class FsImageLibraries(ImageLibraries):
         result = health.repair(action, keys=keys, search=Path(folder).expanduser() if folder else None, deep=deep)
         return {"fixed": result.fixed, "failed": [{"key": key, "why": why} for key, why in result.failed]}
 
-    def export_kohya(self, name: str, *, set_name: str, channel: str, folder: str, dataset_name: str, repeats: int, resolution: int, link: bool) -> dict:
+    @staticmethod
+    def _select(lib, scope: ImageScope) -> list[str]:
+        return lib.select(scope.ids, scope.set_name, query=scope.query, missing=scope.missing)
+
+    def describe_scope(self, name: str, scope: ImageScope) -> dict:
         lib = self._open(name)
         try:
-            result = tree.KohyaExport(folder, name=dataset_name, repeats=repeats, channel=channel, resolution=resolution, link=link).write(lib.snapshot(set_name))
+            chosen = self._select(lib, scope)
+            return {"images": len(chosen), "uncaptioned": lib.uncaptioned(chosen)}
+        except ValueError as exc:
+            raise InvalidQueryError(str(exc)) from exc
+        finally:
+            lib.close()
+
+    def export_kohya(self, name: str, *, scope: ImageScope, channel: str, folder: str, dataset_name: str, repeats: int, resolution: int, link: bool) -> dict:
+        lib = self._open(name)
+        try:
+            images = lib.snapshot(only=self._select(lib, scope))
+            result = tree.KohyaExport(folder, name=dataset_name, repeats=repeats, channel=channel, resolution=resolution, link=link).write(images)
         except (ValueError, FileExistsError, OSError) as exc:
             raise InvalidQueryError(str(exc)) from exc
         finally:
@@ -147,11 +162,10 @@ class FsImageLibraries(ImageLibraries):
             return source.read_bytes(), _MEDIA[source.suffix.lower()]
         return self._store.thumbnails(name).get(image_id, source, thumb).read_bytes(), "image/webp"
 
-    def edit_captions(self, name: str, *, ids: list[str] | None, set_name: str, query: str, channel: str, mode: str, text: str, find: str) -> int:
+    def edit_captions(self, name: str, *, scope: ImageScope, channel: str, mode: str, text: str, find: str) -> int:
         lib = self._open(name)
         try:
-            chosen = ids if ids is not None else lib.ids(set_name, query=query)
-            return lib.edit_captions(chosen, channel, mode, text, find)
+            return lib.edit_captions(self._select(lib, scope), channel, mode, text, find)
         except ValueError as exc:
             raise InvalidQueryError(str(exc)) from exc
         finally:

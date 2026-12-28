@@ -43,7 +43,7 @@ from .use_cases.list_graph_executions import ListGraphExecutions
 from .use_cases.make_asset_folder import MakeAssetFolder
 from .use_cases.node_diagnostics import NodeDiagnostics
 from .use_cases.image_libraries import (
-    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageShapes, ListImages, ListImports, LookUpImages,
+    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, DescribeScope, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageShapes, ListImages, ListImports, LookUpImages,
     CheckLibrary, RepairLibrary,
     ListLibraries, ReadImage, RemoveImages, StartImport,
 )
@@ -112,6 +112,7 @@ class LibraryServices:
     report: LibraryReport
     check: CheckLibrary
     repair: RepairLibrary
+    describe_scope: DescribeScope
     export_kohya: ExportKohya
     read_image: ReadImage
     edit_captions: EditCaptions

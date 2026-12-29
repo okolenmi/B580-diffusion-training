@@ -16,7 +16,7 @@ through the shared cache, and never raises for bad input: it returns an `error` 
 ```jsonc
 {
   "state": "ready" | "needs_choice" | "error",
-  "inputs":  [ PortInfo ],      // full resolved input list (static + dynamic)
+  "inputs":  [ PortInfo ],      // full resolved input list (static + dynamic + the sockets of incorporated parts)
   "outputs": [ PortInfo ],
   "choices": { "family": ["sdxl", "anima"] },   // computed dropdowns by port name
   "info": "SDXL checkpoint: denoiser + clip_l + clip_g + vae, bf16, 6.9 GB",

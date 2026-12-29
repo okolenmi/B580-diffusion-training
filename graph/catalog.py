@@ -7,7 +7,7 @@ from collections.abc import Iterable
 
 from storage.record import Plain, short_repr
 
-from .addons import Addon, slots_of
+from .addons import Addon, part_sockets, slots_of
 from .element import GraphElement
 from .node import Node
 from .ports import EventIn, EventOut, Port, is_field, is_incorporated, is_resource, type_mro_names, type_name
@@ -64,6 +64,7 @@ def node_info(cls: type[Node]) -> dict:
         "category": cls.CATEGORY,
         "research": cls.RESEARCH,
         **_element_info(cls),
+        "inputs": [port_info(p) for p in {**cls.INPUTS, **part_sockets(cls)}.values()],
         "outputs": [port_info(p) for p in cls.OUTPUTS.values()],
         "possible_inputs": [port_info(p) for p in cls.POSSIBLE_INPUTS.values()],
         "possible_outputs": [port_info(p) for p in cls.POSSIBLE_OUTPUTS.values()],

@@ -25,7 +25,7 @@ Python: `graph/catalog.py`.
   "doc": "...",
   "inputs":  [ PortInfo ],
   "outputs": [ PortInfo ],
-  "addon_slots": [ {name, socket, many, doc} ],   // where addons fit; every host has "events"
+  "addon_slots": [ {name, socket, many, doc} ],   // where addons fit; every host has "events". "inputs" lists the socket of each incorporated part's slot
   "possible_inputs": [ PortInfo ],    // dynamic nodes only: connectors the node may have once its params are set;
   "possible_outputs": [ PortInfo ],   //   the editor lists them in their own section when it suggests nodes for a wire
   "groups":  [ { "id": "main", "label": "Source", "collapsed": false,

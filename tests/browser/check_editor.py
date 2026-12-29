@@ -516,9 +516,41 @@ def issue_marks(server, browser):
     check(True, "removing the addon clears the marks")
 
 
+def trainer_parts(server, browser):
+    """The trainer's parts have sockets on its card, and wires dragged between a person's own nodes fill them."""
+    fixtures.toy_dataset(server.home)
+    built = server.api("POST", "/api/v1/starters/sdxl-lora", {"options": {"dataset": "toy", "model": "toy.safetensors", "output": "out"}})
+    built = built.get("graph", built)
+    trainer = next(n for n in built["nodes"] if n["class_name"] == "DiffusionTrainerNode")["uid"]
+    parts = {"budget": "TrainerBudgetNode", "manager": "CacheManagerNode", "order": "BatchOrderNode", "cache": "CaptionCacheNode"}
+    uids = {name: f"n_part{chr(97 + i)}{chr(97 + i)}" for i, name in enumerate(parts)}
+    built["nodes"] += [{"uid": uids[name], "class_name": cls} for name, cls in parts.items()]
+    page = app_in_editor(server, browser, "parts", built)
+    p = page.page
+    card = lambda uid: f"#g2-canvas .g2-node[data-uid='{uid}']"
+    for name, target, port in (("budget", trainer, "slot:budget"), ("manager", trainer, "slot:caches"), ("order", trainer, "slot:order"), ("cache", uids["manager"], "caches")):
+        start = p.locator(f"{card(uids[name])} .g2-socket[data-side='out'][data-port='{name}']")
+        end = p.locator(f"{card(target)} .g2-socket[data-side='in'][data-port='{port}']")
+        check(end.count() == 1, f"the card has the {port} socket")
+        a, b = start.bounding_box(), end.bounding_box()
+        p.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+        p.mouse.down()
+        p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=12)
+        p.mouse.up()
+        p.wait_for_timeout(300)
+        row = p.locator(f"{card(target)} .g2-row[data-port='{port}']").text_content()
+        check("wired" in row, f"dragging from {parts[name]} onto it wires it ({row!r})")
+    check(p.locator("#g2-canvas path.incorporation").count() == len(parts), "each is drawn as a part's wire")
+    p.wait_for_timeout(1500)  # validation is debounced
+    errors = [uid for name, uid in uids.items() if p.locator(f"{card(uid)}.has-error").count()]
+    check(not errors and not p.locator(f"{card(trainer)}.has-error").count(), f"and the server accepts the wired graph ({errors})")
+    if os.environ.get("SHOT"):
+        p.screenshot(path=os.environ["SHOT"])
+
+
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (quick_workflow_asks, issue_marks, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, monitor_layout, monitor_boxes, monitor_console, watch_follows_after_reopen):
+        for part in (quick_workflow_asks, issue_marks, trainer_parts, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, monitor_layout, monitor_boxes, monitor_console, watch_follows_after_reopen):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

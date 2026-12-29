@@ -15,7 +15,7 @@ from storage.record import HIDDEN, Record
 from .element import GraphElement
 from .events import GRAPH
 from .inputs import Inputs
-from .ports import SLOT_PREFIX, Port
+from .ports import SLOT_PREFIX, Port, is_incorporated, type_name
 
 ADDON_ID = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 
@@ -41,7 +41,8 @@ class AddonSlot(Record):
         return {**super().as_dict(), "socket": self.socket}
 
     def port(self) -> Port:
-        return Port(self.socket, self.interface, required=False, multi=self.many, doc=self.doc, group="addons")
+        label = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", type_name(self.interface))  # a part's node carries this name
+        return Port(self.socket, self.interface, required=False, multi=self.many, doc=self.doc, group="addons", label=label)
 
 
 # Every host can carry addons that only watch events (triggers, loggers); they fill no collaborator slot.
@@ -130,6 +131,12 @@ def slots_of(host_cls: Any) -> tuple[AddonSlot, ...]:
 def slot_sockets(host_cls: Any) -> dict[str, Port]:
     """The sockets that let a wire fill each declared slot (the implicit events slot has none)."""
     return {s.socket: s.port() for s in getattr(host_cls, "ADDON_SLOTS", ())}
+
+
+def part_sockets(host_cls: Any) -> dict[str, Port]:
+    """The slot sockets the editor draws: those of incorporated parts, which only a node can fill (the others are filled
+    from the Addons tab)."""
+    return {s.socket: s.port() for s in getattr(host_cls, "ADDON_SLOTS", ()) if is_incorporated(s.interface)}
 
 
 

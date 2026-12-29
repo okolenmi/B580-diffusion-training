@@ -11,7 +11,8 @@ addon classes live beside their hosts (`nodes/train/addons.py`, `nodes/dataset/a
   the slot offers it. The host never imports an addon: it asks `self.addons` and gets objects that satisfy the interface.
 - A slot with `many=True` holds an ordered list; the order is saved. Every host also has the `events` slot for addons that only react to events.
 - A slot has a socket (`slot:<name>`): a wire from another node fills the slot like an addon would. A slot filled twice (addon and wire)
-  is refused unless it is a `many` slot.
+  is refused unless it is a `many` slot. The editor draws the socket only for an incorporated part (below), which only a node can fill;
+  the other slots are filled from the Addons tab.
 - An addon is saved as `{id, kind, enabled, params}`; `id` is stable inside its host. A disabled addon is neither built nor checked; its
   parameters stay in the file. An addon parameter can be wired like a node port.
 - The validator reports problems with `addon_*` codes (unknown kind, not offered by this host, duplicate or bad id, slot taken, requires or
@@ -26,6 +27,7 @@ than a value handed over: the host drives the object while it works (`BatchOrder
   sharing a part with a state or a limit would undo each other's work.
 - The host reads the part's settings at the time it uses them, so a change from outside applies without the host being rebuilt.
 - The node that makes a part does no work itself; what the part does happens at the host's stage.
+- The socket is always on the host's card, named as the part's node is (not behind the Optional tab).
 - The editor draws the wire thick and the sockets as diamonds.
 
 Use it for what is a piece of a mechanism: an iterator, a budget, a cache. A value a node only reads is an ordinary input.

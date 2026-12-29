@@ -15,6 +15,7 @@ const node = (extra = {}) => ({ uid: "n1", layout: {}, addons: [], ...extra });
 
 test("optional sockets are the non-required handle inputs, not fields", () => {
   assert.deepEqual(optionalSockets(shape.inputs).map((x) => x.name), ["mask", "prompts"]);
+  assert.deepEqual(optionalSockets([p("slot:budget", { incorporated: true })]), [], "a part's socket is always on the card");
 });
 
 test("an optional input is drawn when enabled or wired, never hidden under a wire", () => {

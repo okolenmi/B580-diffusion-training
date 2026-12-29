@@ -10,9 +10,10 @@
 
 import { hasSocket, isField } from "../lib/ports.js";
 
-/** Optional inputs that take a wire: not required, not a plain value field. */
+/** Optional inputs that take a wire: not required, not a plain value field, and not a part of the node's own mechanism
+    (a part's socket is always on the card, or nobody would find it). */
 export function optionalSockets(inputs) {
-  return inputs.filter((p) => !p.required && !isField(p) && hasSocket(p));
+  return inputs.filter((p) => !p.required && !p.incorporated && !isField(p) && hasSocket(p));
 }
 
 /** The optional inputs drawn on the card: the ones the person enabled, plus every wired one (a wire never hides). */

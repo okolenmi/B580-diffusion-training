@@ -10,6 +10,9 @@ from engine import caches
 from engine.caches import RESERVE_MB, CacheManager, CachePart, host_room_mb
 from engine.conditioner import Conditioner
 from engine.step.precompute import CaptionPrecompute
+from graph.catalog import node_info
+from graph.registry import NodeRegistry
+from graph.resolve import resolve_node
 
 from .check_engine import FakeKit
 from .support import check, raises, run
@@ -21,6 +24,17 @@ class Sized(CachePart):
 
     def open(self, run_, max_bytes):
         return lambda batch: None
+
+
+def sockets():
+    """A part can only be filled by wiring its node, so the editor must be given a socket for it."""
+    registry = NodeRegistry(packages=("nodes",))
+    classes, _ = registry.load()
+    resolved = resolve_node(registry, "DiffusionTrainerNode", {})
+    for info in (node_info(classes["DiffusionTrainerNode"]), resolved):
+        labels = {p["name"]: p["label"] for p in info["inputs"] if p["name"].startswith("slot:")}
+        check(labels == {"slot:budget": "Trainer Budget", "slot:caches": "Cache Manager", "slot:order": "Batch Order"},
+              f"the trainer offers a socket for each part, named as the part's node is ({labels})")
 
 
 def shares():
@@ -97,4 +111,4 @@ def windows():
 
 
 if __name__ == "__main__":
-    run(shares, host_room, windows)
+    run(sockets, shares, host_room, windows)

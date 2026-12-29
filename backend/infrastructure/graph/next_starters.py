@@ -62,6 +62,8 @@ _SDXL_BEST = _Starter(
      ("regions", "Timesteps per image", "int", {}, "Every image is trained at this many timesteps spread over the range, each region's gradient scaled to one length. 1 is the plain step."),
      ("regions_from", "Timesteps at the start", "int", {}, "A ladder: this many at the first batch, falling to the count above. 0 is no ladder."),
      ("regions_span", "Ladder length", "int", {}, "Batches the ladder takes to fall."),
+     ("extra_one_in", "Extra passes: one image in", "int", {}, "One image (batch) in this many, at random, is trained at 3 timesteps far apart instead of one, each an update "
+                                                               "of its own. 0 is none."),
      ("warmup", "Warmup steps", "int", {}, "Learning rate rising from zero over this many steps. 0 is none."),
      ("aligned_init", "Aligned start batches", "int", {}, "Before the first step the A factors are set to the main directions of the loss gradient of this many batches. 0 is a plain start."),
      ("lora_plus", "LoRA+ ratio", "float", {}, "How many times faster the up-projection matrices learn. 1 is the plain rate.")),

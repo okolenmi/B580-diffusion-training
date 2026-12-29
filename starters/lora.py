@@ -71,6 +71,8 @@ class LoraOptions:
     regions: int = 1
     regions_from: int = 0
     regions_span: int = 120
+    extra_one_in: int = 0  # one batch in this many, at random, gets ``extra_regions`` timesteps per image (0: none)
+    extra_regions: int = 3
     score_channel: str = ""  # empty: every image trains at strength 1; a score channel of the dataset makes each image train at the strength its score asks for
     score_at_middle: float = 0.0
     score_limit: float = 1.0
@@ -81,7 +83,7 @@ class LoraOptions:
     batch_first_steps: int = 200
     ema: str = ""
     aligned_init: int = 0
-    gradient_policy: str | None = None  # None: equal with several regions, mean otherwise
+    gradient_policy: str | None = None  # None: separate with extra timesteps, else equal with several regions, else mean
     policy_normalize: bool = True
     policy_floor: float = 0.0
     policy_calibrate_every: int = 0
@@ -242,7 +244,7 @@ class _LoraGraph:
     def _training_and_saving(self) -> None:
         o, b = self.o, self.b
         b.add("trainer", "DiffusionTrainerNode", steps=sum(stage.steps for stage in self.stages) if self.stages else o.steps, epochs=o.epochs, accumulation=o.accumulation, graph=o.graph)
-        policy = o.gradient_policy or ("equal" if o.regions > 1 else "mean")
+        policy = o.gradient_policy or ("separate" if o.extra_one_in else "equal" if o.regions > 1 else "mean")
         if policy != "mean":
             b.addon("trainer", "policy", "GradientPolicyAddon", policy=policy, normalize=o.policy_normalize, floor=o.policy_floor,
                     calibrate_every=o.policy_calibrate_every)
@@ -287,6 +289,8 @@ class _LoraGraph:
             b.wires.append(("ema", "ema", "trainer", "ema"))
         if o.regions_from:
             b.addon("noiser", "ladder", "RegionLadderAddon", start=o.regions_from, span=o.regions_span)
+        if o.extra_one_in:
+            b.addon("noiser", "extra", "RandomExtraAddon", one_in=o.extra_one_in, regions=o.extra_regions)
         if o.score_channel:
             b.add("strengths", "ScoreStrengthNode", channel=o.score_channel, at_middle=o.score_at_middle, limit=o.score_limit, normalise=o.score_normalise)
             b.wires += [("images", "dataset", "strengths", "dataset"), ("strengths", "strengths", "trainer", "strengths")]

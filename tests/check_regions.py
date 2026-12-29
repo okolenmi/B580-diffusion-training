@@ -11,6 +11,8 @@ from data.noise import Noiser, TimestepPolicy
 from data.store import DatasetStore
 from engine.step.policy import CommonDescent, Mean, Project, make_policy
 from engine.step.regional import RegionalUpdate
+from engine.step.regional_window import RegionalWindow
+from engine.step.state import PassSum
 from graph import NodeRegistry, enable
 from .check_data import make_images
 from .check_pipeline import execute, graph
@@ -321,6 +323,52 @@ def trainer_checks() -> None:
             check(ok and extra, f"{policy}: three steps with three regions per image ({outcome.error}, {sorted(metrics[-1]) if metrics else None})")
 
 
+def separate_run_check() -> None:
+    """Regions as updates of their own, and a random few batches given more of them."""
+    from data.ladder import RandomExtra, RegionLadder
+    objective = TinyFamily().objective("eps", False)
+    extra = RandomExtra(9, 3)
+    share = sum(extra.at(k, 1) == 3 for k in range(3000)) / 3000
+    check(0.08 < share < 0.14 and [extra.at(k, 1) for k in range(50)] == [RandomExtra(9, 3).at(k, 1) for k in range(50)],
+          f"one batch in nine is picked, the same ones every time ({share:.3f})")
+    noiser = Noiser(objective, TimestepPolicy(), ladder=RegionLadder(2, 10), extra=RandomExtra(1, 3))
+    check(noiser.regions_at(0) == 3 and noiser.regions_at(20) == 3 and noiser.max_regions == 3, "it adds to a ladder: the larger count wins")
+
+    calls: list[str] = []
+
+    class Counting:
+        def zero_grad(self):
+            calls.append("zero")
+
+        def step(self):
+            calls.append("update")
+
+    def region_pass(step, micro, part, attempt):
+        calls.append(f"pass {int(part['region'][0])}")
+        return PassSum(loss=torch.tensor(1.0))
+
+    window = RegionalWindow(RegionalUpdate(Mean(), separate=True), Counting(), "cpu", region_pass)
+    batch = {"x_t": torch.zeros(3, 1), "region": torch.tensor([0, 1, 2])}
+    _, apply = window.run(0, [batch], 0, lambda: None)
+    check(apply and calls == ["zero", "pass 0", "update", "zero", "pass 1", "update", "zero", "pass 2"],
+          f"each region is applied before the next runs, the last left to the trainer ({calls})")
+
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        (tmp / "images").mkdir()
+        make_images(tmp / "images")
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(tmp / "images")
+        library.close()
+        _, outcome, trace = execute(store, graph(tmp, steps=8, save_every=1000, extra_one_in=2))
+        metrics = [f["summary"]["metrics"] for _, f in trace.frames if f.get("name") == "step_finished"]
+        passes = [m["batch"] // 2 for m in metrics]  # two images per batch
+        check(outcome.ok and len(passes) == 8 and set(passes) == {1, 3}, f"picked steps run 3 timesteps, the others 1 ({outcome.error}, {passes})")
+        check([int(m.get("updates", 0)) for m in metrics] == passes, f"each timestep is an update of its own ({[m.get('updates') for m in metrics]})")
+        check(all("t_frac" in m for m in metrics), "every step says where in the range it trained")
+
+
 def perceptual_checks() -> None:
     """The self-perceptual term: zero for a perfect prediction, gradient into the prediction only, the adapter off for both passes."""
     from engine.step.perceptual import SelfPerceptual
@@ -527,5 +575,5 @@ def staged_trainer_check() -> None:
 
 
 if __name__ == "__main__":
-    run(noiser_checks, policy_checks, gradnorm_check, trainer_checks, window_check, balance_run_check, stream_check, ladder_check, ladder_run_check, scout_run_check, calibration_check, perceptual_checks,
+    run(noiser_checks, policy_checks, gradnorm_check, trainer_checks, window_check, balance_run_check, stream_check, ladder_check, ladder_run_check, scout_run_check, calibration_check, separate_run_check, perceptual_checks,
         perceptual_trainer_check, anchor_checks, anchor_trainer_check, cleaner_trainer_check, side_passes_by_region_check, staged_trainer_check, trend_checks, trend_run_check)

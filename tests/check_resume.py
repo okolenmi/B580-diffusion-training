@@ -32,6 +32,7 @@ RECIPES = {
     "aligned start": dict(BASE, aligned_init=2),
     "anchor": dict(BASE, anchor=1.0, anchor_every=2),
     "batch ramp": dict(BASE, batch_first=1, batch_first_steps=5),
+    "extra timesteps, separate updates": dict(BASE, extra_one_in=2),
 }
 
 

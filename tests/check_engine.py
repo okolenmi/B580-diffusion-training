@@ -9,6 +9,7 @@ state offload and quantized-state round trips.
 
 from __future__ import annotations
 
+import random
 import contextlib
 import tempfile
 from pathlib import Path
@@ -28,6 +29,7 @@ from data.prompts import PromptTable
 from engine.conditioner import Conditioner
 from engine.optim.algorithms import AdamW
 from engine.optim.handle import FusedOptimizer, Optimizer, ParamGroup
+from engine.step.loss_curve import LossCurve
 from engine.step.balance import TimeBalance
 from engine.step.graphed import GraphedCompute, GraphRefused
 from engine.step.loss import Uniform
@@ -329,6 +331,27 @@ def graphed():
         raises(GraphRefused, lambda args=args: refuse(*args), f"{label} is refused")
 
 
+def loss_by_timestep():
+    """The loss curve reads a sample against what is usual at its timestep, and says nothing before it has seen enough."""
+    curve = LossCurve(after=50, window=200)
+    usual = lambda place: 1.0 - 0.9 * place  # noqa: E731 - the loss falls with the timestep, tenfold over the range
+    rng = random.Random(1)
+    reports = []
+    for step in range(400):
+        place = rng.random()
+        hard = step % 10 == 0
+        curve.measured(["hard" if hard else f"easy{step % 7}"], torch.tensor([usual(place) * (2.0 if hard else 1.0)]), torch.tensor([place]))
+        reports.append(curve.report(step, {}))
+    check(all("loss_ratio" not in r and "t_frac" in r for r in reports[:50]) and "loss_ratio" in reports[50], "the first 50 steps only collect")
+    summary = curve.summary
+    ratios = {name: ratio for name, (ratio, _) in summary["images"].items()}
+    check(1.7 < ratios.pop("hard") < 2.3 and all(0.85 < v < 1.15 for v in ratios.values()),
+          f"a picture twice as hard stands out at whatever timesteps it drew ({ratios})")
+    check(all(abs(value - usual(place)) < 0.15 for place, value in zip(summary["places"], summary["usual"])),
+          f"the curve follows the usual loss ({summary['usual']})")
+    check(len(curve._sorted) == 200, "only the latest samples are held")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
@@ -507,4 +530,4 @@ def time_probe():
 
 
 if __name__ == "__main__":
-    run(main, time_balance, time_probe, blended_conditioning, epochs, graphed, graph_must_pay)
+    run(main, time_balance, time_probe, blended_conditioning, epochs, graphed, graph_must_pay, loss_by_timestep)

@@ -1,4 +1,4 @@
-"""A step whose batches are split into timestep regions that each run on their own, and the combined update they give."""
+"""A step whose batches are split into timestep regions that each run on their own, and the update or updates they give."""
 
 from __future__ import annotations
 
@@ -53,9 +53,11 @@ class RegionalWindow(RunPart):
         """A step that ran as one batch: no per-region numbers to report."""
         self.metrics = {}
 
-    def run(self, step: int, fetched: list[dict], attempt: int) -> tuple[list[PassSum], bool]:
-        """What each batch's regions add up to, and whether the update direction written onto the parameters is to be applied
-        (the policy may skip a step on which the regions cancel)."""
+    def run(self, step: int, fetched: list[dict], attempt: int, commit: Callable[[], None]) -> tuple[list[PassSum], bool]:
+        """What each batch's regions add up to, and whether the gradient left on the parameters is to be applied (the policy
+        may skip a step on which the regions cancel). ``commit`` is called before an update this method applies itself."""
+        if self.update.separate:
+            return self._in_turn(step, fetched, attempt, commit), True
         grads, pending = RegionGradients(self.optimizer), None
         stream, weights = None, {}
         if self._trend is not None:
@@ -105,6 +107,27 @@ class RegionalWindow(RunPart):
         if self._calibrate_every:
             self._learn_norms()
         return sums, total is not None
+
+    def _in_turn(self, step: int, fetched: list[dict], attempt: int, commit: Callable[[], None]) -> list[PassSum]:
+        """Each region is an update of its own: its gradient, averaged over the window's batches, is applied before the next
+        region runs. The last one is left for the caller to apply."""
+        parts = [split_regions(batch) for batch in fetched]
+        if len({len(split) for split in parts}) > 1:
+            raise ValueError("the batches of one window hold different numbers of regions")
+        count = len(parts[0])
+        sums, losses = [PassSum() for _ in fetched], {}
+        for index in range(count):
+            self.optimizer.zero_grad()
+            for micro, split in enumerate(parts):
+                done = self._region_pass(step, micro, split[index], attempt)
+                losses.setdefault(index, []).append(float(done.loss))
+                sums[micro].merge(done, 1.0 / count)
+            if index < count - 1:
+                commit()
+                self.optimizer.step()
+        self.metrics = {f"loss_region_{i}": sum(v) / len(v) for i, v in losses.items()}
+        self.metrics["updates"] = float(count)
+        return sums
 
     def _learn_norms(self) -> None:
         for i, name in enumerate(T_THIRDS):

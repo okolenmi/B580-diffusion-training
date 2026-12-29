@@ -15,6 +15,7 @@ from hardware.errors import is_out_of_memory
 from ..runtime.memory import MemoryBudgetExceeded
 from ..runtime.planner import chunk_sizes
 from ..runtime.thrash import PrimitiveCacheMonitor
+from .loss_curve import LossCurve
 from .memory_probe import MemoryProbe
 from .loss import LossWeighting
 from .graphed import GraphedCompute
@@ -100,7 +101,7 @@ class Trainer:
         self.warmup, self._cleaner = warmup, cleaner
         restart = warmup.scout if warmup is not None else None
         # The order matters where two parts act at the same point: the restart puts the adapter back before a cleaning looks at it.
-        parts = [p for p in (initializer, restart, cleaner, self._regional, perceptual, anchor, probe, balance) if p is not None]
+        parts = [p for p in (initializer, restart, cleaner, self._regional, perceptual, anchor, probe, balance, LossCurve()) if p is not None]
         for part in parts:
             part.refuse_unless_possible(fused=self._fused, graph=graph is not None)
         self._check_restart(restart, cleaner, steps)
@@ -182,6 +183,10 @@ class Trainer:
         sums = self._update(step, fetched)
         for part in self.parts:
             part.after_update()
+        for batch, batch_sum in zip(fetched, sums, strict=True):
+            losses, places = batch_sum.losses(), batch_sum.places()
+            for part in self.parts:
+                part.measured(batch["samples"], losses, places)
         for batch_sum in sums:
             add_timing(timing, batch_sum.timing_ms)
         loss = float(sum(batch_sum.loss for batch_sum in sums) / len(sums))
@@ -264,6 +269,10 @@ class Trainer:
             sizes = chunk_sizes(count, min(count, len(sizes) * 2))
         return sizes
 
+    def _commit(self) -> None:
+        """An update is about to land: a failure from here on must not run the window again."""
+        self._committed = True
+
     def _note_update(self) -> None:
         """A fused optimizer updates during the backward: once one has landed, an error must not run the window again."""
         if self._fused and self.optimizer.applied:
@@ -274,7 +283,7 @@ class Trainer:
         have been applied, ``_committed`` says a failure cannot be run again."""
         if self._regional is not None:
             if self._regional.takes(step):
-                sums, apply = self._regional.run(step, fetched, attempt)
+                sums, apply = self._regional.run(step, fetched, attempt, self._commit)
                 if apply:
                     self._committed = True
                     self.optimizer.step()

@@ -208,11 +208,12 @@ class GradientPolicyAddon(TrainerPartAddon):
     DISPLAY_NAME = "Gradient policy"
     SLOT = "gradient_policy"
     INPUTS = {
-        "policy": Port("policy", str, default="equal", choices=("equal", "project", "common"),
+        "policy": Port("policy", str, default="equal", choices=("equal", "separate", "project", "common"),
                      doc="How the regions of a batch (see the noiser's `regions`) are reconciled. equal: each region's gradient is scaled to unit length, "
                          "then averaged, so every region counts the same whatever its loss weight. project: a region's gradient loses the part that points "
                          "against another region's. common: the shortest vector among the regions' gradients, which lowers every region's loss to first order. "
-                         "The last two run each region's backward alone (more memory-light but slower) and need the plain optimizer, no graph. "
+                         "separate: nothing is combined, each region is an update of its own, one after another (the same passes as equal, more updates). "
+                         "project and common run each region's backward alone (more memory-light but slower) and need the plain optimizer, no graph. "
                          "Without this addon the batch is one loss (the plain mean)."),
         "normalize": Port("normalize", bool, required=False, default=True,
                           doc="Scale each region's gradient to unit length before combining, so heavily down-weighted regions count as much as the rest."),
@@ -230,7 +231,7 @@ class GradientPolicyAddon(TrainerPartAddon):
         if batches.noiser.max_regions < 2:
             raise ValueError(f"gradient policy {kind!r} reconciles regions: set the noiser's regions to 2 or more")
         policy = make_policy(kind, self.settings["floor"], int(getattr(batches, "seed", 0)))
-        return RegionalUpdate(policy, self.settings["normalize"] or kind == "equal")
+        return RegionalUpdate(policy, self.settings["normalize"] or kind == "equal", separate=kind == "separate")
 
     def calibrate_every(self, setup: TrainerSetup) -> int:
         """Every how many steps the regions run alone to have their gradients measured; 0 for every step."""

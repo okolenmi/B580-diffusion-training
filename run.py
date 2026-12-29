@@ -158,6 +158,9 @@ def _add_step_shaping(p: argparse.ArgumentParser) -> None:
     p.add_argument("--regions-from", type=int, default=DEFAULTS.regions_from, help="with --regions: start with this many timesteps per image and fall to --regions over --regions-span batches "
                    "(the first updates set the direction; see manual/quality.md)")
     p.add_argument("--regions-span", type=int, default=DEFAULTS.regions_span, help="batches over which --regions-from falls to --regions")
+    p.add_argument("--extra-one-in", type=int, default=DEFAULTS.extra_one_in, help="one batch in N, picked at random, gets --extra-regions timesteps per image far apart in the range, "
+                   "each an update of its own unless --gradient-policy says otherwise (0 = off)")
+    p.add_argument("--extra-regions", type=int, default=DEFAULTS.extra_regions, help="timesteps per image of a batch picked by --extra-one-in")
     p.add_argument("--range-soft", type=float, default=None, help="train every image only inside the noise range set on it in the dataset (given: switches the ranges on); "
                    "the value is the soft edge, the share of the noise scale the window is widened by with the loss fading out across it (0 = hard edges)")
     p.add_argument("--resume-every", type=int, default=DEFAULTS.resume_every, help="save the training state (adapter, optimizer, step, data position) to <output>/resume every N steps, "
@@ -207,8 +210,9 @@ def _add_guidance(p: argparse.ArgumentParser) -> None:
     p.add_argument("--init-adapter", default=DEFAULTS.init_adapter, help="continue an adapter made earlier (an absolute path, or a name under the loras folder): same rank, targets and kind; the "
                    "optimizer, schedule and step count start fresh")
     p.add_argument("--ema", default=DEFAULTS.ema, help="Adapter EMA window widths, comma-separated (e.g. 0.05,0.1): besides each saved file, one more per width with _emaW in the name")
-    p.add_argument("--gradient-policy", choices=("mean", "equal", "project", "common"), default=None,
-                   help="how the regions of a batch are reconciled: mean (one loss), equal (unit-length gradients, the default with --regions >= 2), project, common")
+    p.add_argument("--gradient-policy", choices=("mean", "equal", "separate", "project", "common"), default=None,
+                   help="how the regions of a batch become updates: mean (one loss), equal (unit-length gradients, one update; the default with --regions >= 2), "
+                        "separate (one update per region, the default with --extra-one-in), project, common")
     p.add_argument("--policy-floor", type=float, default=DEFAULTS.policy_floor, help="with common: skip the update when the regions' shared direction keeps less than this share (0 = never)")
     p.add_argument("--policy-calibrate-every", type=int, default=DEFAULTS.policy_calibrate_every,
                    help="with equal, --time-balance gradnorm and 3 regions: run the regions alone only every Nth step (0 = every step)")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from data.ladder import RegionLadder
+from data.ladder import RandomExtra, RegionLadder
 from data.noise import NoiseWindows
 from data.ramp import BatchRamp
 from graph import Addon, Inputs, Port
@@ -23,6 +23,18 @@ class RegionLadderAddon(Addon):
         """More timesteps per image make the first updates, which set the direction the adapter takes, less dependent on one random
         draw; with a gradient policy every extra region costs a full pass."""
         return RegionLadder(inp.start, inp.span, inp.skip)
+
+
+class RandomExtraAddon(Addon):
+    DISPLAY_NAME = "Random Extra Timesteps"
+    SLOT = "extra"
+    INPUTS = {"one_in": Port("one_in", int, default=9, minimum=1, doc="One batch in this many, picked at random, gets the extra timesteps (1: every batch)."),
+              "regions": Port("regions", int, required=False, default=3, minimum=2, doc="Timesteps per image of a picked batch, far apart in the range."),
+              "seed": Port("seed", int, required=False, default=0, advanced=True, doc="Which batches are picked.")}
+
+    def make(self, inp: Inputs) -> Any:
+        """A few pictures get more passes than the rest. With the Gradient policy `separate` each pass is an update of its own."""
+        return RandomExtra(inp.one_in, inp.regions, inp.seed)
 
 
 class BatchRampAddon(Addon):

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from .ladder import RegionLadder
+from .ladder import RandomExtra, RegionLadder
 
 from families.api.objective import Objective
 
@@ -66,7 +66,7 @@ class NoiseWindows:
 
 class Noiser:
     def __init__(self, objective: Objective, policy: TimestepPolicy | None = None, balance=None, ladder: RegionLadder | None = None,
-                 windows: NoiseWindows | None = None):
+                 windows: NoiseWindows | None = None, extra: RandomExtra | None = None):
         policy = policy or TimestepPolicy()
         if policy.mode not in objective.timestep_modes:
             raise ValueError(f"timestep mode {policy.mode!r} is not offered by this objective; "
@@ -86,14 +86,19 @@ class Noiser:
         if policy.regions < 1 or policy.layout not in ("even", "strata"):
             raise ValueError("regions must be at least 1 and the layout 'even' or 'strata'")
         self.regions = policy.regions
-        self.ladder = ladder  # more regions in the first batches
-        self.max_regions = ladder.peak(self.regions) if ladder else self.regions
+        self._rules = [rule for rule in (ladder, extra) if rule is not None]  # more regions in some batches
+        self.max_regions = self.regions
+        for rule in self._rules:
+            self.max_regions = rule.peak(self.max_regions)
         self.objective, self.policy, self.balance = objective, policy, balance  # balance: steers the draw towards lagging thirds
         self.windows = windows  # without it the images' ranges are ignored
 
     def regions_at(self, batch: int) -> int:
         """Regions of the ``batch``-th batch of the run."""
-        return self.ladder.at(batch, self.regions) if self.ladder else self.regions
+        regions = self.regions
+        for rule in self._rules:
+            regions = rule.at(batch, regions)
+        return regions
 
     def t_at(self, fraction: Tensor) -> Tensor:
         """Timesteps at the given fractions of this noiser's range (rounded when the objective counts in integers)."""

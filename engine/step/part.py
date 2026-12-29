@@ -54,6 +54,9 @@ class RunPart:
     def fetched(self, batches: Sequence[dict]) -> None:
         """The batches of a step, before its update."""
 
+    def measured(self, samples: Sequence[str], losses, places) -> None:
+        """One batch of a step after its passes: its samples, each one's plain loss and its place in the timestep range."""
+
     def after_update(self) -> None: ...
 
     def end(self, context: RunContext) -> None:

@@ -37,16 +37,17 @@ class RegionGradients:
 
 
 class RegionalUpdate:
-    """Turns one micro-batch's regions into an update direction. With ``normalize`` every region's gradient is scaled to unit
+    """How a step's regions become updates. ``separate``: each region is applied on its own, one after another. Otherwise the
+    ``policy`` turns them into one update direction. With ``normalize`` every region's gradient is scaled to unit
     length first, so a region whose loss is small (heavily down-weighted timesteps) is not drowned out or favoured by size;
     the result is scaled back to the average length the regions had."""
 
-    def __init__(self, policy: GradientPolicy, normalize: bool = True) -> None:
-        self.policy, self.normalize = policy, normalize
+    def __init__(self, policy: GradientPolicy, normalize: bool = True, separate: bool = False) -> None:
+        self.policy, self.normalize, self.separate = policy, normalize, separate
 
     def streams(self, batches: int) -> bool:
         """Whether ``RegionStream`` gives the same update: the plain average of normalised regions over a window of one batch."""
-        return isinstance(self.policy, Mean) and self.normalize and batches == 1
+        return not self.separate and isinstance(self.policy, Mean) and self.normalize and batches == 1
 
     def direction(self, grads: Tensor, weights: Tensor | None = None) -> Tensor | None:
         """``weights`` (one per region, plain average only) are applied to the normalised gradients: they change the direction, and

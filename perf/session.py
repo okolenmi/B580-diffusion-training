@@ -89,7 +89,7 @@ class PerfSession:
             self._end()
 
     def observe(self, metrics: dict) -> None:
-        shape = (metrics.get("batch"), metrics.get("latent_h"), metrics.get("latent_w"))
+        shape = (metrics.get("batch"), metrics.get("latent_h"), metrics.get("latent_w"), metrics.get("tokens"))
         new = shape not in self._shapes
         self._shapes.add(shape)
         replays, captures = metrics.get("graph_replays"), metrics.get("graphs")

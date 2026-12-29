@@ -82,6 +82,8 @@ def encoder_cases():
         check(out[0].ctx.shape == (1, 77, 2048) and out[0].pooled.shape == (1, 1280), "one section: (1, 77, 2048) and pooled (1, 1280)")
         long = enc.encode_text(["cat " * 100])[0]
         check(long.ctx.shape[1] == 154 or long.ctx.shape[1] % 77 == 0 and long.ctx.shape[1] > 77, f"long prompt joins sections ({long.ctx.shape[1]})")
+        cond = SDXLConditioning.of(long, (1024, 1024))
+        check(cond.tokens == long.ctx.shape[1], "a step knows how long its captions are: a new length is a new shape")
         check(enc.batching_available(), "float32 towers batch")
         serial = SDXLTextEncoder(l32, g32, tokenizer, out_dtype=torch.float32, batch_size=1).encode_text(["cat", "cat cat", ""])
         check(all(torch.allclose(a.ctx, b.ctx, atol=1e-5) and torch.allclose(a.pooled, b.pooled, atol=1e-5) for a, b in zip(out, serial)),

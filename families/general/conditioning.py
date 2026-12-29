@@ -55,6 +55,12 @@ class TensorConditioning(TensorGroup, ABC):
         """``items`` brought to one shape apart from the batch axis."""
         return items
 
+    @property
+    def tokens(self) -> int:
+        """How long the sequence is that the network attends to (the first tensor in every family): with the latent's size it
+        is the step's shape, and a new one builds new kernels."""
+        return self.tensors()[0].shape[1]
+
     def index(self, i) -> Self:
         if isinstance(i, int):
             i = slice(i, i + 1)

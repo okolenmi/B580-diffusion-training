@@ -192,7 +192,7 @@ class Trainer:
         loss = float(sum(batch_sum.loss for batch_sum in sums) / len(sums))
         if self.residency is not None:
             self.residency.after_step(step)
-        metrics = self._metrics(step, loss, lr, started, fetched, timing, [batch_sum.thirds() for batch_sum in sums])
+        metrics = self._metrics(step, loss, lr, started, fetched, timing, sums)
         if self._perf is not None:
             self._perf.observe(metrics)
         if self.emit is not None:
@@ -241,20 +241,21 @@ class Trainer:
         raise AssertionError("unreachable: the last attempt returns or raises")
 
     def _metrics(self, step: int, loss: float, lr: float, started: float, fetched: list[dict], timing: dict[str, float],
-                 thirds: list[dict[str, float]]) -> dict[str, float]:
+                 sums: list[PassSum]) -> dict[str, float]:
         height, width = fetched[-1]["x_t"].shape[-2:]
         metrics = {"loss": loss, "lr": lr, "step_ms": (time.perf_counter() - started) * 1000, "batch": len(fetched[-1]["samples"]),
-                   "latent_h": height, "latent_w": width, "epoch": fetched[-1].get("epoch", 0),
+                   "latent_h": height, "latent_w": width, "tokens": sums[-1].tokens, "epoch": fetched[-1].get("epoch", 0),
                    "epoch_end": bool(fetched[-1].get("last_in_epoch", False)), **timing}
         if self.residency is not None and self.residency.last_used_mb is not None:
             stats = self.residency.last_stats
             metrics.update(device_mb=self.residency.last_used_mb, live_mb=stats.get("allocated", 0.0),
                            step_peak_mb=stats.get("peak_allocated", 0.0), reserved_mb=stats.get("reserved", 0.0))
+        thirds = [batch_sum.thirds() for batch_sum in sums]
         for name in {n for t in thirds for n in t}:
             values = [t[name] for t in thirds if name in t]
             metrics[name] = sum(values) / len(values)
         if self._warn is not None:
-            message = self._cache_monitor.observe((metrics["batch"], height, width), metrics["step_ms"] / 1000)
+            message = self._cache_monitor.observe((metrics["batch"], height, width, metrics["tokens"]), metrics["step_ms"] / 1000)
             if message:
                 self._warn(message)
         for part in self.parts:

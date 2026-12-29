@@ -67,10 +67,11 @@ class Console:
 
     def _step(self, summary: dict) -> None:
         m = summary["metrics"]
-        shape = (m.get("batch"), m.get("latent_h"), m.get("latent_w"))
+        shape = (m.get("batch"), m.get("latent_h"), m.get("latent_w"), m.get("tokens"))
         fresh = shape not in self.shapes_seen
         self.shapes_seen.add(shape)
-        where = f"  [{shape[0]}x{shape[1]}x{shape[2]}{' new' if fresh else ''}]" if None not in shape else ""
+        tokens = f" {shape[3]} tokens" if shape[3] else ""
+        where = f"  [{shape[0]}x{shape[1]}x{shape[2]}{tokens}{' new' if fresh else ''}]" if None not in shape[:3] else ""
         memory = f"  device {m['device_mb']:.0f} MB (live {m['live_mb']:.0f}, step peak {m['step_peak_mb']:.0f}, cached {m['reserved_mb']:.0f})" \
             if "device_mb" in m else ""
         draws = "  draws " + "/".join(f"{m[k]:.2f}" for k in ("draw_t_low", "draw_t_mid", "draw_t_high")) if "draw_t_low" in m else ""

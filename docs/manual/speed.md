@@ -5,6 +5,11 @@ Part of the trainer manual (`../MANUAL.md` has the short version). Status: `veri
 A step on this card is launch-bound (old measurement: ~22,300 kernel launches, ~48 us each; recompute adds ~7.5k).
 So: fewer launches, fewer new shapes, fewer syncs.
 
+A *shape* is the batch and latent size **and, for SDXL, the caption length**: CLIP reads 77 tokens at a time, and a longer
+caption gives a longer context that needs its own kernels. The step line shows both (`[1x128x96 154 tokens new]`). Captions of
+different lengths therefore multiply the number of shapes, and tag shuffle or dropout can move a caption across a boundary.
+Kernel creation for a new pair is inferred from the tensor shapes; its cost has not been measured on the card.
+
 | Lever | Switch | Effect | Cost | Status |
 |---|---|---|---|---|
 | Measured checkpoint placement | `trainer.tune_checkpointing=true` with `trainer.checkpoint_by=measured` | The probe's backward times each block's recompute and counts the memory of its activations; the blocks that save the most time per megabyte stop recomputing, residual blocks included, as far as the largest batch fits. Event `checkpoint_plan` lists the kept blocks with their MB and ms. | Same measuring pass as the share tuner, plus a timing synchronization per block in it. Keeps everything checkpointed when the profile shows no memory figures. | verified: batch 3, 512: 930 vs 1010 ms/step with the peak up from ~8.5 to ~10.5 GB; under a 10240 cap it emptied the cache after every step (1130 ms; fixed, retest) |

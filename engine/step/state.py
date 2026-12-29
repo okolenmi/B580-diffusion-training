@@ -66,8 +66,10 @@ class PassSum:
     per_sample: list[Tensor] = field(default_factory=list)
     fractions: list[Tensor] = field(default_factory=list)  # each sample's place in the timestep range
     timing_ms: dict[str, float] = field(default_factory=dict)
+    tokens: int = 0  # the longest conditioning among the passes
 
     def add(self, state: StepState) -> None:
+        self.tokens = max(self.tokens, getattr(state.conditioning, "tokens", 0))
         self.loss = self.loss + (state.loss if state.reported is None else state.reported).detach() * state.scale
         self.per_sample.append(state.per_sample.detach())
         self.fractions.append(state.inputs.t_frac.detach().flatten().float().cpu())
@@ -78,6 +80,7 @@ class PassSum:
         self.loss = self.loss + other.loss * share
         self.per_sample += other.per_sample
         self.fractions += other.fractions
+        self.tokens = max(self.tokens, other.tokens)
         add_timing(self.timing_ms, other.timing_ms)
 
     def losses(self) -> Tensor:

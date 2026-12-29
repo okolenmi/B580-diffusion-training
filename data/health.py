@@ -132,9 +132,15 @@ class PictureFiles(Check):
             file = Path(path)
             relink = lambda i=image_id, s=size: self.library.relocate(i, self.search.find(i, s))  # noqa: E731
             remove = lambda i=image_id: self.remove(i)  # noqa: E731
-            if not file.is_file():
+            try:
+                missing = not file.is_file()
+                changed = not missing and (file.stat().st_size != size or (self.deep and hash_file(file) != image_id))
+            except OSError as exc:  # a bad block or a dead mount: name the file and go on with the others
+                yield self.problem("unreadable_file", image_id, f"{path}: {exc.strerror or exc}", relink=relink, remove=remove)
+                continue
+            if missing:
                 yield self.problem("missing_file", image_id, path, relink=relink, remove=remove)
-            elif file.stat().st_size != size or (self.deep and hash_file(file) != image_id):
+            elif changed:
                 self.changed.add(image_id)
                 yield self.problem("changed_file", image_id, path, adopt=lambda i=image_id: self.library.replace_content(i) and None,
                                    relink=relink, remove=remove)

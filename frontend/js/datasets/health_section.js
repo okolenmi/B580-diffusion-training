@@ -11,6 +11,7 @@ import { confirmDialog } from "../lib/dialog.js";
 const TITLES = {
   "images:missing_file": "Picture files not found",
   "images:changed_file": "Picture files changed since they were added",
+  "images:unreadable_file": "Picture files the disk could not read",
   "thumbnails:orphan": "Thumbnails of removed pictures",
   "thumbnails:stale": "Thumbnails of changed pictures",
   "thumbnails:wrong": "Wrong or damaged thumbnails",

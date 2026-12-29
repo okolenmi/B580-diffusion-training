@@ -15,6 +15,8 @@
 6. **A change must improve the result.** Every change has to be a real step up in quality: better training or generation results, less memory, or a cleaner structure. What is not, is
    claimed trash and removed. Do not bolt a feature onto a badly designed option, field or class so that it "works"; first fix the design (a separate template, a separate class) and then add the
    feature to it. "It passes its tests" is not the proof: say what was compared with what (a graph against the command line's graph, a result against the previous one) and what was not checked.
+7. **Finished work goes straight into `main`.** The owner is the only user and tries features in place: do not wait for
+   approval or a card test before merging. Still test what can be tested here, and say what was not checked.
 
 ## Tests: keep it clean
 - Remove what is already useles or have almost no value. Don't be "sentimental" about it.

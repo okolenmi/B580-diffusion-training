@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
+from data import health
 from data.health import DatasetHealth
 from data.images import SizePolicy
 from data.latent_cache import LatentCache
@@ -121,6 +124,22 @@ def same_size_change_needs_a_deep_look(data: Dataset):
 
 
 @with_dataset
+def unreadable_file(data: Dataset):
+    real = health.hash_file
+
+    def bad_block(path):
+        if path.name == "p3.png":
+            raise OSError(errno.EIO, "Input/output error")
+        return real(path)
+
+    with mock.patch.object(health, "hash_file", bad_block):
+        found = data.health().report(deep=True)
+        check([p.key.rsplit(":", 1)[0] for p in found] == ["images:unreadable_file"] and "p3.png" in found[0].detail,
+              f"a file the disk cannot read is reported by name, and the others are still checked (got {[p.detail for p in found]})")
+        check(data.health().repair("remove", keys=[found[0].key], deep=True).fixed == 1, "it can be taken out of the dataset")
+
+
+@with_dataset
 def broken_latents(data: Dataset):
     cache = data.store.caches("d") / "vae0"
     shard = next(cache.glob("shard_*.safetensors"))
@@ -210,5 +229,5 @@ def outside_paths_are_not_deleted(data: Dataset):
 
 
 if __name__ == "__main__":
-    run(healthy, moved_file, removed_picture_takes_what_was_made_of_it, replaced_content, same_size_change_needs_a_deep_look, broken_latents,
+    run(healthy, moved_file, removed_picture_takes_what_was_made_of_it, replaced_content, same_size_change_needs_a_deep_look, unreadable_file, broken_latents,
         shard_names_skip_nothing_in_use, damaged_folders, stray_files, only_what_was_named, outside_paths_are_not_deleted)

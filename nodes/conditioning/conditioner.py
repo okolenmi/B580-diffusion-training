@@ -6,8 +6,7 @@ from typing import Any
 
 import torch
 
-from data.conditioning_cache import ConditioningCache
-from data.conditioning_store import ConditioningStore
+from data.conditioning_cache import DEFAULT_CACHE_MB, ConditioningCache
 from data.ids import weights_identity
 from data.prompts import PromptTable, SplitTable
 from engine.conditioner import Conditioner
@@ -18,29 +17,19 @@ from families.api.header import read_header
 from families.api.parts import ModelPart
 from graph import DynamicShape, Group, Inputs, Port, Resolution
 from nodes.base import EngineNode
-from nodes.datasets import datasets_of
 from graph.settings import AUTO
 from storage.digest import Digest
-
-DEFAULT_CACHE_MB = 4096
 
 
 class ConditionerNode(EngineNode):
     DISPLAY_NAME = "Conditioner"
     CATEGORY = "Conditioning"
     READS_SETTINGS = ("device.default", "precision.encoders", "precision.autocast", "conditioning.cache_mb")
-    GROUPS = (Group("cache", "Cache", collapsed=True),)
+    GROUPS = (Group("encoders", "Encoders", collapsed=True),)
     INPUTS = {
         "encoders": Port("encoders", ModelPart, multi=True, doc="The text-encoder parts of the model family (wire each)."),
-        "release_encoders": Port("release_encoders", bool, required=False, default=True, group="cache",
+        "release_encoders": Port("release_encoders", bool, required=False, default=True, group="encoders",
                                  doc="Keep the encoders on the host and bring them to the device only to encode."),
-        "persist": Port("persist", bool, required=False, default=False, group="cache",
-                        doc="Keep the encodings of stable prompts (captions of the set and the few variants of dropout) on disk next to the "
-                            "dataset of the wired captions, so a later run neither loads the encoders nor encodes. Fleeting prompts (shuffles, pools) are never written."),
-        "max_disk_mb": Port("max_disk_mb", int, required=False, default=4096, minimum=16, unit="MB", group="cache",
-                            visible_when=("persist", True), doc="The store stops writing here; the run carries on from memory."),
-        "cache_mb": Port("cache_mb", int, required=False, minimum=64, unit="MB", group="cache",
-                         doc="Host memory for encoded prompts; empty follows the conditioning.cache_mb setting (auto: 4096)."),
     }
     OUTPUTS = {"conditioner": Port("conditioner", Conditioner)}
     DYNAMIC = DynamicShape(wired=("encoders",))
@@ -72,15 +61,11 @@ class ConditionerNode(EngineNode):
         kit = family.conditioning_kit(self.encoder)
         captions = self._captions(inp, parts, kit, family_id)
         self.kit = OnDemandKit(kit, resident, accelerator, residency)
-        store = None
-        if inp.persist:
-            if captions is None or not captions.dataset:
-                raise self.error("persist needs captions wired from a dataset: the encodings are stored in that dataset's folder")
-            store = ConditioningStore(datasets_of(self.context).caches(captions.dataset) / "conditioning",
-                                      self._identity(parts, dtype, out), self.kit, max_bytes=inp.max_disk_mb << 20)
-        cache = ConditioningCache(self.kit, max_bytes=self._cache_mb(inp) << 20, store=store)
+        size = self.context.settings.get("conditioning.cache_mb")
+        cache = ConditioningCache(self.kit, max_bytes=(DEFAULT_CACHE_MB if size in (None, AUTO) else int(size)) << 20)
         self.kit.hold = not inp.release_encoders
-        return {"conditioner": Conditioner(cache, device, out, captions=captions, encoders=self.kit, release=inp.release_encoders)}
+        return {"conditioner": Conditioner(cache, device, out, captions=captions, encoders=self.kit, release=inp.release_encoders,
+                                           identity=lambda: self._identity(parts, dtype, out))}
 
     def _captions(self, inp: Inputs, parts: dict[str, ModelPart], kit, family_id: str) -> PromptTable | None:
         own = {role: inp.get(f"captions_{role}") for role in parts}
@@ -92,12 +77,6 @@ class ConditionerNode(EngineNode):
         if set(parts) != set(kit.split_roles):
             raise self.error(f"the text encoders of {family_id} cannot each read their own captions")
         return SplitTable({role: table if table is not None else wired[0].empty_like() for role, table in own.items()})
-
-    def _cache_mb(self, inp: Inputs) -> int:
-        if inp.cache_mb:
-            return inp.cache_mb
-        setting = self.context.settings.get("conditioning.cache_mb")
-        return DEFAULT_CACHE_MB if setting in (None, AUTO) else int(setting)
 
     @staticmethod
     def _identity(parts: dict[str, ModelPart], dtype: dict[str, torch.dtype], out: torch.dtype) -> str:

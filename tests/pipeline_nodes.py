@@ -82,7 +82,7 @@ def _part(cls, role: str, path: str, prefix: str, kind: PartKind):
 
 
 class TinyModelSource(Node):
-    """Stands in for Load Model: hands out the four parts of an SDXL file that holds one tiny tensor under the VAE prefix."""
+    """Stands in for Load Model: hands out the four parts of an SDXL file that holds one tiny tensor under the VAE and each text encoder's prefix."""
 
     CATEGORY = "Test"
     INPUTS = {"file": Port("file", str)}
@@ -92,7 +92,7 @@ class TinyModelSource(Node):
     def make(self, inputs):
         path = inputs["file"]
         if not Path(path).exists():
-            save_file({VAE_PREFIX + "encoder.weight": torch.arange(8.0)}, path)
+            save_file({prefix + "weight": torch.arange(8.0) for prefix in (VAE_PREFIX + "encoder.", "cond_stage_model.", "conditioner.")}, path)
         return {"denoiser": _part(DenoiserPart, "denoiser", path, "model.diffusion_model.", PartKind.DENOISER),
                 "clip_l": _part(ClipLPart, "clip_l", path, "cond_stage_model.", PartKind.TEXT_ENCODER),
                 "clip_g": _part(ClipGPart, "clip_g", path, "conditioner.", PartKind.TEXT_ENCODER),

@@ -206,7 +206,7 @@ class _LoraGraph:
         b.add("noiser", "NoiserNode", **self._noiser_params(), **({"regions": o.regions, "layout": "strata"} if o.regions > 1 else {}))
         b.add("batcher", "BatcherNode", batch_size=o.batch_size)
         b.add("blend", "BlendConditioningNode")  # identity until its strength is raised
-        b.add("conditioner", "ConditionerNode", persist=o.persist_conditioning)
+        b.add("conditioner", "ConditionerNode")
         b.wires += [(self.loaded.vae_node, "vae", "latents", "vae"), ("images", "dataset", "latents", "dataset"),
                     ("latents", "latents", "buckets", "latents"),
                     ("model", "denoiser", "noiser", "denoiser"), ("latents", "latents", "batcher", "latents"),
@@ -278,6 +278,10 @@ class _LoraGraph:
 
     def _extras(self) -> None:
         o, b = self.o, self.b
+        if o.persist_conditioning:  # the trainer's usual caches, spelled out so that one of them can be changed
+            b.add("caption_cache", "CaptionCacheNode", persist=True)
+            b.add("caches", "CacheManagerNode")
+            b.wires += [("caption_cache", "cache", "caches", "caches"), ("caches", "manager", "trainer", "slot:caches")]
         if o.ema:  # averages of the adapter weights, written beside every saved file
             b.add("ema", "AdapterEmaNode", sigma_rel=o.ema)
             b.wires.append(("ema", "ema", "trainer", "ema"))

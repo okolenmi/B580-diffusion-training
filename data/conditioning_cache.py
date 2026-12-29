@@ -19,12 +19,13 @@ from .conditioning_store import ConditioningStore
 from .prompts import Lifetime, lifetime_of
 
 Size = tuple[int, int]
+DEFAULT_CACHE_MB = 4096
 
 
 class ConditioningCache:
     """Caches the kit's size-independent text encodings; the per-image size is joined in when a batch asks."""
 
-    def __init__(self, kit: ConditioningKit, *, max_bytes: int = 4 << 30, batch_size: int = 16,
+    def __init__(self, kit: ConditioningKit, *, max_bytes: int = DEFAULT_CACHE_MB << 20, batch_size: int = 16,
                  store: ConditioningStore | None = None):
         self.kit, self.max_bytes, self.batch_size, self.store = kit, max_bytes, batch_size, store
         self.loaded = 0  # entries read from the store instead of encoded
@@ -37,6 +38,18 @@ class ConditioningCache:
     @property
     def nbytes(self) -> int:
         return self._bytes
+
+    def has(self, prompt: str) -> bool:
+        return self.kit.cache_key(prompt) in self._items
+
+    def capacity(self) -> int:
+        """How many distinct prompts the byte budget holds."""
+        return max(1, self.max_bytes // self.kit.bytes_per_prompt())
+
+    def limit(self, max_bytes: int) -> None:
+        """A new byte budget, applied at once."""
+        self.max_bytes = max_bytes
+        self._trim()
 
     def fits(self, prompts: int) -> bool:
         """Whether ``prompts`` distinct entries stay under the byte budget."""
@@ -90,6 +103,9 @@ class ConditioningCache:
     def _put(self, key: Any, prompt: str, text: Any) -> None:
         self._items[key] = (prompt, text)
         self._bytes += text.nbytes()
+        self._trim()
+
+    def _trim(self) -> None:
         while self._bytes > self.max_bytes and len(self._items) > 1:
             _, (_, evicted) = self._items.popitem(last=False)
             self._bytes -= evicted.nbytes()

@@ -203,6 +203,32 @@ def two_caption_chains() -> None:
               f"an encoder with its captions input left empty reads nothing ({outcome.error})")
 
 
+def memory_parts() -> None:
+    """The starter with stored captions runs under a Trainer Budget: the manager gives the Caption Cache its share of it."""
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        folder = tmp / "images"
+        folder.mkdir()
+        make_images(folder)
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(folder)
+        library.close()
+
+        def budgeted(doc: GraphDoc) -> GraphDoc:
+            trainer = next(n.uid for n in doc.nodes if n.class_name == "DiffusionTrainerNode")
+            return replace(doc, nodes=(*doc.nodes, NodeSpec("n_budget", "TrainerBudgetNode", {"ram_mb": 128}, title="budget")),
+                           edges=(*doc.edges, Edge("n_budget", "budget", trainer, "slot:budget")))
+
+        for persist, what in ((True, "a wired adaptive Caption Cache takes the whole budget"),
+                              (False, "without a manager the usual cache keeps within the budget too")):
+            validation, outcome, trace = execute(store, budgeted(graph(tmp, 2, persist_conditioning=persist)))
+            sizes = [f["sizes_mb"] for _, f in trace.frames if "sizes_mb" in f]
+            check(validation.ok and outcome.ok and sizes == [[128]], f"{what} ({[i.message for i in validation.errors][:2]} {outcome.error}, {sizes})")
+            if persist:
+                check(list((store.caches("toy") / "conditioning").glob("*.sqlite")), "and the encodings are kept beside the dataset")
+
+
 def trainer_stages() -> None:
     """What the trainer hands out after training: the stage as a denoiser part, the adapter alone, and every adapter of the stage."""
     with tempfile.TemporaryDirectory() as raw:
@@ -273,4 +299,4 @@ def sessions_from_one_plan() -> None:
 
 
 if __name__ == "__main__":
-    run(full_run, muon_run, two_caption_chains, trainer_stages, sessions_from_one_plan)
+    run(full_run, muon_run, two_caption_chains, memory_parts, trainer_stages, sessions_from_one_plan)

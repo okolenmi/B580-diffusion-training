@@ -238,6 +238,22 @@ def room_by_physical_limit():
     raises(MemoryBudgetExceeded, lambda: m.make_room(2500, "too much"), "past the card's total it is refused", "do not fit")
 
 
+def narrowed():
+    """A trainer's own VRAM budget holds the limit below the run's while it works, and gives it back."""
+    device = FakeDevice(ours=2000)
+    m = manager(device, limit_mb=10000)
+    m.start()
+    first = list(device.caps)
+    m.cap.narrow(None)
+    m.cap.narrow(12000)
+    check(device.caps == first and m.limit_mb == 10000, "no budget, or one above the run's, changes nothing")
+    m.cap.narrow(8000)
+    check(m.limit_mb == 8000 and device.caps[-1] == first[-1] - 2000, f"a smaller budget lowers the limit and the cap by the difference ({device.caps})")
+    raises(MemoryBudgetExceeded, lambda: m.make_room(7000, "too much"), "and what no longer fits is refused", "do not fit")
+    m.cap.narrow(None)
+    check(m.limit_mb == 10000 and device.caps[-1] == first[-1], "lifting it restores the run's own limit")
+
+
 def one_margin():
     device = FakeDevice(total=11930, foreign=1150, ours=5400)
     device.own_outside = 420.0
@@ -926,4 +942,4 @@ def tuned_checkpointing():
 
 
 if __name__ == "__main__":
-    run(limits, pressure, making_room, borrowing_the_model, stepping_aside, room_by_physical_limit, one_margin, footprints, cached_blocks_are_not_pressure, claims_and_ledger, planning, persistent_first, allocator_budget, allocator_cap, graph_room, out_of_memory_retry, breakdown, attribution, checkpoint_density, on_demand_encoders, xpu_environment, training, tuned_checkpointing, planning_with_fixed_cost, cache_thrash, measured_placement, measured_checkpointing_in_trainer, deterministic_mode, denoiser_shelf)
+    run(limits, pressure, making_room, borrowing_the_model, stepping_aside, room_by_physical_limit, narrowed, one_margin, footprints, cached_blocks_are_not_pressure, claims_and_ledger, planning, persistent_first, allocator_budget, allocator_cap, graph_room, out_of_memory_retry, breakdown, attribution, checkpoint_density, on_demand_encoders, xpu_environment, training, tuned_checkpointing, planning_with_fixed_cost, cache_thrash, measured_placement, measured_checkpointing_in_trainer, deterministic_mode, denoiser_shelf)

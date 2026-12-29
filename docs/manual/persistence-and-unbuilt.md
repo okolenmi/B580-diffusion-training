@@ -15,8 +15,9 @@ is not built and has no setting; see `internals/memory.md`, "Open".
 Read by code: `memory.vram_max_mb`, `memory.vram_min_mb`, `memory.margin_mb`, `memory.strict`, `device.default`, `precision.*`,
 ``runtime.residency.calibration_steps`, `runtime.empty_cache_every_n_steps`,
 `runtime.profile` (turns the trainer's `timing` on), `conditioning.cache_mb` (size of the encoded-prompt cache,
-auto = 4096 MB; the Conditioner's own `cache_mb` port wins), `conditioning.prewarm` (off = encode captions when first
-needed; on, the trainer encodes an epoch's captions when its first batch arrives), `seed.base` (nodes with an empty seed derive theirs from it and their id; -1 leaves
+auto = 4096 MB, less under a smaller Trainer Budget), `conditioning.prewarm` (off = encode captions when first
+needed; on, the trainer encodes them ahead of the steps that read them; a Cache Manager wired into the trainer
+replaces both settings with its caches' own), `seed.base` (nodes with an empty seed derive theirs from it and their id; -1 leaves
 them at 0).
 
 Frozen base weights in int8 and NF4 are built (`adapter.base_precision`, see vram.md).

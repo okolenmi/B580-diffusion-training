@@ -150,7 +150,7 @@ class Batcher:
         ids, (height, width) = max(self.base_plan(self.epoch).batches, key=lambda b: b[1][0] * b[1][1])
         x0 = torch.zeros(count, int(self.latents.spec["channels"]), height, width)
         batch = self.noiser(x0, torch.Generator().manual_seed(self.seed))
-        batch.update({"samples": [ids[i % len(ids)] for i in range(count)], "epoch": like["epoch"],
+        batch.update({"samples": [ids[i % len(ids)] for i in range(count)], "epoch": like["epoch"], "index": like["index"],
                       "sizes_px": [(height * self._factor, width * self._factor)] * count,
                       "cond_sizes": [(height * self._factor, width * self._factor, 0, 0, height * self._factor, width * self._factor)] * count})
         return batch
@@ -216,6 +216,10 @@ class Batcher:
                     raise RuntimeError(f"the validity mask of {sample} does not cover its own latent")
                 yield Example(sample, epoch, index, x0[k, :, top:top + h, left:left + w], (top, left), shape, true_sizes[k])
 
+    def upcoming(self, epoch: int, index: int) -> list[str]:
+        """The samples of the batches of ``epoch`` from the ``index``-th on, in the order they will be served."""
+        return [sample for ids, _ in self.plan_for(epoch).batches[index:] for sample in ids]
+
     def _make(self, index: int, ids: tuple[str, ...], shape: tuple[int, int], epoch: int, last: bool = False, first: int = 0) -> dict:
         generator, x0, valid, true_sizes, placed = self._canvas(index, ids, shape, epoch)
         height, width = shape
@@ -230,6 +234,7 @@ class Batcher:
         batch.update({
             "samples": list(ids),
             "epoch": epoch,
+            "index": index,  # the batch's place in the epoch as served
             "last_in_epoch": last,
             "sizes_px": true_sizes,
             # (true h, w, crop top, crop left, canvas h, canvas w) in px: what size conditioning must report

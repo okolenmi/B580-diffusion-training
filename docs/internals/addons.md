@@ -30,6 +30,10 @@ than a value handed over: the host drives the object while it works (`BatchOrder
 
 Use it for what is a piece of a mechanism: an iterator, a budget, a cache. A value a node only reads is an ordinary input.
 
+The trainer's parts are `Batch Order`, `Trainer Budget` and `Cache Manager`. The manager is a host too: the caches are
+wired into its ordinary `caches` input, and being incorporated, one cache cannot be given to two managers. A new kind of
+cache subclasses `engine.caches.CachePart`: `open(run, max_bytes)` sets it up and returns what is called with each batch.
+
 ## Events travel up a chain of scopes
 
 An event is offered to the handlers at its source, then to each enclosing scope up to the graph (`graph.events.GRAPH`), and a handler

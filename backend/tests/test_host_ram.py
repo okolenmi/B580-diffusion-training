@@ -31,7 +31,7 @@ from backend.infrastructure.graph_worker.cli import build_parser
 from backend.infrastructure.graph_worker.execution import run_execution
 from backend.infrastructure.graph_worker.telemetry import MemoryTelemetry
 from backend.infrastructure.graph_run.graph_task_gateway import SubprocessGraphTaskGateway
-from backend.infrastructure.environment.host_memory import parse_held_mb, parse_meminfo
+from hardware.host_memory import parse_held_mb, parse_meminfo
 from backend.infrastructure.graph_worker.ram_guard import HostRamGuard
 from backend.tests.support import build_services, check, finish, gdef, gedge, gnode, raised, wait_until
 

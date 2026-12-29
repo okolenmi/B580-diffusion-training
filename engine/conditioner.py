@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 
 import torch
@@ -18,9 +18,11 @@ class Conditioner:
     """Text to conditioning, and the captions each training picture is read with (``captions``, when there are any)."""
 
     def __init__(self, cache: ConditioningCache, device: str | torch.device = "cpu", dtype: torch.dtype = torch.bfloat16, *,
-                 captions: PromptTable | None = None, encoders: OnDemandKit | None = None, release: bool = True):
+                 captions: PromptTable | None = None, encoders: OnDemandKit | None = None, release: bool = True,
+                 identity: Callable[[], str] = str):
         self.cache, self.device, self.dtype = cache, device, dtype
         self.captions, self.encoders, self.release = captions, encoders, release
+        self.identity = identity  # reads what stored encodings depend on (the encoder weights and how they run); only storing needs it
         self.extra: set[str] = set()  # prompts beyond the captions that must stay encoded (blend partners, anchors)
 
     def encode(self, prompts: Sequence[str], sizes: Sequence[Size] | Size | None = None) -> Conditioning:
@@ -75,7 +77,8 @@ class BlendedConditioner(Conditioner):
         low, high = strength
         if not partners or not 0.0 <= low <= high <= 1.0 or not 0.0 <= probability <= 1.0:
             raise ValueError("a blend needs partners, 0 <= strength min <= max <= 1 and a probability within 0..1")
-        super().__init__(inner.cache, inner.device, inner.dtype, captions=inner.captions, encoders=inner.encoders, release=inner.release)
+        super().__init__(inner.cache, inner.device, inner.dtype, captions=inner.captions, encoders=inner.encoders, release=inner.release,
+                         identity=inner.identity)
         self.extra = inner.extra  # one set, whichever of the two is asked to precompute
         self.inner, self.partners, self.segments = inner, list(partners), segments
         self.strength, self.probability = (low, high), probability

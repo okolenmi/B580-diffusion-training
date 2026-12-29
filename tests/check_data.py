@@ -385,6 +385,9 @@ def batch_order():
         batcher.seek(1)
         check([tuple(b["samples"]) for b in batcher] == [ids for ids, _ in planned[1:]] and batcher.position == len(planned),
               "seeking back serves an earlier part of the run again")
+        batcher.seek(1)
+        check(all(batcher.upcoming(b["epoch"], b["index"])[:len(b["samples"])] == b["samples"] for b in batcher),
+              "each batch says where it is, so what comes after it can be listed in the order it is served")
 
 
 def padding_fill():

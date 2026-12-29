@@ -11,7 +11,7 @@ import logging
 import threading
 from collections.abc import Callable
 
-from ..environment.host_memory import process_held_mb
+from hardware.host_memory import process_held_mb
 
 logger = logging.getLogger(__name__)
 

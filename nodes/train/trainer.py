@@ -10,8 +10,10 @@ from typing import Any
 import torch
 
 from data.batcher import Batcher
+from data.conditioning_cache import DEFAULT_CACHE_MB
 from data.order import BatchOrder
 from data.scores import Strengths
+from engine.caches import CacheManager, CacheRun, CaptionCache, TrainerBudget, host_room_mb
 from engine.conditioner import Conditioner
 from engine.adapter_build import AdapterBuilder
 from engine.adapter_plan import AdapterInit, AdapterPlan
@@ -27,7 +29,6 @@ from engine.step.balance import TimeBalance
 from engine.step.ema import EmaSpec
 from engine.step.graphed import GraphedCompute
 from engine.step.loss import LossWeighting
-from engine.step.precompute import CaptionPrecompute
 from engine.step.probe import TimeProbe
 from engine.step.schedule import LRSchedule
 from engine.step.trainer import Trainer
@@ -35,16 +36,20 @@ from families.api.parts import AdapterWeights, DenoiserPart
 from graph import AddonSlot, Completion, EventIn, EventOut, Group, Inputs, Port
 from graph.modules import ActionModule, DisplayModule, Series
 from graph.events import CheckpointDue, RunOpening, RunStarted, SaveRequested, StepFinished
+from graph.settings import AUTO
 from nodes.base import EngineNode
+from nodes.datasets import datasets_of
 from .addons import GradientPolicyAddon, TrainerPartAddon, TrainerSetup
 
 
 class DiffusionTrainerNode(EngineNode):
     DISPLAY_NAME = "Diffusion Trainer"
     CATEGORY = "Training"
-    READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance", "seed.base", "conditioning.prewarm")
+    READS_SETTINGS = ("device.default", "precision.denoiser", "runtime.profile", "perf.dir", "perf.ceilings", "perf.warmup_steps", "perf.steps", "perf.modules", "perf.trace", "perf.provenance", "seed.base", "conditioning.prewarm", "conditioning.cache_mb", "memory.ram_max_mb")
     GROUPS = (Group("loop", "Loop"), Group("speed", "Speed", collapsed=True), Group("diagnostics", "Diagnostics", collapsed=True, advanced=True))
     ADDON_SLOTS = (AddonSlot("perceptual", TrainerPartAddon, doc="An extra loss term from the base network's features."),
+                   AddonSlot("budget", TrainerBudget, doc="Memory limits of this trainer alone (Trainer Budget)."),
+                   AddonSlot("caches", CacheManager, doc="The caches and the room they share (Cache Manager)."),
                    AddonSlot("order", BatchOrder, doc="The order the batches are served in and where the run starts (Batch Order)."),
                    AddonSlot("initializer", TrainerPartAddon, doc="Sets the adapter's starting point from the first batches."),
                    AddonSlot("warmup", TrainerPartAddon, doc="The ramp at the start of the run; as a scout it only looks for directions and the adapter starts over where it ends."),
@@ -184,7 +189,10 @@ class DiffusionTrainerNode(EngineNode):
         self._warn_slow_int8(model, inp)
         self._enable_speed_options(model, inp)
         residency = self.machine.residency
+        budget = self._budget = self.addons.one("budget") or TrainerBudget()
         if residency is not None:
+            residency.ensure_started()
+            residency.cap.narrow(budget.vram_mb)
             self._claim_memory(residency, model, optimizer)
         checkpointing = self._checkpoint_choice(residency, model, accelerator, inp)
         weighting = self._weighting(inp)
@@ -201,8 +209,10 @@ class DiffusionTrainerNode(EngineNode):
         # would fire on every such run. The numbers are on the schedule stream for whoever wants them.
         self.note("schedule", **schedule.summary(total, warmup))
         inp.conditioner.require(inp.batches.latents.samples)
-        precompute = CaptionPrecompute(inp.conditioner, ahead=bool(self.context.settings.get("conditioning.prewarm")),
-                                       task=self.context.task, note=self.note)
+        ceiling = self.context.settings.get("memory.ram_max_mb")
+        arriving = self._caches(budget).open(CacheRun(inp.conditioner, inp.batches, lambda name: datasets_of(self.context).caches(name),
+                                                      self.context.task, self.note),
+                                             budget.ram_mb, host_room_mb(None if ceiling in (None, AUTO) else float(ceiling)))
         trainer = Trainer(batches=inp.batches, denoiser=model.denoiser, conditioner=inp.conditioner,
                           optimizer=optimizer, schedule=schedule, weighting=weighting,
                           steps=total, accumulation=inp.accumulation, device=model.device,
@@ -217,7 +227,7 @@ class DiffusionTrainerNode(EngineNode):
                           perceptual=self._part("perceptual", setup), calibrate_every=self._calibrate_every(setup),
                           initializer=self._part("initializer", setup), trend=self._part("region_weights", setup),
                           anchor=self._part("anchor", setup), cleaner=self._part("cleaner", setup),
-                          warmup=warmup, arriving=precompute,
+                          warmup=warmup, arriving=arriving,
                           say=lambda message: self.note("notes", message),
                           started=lambda: self.emit("started", RunStarted(inp.start_step)),
                           opening=lambda: self.emit("opening", RunOpening(inp.start_step)),
@@ -239,8 +249,12 @@ class DiffusionTrainerNode(EngineNode):
         model = session.trainee
         start = inp.start_step
         self._step = start
-        with self._attention_for_determinism(model, inp):
-            result = trainer.run(start)
+        try:
+            with self._attention_for_determinism(model, inp):
+                result = trainer.run(start)
+        finally:
+            if self.machine.residency is not None and self._budget.vram_mb is not None:
+                self.machine.residency.cap.narrow(None)
         if done := trainer.summaries():
             model.info = {**model.info, **done}
         final = start + result.steps_done
@@ -250,6 +264,15 @@ class DiffusionTrainerNode(EngineNode):
             self.report_completion(Completion.unfinished_at(start + result.steps_done, result.total))
         denoiser, adapter = session.stage_after(final)
         return {"model": replace(self._plan, init=AdapterInit(weights=adapter)), "denoiser": denoiser, "adapter": adapter, "adapters": list(denoiser.merges)}
+
+    def _caches(self, budget: TrainerBudget) -> CacheManager:
+        """The wired Cache Manager, or the usual one: the captions, at the size the settings give within the trainer's budget."""
+        if manager := self.addons.one("caches"):
+            return manager
+        size = self.context.settings.get("conditioning.cache_mb")
+        size = DEFAULT_CACHE_MB if size in (None, AUTO) else float(size)
+        return CacheManager([CaptionCache(size if budget.ram_mb is None else min(size, budget.ram_mb),
+                                          ahead=bool(self.context.settings.get("conditioning.prewarm")))])
 
     def _part(self, slot: str, setup: TrainerSetup) -> Any:
         """What the addon in ``slot`` adds to the step, or None without one."""

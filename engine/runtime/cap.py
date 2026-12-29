@@ -23,6 +23,7 @@ class AllocatorCap:
     def __init__(self, accelerator: Accelerator, policy: MemoryPolicy, note: Callable[..., None]) -> None:
         self.accelerator, self.policy, self._note = accelerator, policy, note
         self.limit_mb: float | None = None
+        self._settled_mb: float | None = None  # the limit before any narrowing
         self.cap_mb: float | None = None
         self._assumed_outside_mb = 0.0  # what the cap assumes the driver holds outside the allocator, margin included
 
@@ -42,6 +43,7 @@ class AllocatorCap:
         if self.policy.limit_mb is not None and self.policy.limit_mb > total:
             raise MemoryBudgetExceeded(f"the budget is {self.policy.limit_mb:.0f} MB but the card has {total:.0f} MB")
         self.limit_mb = self.policy.limit_mb if self.policy.limit_mb is not None else total
+        self._settled_mb = self.limit_mb
         self._note("limit", limit_mb=round(self.limit_mb), in_use_mb=round(stats["device_used"]), card_mb=round(total),
                    margin_mb=round(self.policy.margin_mb),
                    allocator_config=os.environ.get("PYTORCH_ALLOC_CONF") or os.environ.get("PYTORCH_XPU_ALLOC_CONF") or "default")
@@ -56,6 +58,19 @@ class AllocatorCap:
         calibrated = steps_seen == self.policy.calibration_steps
         if outside + self.policy.margin_mb > self._assumed_outside_mb or calibrated:
             self._set(outside, "calibrated" if calibrated else "outside memory grew", stats)
+
+    def narrow(self, mb: float | None) -> None:
+        """Hold the limit at ``mb`` (never above the run's own) until narrowed again; None lifts it."""
+        if self._settled_mb is None:
+            return
+        limit = self._settled_mb if mb is None else min(mb, self._settled_mb)
+        if limit == self.limit_mb:
+            return
+        self.limit_mb = limit
+        stats = self.accelerator.memory()
+        self.cap_mb = None  # set anew, however close the old cap was
+        outside = max(stats.get("device_used", 0.0) - stats.get("reserved", 0.0), 0.0)
+        self._set(outside, "trainer budget" if mb is not None else "trainer budget lifted", stats)
 
     def retreat(self, stats: Mapping[str, float]) -> None:
         """After an out-of-memory error: the assumption already holds one margin; this adds another."""

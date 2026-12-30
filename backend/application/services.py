@@ -42,6 +42,7 @@ from .use_cases.list_assets import ListAssets
 from .use_cases.list_graph_executions import ListGraphExecutions
 from .use_cases.make_asset_folder import MakeAssetFolder
 from .use_cases.node_diagnostics import NodeDiagnostics
+from .use_cases.compare_pictures import CastVote, ComparePictures, FindPicture, ListPictureFolders
 from .use_cases.image_libraries import (
     AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, DescribeScope, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageShapes, ListImages, ListImports, LookUpImages,
     CheckLibrary, RepairLibrary,
@@ -88,6 +89,16 @@ class InstallerServices:
     install_status: GetInstall
     #: Vocabulary files for the prompt tokenizers, downloaded into the project's ``assets`` folder.
     tokenizers: TokenizerSetup
+
+
+@dataclass(frozen=True, slots=True)
+class CompareServices:
+    """Pictures of several runs side by side."""
+
+    folders: ListPictureFolders
+    pictures: ComparePictures
+    picture: FindPicture
+    vote: CastVote
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +217,7 @@ class ApplicationServices:
     # graph domain (M4)
     graphs: GraphServices
     libraries: LibraryServices
+    compare: CompareServices
     # monitor telemetry (M6)
     monitor: MonitorServices
     # shared: the publisher every writer drains its aggregate's events

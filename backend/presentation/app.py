@@ -23,6 +23,7 @@ from .api import (
     health,
     installer,
     libraries,
+    compare,
     monitor,
     settings,
     apps,
@@ -59,6 +60,7 @@ def create_app(
     app.include_router(installer.router)
     app.include_router(assets.router)
     app.include_router(libraries.router)
+    app.include_router(compare.router)
     app.include_router(catalog.router)
     app.include_router(graphs.router)
     app.include_router(apps.router)

@@ -20,6 +20,7 @@ import {
   referenceLines, resultOf, scalarOf, seriesFor, textOf,
 } from "./series.js";
 import { plotModel, readGrid } from "./compare_grid.js";
+import { pictureCell } from "../lib/picture_cell.js";
 import { XYPlot } from "../lib/xy_plot.js";
 import { fitColumns } from "./fit_grid.js";
 import { liveText } from "./live_text.js";
@@ -483,7 +484,10 @@ function statusDisplay({ ctx }) {
  * Nothing is rebuilt unless a column or a path changed.
  */
 function compareDisplay({ module, state }) {
-  const plot = new XYPlot({ cell: pictureCell });
+  const plot = new XYPlot({  // the small picture in the cell, a click opens the whole one
+    cell: (picture) => (typeof picture?.path === "string"
+      ? pictureCell(artifactUrl({ path: picture.path }), artifactUrl({ path: picture.full || picture.path })) : pictureCell(null)),
+  });
   const empty = h("div", "bd-empty", "No pictures yet");
   const root = h("div", "bd-compare");
   root.append(empty, plot.el);
@@ -501,14 +505,6 @@ function compareDisplay({ module, state }) {
     },
     destroy() { plot.destroy(); },
   };
-}
-
-/** One picture of the plot: the small one, a click opens the whole one. */
-function pictureCell(picture) {
-  if (typeof picture?.path !== "string") return h("div", "bd-cell is-missing");
-  const link = h("a", { class: "bd-cell", href: artifactUrl({ path: picture.full || picture.path }), target: "_blank", rel: "noopener" },
-    h("img", { loading: "lazy", src: artifactUrl({ path: picture.path }), alt: "" }));
-  return link;
 }
 
 /* ---- dispatch ------------------------------------------------------------ */

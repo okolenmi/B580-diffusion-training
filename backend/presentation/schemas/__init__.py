@@ -15,4 +15,5 @@ from .graphs import *  # noqa: F401,F403
 from .apps import *  # noqa: F401,F403
 from .libraries import *  # noqa: F401,F403
 from .catalog import *  # noqa: F401,F403
+from .compare import *  # noqa: F401,F403
 from .journal import *  # noqa: F401,F403

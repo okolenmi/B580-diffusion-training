@@ -35,6 +35,7 @@ const MAIN_ITEMS = [
   { id: "graph", href: "/graph", label: "Graph Editor", icon: "graph" },
   { id: "datasets", href: "/datasets", label: "Dataset manager", icon: "layers" },
   { id: "apps", href: "/apps", label: "Apps", icon: "template" },
+  { id: "compare", href: "/compare", label: "Compare runs", icon: "compare" },
   { id: "tracker", href: "/", label: "System tracker", icon: "pulse" },
   { id: "help", href: "/help", label: "Help", icon: "help" },
 ];
@@ -52,6 +53,7 @@ function activeRailId() {
   if (path.startsWith("/graph")) return "graph";
   if (path.startsWith("/apps")) return "apps";
   if (path.startsWith("/datasets")) return "datasets";
+  if (path.startsWith("/compare")) return "compare";
   if (path.startsWith("/help")) return "help";
   if (path.startsWith("/settings")) return "settings";
   if (path.startsWith("/setup")) return "setup";

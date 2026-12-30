@@ -77,6 +77,7 @@ _STATIC_PAGES: tuple[tuple[str, str], ...] = (
     ("/datasets", "datasets.html"),
     ("/datasets/{name}", "datasets.html"),
     ("/help", "help.html"),
+    ("/compare", "compare.html"),
     ("/settings", "settings.html"),
     # The first-run installer. Served unconditionally rather than only when
     # unconfigured: the page itself checks `/installer/state` and steps aside

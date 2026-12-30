@@ -78,7 +78,8 @@ class ProgressSampler:
             if self.denoising.should_stop() and self._say is not None:
                 self._say("Stopping: the model and the optimizer's state are being put back on the card")
             self._settle()
-        return [Image(s.recipe, p, self._meta(model, step, s.recipe)) for s, p in zip(self.subjects, pixels, strict=True)]
+        drawn = [s.recipe if s.strength is None else replace(s.recipe, strength=s.strength) for s in self.subjects]  # what each was drawn at
+        return [Image(recipe, p, self._meta(model, step, recipe)) for recipe, p in zip(drawn, pixels, strict=True)]
 
     def _aside(self, why: str, lend: bool) -> AbstractContextManager:
         return self.residency.aside(why, lend=lend) if self.residency is not None else nullcontext()

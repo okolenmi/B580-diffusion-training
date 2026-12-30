@@ -13,6 +13,7 @@ from ..application.services import (
     AssetServices,
     GraphServices,
     LibraryServices,
+    CompareServices,
     InstallerServices,
     MonitorServices,
     SettingsServices,
@@ -58,7 +59,9 @@ from ..infrastructure.environment.server_restart import ExecServerRestarter
 from ..infrastructure.stores.file_artifact_store import FileArtifactStore
 from ..infrastructure.graph_run.file_command_channel import FileCommandChannel
 from ..infrastructure.stores.image_libraries import FsImageLibraries
+from ..infrastructure.stores.picture_library import FileVoteBook, FsPictureLibrary
 from ..infrastructure.stores.file_asset_store import FileSystemAssetStore
+from ..application.use_cases.compare_pictures import CastVote, ComparePictures, FindPicture, ListPictureFolders
 from ..application.use_cases.image_libraries import (
     AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, DescribeScope, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageShapes, ListImages, ListImports, LookUpImages, CheckLibrary, RepairLibrary,
     ListLibraries, ReadImage, RemoveImages, StartImport,
@@ -84,6 +87,7 @@ def build_services(infra: Infrastructure, kit: GraphKit) -> ApplicationServices:
         ),
         assets=_assets(infra.assets),
         libraries=_libraries(FsImageLibraries(infra.layout)),
+        compare=compare_services(FsPictureLibrary(infra.settings.project_root), FileVoteBook(infra.data_dir / "comparison_votes.json")),
         graphs=_graphs(infra, kit),
         events=infra.publisher,
         event_bus=infra.event_bus,
@@ -150,6 +154,10 @@ def _libraries(images: FsImageLibraries) -> LibraryServices:
         start_import=StartImport(images),
         imports=ListImports(images),
     )
+
+
+def compare_services(library: FsPictureLibrary, votes: FileVoteBook) -> CompareServices:
+    return CompareServices(folders=ListPictureFolders(library), pictures=ComparePictures(library, votes), picture=FindPicture(library), vote=CastVote(votes))
 
 
 def _graphs(infra: Infrastructure, kit: GraphKit) -> GraphServices:

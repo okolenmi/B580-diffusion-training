@@ -20,7 +20,7 @@ TRAINER = {
 }
 
 BACKEND = {
-    "guard": ("test_server_imports", "test_api", "test_api_graphs", "test_api_libraries", "test_node_catalog", "test_error_contract", "test_event_contract", "test_graph_runtime",
+    "guard": ("test_server_imports", "test_api", "test_api_graphs", "test_api_libraries", "test_api_compare", "test_node_catalog", "test_error_contract", "test_event_contract", "test_graph_runtime",
               "test_pages", "test_declared_dependencies", "test_hermetic", "test_apps"),
     "acceptance": ("test_graph_execution", "test_graph_task_gateway", "test_graph_adoption", "test_memory_wiring", "test_parallel_runs", "test_api_monitor", "test_graph_event_stream"),
     "scoped": ("test_assets", "test_bootstrap", "test_child_stopper", "test_run_device", "test_environment_port", "test_event_bus", "test_event_replay", "test_execution_metrics",
@@ -35,7 +35,7 @@ FRONTEND = {
     "acceptance": (),
     "scoped": ("adapter_rows", "board_compare", "board_grid", "board_layout", "board_live", "board_looks", "board_sections", "board_series", "board_view", "chart_format", "csv",
                "datasets_caption_edit", "datasets_layout", "datasets_packing", "datasets_paging", "datasets_scope", "datasets_selection", "dom", "fit_grid", "format", "graph_starters",
-               "graph_layout", "graph_node_tabs", "graph_palette", "help_nav", "journal", "loss_chart", "memory_panel", "pages", "picture_swap", "search",
+               "graph_layout", "graph_node_tabs", "graph_palette", "compare_model", "help_nav", "journal", "loss_chart", "memory_panel", "pages", "picture_swap", "search",
                "task_progress", "thumb_queue"),
 }
 

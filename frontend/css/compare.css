@@ -1,0 +1,24 @@
+/* Compare runs: the folder picker, the grid and the blind vote. The grid itself is the XY plot (style.css). */
+.cmp { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; }
+.cmp > .panel { flex: none; }
+.cmp-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cmp-root { flex: 1; min-width: 14rem; }
+.cmp-folders { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; max-height: 9rem; overflow: auto; }
+.cmp-folder { display: flex; gap: 6px; align-items: center; font-family: var(--font-mono); font-size: 12.5px; }
+.cmp-status, .cmp-empty { color: var(--text-dim); font-size: 13px; }
+.cmp-stage { display: flex; flex-direction: column; gap: 10px; flex: 1 0 auto; }
+.cmp-stage .xy-plot { --xy-label: 180px; --xy-column: 200px; --xy-column-max: 340px; max-height: 75vh; flex: none; }
+.cmp-stage .xy-head-y { overflow-wrap: anywhere; }
+.cmp-score { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.cmp-score-line { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cmp-blind { display: flex; flex-direction: column; gap: 10px; }
+.cmp-prompt { font-size: 13px; overflow-wrap: anywhere; }
+.cmp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cmp-side { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 8px; background: var(--surface); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; font: inherit; }
+.cmp-side:hover, .cmp-side:focus-visible { border-color: var(--accent); }
+.cmp-side img { width: 100%; height: calc(100vh - 250px); min-height: 12rem; object-fit: contain; }
+.cmp .cmp-row select { width: auto; margin: 0; }
+.cmp label.cmp-row { margin: 0; }
+/* voting takes the page: nothing that names a run is in sight, and both pictures fit without scrolling */
+.cmp.is-blind > .panel { display: none; }

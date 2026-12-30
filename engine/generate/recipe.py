@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from storage.atomic import AtomicFile
 from storage.digest import Digest
+from storage.picture_index import PictureIndex
 
 if TYPE_CHECKING:  # the server reaches this module through the artifact folder and has no torch
     from PIL import Image as PILImage
@@ -70,7 +70,7 @@ class ImageStore:
                                     f"Size: {image.recipe.width}x{image.recipe.height}, Lora strength: {image.recipe.strength}, Epsilon scale: {image.recipe.eps_scale:g}")
         to_picture(image.pixels).save(path, pnginfo=info)
         self.entries.append({"file": path.name, **image.meta})
-        AtomicFile(self.directory / "index.json").write_json(self.entries, indent=1, sort_keys=True)
+        PictureIndex(self.directory).write(self.entries)
         return path
 
     @staticmethod

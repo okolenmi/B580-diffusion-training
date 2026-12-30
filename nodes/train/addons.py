@@ -34,6 +34,7 @@ class TrainerSetup:
     optimizer: Optimizer
     ema: PowerEma | None
     accumulation: int
+    seed: int  # what a part that draws takes its numbers from
 
 
 class TrainerPartAddon(Addon, base=True):
@@ -71,7 +72,7 @@ class AnchorAddon(TrainerPartAddon):
 
     def part(self, setup: TrainerSetup) -> AnchorLoss:
         model = setup.model
-        return AnchorLoss(model.denoiser, setup.conditioner, model.gate, accumulation=setup.accumulation, **self.settings)
+        return AnchorLoss(model.denoiser, setup.conditioner, model.gate, accumulation=setup.accumulation, seed=setup.seed, **self.settings)
 
 
 class WarmupAddon(TrainerPartAddon):
@@ -164,7 +165,7 @@ class SelfPerceptualAddon(TrainerPartAddon):
         model, objective = setup.model, setup.batches.noiser.objective
         if objective.prediction != "eps":
             raise ValueError("the self-perceptual loss is defined for eps prediction")
-        return SelfPerceptualLoss(SelfPerceptual(model.denoiser, objective, model.gate), self.settings["weight"])
+        return SelfPerceptualLoss(SelfPerceptual(model.denoiser, objective, model.gate, seed=setup.seed), self.settings["weight"])
 
 
 class AlignedInitAddon(TrainerPartAddon):
@@ -230,7 +231,7 @@ class GradientPolicyAddon(TrainerPartAddon):
         kind, batches = self.settings["policy"], setup.batches
         if batches.noiser.max_regions < 2:
             raise ValueError(f"gradient policy {kind!r} reconciles regions: set the noiser's regions to 2 or more")
-        policy = make_policy(kind, self.settings["floor"], int(getattr(batches, "seed", 0)))
+        policy = make_policy(kind, self.settings["floor"], setup.seed)
         return RegionalUpdate(policy, self.settings["normalize"] or kind == "equal", separate=kind == "separate")
 
     def calibrate_every(self, setup: TrainerSetup) -> int:

@@ -458,7 +458,7 @@ def vae() -> None:
 
         ctx = ExecutionContext(env=Environment({}), settings=SettingsRegistry().snapshot({"device.default": "cpu"}))
         for grid_name in ("hex", "square"):
-            built = HexVAEBuilderNode(ctx.scoped("b", (), "HexVAEBuilderNode")).build(grid=grid_name, widths="8 16 16", latent=4)["model"]
+            built = HexVAEBuilderNode(ctx.scoped("b", HexVAEBuilderNode.READS_SETTINGS, "HexVAEBuilderNode")).build(grid=grid_name, widths="8 16 16", latent=4)["model"]
             check(built.step == 0 and built.extra["vae"]["widths"] == [8, 16, 16] and built.extra["grid"]["kind"] == grid_name,
                   f"{grid_name}: the builder makes untrained weights that say how they are built")
             check("density" not in HexVAEBuilderNode.INPUTS, "the builder has no density: the stored pictures decide it")
@@ -485,7 +485,7 @@ def vae() -> None:
                                           eval_every=0, directory=str(tmp / "sized_frames"))
                 check(framed_sizes["model"].step == 8, "hex: and with frame averaging, each size with its own turns")
             raises(Exception, lambda node=node: node.build(hexes=hexes, model=HexVAEModel({}, 1, {}, {}), steps=1), "a file that does not say how its network is built cannot be trained")
-            result = HexVAEExpanderNode(ctx.scoped("e", (), "HexVAEExpanderNode")).build(model=out["model"], widths="8 24 24", blocks=2)
+            result = HexVAEExpanderNode(ctx.scoped("e", HexVAEExpanderNode.READS_SETTINGS, "HexVAEExpanderNode")).build(model=out["model"], widths="8 24 24", blocks=2)
             grown, origin = result["model"], result["origin"]
             scales = HexVAEFreezeNode(ctx.scoped("f", (), "HexVAEFreezeNode")).build(origin=origin, freeze="0.5")["scales"]
             raises(Exception, lambda: HexVAEFreezeNode(ctx.scoped("f", (), "HexVAEFreezeNode")).build(origin=origin, freeze="1.5"), "a freeze outside 0..1 is refused", "between 0 and 1")

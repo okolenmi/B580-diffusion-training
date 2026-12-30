@@ -41,5 +41,5 @@ class BlendConditioningNode(Node):
             return {"conditioner": inner}
         lines = [p for p in inp.partners.splitlines() if p.strip()]
         segments = list(items(inp.segments)) or None
-        generator = torch.Generator().manual_seed(self.derived_seed(inp.seed))
+        generator = torch.Generator().manual_seed(self.resolve_seed(inp.seed))
         return {"conditioner": BlendedConditioner(inner, lines or [""], (inp.strength_min, inp.strength_max), inp.probability, segments, generator)}

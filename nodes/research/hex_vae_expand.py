@@ -19,6 +19,7 @@ class HexVAEExpanderNode(Node):
 
     DISPLAY_NAME = "Hex VAE Expander"
     CATEGORY = "Research"
+    READS_SETTINGS = ("seed.base",)
     RESEARCH = True
     GROUPS = (Group("grow", "Growth"),)
     INPUTS = {
@@ -27,7 +28,7 @@ class HexVAEExpanderNode(Node):
         "widths": Port("widths", str, required=False, default="", group="grow",
                        doc="New channels per level, one number per level of the saved network and none smaller than its own; empty keeps them. Each must be a multiple of the channels per group of its level (8 groups: width / 8)."),
         "blocks": Port("blocks", int, required=False, default=0, minimum=0, maximum=8, group="grow", doc="New number of blocks per level, not fewer than the saved network has; 0 keeps it."),
-        "seed": Port("seed", int, required=False, default=0, minimum=0, group="grow", doc="Seed of the new weights."),
+        "seed": Port("seed", int, required=False, minimum=0, group="grow", doc="Seed of the new weights; empty: the graph's seed."),
     }
     MODULES = (DisplayModule("status", "line", "Result", value_key="status", group="overview", doc="Widths, blocks and weight counts before and after."),)
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The grown network with the old weights in place; wire it to Hex VAE Trainer."),
@@ -39,7 +40,7 @@ class HexVAEExpanderNode(Node):
             raise self.error("model needs a hex_vae file that says how its network is built (a Hex VAE Builder or Trainer output, or Load of one)")
         widths = items(inp.widths, int, WORDS) or None
         with self.refusing():
-            grown, origin = VAEExpander(widths, inp.blocks or None, inp.seed).expand(model, inp.origin)
+            grown, origin = VAEExpander(widths, inp.blocks or None, self.resolve_seed(inp.seed)).expand(model, inp.origin)
         old, new = model.spec, grown.spec
         count = lambda m: sum(v.numel() for v in m.state.values())  # noqa: E731
         self.show_status(f"widths {old.widths} -> {new.widths}, blocks {old.blocks} -> {new.blocks}: "

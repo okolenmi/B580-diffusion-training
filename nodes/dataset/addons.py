@@ -30,7 +30,7 @@ class RandomExtraAddon(Addon):
     SLOT = "extra"
     INPUTS = {"one_in": Port("one_in", int, default=9, minimum=1, doc="One batch in this many, picked at random, gets the extra timesteps (1: every batch)."),
               "regions": Port("regions", int, required=False, default=3, minimum=2, doc="Timesteps per image of a picked batch, far apart in the range."),
-              "seed": Port("seed", int, required=False, default=0, advanced=True, doc="Which batches are picked.")}
+              "seed": Port("seed", int, required=False, default=None, advanced=True, doc="Which batches are picked; empty: the batcher's seed.")}
 
     def make(self, inp: Inputs) -> Any:
         """A few pictures get more passes than the rest. With the Gradient policy `separate` each pass is an update of its own."""

@@ -93,11 +93,11 @@ class Noiser:
         self.objective, self.policy, self.balance = objective, policy, balance  # balance: steers the draw towards lagging thirds
         self.windows = windows  # without it the images' ranges are ignored
 
-    def regions_at(self, batch: int) -> int:
+    def regions_at(self, batch: int, seed: int = 0) -> int:
         """Regions of the ``batch``-th batch of the run."""
         regions = self.regions
         for rule in self._rules:
-            regions = rule.at(batch, regions)
+            regions = rule.at(batch, regions, seed)
         return regions
 
     def t_at(self, fraction: Tensor) -> Tensor:

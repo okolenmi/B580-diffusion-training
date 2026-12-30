@@ -34,7 +34,7 @@ class HexVAETrainerNode(GridTrainingNode):
     compiler, and a backend that cannot run it leaves the run in eager mode with a note in the status line)."""
 
     DISPLAY_NAME = "Hex VAE Trainer"
-    READS_SETTINGS = ("device.default", "precision.autocast")
+    READS_SETTINGS = ("device.default", "precision.autocast", "seed.base")
     GROUPS = (Group("run", "Run"), Group("loop", "Training", collapsed=True), Group("loss", "Loss", collapsed=True), Group("output", "Output", collapsed=True))
     INPUTS = {
         "hexes": Port("hexes", HexSet, doc="Stored hex pictures (Hex Image Converter). About one picture in ten (at least one), picked by a hash of its file name, is held out for the reported numbers: the same pictures however the dataset grows."),
@@ -74,7 +74,7 @@ class HexVAETrainerNode(GridTrainingNode):
         "edge_share": Port("edge_share", float, required=False, default=0.1, minimum=0.01, maximum=0.5, group="loss", doc="Share of cells of each crop that count as edges for edge_weight."),
         "kl": Port("kl", float, required=False, default=1e-6, minimum=0.0, group="loss", doc="Weight of the KL term."),
         "eval_every": Port("eval_every", int, required=False, default=250, minimum=0, group="output", doc="Steps between reconstructions of held-out crops and the reported numbers; 0 = at the end."),
-        "seed": Port("seed", int, required=False, default=0, minimum=0, group="loop"),
+        "seed": Port("seed", int, required=False, minimum=0, group="loop", doc="Crops, new noise and data order; empty: the graph's seed."),
         "directory": Port("directory", str, required=False, default="output/hex_vae", group="output", doc="Reconstruction pictures go here (the weights are saved by Save)."),
     }
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The weights; wire it to Save.")}
@@ -116,11 +116,12 @@ class HexVAETrainerNode(GridTrainingNode):
         crop_rows, crop_columns = (2 * rows, 2 * columns) if frame else (rows, columns)
         sizes = ladder((rows, columns), inp.crop_smallest, inp.crop_step, spec.levels)
         times = 2 if frame else 1
-        train = HexCrops(hexes, columns=crop_columns, rows=crop_rows, seed=inp.seed, ids=train_ids, mode=mode, levels=spec.levels, flip=True,
+        seed = self.resolve_seed(inp.seed)
+        train = HexCrops(hexes, columns=crop_columns, rows=crop_rows, seed=seed, ids=train_ids, mode=mode, levels=spec.levels, flip=True,
                          shapes=[(times * r, times * c) for r, c in sizes])
-        test = HexCrops(hexes, columns=crop_columns, rows=crop_rows, seed=inp.seed, ids=held_ids, mode=mode, levels=spec.levels)
+        test = HexCrops(hexes, columns=crop_columns, rows=crop_rows, seed=seed, ids=held_ids, mode=mode, levels=spec.levels)
         grid = spec.build()
-        torch.manual_seed(inp.seed)
+        torch.manual_seed(seed)
         net = vae_spec.build(grid, inp.checkpointing)
         net.load_state_dict(model.state)
         siblings = {}
@@ -137,7 +138,7 @@ class HexVAETrainerNode(GridTrainingNode):
         feed = CropsAhead(train, inp.batch_size)
         trainer_cls = FrameTrainer if frame else VAETrainer
         extra_trainer = {"patch_shape": (rows, columns)} if frame else {}
-        config = VAEConfig(steps=inp.steps, batch=inp.batch_size, lr=inp.learning_rate, warmup=inp.warmup, ema=inp.ema, seed=inp.seed,
+        config = VAEConfig(steps=inp.steps, batch=inp.batch_size, lr=inp.learning_rate, warmup=inp.warmup, ema=inp.ema, seed=seed,
                            kl=inp.kl, lr_end=inp.lr_end, edge_weight=inp.edge_weight, edge_share=inp.edge_share)
         trainer = trainer_cls(net, feed, config, device,
                               mixed_precision(autocast, device), compile=inp.compile, resumed=model.step, scales=inp.scales, siblings=siblings, **extra_trainer)

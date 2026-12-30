@@ -157,9 +157,9 @@ def main() -> None:
         check(tags_chain.empty_like().at(0) == dict.fromkeys(got.ids, ""), "an encoder left without captions reads nothing for the same images")
         seeded = lambda base, uid: ExecutionContext(settings=SettingsRegistry().snapshot({"seed.base": base})).scoped(  # noqa: E731
             uid, ("seed.base",), "n")
-        derive = lambda base, uid, value=None: CaptionsNode(seeded(base, uid)).derived_seed(value)  # noqa: E731
-        check(derive(-1, "a") == 0 and derive(7, "a") == derive(7, "a") != derive(7, "b") != derive(8, "b") and derive(7, "a", 3) == 3,
-              "a node seed left empty is 0 without a base, else derived from base and node id; an explicit seed wins")
+        resolve = lambda base, uid, value=None: CaptionsNode(seeded(base, uid)).resolve_seed(value)  # noqa: E731
+        check(resolve(7, "a") == resolve(7, "b") == 7 and resolve(8, "a") == 8 and resolve(7, "a", 3) == 3 and resolve(7, "a", 0) == 0,
+              "a node seed left empty is the graph's, whatever the node's id; an explicit seed wins, 0 included")
         info = PartInfo(PartKind.DENOISER, "denoiser", "", 1, "F16", 1)
         noiser = node(NoiserNode).build(denoiser=make_part("sdxl", "x.safetensors", info), parameterization="v")["noiser"]
         denoiser = make_part("sdxl", "x.safetensors", info)

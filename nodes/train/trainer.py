@@ -201,7 +201,7 @@ class DiffusionTrainerNode(EngineNode):
             inp.batches.follow(order)
         total = self._total_steps(inp)
         schedule = inp.schedule.fitted(total)
-        setup = TrainerSetup(model, inp.batches, inp.conditioner, optimizer, session.ema, inp.accumulation)
+        setup = TrainerSetup(model, inp.batches, inp.conditioner, optimizer, session.ema, inp.accumulation, self.resolve_seed())
         warmup = self._part("warmup", setup)
         for note in [*schedule.notes(total), *(warmup.notes(schedule.value(warmup.steps)) if warmup is not None else [])]:
             self.warn(note)
@@ -240,8 +240,8 @@ class DiffusionTrainerNode(EngineNode):
         dtype = resolve_dtype(self.machine.precision(part.dtype, "precision.denoiser"), torch.bfloat16)
         builder = AdapterBuilder(self.family(part.family_id), self.device, dtype, lambda: self.context.env.service("models"), self.context.task,
                                  self.note, self.error)
-        # The adapter's starting factors are drawn from the global generator: without the graph seed every run starts from another adapter.
-        with seeded(self.device, self.derived_seed(None)):
+        # The adapter's starting factors are drawn from the global generator: unseeded, every run would start from another adapter.
+        with seeded(self.device, self.resolve_seed()):
             return TrainingSession.open(plan, builder, inp.optimizer, inp.ema)
 
     def run(self) -> dict[str, Any]:
@@ -250,7 +250,8 @@ class DiffusionTrainerNode(EngineNode):
         start = inp.start_step
         self._step = start
         try:
-            with self._attention_for_determinism(model, inp):
+            # Dropout draws from the global generator too, and a warm process carries its state over from the run before.
+            with seeded(self.device, self.resolve_seed()), self._attention_for_determinism(model, inp):
                 result = trainer.run(start)
         finally:
             if self.machine.residency is not None and self._budget.vram_mb is not None:

@@ -5,12 +5,14 @@ from __future__ import annotations
 import math
 import random
 from abc import ABC, abstractmethod
+from typing import override
 
 
 class RegionRule(ABC):
     @abstractmethod
-    def at(self, batch: int, final: int) -> int:
-        """Timesteps per image of the ``batch``-th batch of the run when it would otherwise have ``final``."""
+    def at(self, batch: int, final: int, seed: int = 0) -> int:
+        """Timesteps per image of the ``batch``-th batch of the run when it would otherwise have ``final``; ``seed`` is the
+        data stream's, for a rule that draws and was given none of its own."""
 
     @abstractmethod
     def peak(self, final: int) -> int:
@@ -21,13 +23,15 @@ class RandomExtra(RegionRule):
     """One batch in ``one_in``, picked at random, gets ``regions`` timesteps per image. The pick depends on the seed and the
     batch's number in the run only, so a continued run and whoever looks ahead see the same one."""
 
-    def __init__(self, one_in: int, regions: int = 3, seed: int = 0) -> None:
+    def __init__(self, one_in: int, regions: int = 3, seed: int | None = None) -> None:
         if one_in < 1 or regions < 2:
             raise ValueError("extra timesteps need one batch in 1 or more, and at least 2 timesteps per image")
         self.one_in, self.regions, self.seed = one_in, regions, seed
 
-    def at(self, batch: int, final: int) -> int:
-        picked = random.Random(f"{self.seed}:extra:{batch}").random() * self.one_in < 1
+    @override
+    def at(self, batch: int, final: int, seed: int = 0) -> int:
+        own = seed if self.seed is None else self.seed
+        picked = random.Random(f"{own}:extra:{batch}").random() * self.one_in < 1
         return max(final, self.regions) if picked else final
 
     def peak(self, final: int) -> int:
@@ -44,7 +48,8 @@ class RegionLadder(RegionRule):
             raise ValueError("a ladder needs a start of at least 1, a span of at least 1 batch and a skip of 0 or more")
         self.start, self.span, self.skip = start, span, skip
 
-    def at(self, batch: int, final: int) -> int:
+    @override
+    def at(self, batch: int, final: int, seed: int = 0) -> int:
         """Timesteps per image of the ``batch``-th batch of the run when the run ends at ``final``."""
         left = self.span - (batch + self.skip)
         if self.start <= final or left <= 0:

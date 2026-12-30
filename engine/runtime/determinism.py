@@ -15,7 +15,7 @@ class Determinism:
     _applied = False
 
     def __init__(self, enabled: bool = False, seed: int = 0):
-        self.enabled, self.seed = bool(enabled), max(int(seed), 0)
+        self.enabled, self.seed = bool(enabled), int(seed)
 
     @classmethod
     def from_settings(cls, settings) -> Determinism:

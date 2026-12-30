@@ -331,6 +331,9 @@ def separate_run_check() -> None:
     share = sum(extra.at(k, 1) == 3 for k in range(3000)) / 3000
     check(0.08 < share < 0.14 and [extra.at(k, 1) for k in range(50)] == [RandomExtra(9, 3).at(k, 1) for k in range(50)],
           f"one batch in nine is picked, the same ones every time ({share:.3f})")
+    picks = lambda rule, seed: [rule.at(k, 1, seed) for k in range(200)]  # noqa: E731
+    check(picks(extra, 5) != picks(extra, 0) and picks(RandomExtra(9, 3, seed=0), 5) == picks(extra, 0),
+          "without a seed of its own the pick follows the data stream's; with one it does not")
     noiser = Noiser(objective, TimestepPolicy(), ladder=RegionLadder(2, 10), extra=RandomExtra(1, 3))
     check(noiser.regions_at(0) == 3 and noiser.regions_at(20) == 3 and noiser.max_regions == 3, "it adds to a ladder: the larger count wins")
 

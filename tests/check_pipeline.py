@@ -161,6 +161,33 @@ def muon_run() -> None:
                   "the adapter it saved is finite and its up factors have moved off zero")
 
 
+def one_seed() -> None:
+    """The graph's seed alone decides a run: adapter start, data order, noise and dropout, whatever the process drew before."""
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+        folder = tmp / "images"
+        folder.mkdir()
+        make_images(folder)
+        store = DatasetStore(tmp / "datasets")
+        library = store.library("toy", create=True)
+        library.ingest(folder)
+        library.close()
+
+        def losses(name: str, seed: int) -> list[float]:
+            doc = starters.sdxl_lora(model="", dataset="toy", output=str(tmp / name), name="toy", resolution=64, batch_size=2, steps=4, lr=1e-3, rank=4,
+                                     save_every=100, settings={**SETTINGS, "seed.base": seed},
+                                     source=("TinyModelSource", {"file": str(tmp / "model.safetensors")}),
+                                     overrides={"latents": {"batch_size": 2}, "buckets": {"multiple": 1}, "adapter": {"dropout": 0.5}})
+            _, outcome, trace = execute(store, doc)
+            check(outcome.ok, f"a run with seed {seed} finishes ({outcome.error})")
+            return [f["loss"] for st, f in trace.frames if st.startswith("node:") and "loss" in f and "kind" not in f]
+
+        first = losses("first", 5)
+        torch.manual_seed(999)  # a warm process has drawn from the global generator before this run
+        check(losses("again", 5) == first, "the same seed gives the same losses")
+        check(losses("other", 6) != first, "another seed gives another run")
+
+
 def two_caption_chains() -> None:
     """With a CLIP-G channel the starter's graph trains every step on both captions: what reaches the encoders is what each was given."""
     encoded: list[str] = []
@@ -299,4 +326,4 @@ def sessions_from_one_plan() -> None:
 
 
 if __name__ == "__main__":
-    run(full_run, muon_run, two_caption_chains, memory_parts, trainer_stages, sessions_from_one_plan)
+    run(full_run, muon_run, one_seed, two_caption_chains, memory_parts, trainer_stages, sessions_from_one_plan)

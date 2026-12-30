@@ -20,6 +20,7 @@ class HexVAEBuilderNode(Node):
 
     DISPLAY_NAME = "Hex VAE Builder"
     CATEGORY = "Research"
+    READS_SETTINGS = ("seed.base",)
     RESEARCH = True
     GROUPS = (Group("model", "Network"),)
     INPUTS = {
@@ -27,7 +28,7 @@ class HexVAEBuilderNode(Node):
         "widths": Port("widths", str, required=False, default="32 64 128 128", group="model", doc="Channels per level, finest first; four numbers halve the grid three times (8 x 8 fewer cells)."),
         "blocks": Port("blocks", int, required=False, default=1, minimum=1, maximum=4, group="model"),
         "latent": Port("latent", int, required=False, default=4, minimum=1, maximum=64, group="model", doc="Channels of the latent (SDXL's has 4)."),
-        "seed": Port("seed", int, required=False, default=0, minimum=0, group="model"),
+        "seed": Port("seed", int, required=False, minimum=0, group="model", doc="Seed of the starting weights; empty: the graph's seed."),
     }
     OUTPUTS = {"model": Port("model", HexVAEModel, doc="The untrained weights; wire it to Hex VAE Trainer, or to Save.")}
 
@@ -37,6 +38,6 @@ class HexVAEBuilderNode(Node):
             raise self.error("widths: two or more positive numbers, finest level first")
         spec = GridSpec(inp.grid, 256, 256, 1.0, len(widths) - 1)
         vae = VAESpec(widths, inp.blocks, inp.latent, 3, 8 if min(widths) % 8 == 0 else 1)
-        torch.manual_seed(inp.seed)
+        torch.manual_seed(self.resolve_seed(inp.seed))
         net = vae.build(spec.build())
         return {"model": HexVAEModel({k: v.detach().clone() for k, v in net.state_dict().items()}, 0, {}, {"grid": spec.as_dict(), "vae": vae.as_dict()})}

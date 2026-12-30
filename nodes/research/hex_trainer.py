@@ -22,6 +22,8 @@ from research.hex.spec import GridSpec, NetSpec
 from research.hex.saved import HexModel
 from research.hex.unet_trainer import GridData, HexTrainer, TrainConfig, conditioner_text
 from storage.text import WORDS, items
+SAMPLE_SEED = 0  # not the run's: runs with different seeds are compared on the same pictures
+
 
 class HexTrainerNode(GridTrainingNode):
     """Trains a small text-conditioned diffusion model (rectified flow) from scratch on the latents of a dataset, on a hexagonal lattice (``hex``) or on the
@@ -30,7 +32,7 @@ class HexTrainerNode(GridTrainingNode):
     settings to a ``square`` twin to compare. Text comes from the Conditioner (SDXL's encoders; its pooled vector and tokens are used)."""
 
     DISPLAY_NAME = "Hex Trainer"
-    READS_SETTINGS = ("device.default", "precision.vae", "precision.autocast")
+    READS_SETTINGS = ("device.default", "precision.vae", "precision.autocast", "seed.base")
     GROUPS = (Group("run", "Run"), Group("model", "Network"), Group("loop", "Training", collapsed=True), Group("samples", "Sample pictures", collapsed=True))
     INPUTS = {
         "latents": Port("latents", LatentSet, doc="All of one shape; images of another shape are left out (use one bucket)."),
@@ -59,7 +61,8 @@ class HexTrainerNode(GridTrainingNode):
         "sample_every": Port("sample_every", int, required=False, default=500, minimum=0, group="samples", doc="Steps between sample pictures; 0 = only at the end."),
         "samples": Port("samples", int, required=False, default=4, minimum=1, maximum=16, group="samples", doc="Prompts of the dataset to draw pictures for."),
         "sample_steps": Port("sample_steps", int, required=False, default=28, minimum=2, group="samples"),
-        "seed": Port("seed", int, required=False, default=0, minimum=0, group="loop", doc="Weights, data order, noise and samples; the same in a twin."),
+        "seed": Port("seed", int, required=False, minimum=0, group="loop",
+                     doc="Weights, data order and noise; empty: the graph's seed. The samples are always drawn from seed 0, so two runs show the same pictures."),
         "directory": Port("directory", str, required=False, default="output/hex", group="run", doc="Sample pictures go here (the weights are saved by Save Hex Model)."),
     }
     OUTPUTS = {"model": Port("model", HexModel, doc="The averaged weights; wire it to Save Hex Model.")}
@@ -77,11 +80,12 @@ class HexTrainerNode(GridTrainingNode):
         with self.context.task("Putting the latents on the grid", total=1):
             data = GridData(grid, samples, inp.latents.get, device)
         floor = self._floor(grid, inp.latents, samples, device)
-        torch.manual_seed(inp.seed)
+        seed = self.resolve_seed(inp.seed)
+        torch.manual_seed(seed)
         net_spec = NetSpec(int(inp.latents.spec["channels"]), widths, inp.blocks, items(inp.attention_levels, int, WORDS), groups=32 if min(widths) % 32 == 0 else 8)
         net = net_spec.build(grid, inp.checkpointing)
         extra = {"grid": spec.as_dict(), "net": net_spec.as_dict(), "latent": [height, width]}
-        config = TrainConfig(steps=inp.steps, batch=inp.batch_size, lr=inp.learning_rate, warmup=inp.warmup, ema=inp.ema, seed=inp.seed,
+        config = TrainConfig(steps=inp.steps, batch=inp.batch_size, lr=inp.learning_rate, warmup=inp.warmup, ema=inp.ema, seed=seed,
                              caption_dropout=inp.caption_dropout, shift=inp.shift, guidance=inp.guidance, sample_steps=inp.sample_steps)
         autocast = self.context.settings.get("precision.autocast")
         trainer = HexTrainer(net, grid, data, lambda sample, epoch: inp.prompts.prompt_at(sample, epoch), conditioner_text(inp.conditioner, device), config, device,
@@ -120,4 +124,4 @@ class HexTrainerNode(GridTrainingNode):
 
     def _samples(self, inp: Inputs, trainer: HexTrainer, samples: list[str], step: int, directory: Path) -> list[dict]:
         prompts = list(dict.fromkeys(inp.prompts.prompt_at(s, 0) for s in samples))[:inp.samples]
-        return show_latents(self, inp.vae, trainer.generate(prompts, inp.seed), prompts, directory / "samples", f"step{step:06d}", inp.seed, {"step": step, "grid": inp.grid})
+        return show_latents(self, inp.vae, trainer.generate(prompts, SAMPLE_SEED), prompts, directory / "samples", f"step{step:06d}", SAMPLE_SEED, {"step": step, "grid": inp.grid})

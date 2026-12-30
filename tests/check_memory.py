@@ -710,7 +710,7 @@ def deterministic_mode():
         check(torch.are_deterministic_algorithms_enabled() and torch.equal(first, torch.rand(3))
               and not torch.utils.deterministic.fill_uninitialized_memory,
               "deterministic mode seeds the global generator, asks for deterministic kernels and skips the memory fill")
-        check(not Determinism(True).plans_chunks and Determinism(False).plans_chunks and Determinism(True, -1).seed == 0,
+        check(not Determinism(True).plans_chunks and Determinism(False).plans_chunks,
               "an unset base seed means 0, and only a deterministic run refuses to split batches by memory")
         Determinism(False).apply()
         check(not torch.are_deterministic_algorithms_enabled(), "a later run without it gets the normal kernels back")

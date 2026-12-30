@@ -37,7 +37,7 @@ class CaptionsNode(Node):
         if filled := self._filled_elsewhere(inp.dataset, inp.channel):
             raise self.error(f"channel {inp.channel!r} is empty for every image but {filled} has captions; "
                              f"set the channel to one that is filled instead of training on empty prompts")
-        return {"prompts": PromptTable.from_images(inp.dataset, inp.channel, seed=self.derived_seed(inp.seed))}
+        return {"prompts": PromptTable.from_images(inp.dataset, inp.channel, seed=self.resolve_seed(inp.seed))}
 
     def diagnostics(self, inp: Inputs) -> dict[str, list[str]]:
         if filled := self._filled_elsewhere(inp.dataset, inp.channel):

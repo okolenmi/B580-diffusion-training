@@ -17,7 +17,7 @@ Read by code: `memory.vram_max_mb`, `memory.vram_min_mb`, `memory.margin_mb`, `m
 `runtime.profile` (turns the trainer's `timing` on), `conditioning.cache_mb` (size of the encoded-prompt cache,
 auto = 4096 MB, less under a smaller Trainer Budget), `conditioning.prewarm` (off = encode captions when first
 needed; on, the trainer encodes them ahead of the steps that read them; a Cache Manager wired into the trainer
-replaces both settings with its caches' own), `seed.base` (nodes with an empty seed derive theirs from it and their id; -1 leaves
-them at 0).
+replaces both settings with its caches' own), `seed.base` (the one seed of a run; a node's own seed, where set, replaces it for
+that node; see [quality.md](quality.md), Seeds).
 
 Frozen base weights in int8 and NF4 are built (`adapter.base_precision`, see vram.md).

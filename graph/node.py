@@ -11,7 +11,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from storage.digest import Digest
 from storage.record import Record
 
 from .addons import AddonSet, AddonSlot
@@ -272,15 +271,10 @@ class Node(GraphElement, base=True):
     def upstream_completion(self, port: str) -> Completion:
         return self.context.upstream_completion(port)
 
-    def derived_seed(self, value: int | None) -> int:
-        """A node's own seed when set; otherwise one derived from ``seed.base`` and this node's id, so one number
-        reproduces a whole graph while no two nodes share a stream. Without a base the derived seed is 0."""
-        if value is not None:
-            return int(value)
-        base = int(self.context.settings.get("seed.base"))
-        if base < 0:
-            return 0
-        return int.from_bytes(Digest().add_text(f"{base}:{self.uid}").raw()[:4], "big")
+    def resolve_seed(self, value: int | None = None) -> int:
+        """A node's own seed when set, else the graph's. Not mixed with the node's id: the same graph rebuilt, with other
+        ids, draws the same numbers."""
+        return int(self.context.settings.get("seed.base") if value is None else value)
 
     def show(self, frame: dict) -> None:
         """What the monitor draws for this node: its display modules read the frame's keys."""

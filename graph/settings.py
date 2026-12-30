@@ -111,7 +111,7 @@ CORE_SETTINGS: tuple[SettingSpec, ...] = (
                 group="Device", advanced=True, doc="Dtype used for the arithmetic of a training step."),
     SettingSpec("runtime.deterministic", "Deterministic run", "bool", False, group="Reproducibility", advanced=True,
                 doc="Same graph, data and settings give the same numbers: deterministic kernels (slower where they differ), "
-                    "the global generator seeded from the base seed (0 when unset), and batches never split by predicted "
+                    "the global generator seeded from the seed, and batches never split by predicted "
                     "memory (a batch that does not fit then runs out of memory instead; lower the batch size)."),
     SettingSpec("runtime.residency.calibration_steps", "Residency calibration steps", "int", 3, minimum=0,
                 group="Runtime", advanced=True, doc="Steps spent measuring memory before residency is settled."),
@@ -147,8 +147,9 @@ CORE_SETTINGS: tuple[SettingSpec, ...] = (
                 doc="The trainer encodes captions before the steps that read them, not one by one as steps need them. A Cache Manager wired into the trainer replaces this."),
     SettingSpec("graph.research", "Research mode", "bool", False, group="Graph",
                 doc="Offer the research nodes (experiments that are not proven; docs/research/) in the node list and accept them in this graph."),
-    SettingSpec("seed.base", "Base seed", "int", -1, minimum=-1, group="Reproducibility",
-                doc="Nodes with an empty seed derive theirs from this and their uid. -1 leaves them at 0, so every run sees the same order and noise."),
+    SettingSpec("seed.base", "Seed", "int", 0, minimum=0, group="Reproducibility",
+                doc="The one seed of a run: data order, timesteps, noise, the adapter's starting factors, dropout and every trainer part follow it. "
+                    "A node's own seed, where set, replaces it for that node. Picture seeds and the saved probe file keep their own."),
 )
 
 

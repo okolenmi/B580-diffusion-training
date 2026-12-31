@@ -10,7 +10,6 @@ from data.ids import vae_identity
 from data.images import CROP_MODES, SizePolicy
 from data.latent_cache import LatentCache
 from hardware.accelerator import Accelerator
-from hardware.env import size_cache_for_shapes
 from families.api.header import read_header
 from families.api.parts import VAEPart
 from graph import Group, Inputs, Port
@@ -74,7 +73,6 @@ class LatentCacheNode(EngineNode):
                 skipped = True
                 self.note("warning", skipped=stats.skipped[:20])
         view = cache.view(images, policy, skip_missing=skipped)
-        size_cache_for_shapes(len(set(view.shapes.values())))
         return {"latents": view}
 
 

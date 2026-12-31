@@ -18,6 +18,7 @@ from engine.conditioner import Conditioner
 from engine.adapter_build import AdapterBuilder
 from engine.adapter_plan import AdapterInit, AdapterPlan
 from hardware.accelerator import Accelerator, resolve_dtype, seeded
+from hardware.env import cache_capacity_note
 from engine.handles import TrainableDenoiser
 from engine.optim.handle import FusedOptimizer, Optimizer
 from engine.optim.spec import OptimizerSpec
@@ -208,6 +209,7 @@ class DiffusionTrainerNode(EngineNode):
         # Reported, not warned: a low mean against the peak is what a cosine decay (or a scout warmup) is for, and a warning
         # would fire on every such run. The numbers are on the schedule stream for whoever wants them.
         self.note("schedule", **schedule.summary(total, warmup))
+        self.note("notes", cache_capacity_note())
         inp.conditioner.require(inp.batches.latents.samples)
         ceiling = self.context.settings.get("memory.ram_max_mb")
         arriving = self._caches(budget).open(CacheRun(inp.conditioner, inp.batches, lambda name: datasets_of(self.context).caches(name),

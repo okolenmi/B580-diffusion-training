@@ -126,6 +126,8 @@ g.selected > .g2-edge, .g2-edge.selected { stroke: var(--accent); stroke-width: 
 .g2-socket.event.wired { background: var(--accent); }
 .g2-socket.ok { border-color: var(--green); background: var(--green); transform: scale(1.3); }
 .g2-socket.bad { opacity: 0.25; }
+/* Where the dragged wire lands if released now; the halo keeps its size on screen at any zoom. */
+.g2-socket.ok.snap { transform: scale(1.7); box-shadow: 0 0 0 calc(7px * var(--g2-unzoom, 1)) color-mix(in srgb, var(--green) 45%, transparent); }
 
 .g2-node.collapsed .g2-pins { position: relative; min-width: 100%; }
 .g2-pins > .g2-socket { position: absolute; }

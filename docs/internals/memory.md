@@ -70,7 +70,8 @@ primitive-cache sizing and thrash detection (old `xpu_env`, `cache_thrash`).
   capacity is a ceiling that costs no memory, so `hardware/env.py` starts every process with 65536 instead of sizing it
   from the dataset; an exported `ONEDNN_PRIMITIVE_CACHE_CAPACITY` replaces it, and a training run's log prints the value
   it has. Sizing by dataset never ran under the web server: the server's own default reached the training process looking
-  like an exported value, so runs started there stayed at 4096. First sightings cannot be cached
+  like an exported value, so runs started there stayed at 4096. Confirmed on the card: at 65536 the recurring waits end
+  once every shape has been seen. First sightings cannot be cached
   across runs; fewer distinct shapes (bucketing with a multiple above 1) is the only lever. A short test run on a
   mixed-aspect dataset is therefore dominated by first sightings and looks much slower than a long run.
 * The SYCL variables in `hardware/env.py` keep the kernel cache in memory and avoid stalls; the entry points

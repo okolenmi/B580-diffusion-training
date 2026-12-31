@@ -548,9 +548,43 @@ def trainer_parts(server, browser):
         p.screenshot(path=os.environ["SHOT"])
 
 
+def wire_snapping(server, browser):
+    """On a zoomed-out canvas a wire released near a socket lands on it, the socket is marked beforehand, and a click near one changes nothing."""
+    page = app_in_editor(server, browser, "snap", {"format": 3, "wires": [], "nodes": [
+        {"uid": "n_snaplr", "class_name": "ConstantLRNode", "params": {"lr": 0.001}, "layout": {"x": 40, "y": 40}},
+        {"uid": "n_snappb", "class_name": "CaptionPoolNode", "layout": {"x": 900, "y": 420}},
+        {"uid": "n_snapca", "class_name": "CaptionsNode", "layout": {"x": 40, "y": 420}}]})
+    p = page.page
+    p.mouse.move(600, 400)
+    for _ in range(6):
+        p.mouse.wheel(0, 300)
+    p.wait_for_timeout(300)
+    socket = lambda uid, side, port: p.locator(f"#g2-canvas .g2-node[data-uid='{uid}'] .g2-socket[data-side='{side}'][data-port='{port}']")
+    middle = lambda loc: (lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2))(loc.bounding_box())
+    a, b = middle(socket("n_snapca", "out", "prompts")), middle(socket("n_snappb", "in", "prompts"))
+    wired = lambda: p.locator("#g2-canvas path.g2-edge:not(.drag)").count()
+    before = wired()
+    p.mouse.move(*a)
+    p.mouse.down()
+    p.mouse.move(b[0] - 90, b[1] + 40, steps=10)
+    check(p.locator(".g2-socket.snap").count() == 0, "far from any socket nothing is marked")
+    p.mouse.move(b[0] - 30, b[1] + 12, steps=4)
+    check(socket("n_snappb", "in", "prompts").evaluate("e => e.classList.contains('snap')"), "30 px away the input is marked as where the wire will land")
+    if os.environ.get("SHOT"):
+        p.screenshot(path=os.environ["SHOT"])
+    p.mouse.up()
+    p.wait_for_timeout(300)
+    check(wired() == before + 1 and p.locator(".g2-socket.snap").count() == 0, "released there, it is wired")
+    p.mouse.move(b[0] - 8, b[1] + 3)
+    p.mouse.down()
+    p.mouse.up()
+    p.wait_for_timeout(300)
+    check(wired() == before + 1, "a click beside a wired input leaves its wire")
+
+
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
-        for part in (quick_workflow_asks, issue_marks, trainer_parts, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, monitor_layout, monitor_boxes, monitor_console, watch_follows_after_reopen):
+        for part in (quick_workflow_asks, issue_marks, trainer_parts, wire_snapping, picture_and_size, live_preview, vae_on_addon, app_graph_opens_in_build, settings_gear, text_fields, adapter_list, adapter_node, watch_monitor, monitor_layout, monitor_boxes, monitor_console, watch_follows_after_reopen):
             print(f"\n{part.__name__}")
             try:
                 part(server, browser)

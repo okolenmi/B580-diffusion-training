@@ -26,6 +26,10 @@ import { h, svg } from "../lib/dom.js";
 import { Delayed } from "../lib/delayed.js";
 
 const SPRING_MS = 400;
+// Screen pixels, so a socket is as easy to hit on a zoomed-out node as on a large one.
+const SNAP_PX = 48;  // a released wire takes the nearest compatible socket this near
+const GRAB_PX = 14;  // a press this near a socket starts a wire
+const CLICK_PX = 4;  // a pointer that moved less than this was a click, not a drag
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 1200;
 const MIN_HEIGHT = 120;
@@ -267,6 +271,7 @@ export class Canvas {
 
   _apply() {
     this.inner.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.zoom})`;
+    this.inner.style.setProperty("--g2-unzoom", String(1 / this.zoom));
   }
 
   point(event) {
@@ -339,6 +344,8 @@ export class Canvas {
     const grip = e.target.closest(".g2-grip");
     if (grip && e.button === 0) { this._startResize(grip, e); return; }
     if (e.target.closest("input, textarea, select, button, label, [data-action]")) return;
+    const near = e.button === 0 && this._nearSocket(e.clientX, e.clientY, ".g2-socket", GRAB_PX);
+    if (near) { this._startWire(near, e); return; }
     this.root.focus({ preventScroll: true });
     const uid = this._uidOf(e.target);
     if (uid) {
@@ -440,7 +447,7 @@ export class Canvas {
         if (events) this.doc.disconnectEvent(wire); else this.doc.disconnect(wire);
       }
     }
-    this._drag = { kind: "wire", from, reverse, picked, events, spring: [], hover: null, opening: null };
+    this._drag = { kind: "wire", from, reverse, picked, events, start: { x: e.clientX, y: e.clientY }, snap: null, spring: [], hover: null, opening: null };
     this.root.classList.add("g2-wiring");
     this._lightSockets();
     this.root.setPointerCapture?.(e.pointerId);
@@ -451,7 +458,8 @@ export class Canvas {
   /** Marks every socket of the other kind as compatible (`ok`) or not (`bad`) for the wire being dragged. */
   _lightSockets() {
     const { from, reverse, events } = this._drag;
-    const want = events ? (reverse ? "event-out" : "event-in") : reverse ? "out" : "in";
+    const want = this._wanted(this._drag);
+    this._markSnap(this._drag, null);
     for (const el of this.root.querySelectorAll(".g2-socket")) {
       el.classList.remove("ok", "bad");
       if (el.dataset.side !== want) continue;
@@ -461,9 +469,46 @@ export class Canvas {
     }
   }
 
+  /** The side of socket the dragged wire can end on. */
+  _wanted(drag) {
+    return drag.events ? (drag.reverse ? "event-out" : "event-in") : drag.reverse ? "out" : "in";
+  }
+
+  /** The socket matching `selector` nearest to a screen position, within `radius`, that no other card covers; or null. */
+  _nearSocket(x, y, selector, radius) {
+    const near = [];
+    for (const el of this.root.querySelectorAll(selector)) {
+      const r = el.getBoundingClientRect();
+      const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      const distance = Math.hypot(at.x - x, at.y - y);
+      if (r.width && distance <= radius) near.push({ el, at, distance });
+    }
+    near.sort((a, b) => a.distance - b.distance);
+    return near.find(({ el, at }) => {
+      const card = document.elementFromPoint(at.x, at.y)?.closest?.(".g2-node");
+      return !card || card === el.closest(".g2-node");
+    })?.el ?? null;
+  }
+
+  /** Where the wire would end if released here: the socket under the pointer (an incompatible one too, so releasing says why),
+   *  else the nearest compatible one. Null for a pointer that has not left where it was pressed. */
+  _wireTarget(e, drag) {
+    if (Math.hypot(e.clientX - drag.start.x, e.clientY - drag.start.y) <= CLICK_PX) return null;
+    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".g2-socket");
+    if (under?.dataset.side === this._wanted(drag)) return under;
+    return this._nearSocket(e.clientX, e.clientY, ".g2-socket.ok", SNAP_PX);
+  }
+
+  _markSnap(drag, socket) {
+    drag.snap?.classList.remove("snap");
+    drag.snap = socket?.classList.contains("ok") ? socket : null;
+    drag.snap?.classList.add("snap");
+  }
+
   _moveWire(e) {
     const drag = this._drag;
-    const here = this.point(e);
+    this._markSnap(drag, this._wireTarget(e, drag));
+    const here = drag.snap ? this.edges.center(drag.snap) : this.point(e);
     const socket = this.views.get(drag.from.uid)?.socket(drag.from.side, drag.from.port);
     if (socket) {
       const anchor = this.edges.center(socket);
@@ -489,21 +534,28 @@ export class Canvas {
 
   _endWire(e, drag) {
     drag.opening?.cancel();
+    const target = this._wireTarget(e, drag);
+    this._markSnap(drag, null);
     this.root.classList.remove("g2-wiring");
     this.edges.endDrag();
-    const under = document.elementFromPoint(e.clientX, e.clientY);
-    const target = under?.closest?.(".g2-socket");
-    const want = drag.events ? (drag.reverse ? "event-out" : "event-in") : drag.reverse ? "out" : "in";
-    if (target && target.dataset.side === want) {
+    const clicked = Math.hypot(e.clientX - drag.start.x, e.clientY - drag.start.y) <= CLICK_PX;
+    if (clicked) {
+      // A click on a wired input only picked its wire up: it goes back.
+      const w = drag.picked;
+      if (w) this._connect(drag.events, { uid: w.from_node, port: w.from_port }, { uid: w.to_node, port: w.to_port });
+    } else if (target) {
       const there = { uid: this._uidOf(target), port: target.dataset.port };
-      const [a, b] = drag.reverse ? [there, drag.from] : [drag.from, there];
-      const result = drag.events ? this.doc.connectEvent(a.uid, a.port, b.uid, b.port) : this.doc.connect(a.uid, a.port, b.uid, b.port);
-      if (!result.ok) this.note?.(result.reason, "warn");
-    } else if (!target && !under?.closest?.(".g2-node") && !drag.picked) {
+      this._connect(drag.events, ...(drag.reverse ? [there, drag.from] : [drag.from, there]));
+    } else if (!drag.picked && !document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".g2-node")) {
       this.hooks.onDropEmpty?.({ from: drag.from, reverse: drag.reverse, events: drag.events, point: this.point(e), client: { x: e.clientX, y: e.clientY } });
     }
     for (const { uid, was } of drag.spring.reverse()) this.doc.setLayout(uid, { tab: was });
     for (const el of this.root.querySelectorAll(".g2-socket.ok, .g2-socket.bad")) el.classList.remove("ok", "bad");
+  }
+
+  _connect(events, a, b) {
+    const result = events ? this.doc.connectEvent(a.uid, a.port, b.uid, b.port) : this.doc.connect(a.uid, a.port, b.uid, b.port);
+    if (!result.ok) this.note?.(result.reason, "warn");
   }
 
   /* ----- keyboard ----- */

@@ -61,7 +61,8 @@ export class BatchPanel {
   preview() {
     const first = this.state.selectedItems()[0];
     const old = first?.captions[this.state.channel] || "";
-    this.diff.hidden = !first;
+    this.applyBtn.disabled = !this.state.channel;
+    this.diff.hidden = !first || !this.state.channel;
     if (!first) return;
     this.before.textContent = old || "(empty)";
     this.after.textContent = applyEdit(old, this.mode.value, this.text.value, this.find.value) || "(empty)";
@@ -69,6 +70,7 @@ export class BatchPanel {
 
   async apply() {
     const mode = this.mode.value;
+    if (!this.state.channel) return;
     if (mode !== "clear" && mode !== "replace" && !this.text.value) return;
     if (mode === "replace" && !this.find.value) return;
     const ok = await this.state.editCaptions(this.state.selection.list(), { mode, text: this.text.value, find: this.find.value });

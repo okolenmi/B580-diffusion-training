@@ -10,7 +10,7 @@
    "item" (one image's caption or range changed, detail.id), "selection", "channel". */
 
 import { errText } from "../lib/errors.js";
-import { datasets, CHANNELS } from "./client.js";
+import { datasets } from "./client.js";
 import { Selection } from "./selection.js";
 
 const PAGE = 80;
@@ -23,7 +23,7 @@ export class LibraryState extends EventTarget {
     this.note = note;
     this.selection = new Selection();
     this.view = { set: "all", q: "", missing: "" };
-    this.channel = CHANNELS[0];
+    this.channel = "";   // one of the dataset's channels; "" while it has none
     this.items = [];     // the loaded part of `sequence`, in that order
     this.ids = [];       // every id of the view, in import order, and the shape of each
     this.ratios = [];
@@ -42,6 +42,7 @@ export class LibraryState extends EventTarget {
   get order() { return this.items.map((i) => i.id); }
   shown() { return this.items; }
   find(id) { return this.cache.get(id) ?? null; }
+  channels() { return this.summary?.channels ?? []; }
   setNames() { return Object.keys(this.summary?.sets ?? {}).filter((n) => n !== "all"); }
 
   async start() {
@@ -54,7 +55,11 @@ export class LibraryState extends EventTarget {
     if (!me) throw new Error(`dataset ${this.name} no longer exists`);
     this.summary = me;
     if (!(this.view.set in me.sets)) this.view = { ...this.view, set: "all" };
+    if (this.view.missing && !me.channels.includes(this.view.missing)) this.view = { ...this.view, missing: "" };
+    const was = this.channel;
+    if (!me.channels.includes(was)) this.channel = me.channels[0] ?? "";
     this.emit("summary");
+    if (this.channel !== was) this.emit("channel");
   }
 
   /** The shapes of the current view, then its first page. A newer call makes an older one that is still in flight irrelevant. */
@@ -224,6 +229,22 @@ export class LibraryState extends EventTarget {
 
   editCaptions(ids, edit) {
     return this.run(() => datasets.editCaptions(this.name, { ids, channel: this.channel, ...edit }), (r) => `${r.changed} ${this.channel} captions changed.`);
+  }
+
+  /** Add, rename (`to`) or delete a caption channel; the page moves to the new name and drops a filter on a deleted one. */
+  async editChannel(action, channel, to = "") {
+    try {
+      const { captions_removed: removed } = await datasets.editChannel(this.name, { action, channel, to });
+      const becomes = { add: channel, rename: to, delete: "" }[action];
+      if (action !== "add" && this.view.missing === channel) this.view = { ...this.view, missing: becomes };
+      const moves = action === "add" || this.channel === channel;
+      if (moves) this.channel = becomes;
+      await this.refresh();
+      if (moves) this.emit("channel");
+      this.note({ add: `Added the ${channel} channel.`, rename: `${channel} is now ${to}.`, delete: `Deleted ${channel}; ${removed} captions removed.` }[action]);
+    } catch (err) {
+      this.note(errText(err), "error");
+    }
   }
 
   /** Noise range ([low, high] clean fractions, null = whole scale) for images: patched in place, so a slider is not interrupted by a reload. */

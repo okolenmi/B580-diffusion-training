@@ -9,7 +9,6 @@ strength is set to the multiplier the score asks for.
 from __future__ import annotations
 
 import math
-import re
 import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -23,14 +22,7 @@ from .ids import image_of
 if TYPE_CHECKING:
     import torch
 
-CHANNEL = re.compile(r"[a-z][a-z0-9_]{0,31}")
 NORMALISE = ("linear", "rank")
-
-
-def check_channel(name: str) -> str:
-    if not CHANNEL.fullmatch(name):
-        raise ValueError(f"a score channel is a lowercase name of letters, digits and _ (up to 32), got {name!r}")
-    return name
 
 
 def ranks(values: Mapping[str, float]) -> dict[str, float]:

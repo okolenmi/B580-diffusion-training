@@ -111,6 +111,11 @@ export class Canvas {
     shapes.onShape((e) => this._refresh(e.uid));
   }
 
+  /** Redraw one card whose surroundings changed what it shows. */
+  redraw(uid) {
+    this._refresh(uid);
+  }
+
   _refresh(uid) {
     this.views.get(uid)?.render();
     this._schedule(uid);
@@ -140,7 +145,8 @@ export class Canvas {
   _addView(node) {
     if (!node) return;
     const view = new NodeView({
-      doc: this.doc, shapes: this.shapes, node, options: this.options, note: this.note,
+      doc: this.doc, shapes: this.shapes, node, note: this.note,
+      options: (spec, values) => this.options(spec, values, node.uid),
       onTitle: (uid, element) => this._editTitle(uid, element), preview: (n) => this.previews?.elementFor(n) ?? null,
     });
     this.views.set(node.uid, view);

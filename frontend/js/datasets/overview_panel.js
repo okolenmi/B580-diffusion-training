@@ -3,7 +3,8 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { CHANNELS, datasets } from "./client.js";
+import { addChannel } from "./channels.js";
+import { datasets } from "./client.js";
 import { section } from "./fields.js";
 import { icon } from "../lib/icons.js";
 import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
@@ -76,7 +77,7 @@ export class OverviewPanel {
 
   coverage(me) {
     if (!me.images) return section("Captions", h("p", { class: "text-dim", text: "Nothing to caption yet." }));
-    const rows = CHANNELS.map((c) => {
+    const rows = me.channels.map((c) => {
       const n = me.captioned[c] || 0;
       const missing = me.images - n;
       return h("div", { class: "ov-row" },
@@ -86,7 +87,8 @@ export class OverviewPanel {
     });
     const models = h("div", { class: "ov-actions" }, ...MODELS.map(([step, label]) => h("button",
       { class: "btn btn-secondary btn-small", onclick: () => this.hooks.onCaption({ kind: "all", step }) }, icon("sparkle", 13), label)));
-    return section("Captions", ...rows, models);
+    const add = h("button", { class: "link", text: "Add a channel…", onclick: () => addChannel(this.state) });
+    return section("Captions", ...(rows.length ? rows : [h("p", { class: "text-dim", text: "No caption channels yet." })]), add, models);
   }
 
   /** How many images teach each part of the noise scale; null without ranges, where every image teaches all of it. */
@@ -125,23 +127,24 @@ export class OverviewPanel {
 
   problems(me) {
     const r = this.report;
-    const title = `Check · ${this.state.channel} captions`;
+    const { channel } = this.state;
+    const title = channel ? `Check · ${channel} captions` : "Check";
     if (!r) return section(title, h("p", { class: "text-dim", text: "Reading…" }));
     if (r.error) return section(title, h("p", { class: "error-inline", text: r.error }));
     if (!me.images) return section(title, h("p", { class: "text-dim", text: "Nothing to check yet." }));
     const out = [];
     const search = (q) => this.state.setView({ q, set: "all", missing: "" });
-    if (r.repeated_captions.length) {
+    if (channel && r.repeated_captions.length) {
       out.push(h("div", { class: "ov-note warn" }, `${plural(r.repeated_captions.length, "caption")} used by more than one image`),
         ...r.repeated_captions.slice(0, 4).map((c) => h("button", { class: "ov-line", title: "Search for it", onclick: () => search(c.text) }, h("span", { class: "ov-snip", text: c.text }), h("span", { class: "ov-count", text: `×${c.count}` }))));
     }
-    if (r.empty_captions.length) {
+    if (channel && r.empty_captions.length) {
       out.push(h("div", { class: "ov-note warn" }, `${plural(r.empty_captions.length, "image")} without a ${this.state.channel} caption`,
         h("button", { class: "link", text: "show", onclick: () => this.state.setView({ missing: this.state.channel, set: "all" }) })));
     }
-    if (!out.length) out.push(h("div", { class: "ov-note good" }, icon("check", 14), "Every image has its own caption."));
+    if (channel && !out.length) out.push(h("div", { class: "ov-note good" }, icon("check", 14), "Every image has its own caption."));
     out.push(this.fold(`Sizes (${plural(r.distinct_sizes, "distinct size")})`, r.sizes.slice(0, 6).map((s) => h("span", { class: "chip", text: `${s.width}×${s.height} · ${s.count}` }))));
-    if (r.tags.length) {
+    if (channel && r.tags.length) {
       out.push(this.fold(`Most used tags (${plural(r.distinct_tags, "tag")})`,
         r.tags.slice(0, 16).map(([tag, n]) => h("button", { class: "chip chip-btn", title: "Search for it", onclick: () => search(tag) }, tag, h("span", { class: "chip-n", text: n })))));
     }

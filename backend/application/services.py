@@ -44,7 +44,7 @@ from .use_cases.make_asset_folder import MakeAssetFolder
 from .use_cases.node_diagnostics import NodeDiagnostics
 from .use_cases.compare_pictures import CastVote, ComparePictures, FindPicture, ListPictureFolders
 from .use_cases.image_libraries import (
-    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, DescribeScope, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageShapes, ListImages, ListImports, LookUpImages,
+    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, DescribeScope, EditCaptions, EditChannel, ExportKohya, SetNoiseRanges, LibraryReport, ListChannels, ListImageShapes, ListImages, ListImports, LookUpImages,
     CheckLibrary, RepairLibrary,
     ListLibraries, ReadImage, RemoveImages, StartImport,
 )
@@ -127,6 +127,8 @@ class LibraryServices:
     export_kohya: ExportKohya
     read_image: ReadImage
     edit_captions: EditCaptions
+    edit_channel: EditChannel
+    channels: ListChannels
     set_ranges: SetNoiseRanges
     remove_images: RemoveImages
     add_to_set: AddToSet

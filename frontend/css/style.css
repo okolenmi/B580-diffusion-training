@@ -447,3 +447,10 @@ body:not(.ds-open) .content-area:is(:has(> .pg), :has(> #view-list:not([hidden])
 .xy-picture { display: block; aspect-ratio: 1; }
 .xy-picture img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 6px; background: var(--surface-alt); }
 .xy-picture.is-missing { border-radius: 6px; background: var(--surface-alt); }
+
+/* Several caption channels chosen at once (js/lib/controls.js). */
+.chips-pick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; font-size: 12px; }
+.chips-pick button { font: inherit; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--text-dim); cursor: pointer; }
+.chips-pick button:hover { border-color: var(--text-dim); }
+.chips-pick button[aria-pressed="true"] { border-color: var(--accent); background: rgba(59, 130, 246, 0.18); color: var(--text); }
+.chips-pick button.missing { text-decoration: line-through; }

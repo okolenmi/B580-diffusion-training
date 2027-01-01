@@ -650,6 +650,8 @@ def library_browsing() -> None:
     check(sorted(i["sets"] for i in lib.page() if i["id"] in ids[:2]) == [["pick"], ["pick"]] and lib.page(limit=1)[0]["sets"] in ([], ["pick"]),
           "each image lists the sets it is in, besides all")
     lib.set_caption(ids[4], "", "text")
+    lib.add_channel("tags")
+    lib.add_channel("desc")
     check(lib.count(missing="text") == 1 and lib.ids(missing="text") == [ids[4]] and lib.count(missing="tags") == 5, "missing keeps images without a caption in that channel")
     check(lib.select([ids[2], "gone", ids[0], ids[2]]) == [ids[2], ids[0]], "a scope of ids keeps their order and drops unknown and repeated ones")
     check(lib.select(None, "pick", missing="tags") == lib.ids("pick") and lib.select(None, missing="text") == [ids[4]], "a scope without ids is what the set and filters select")
@@ -680,6 +682,36 @@ def library_browsing() -> None:
     store.delete_cache("mine", "vae1")
     store.delete("mine")
     check(store.names() == [] and (tmp / "p0.png").is_file(), "deleting a library leaves the image files alone")
+
+
+def caption_channels() -> None:
+    """Every library keeps its own caption channels: sidecars make them, they can be renamed and deleted."""
+    tmp = Path(tempfile.mkdtemp())
+    src = tmp / "src"
+    src.mkdir()
+    for n, name in enumerate(("a", "a.v2", "b")):
+        Image.new("RGB", (64, 64), (n * 40,) * 3).save(src / f"{name}.png")
+    for name, text in (("a.txt", "plain a"), ("a.v2.txt", "own of a.v2"), ("b.tags.txt", "x, y"), ("b.Bad Name.txt", "no"), ("b.mood.txt", "calm")):
+        (src / name).write_text(text)
+    lib = ImageLibrary(tmp / "lib.db")
+    check(lib.channels() == [], "a new dataset has no caption channels")
+    lib.ingest(src)
+    check(sorted(lib.channels()) == ["mood", "tags", "text"], f"sidecar files make the channels their names say ({lib.channels()})")
+    check(sorted(lib.snapshot().captions["text"].values()) == ["own of a.v2", "plain a"], "an image's own name wins over another image's channel sidecar")
+    lib.rename_channel("mood", "feel")
+    check("feel" in lib.channels() and "mood" not in lib.channels() and list(lib.snapshot().captions["feel"].values()) == ["calm"], "a renamed channel keeps its captions")
+    check(lib.delete_channel("feel") == 1 and "feel" not in lib.channels(), "deleting a channel says how many captions went with it")
+    raises(ValueError, lambda: lib.page(missing="nope"), "a filter on a channel the dataset lacks")
+    raises(ValueError, lambda: lib.rename_channel("tags", "text"), "renaming onto an existing channel")
+    raises(ValueError, lambda: lib.add_channel("No Good"), "a channel name with spaces and capitals")
+    raises(ValueError, lambda: lib.snapshot(caption_required=["nope"]), "requiring a channel the dataset lacks")
+    lib._db.execute("drop table channels")
+    lib._db.execute("pragma user_version = 2")
+    lib._db.commit()
+    lib.close()
+    lib = ImageLibrary(tmp / "lib.db")
+    check(lib.channels() == ["text", "tags"], f"a library from before channel lists keeps those that hold captions ({lib.channels()})")
+    lib.close()
 
 
 def broken_encoder() -> None:

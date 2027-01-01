@@ -128,7 +128,7 @@ def _add_model_files(p: argparse.ArgumentParser, anima: bool) -> None:
 def _add_run_options(p: argparse.ArgumentParser) -> None:
     """What is trained on, where it goes and how long, with the learning rate and the saves."""
     p.add_argument("--dataset", required=True)
-    p.add_argument("--caption-channel", default=DEFAULTS.caption_channel, choices=("text", "tags", "desc"),
+    p.add_argument("--caption-channel", default=DEFAULTS.caption_channel,
                    help="caption channel the prompts are read from; only images captioned there train (default: the Captions node's own channel)")
     p.add_argument("--output", required=True)
     p.add_argument("--name", default=DEFAULTS.name)
@@ -282,7 +282,7 @@ def _parser() -> argparse.ArgumentParser:
             _add_model_files(p, name == "anima-lora")
             _add_run_options(p)
             if name == "sdxl-lora":
-                p.add_argument("--clip-g-channel", default=DEFAULTS.clip_g_channel, choices=("text", "tags", "desc"),
+                p.add_argument("--clip-g-channel", default=DEFAULTS.clip_g_channel,
                                help="caption channel CLIP-G reads, CLIP-L keeping --caption-channel (default: both read the same); only images "
                                     "captioned in both train")
             _add_step_shaping(p)

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from ...application.services import ApplicationServices
 from ..deps import get_services
-from ..schemas import CaptionEditIn, CreateIn, ExportIn, IdsIn, ImportIn, LookUpIn, RangeIn, RepairIn, ScopeIn, SetIn
+from ..schemas import CaptionEditIn, ChannelIn, CreateIn, ExportIn, IdsIn, ImportIn, LookUpIn, RangeIn, RepairIn, ScopeIn, SetIn
 
 router = APIRouter(prefix="/api/v1/datasets", tags=["datasets"])
 
@@ -70,6 +70,11 @@ def read_image(name: str, image_id: str, thumb: int | None = Query(None, ge=16, 
     content, media_type = services.libraries.read_image.execute(name, image_id, thumb)
     return Response(content=content, media_type=media_type, headers={
         "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+@router.post("/{name}/channels")
+def edit_channel(name: str, body: ChannelIn, services: ApplicationServices = Depends(get_services)) -> dict:
+    return services.libraries.edit_channel.execute(name, action=body.action, channel=body.channel, to=body.to)
 
 
 @router.post("/{name}/captions")

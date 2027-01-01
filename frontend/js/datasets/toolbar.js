@@ -1,7 +1,6 @@
 /* datasets/toolbar.js -- the strip above the mosaic: what to look for, which caption to show, and how the pictures are laid out. */
 
 import { h } from "../lib/dom.js";
-import { CHANNELS } from "./client.js";
 import { icon } from "../lib/icons.js";
 import { fmtCount, plural } from "../lib/format.js";
 import { readText, writeText } from "../lib/storage.js";
@@ -29,9 +28,7 @@ export class Toolbar {
     this.search = h("input", { type: "search", class: "tb-search", placeholder: "Search…", title: "Search captions and file names", spellcheck: false, "aria-label": "Search captions and file names" });
     const typed = new Delayed(() => state.setView({ q: this.search.value.trim() }), 280);
     this.search.addEventListener("input", () => typed.restart());
-    this.missing = h("select", { class: "tb-select", "aria-label": "Caption filter", onchange: () => state.setView({ missing: this.missing.value }) },
-      h("option", { value: "", text: "Any captions" }),
-      ...CHANNELS.map((c) => h("option", { value: c, text: `Without ${c} caption` })));
+    this.missing = h("select", { class: "tb-select", "aria-label": "Caption filter", onchange: () => state.setView({ missing: this.missing.value }) },);
     this.channels = channelChoice(state, { label: "Caption shown", hint: (c) => `Show and edit the ${c} caption` });
     this.count = h("span", { class: "tb-count" });
     this.reset = h("button", { type: "button", class: "link", text: "Show all", onclick: () => state.setView({ q: "", missing: "" }) });
@@ -66,6 +63,11 @@ export class Toolbar {
 
   sync() {
     const { state } = this;
+    const names = state.channels();
+    if (String(names) !== this.filterFor) {
+      this.filterFor = String(names);
+      this.missing.replaceChildren(h("option", { value: "", text: "Any captions" }), ...names.map((c) => h("option", { value: c, text: `Without ${c} caption` })));
+    }
     this.missing.value = state.view.missing;
     if (document.activeElement !== this.search) this.search.value = state.view.q;
     const filtered = Boolean(state.view.q || state.view.missing);

@@ -70,7 +70,7 @@
                             <dl class="help-map">
                                 <div class="help-map-row help-item"><dt><a href="/">Start page</a></dt><dd>How the machine stands (server, card, PyTorch, nodes), what is left to set up, the latest runs and the card's memory.</dd><code>/</code></div>
                                 <div class="help-map-row help-item"><dt><a href="/graph">Graph Editor</a></dt><dd>Build, validate and run training graphs. This is where training starts.</dd><code>/graph</code></div>
-                                <div class="help-map-row help-item"><dt><a href="/datasets">Datasets</a></dt><dd>Import pictures, edit captions (three channels: text, tags, desc), group pictures into sets.</dd><code>/datasets</code></div>
+                                <div class="help-map-row help-item"><dt><a href="/datasets">Datasets</a></dt><dd>Import pictures, edit captions in the channels each dataset has, group pictures into sets.</dd><code>/datasets</code></div>
                                 <div class="help-map-row help-item"><dt><a href="/settings">Settings</a></dt><dd>Folders, the Python environment with a live check, prompt files, run history, server details.</dd><code>/settings</code></div>
                                 <div class="help-map-row help-item"><dt>Setup</dt><dd>Appears in the sidebar until the installation is finished (or when the environment chosen earlier is gone), and locks every page but Help while it is open.</dd><code>/setup</code></div>
                             </dl>
@@ -81,8 +81,7 @@
                         <div class="panel-head"><div><div class="panel-title">Datasets</div></div></div>
                         <div class="panel-body"><ul class="help-list">
                             <li class="help-item">Datasets are kept in the <code>datasets</code> folder next to the project.</li>
-                            <li class="help-item">Captions have three channels. <em>text</em> is the sentence prompt, <em>tags</em> a comma list, <em>desc</em> a longer description. Switch the channel above the pictures to see and edit each.</li>
-                            <li class="help-item">A picture can be marked good or bad, or discarded, without deleting the file.</li>
+                            <li class="help-item">Every dataset has its own caption channels, each a separate caption per picture. The "+" next to the switch adds, renames and deletes them; caption files (<code>name.txt</code> as <em>text</em>, <code>name.tags.txt</code> as <em>tags</em>) and captioning runs add them too.</li>
                             <li class="help-item">Sets group pictures inside a dataset.</li>
                             <li class="help-item">Importing the same folder again keeps the captions you already wrote, unless a caption file exists.</li>
                         </ul></div>

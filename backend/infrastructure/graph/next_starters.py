@@ -44,9 +44,9 @@ class _Starter:
 
 _SDXL_FIELDS = (
     ("model", "Checkpoint", "string", {"picker": "model_file", "scope": "checkpoints"}, "The SDXL checkpoint to train on."), *_COMMON,
-    ("caption_channel", "Caption channel", "string", {"choices": ["text", "tags", "desc"]},
+    ("caption_channel", "Caption channel", "string", {"picker": "channel"},
      "Captions the training prompts are read from; images without a caption in this channel are skipped. (default): the text channel, none skipped."),
-    ("clip_g_channel", "CLIP-G caption channel", "string", {"choices": ["text", "tags", "desc"]},
+    ("clip_g_channel", "CLIP-G caption channel", "string", {"picker": "channel"},
      "SDXL has two text encoders. Give CLIP-G captions of its own, say desc while CLIP-L reads tags; (default): both read the caption channel. "
      "Set, only images captioned in both channels train."))
 

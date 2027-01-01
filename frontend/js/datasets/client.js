@@ -15,7 +15,7 @@ export const datasets = {
   lookup: (name, ids) => api(`${base(name)}/images/lookup`, { method: "POST", body: { ids } }).then((r) => r.items),
   health: (name, deep) => api(`${base(name)}/health?deep=${deep}`).then((r) => r.problems),
   repair: (name, body) => api(`${base(name)}/health/repair`, { method: "POST", body }),
-  report: (name, channel) => api(`${base(name)}/report?channel=${channel}`),
+  report: (name, channel) => api(`${base(name)}/report${channel ? `?channel=${channel}` : ""}`),
   imageUrl: (name, id, thumb) => `/api/v1${base(name)}/images/${id}/file${thumb ? `?thumb=${thumb}` : ""}`,
   scope: (name, body) => api(`${base(name)}/scope`, { method: "POST", body }),
   editCaptions: (name, body) => api(`${base(name)}/captions`, { method: "POST", body }),
@@ -25,8 +25,7 @@ export const datasets = {
   deleteSet: (name, setName) => api(`${base(name)}/sets/${encodeURIComponent(setName)}`, { method: "DELETE" }),
   deleteCache: (name, vae) => api(`${base(name)}/caches/${encodeURIComponent(vae)}`, { method: "DELETE" }),
   startImport: (name, folder, recursive, set) => api(`${base(name)}/imports`, { method: "POST", body: { folder, recursive, set } }),
+  editChannel: (name, body) => api(`${base(name)}/channels`, { method: "POST", body }),  // {action, channel, to}
   exportKohya: (name, body) => api(`${base(name)}/export/kohya`, { method: "POST", body }),
   imports: (name) => api(`${base(name)}/imports`).then((r) => r.imports),
 };
-
-export const CHANNELS = ["text", "tags", "desc"];

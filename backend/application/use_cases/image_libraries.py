@@ -77,6 +77,16 @@ class EditCaptions(_UseCase):
         return self._libraries.edit_captions(name, **change)
 
 
+class EditChannel(_UseCase):
+    def execute(self, name: str, **change) -> dict:
+        return self._libraries.edit_channel(name, **change)
+
+
+class ListChannels(_UseCase):
+    def execute(self, datasets: list[str]) -> list[str]:
+        return self._libraries.channels(datasets)
+
+
 class SetNoiseRanges(_UseCase):
     def execute(self, name: str, ids: list[str], low: float | None, high: float | None) -> int:
         return self._libraries.set_ranges(name, ids=ids, low=low, high=high)

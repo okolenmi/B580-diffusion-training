@@ -9,6 +9,7 @@
 import { api } from "../lib/api.js";
 import { errText } from "../lib/errors.js";
 import { buildControl } from "../lib/controls.js";
+import { isChannelPicker } from "../lib/picker_options.js";
 import { h } from "../lib/dom.js";
 import { Dialog, confirmDialog } from "../lib/dialog.js";
 import { readJson, writeJson } from "../lib/storage.js";
@@ -51,17 +52,23 @@ export class StarterDialog {
     this.problem = h("div", "error-box");
     this.problem.hidden = true;
     this.dialog.body.replaceChildren(this.dialog.title, this._chooser(starter), h("p", "g2-insp-doc", starter.doc));
+    const channelFields = [];  // redrawn when the dataset changes: its channels are what they offer
+    const control = (spec) => buildControl(spec, {
+      value: values[spec.name],
+      onDraft: () => {},
+      onCommit: (value) => {
+        values[spec.name] = value;
+        if (spec.picker === "dataset") for (const field of channelFields) field.row.lastChild.replaceWith(control(field.spec));
+      },
+      options: () => this.options(spec, values),
+      note: this.note,
+    });
     for (const spec of starter.options) {
       const row = h("div", "g2-dialog-row");
       const label = h("label", "gs-label", spec.required ? `${spec.label} *` : spec.label);
       label.title = spec.doc || "";
-      row.append(label, buildControl(spec, {
-        value: values[spec.name],
-        onDraft: () => {},
-        onCommit: (value) => { values[spec.name] = value; },
-        options: () => this.options(spec, { scope: spec.scope }),
-        note: this.note,
-      }));
+      row.append(label, control(spec));
+      if (isChannelPicker(spec)) channelFields.push({ spec, row });
       this.dialog.body.append(row);
     }
     this.dialog.body.append(this.problem);

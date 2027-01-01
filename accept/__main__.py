@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--datasets", required=True)
     pr.add_argument("--dataset", required=True)
     pr.add_argument("--set", default="all")
-    pr.add_argument("--channel", default="text", choices=("text", "tags", "desc"))
+    pr.add_argument("--channel", default="text")
     pr.add_argument("--epochs", type=int, default=3)
     pr.add_argument("--tag-swap", action="store_true", help="show the prompts with Tag Swap (the --tag-swap option of the trainer)")
     pr.add_argument("--seed", type=int, default=0)

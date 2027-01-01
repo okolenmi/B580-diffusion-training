@@ -8,7 +8,8 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from .library import CHANNELS, ImageSet
+from .channels import channel_name
+from .library import ImageSet
 
 
 @dataclass(frozen=True)
@@ -25,8 +26,7 @@ class KohyaExport:
 
     def __init__(self, folder: str | Path, *, name: str = "dataset", repeats: int = 1, channel: str = "text",
                  resolution: int = 1024, link: bool = False):
-        if channel not in CHANNELS:
-            raise ValueError(f"unknown caption channel {channel!r}; choose from {CHANNELS}")
+        channel_name(channel)
         if repeats < 1 or resolution < 64:
             raise ValueError("repeats must be at least 1 and the resolution at least 64")
         if not name.strip() or any(c in name for c in "/\\"):

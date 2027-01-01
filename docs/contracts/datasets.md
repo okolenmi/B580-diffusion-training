@@ -29,12 +29,20 @@ without them it is everything `set` (default `all`), `query` and `missing` selec
 | `DELETE /{name}/caches/{vae}` | delete one latent cache |
 | `GET /{name}/health?deep=` | what is broken: `{problems: [{key, area: images|thumbnails|latents|hex, kind, detail, count, fixes}]}`; `deep` also reads every picture file and compares its content (without it only a missing file or a changed size is seen) |
 | `POST /{name}/health/repair` | `{action: relink|adopt|remove|clean, keys|null, folder, deep}` → `{fixed, failed: [{key, why}]}`; `keys: null` = every problem that offers the action; `relink` searches `folder` for the same content; `adopt` registers a changed file under its new content, keeping captions, noise range, scores and sets; `clean` deletes derived files only; refused (422) while an import runs. Picture files are never touched |
-| `POST /{name}/imports` | `{folder, recursive, set}` read a folder in the background (202; one at a time per dataset); sidecar `name.txt`, `name.tags.txt`, `name.desc.txt` become captions |
+| `POST /{name}/imports` | `{folder, recursive, set}` read a folder in the background (202; one at a time per dataset); sidecar `name.txt` (channel `text`) and `name.<channel>.txt` become captions |
+| `POST /{name}/channels` | `{action: add|rename|delete, channel, to}` → `{channels, captions_removed}`; 422 for a malformed name, a taken one or an unknown channel |
 | `GET /{name}/imports` | jobs of this server run, newest first: `{id, state: running|done|failed, done, total, added, known, skipped, error}` |
 
 A graph narrows a set to named images with the Dataset Library node's `only` (ids separated by spaces or commas).
 
-The node pickers list datasets through `GET /api/v1/catalog/libraries` (names that have a `library.sqlite`).
+The node pickers list datasets through `GET /api/v1/catalog/libraries` (names that have a `library.sqlite`) and caption channels through
+`GET /api/v1/catalog/channels?dataset=a&dataset=b` (the union, in order; every dataset when none is named) → `{names}`.
+
+## Caption channels
+
+Every dataset keeps its own list of channels (`[a-z][a-z0-9_]{0,31}`). A new dataset has none; one appears when it is added on the page,
+read from a sidecar file, or first written by a captioning node, and any of them can be renamed or deleted. The dataset list gives it as
+`channels`, in the order they were made. Reading an unknown channel (a filter, a required channel, a training snapshot) is an error.
 Not built yet: generating images with a teacher checkpoint into a dataset; uploading images from the browser.
 
 ## The page (`frontend/js/datasets/`)
@@ -45,7 +53,7 @@ action on images says which images it means.
 
 - **Header**: *Caption images…*, *Import images*, and a "⋯" menu with what is rarely wanted: *Export for kohya…*, *Files and
   caches…* (latent caches, and the check above with a button for each repair) and *Delete dataset…*.
-- **Toolbar**: search, caption filter (with *Show all* to leave it), which caption channel is shown, the number of images, and
+- **Toolbar**: search, caption filter (with *Show all* to leave it), which caption channel is shown (with a "+" menu that adds, renames and deletes channels; the same switch heads the caption editors), the number of images, and
   a view button holding the layout and tile size.
 - **Mosaic** (`mosaic.js`), two layouts chosen behind the toolbar's view button and remembered in the browser. The page first asks for the shape of every picture of the view (`image-shapes`), plans the layout of the **whole set** from them, and then loads pictures by id (`images/lookup`) in the reading order of that plan, 80 at a time, so what is loaded is always the top of a finished layout: no part of the width waits empty for pictures that come later, however the import order runs (a folder of portraits followed by a folder of landscapes ends level too). *Balanced* (`packing.js`, default) cuts the width into columns of different widths, each serving one shape (narrow for tall pictures, wide for wide ones); a picture is as wide as its column, so its area is about the wanted one, and column widths follow the share of each shape. Column shapes come from an even sample of the whole set, and pictures are placed in a fixed shuffle of the import order, so the columns end at about the same height (within 1-5%). On mixed sets the 5th-95th percentile area ratio is about 1.4-1.5x (rows: 2-3x) and about 6-10% of the space is empty (mostly the gaps and the ragged bottom). *Rows* (`layout.js`) is a justified-row grid where wide pictures come out bigger, in import order. Both keep every picture's exact proportions. The plan is made again after a resize settles (120 ms) or a change of tile size, mode, search or set, and tiles are absolutely positioned; the displayed order is reading order (top to bottom), which Balanced does not keep equal to the dataset order. Tile size slider; infinite scroll over the loaded part.
 - **Selection** (`selection.js`): click, Ctrl/Cmd-click toggles, Shift-click ranges, `Select all` takes every id of the view (loaded or not, from the shapes already fetched). Keys: arrows move to the geometrically nearest tile in that direction (the layout is uneven; the viewer and ranges follow the displayed order, which Balanced reorders by shape), Space/Enter opens the full-size viewer, Esc clears, Ctrl+A selects all, Delete removes after a confirmation.

@@ -6,6 +6,7 @@
 
 import { api } from "../lib/api.js";
 import { pickerOptions } from "../lib/picker_options.js";
+import { DatasetFlow } from "./dataset_flow.js";
 import { el, h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { subscribeEvents } from "../lib/events.js";
@@ -148,12 +149,13 @@ async function boot() {
   };
 
   const live = new LiveStreams();
+  const flow = new DatasetFlow({ doc, shapes });
   canvas = new Canvas({
     root: el("g2-canvas"),
     doc,
     shapes,
     previews: new NodePreviews({ live, shapes }),
-    options: pickerOptions,
+    options: (spec, values, uid) => pickerOptions(spec, values, flow.feeding(uid)),
     note: log,
     hooks: {
       onSelect: (uids) => {
@@ -172,6 +174,7 @@ async function boot() {
       },
     },
   });
+  flow.watch((uid) => canvas.redraw(uid));
   inspector = new Inspector(el("inspector"), { doc, shapes, views: canvas.views });
 
   quick = new QuickAdd({

@@ -18,6 +18,7 @@
    --------------------------------------------------------------------------- */
 
 import { adapterListControl } from "./adapter_list.js";
+import { promptDialog } from "./dialog.js";
 import { h } from "./dom.js";
 
 const JSON_TYPES = new Set(["list", "dict", "tuple"]);
@@ -39,17 +40,64 @@ function selectControl(spec, { value, onCommit }, choices) {
   return select;
 }
 
+/** The names a picker offers, or `fallback` run when they cannot be asked for. */
+function offered({ options }, draw, fallback) {
+  Promise.resolve(options ? options() : []).then(draw).catch(fallback);
+}
+
+const NEW_CHANNEL = "+new";  // no channel can be called this
+const CHANNEL_NAME = /^[a-z][a-z0-9_]{0,31}$/;  // data/channels.py
+
 function pickerControl(spec, ctx) {
-  const pending = has(ctx.value) && ctx.value !== "" ? [String(ctx.value)] : [];
-  const select = selectControl(spec, ctx, pending);
-  Promise.resolve(ctx.options ? ctx.options() : []).then((names) => {
-    const current = has(ctx.value) ? String(ctx.value) : "";
-    select.replaceChildren(h("option", { value: "", text: has(spec.default) && spec.default !== "" ? `(default: ${spec.default})` : "(choose…)" }));
-    for (const n of names) select.append(h("option", { value: n, text: n }));
-    if (current && !names.includes(current)) select.append(h("option", { value: current, text: `${current} (not on server)` }));
+  let current = has(ctx.value) ? String(ctx.value) : "";
+  const select = h("select", { class: "cfg-input", title: spec.doc || specName(spec) });
+  const preset = has(spec.default) && spec.default !== "" ? String(spec.default) : "";
+  const blank = (names) => {
+    const absent = preset && spec.picker === "channel" && names.length && !names.includes(preset);
+    return h("option", { value: "", text: preset ? `(default: ${preset}${absent ? ", not in this dataset" : ""})` : "(choose…)" });
+  };
+  const unknown = { new_channel: "new", channel: "not in this dataset" }[spec.picker] || "not on server";
+  const fill = (names) => {
+    select.replaceChildren(blank(names), ...names.map((n) => h("option", { value: n, text: n })));
+    if (current && !names.includes(current)) select.append(h("option", { value: current, text: `${current} (${unknown})` }));
+    if (spec.picker === "new_channel") select.append(h("option", { value: NEW_CHANNEL, text: "new channel…" }));
     select.value = current;
-  }).catch(() => { select.disabled = true; select.title = "file list unavailable"; });
+  };
+  let known = current ? [current] : [];
+  fill(known);
+  select.addEventListener("change", async () => {
+    if (select.value === NEW_CHANNEL) {
+      select.value = current;
+      const name = (await promptDialog({ title: "Name of the new caption channel", ok: "Use" }))?.trim();
+      if (!name) return;
+      if (!CHANNEL_NAME.test(name)) return ctx.note?.(`"${name}" cannot be a channel name: small letters, digits and _ , starting with a letter.`, "warn");
+      current = name;
+      fill(known);
+    } else current = select.value;
+    ctx.onCommit(current || undefined);
+  });
+  offered(ctx, (names) => { known = names; fill(names); }, () => { select.disabled = true; select.title = "the list is unavailable"; });
   return select;
+}
+
+/** Several channels at once, as toggles; the stored text is their names with spaces between. */
+function channelsControl(spec, ctx) {
+  const chosen = new Set(String(ctx.value ?? "").split(/\s+/).filter(Boolean));
+  const box = h("div", { class: "chips-pick", title: spec.doc || specName(spec) });
+  const chip = (name, known) => h("button", {
+    type: "button", class: known ? "" : "missing", "aria-pressed": String(chosen.has(name)), title: known ? "" : "not in this dataset", text: name,
+    onclick: (e) => {
+      if (!chosen.delete(name)) chosen.add(name);
+      e.currentTarget.setAttribute("aria-pressed", String(chosen.has(name)));
+      ctx.onCommit([...chosen].join(" ") || undefined);
+    },
+  });
+  const draw = (names) => {
+    const all = [...new Set([...names, ...chosen])];
+    box.replaceChildren(...(all.length ? all.map((n) => chip(n, names.includes(n))) : [h("span", { class: "text-dim", text: "no channels yet" })]));
+  };
+  offered(ctx, draw, () => draw([]));
+  return box;
 }
 
 function boolControl(spec, { value, onCommit }) {
@@ -162,7 +210,7 @@ export const isBlockControl = (spec) => spec.ui?.layout === "block" || spec.ui?.
 export function buildControl(spec, ctx) {
   const choices = spec.choices && spec.choices.length ? spec.choices : null;
   if (spec.ui?.widget === "adapter_list") return adapterListControl(spec, ctx);
-  if (spec.picker) return pickerControl(spec, ctx);
+  if (spec.picker) return spec.picker === "channels" ? channelsControl(spec, ctx) : pickerControl(spec, ctx);
   if (choices) return selectControl(spec, ctx, choices);
   if (spec.type === "bool") return boolControl(spec, ctx);
   if (spec.type === "int" || spec.type === "float") return spec.allow_auto ? autoNumberControl(spec, ctx) : numberControl(spec, ctx);

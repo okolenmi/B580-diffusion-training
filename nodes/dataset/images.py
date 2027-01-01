@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from itertools import combinations
 from typing import Any
 
-from data.library import CHANNELS, DEFAULT_SET
+from data.library import DEFAULT_SET
 from graph import Group, Inputs, Node, Port
 from storage.text import WORDS, items
 from nodes.datasets import library_of
@@ -24,8 +23,7 @@ class DatasetLibraryNode(Node):
                      doc="Only these images, by id, separated by spaces or commas; empty takes every image of the set. The Datasets page fills it in to caption a selection."),
         "min_side": Port("min_side", int, required=False, default=0, minimum=0, unit="px", group="filter",
                          doc="Skip images whose shorter side is smaller than this."),
-        "caption_required": Port("caption_required", str, required=False, default="", group="filter",
-                                 choices=("", *CHANNELS, *(" ".join(pair) for pair in combinations(CHANNELS, 2))),
+        "caption_required": Port("caption_required", str, required=False, default="", group="filter", picker="channels",
                                  doc="Skip images with no caption in this channel; with two named, in either of them."),
     }
     OUTPUTS = {"dataset": Port("dataset", ImageSet, doc="The dataset's items: image ids, paths, sizes and captions, and which dataset they belong to (its caches and library). No pixels are read.")}

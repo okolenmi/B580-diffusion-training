@@ -9,7 +9,6 @@ from data.captioning import CAPTIONERS, caption_images, make_captioner
 import data.taggers  # noqa: F401  (registers the tagger backend)
 from data.tag_scorers import RUNTIMES
 from data.vlm import PromptStyles  # also registers the joycaption backend
-from data.library import CHANNELS
 from hardware.accelerator import Accelerator
 from graph import Group, Inputs, Port
 from nodes.base import EngineNode
@@ -61,8 +60,8 @@ def shared_ports(channel: str) -> dict[str, Port]:
     """The ports every captioning node has: what to caption, where to write, and how to tidy the result."""
     return {
         "dataset": Port("dataset", ImageSet, doc="The dataset's items; the captions are written to that dataset's library."),
-        "channel": Port("channel", str, required=False, default=channel, choices=CHANNELS, group="target",
-                        doc="Caption channel to fill (the prompts node decides which channel training reads)."),
+        "channel": Port("channel", str, required=False, default=channel, picker="new_channel", group="target",
+                        doc="Caption channel to fill, existing or new (the prompts node decides which channel training reads)."),
         "overwrite": Port("overwrite", bool, required=False, default=False, group="run",
                           doc="Off: only images with an empty caption are captioned, so a rerun resumes and never replaces captions "
                               "you wrote. On: replace every caption."),

@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from data.library import CHANNELS
 from engine.conditioner import Conditioner
 from engine.generate.denoising import Denoising
 from engine.generate.spec import SamplingSpec
@@ -35,7 +34,7 @@ class TeacherTrajectoriesNode(EngineNode):
         "conditioner": Port("conditioner", Conditioner, doc="Encodes the prompts; the empty prompt is the negative one."),
         "sampling": Port("sampling", SamplingSpec, doc="From Sampling Settings: Euler (a path of one map), steps, guidance, size and the first seed (trajectory k uses seed + k)."),
         "dataset": Port("dataset", ImageSet, doc="Its captions are the prompts (each caption once, in a fixed shuffle, round after round)."),
-        "channel": Port("channel", str, required=False, default="text", choices=CHANNELS),
+        "channel": Port("channel", str, required=False, default="text", picker="channel"),
         "trajectories": Port("trajectories", int, required=False, default=5000, minimum=1, doc="How many paths in all. Raising it later adds shards to the same folder."),
         "shard": Port("shard", int, required=False, default=32, minimum=1, doc="Trajectories per file: what a stop or a power cut can lose."),
         "batch": Port("batch", int, required=False, default=4, minimum=1, maximum=16, doc="Paths drawn at once."),

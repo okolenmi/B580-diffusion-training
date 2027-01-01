@@ -34,7 +34,7 @@ const MODEL_STEPS = { tags: { name: "Tags", done: "tagged", have: "tags" }, desc
 export function captionPlan({ images, uncaptioned }, { channels, replace, limit }) {
   return channels.map((channel) => {
     const { name, done, have } = MODEL_STEPS[channel];
-    const empty = uncaptioned[channel];
+    const empty = uncaptioned[channel] ?? images;  // a channel the dataset does not have yet
     const todo = replace ? images : empty;
     const had = images - empty;
     if (!todo) return `${name}: nothing to do, every chosen image already has ${have}.`;

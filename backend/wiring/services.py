@@ -63,7 +63,7 @@ from ..infrastructure.stores.picture_library import FileVoteBook, FsPictureLibra
 from ..infrastructure.stores.file_asset_store import FileSystemAssetStore
 from ..application.use_cases.compare_pictures import CastVote, ComparePictures, FindPicture, ListPictureFolders
 from ..application.use_cases.image_libraries import (
-    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, DescribeScope, EditCaptions, ExportKohya, SetNoiseRanges, LibraryReport, ListImageShapes, ListImages, ListImports, LookUpImages, CheckLibrary, RepairLibrary,
+    AddToSet, CreateLibrary, DeleteCache, DeleteLibrary, DeleteSet, DescribeScope, EditCaptions, EditChannel, ExportKohya, SetNoiseRanges, LibraryReport, ListChannels, ListImageShapes, ListImages, ListImports, LookUpImages, CheckLibrary, RepairLibrary,
     ListLibraries, ReadImage, RemoveImages, StartImport,
 )
 from ..application.use_cases.node_shapes import GetNodeCatalog, ListImageLibraries, ListModelFiles, ResolveNode
@@ -144,6 +144,8 @@ def _libraries(images: FsImageLibraries) -> LibraryServices:
         export_kohya=ExportKohya(images),
         read_image=ReadImage(images),
         edit_captions=EditCaptions(images),
+        edit_channel=EditChannel(images),
+        channels=ListChannels(images),
         set_ranges=SetNoiseRanges(images),
         remove_images=RemoveImages(images),
         add_to_set=AddToSet(images),

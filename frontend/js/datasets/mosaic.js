@@ -4,7 +4,7 @@
    finished layout. Owns click/keyboard selection, loading more on scroll, and dragging the selection onto a set tab. */
 
 import { h } from "../lib/dom.js";
-import { CHANNELS, datasets } from "./client.js";
+import { datasets } from "./client.js";
 import { icon } from "../lib/icons.js";
 import { rowsLayout } from "./layout.js";
 import { pack } from "./packing.js";
@@ -134,7 +134,7 @@ export class Mosaic {
   }
 
   makeTile(item) {
-    const dots = h("span", { class: "tile-dots" }, ...CHANNELS.map((c) => h("i", { "data-channel": c })));
+    const dots = h("span", { class: "tile-dots" });  // one per caption channel, drawn by `paint`
     const tile = h("div", { class: "tile", role: "option", "data-id": item.id, draggable: true },
       h("img", { alt: "", decoding: "async", draggable: false }),
       h("button", { class: "tile-check", tabindex: "-1", title: "Select", "aria-label": "Select" }, icon("check", 14)),
@@ -181,7 +181,10 @@ export class Mosaic {
     const text = item.captions[this.state.channel] || "";
     tile.classList.toggle("bare", !text.trim());
     tile.querySelector(".tile-cap").textContent = text;
-    for (const dot of tile.querySelectorAll(".tile-dots i")) dot.classList.toggle("on", Boolean((item.captions[dot.dataset.channel] || "").trim()));
+    const dots = tile.querySelector(".tile-dots");
+    const names = this.state.channels();
+    dots.hidden = !names.length;
+    dots.replaceChildren(...names.map((c) => h("i", { class: (item.captions[c] || "").trim() ? "on" : "" })));
     const mark = tile.querySelector(".tile-range");
     mark.hidden = !item.range;
     if (item.range) {
@@ -190,7 +193,7 @@ export class Mosaic {
       fill.style.width = `${(item.range[1] - item.range[0]) * 100}%`;
       mark.title = `Noise range ${Math.round(item.range[0] * 100)}–${Math.round(item.range[1] * 100)}% clean`;
     }
-    tile.querySelector(".tile-dots").title = CHANNELS.map((c) => `${c}: ${(item.captions[c] || "").trim() ? "yes" : "none"}`).join(" · ");
+    tile.querySelector(".tile-dots").title = this.state.channels().map((c) => `${c}: ${(item.captions[c] || "").trim() ? "yes" : "none"}`).join(" · ");
   }
 
   paintSelection() {

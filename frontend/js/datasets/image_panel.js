@@ -3,7 +3,7 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { CHANNELS, datasets } from "./client.js";
+import { datasets } from "./client.js";
 import { icon } from "../lib/icons.js";
 import { RangeFold } from "./range_fold.js";
 import { fmtBytes } from "../lib/format.js";
@@ -42,6 +42,7 @@ export class ImagePanel {
       this.range.el);
     state.addEventListener("channel", () => { this.flush(); this.drawCaption(); });
     state.addEventListener("items", () => this.sync());
+    state.addEventListener("summary", () => this.item && !this.dirty && this.drawCaption());
   }
 
   /** Show this image; whatever was being typed for the previous one is saved first. */
@@ -95,9 +96,11 @@ export class ImagePanel {
   drawCaption() {
     if (!this.item) return;
     const channel = this.state.channel;
-    for (const c of CHANNELS) this.tabs.button(c).classList.toggle("filled", Boolean((this.item.captions[c] || "").trim()));
+    for (const c of this.state.channels()) this.tabs.button(c)?.classList.toggle("filled", Boolean((this.item.captions[c] || "").trim()));
+    this.shown = channel;  // what is typed belongs to this channel, also when the page has moved to another by the time it is saved
     this.field.value = this.item.captions[channel] || "";
-    this.field.placeholder = channel === "tags" ? "comma, separated, tags" : channel === "desc" ? "A sentence describing the picture" : "The caption this picture trains with";
+    this.field.disabled = !channel;
+    this.field.placeholder = !channel ? "Add a caption channel to write captions" : channel === "tags" ? "comma, separated, tags" : `The ${channel} caption of this picture`;
     this.dirty = false;
     this.countWords();
   }
@@ -121,7 +124,7 @@ export class ImagePanel {
     this.saveSoon.cancel();
     if (!this.dirty || !this.item) return;
     const { id } = this.item;
-    const channel = this.state.channel;
+    const channel = this.shown;
     const text = this.field.value;
     this.dirty = false;
     this.status.className = "ip-status";

@@ -36,6 +36,12 @@ def list_image_libraries(services: ApplicationServices = Depends(get_services)) 
     return {"names": services.graphs.image_libraries.execute()}
 
 
+@router.get("/catalog/channels")
+def list_caption_channels(dataset: list[str] = Query(default=[]), services: ApplicationServices = Depends(get_services)) -> dict:
+    """The caption channels of these datasets (of all when none is given), for the channel picker."""
+    return {"names": services.libraries.channels.execute(dataset)}
+
+
 @router.get("/starters")
 def list_starters(services: ApplicationServices = Depends(get_services)) -> dict:
     return {"starters": services.graphs.list_starters.execute()}

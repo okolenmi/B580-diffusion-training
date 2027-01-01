@@ -88,7 +88,8 @@ Rules:
    `backend/tests/test_server_imports.py`).
 5. A port with `picker: "model_file"` lists the files of the folder named by its `ui.picker_scope`, else by the node's `scope` value (`checkpoints`, `loras`, ...) from
    `GET /api/v1/catalog/models/{scope}` -> `{scope, files: [relative names]}`; `picker: "dataset"` lists the dataset names
-   of `GET /api/v1/assets/dataset`.
+   of `GET /api/v1/catalog/libraries`. The caption pickers list the channels (`datasets.md`) of the datasets that reach the node through its wires, plus those that
+   nodes upstream write: `channel` picks one, `new_channel` may also name a new one, `channels` takes several, space separated (`graph/dataset_flow.js`).
 
 ## Starters
 

@@ -3,7 +3,7 @@
 
 import { h } from "../lib/dom.js";
 import { plural } from "../lib/format.js";
-import { CHANNELS, datasets } from "./client.js";
+import { datasets } from "./client.js";
 import { checkField, field, textInput } from "./fields.js";
 import { FormDialog } from "./form_dialog.js";
 import { ScopeChoice } from "./scope.js";
@@ -19,7 +19,7 @@ export class ExportDialog extends FormDialog {
     this.folder = textInput("Output folder", { placeholder: "/home/me/kohya/datasets/portraits" });
     this.name = textInput("Dataset name");
     this.scope = new ScopeChoice(state);
-    this.channel = h("select", { "aria-label": "Caption channel" }, ...CHANNELS.map((c) => h("option", { value: c, text: c })));
+    this.channel = h("select", { "aria-label": "Caption channel" });
     this.repeats = h("input", { type: "number", min: 1, value: 1, "aria-label": "Repeats" });
     this.resolution = h("input", { type: "number", min: 64, step: 64, value: 1024, "aria-label": "Resolution" });
     this.link = h("input", { type: "checkbox" });
@@ -34,6 +34,7 @@ export class ExportDialog extends FormDialog {
   open({ kind = "" } = {}) {
     this.scope.offer(kind);
     this.name.value ||= this.state.name;
+    this.channel.replaceChildren(...this.state.channels().map((c) => h("option", { value: c, text: c })));
     this.channel.value = this.state.channel;
     super.open();
     this.folder.focus();
@@ -42,6 +43,7 @@ export class ExportDialog extends FormDialog {
   async act() {
     const folder = this.folder.value.trim();
     if (!folder) { this.folder.focus(); return false; }
+    if (!this.channel.value) { this.say("This dataset has no caption channel to write."); return false; }
     this.say("Writing…");
     const done = await datasets.exportKohya(this.state.name, {
       folder, name: this.name.value.trim() || this.state.name, ...this.scope.value.body, channel: this.channel.value,

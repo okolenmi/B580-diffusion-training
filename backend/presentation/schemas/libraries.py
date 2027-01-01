@@ -34,6 +34,14 @@ class CaptionEditIn(ScopeIn):
     find: str = ""
 
 
+class ChannelIn(BaseModel):
+    """Change the list of a dataset's caption channels."""
+
+    action: str = Field(description="add | rename | delete")
+    channel: str
+    to: str = ""  # the new name, for rename
+
+
 class RangeIn(BaseModel):
     """A noise range for images, as the clean fraction: 0 is pure noise, 1 a clean image. ``low`` null (or the whole scale) takes it away."""
 
@@ -80,4 +88,4 @@ class LookUpIn(BaseModel):
     ids: list[str] = Field(max_length=300)
 
 
-__all__ = ["CreateIn", "ScopeIn", "CaptionEditIn", "RangeIn", "IdsIn", "SetIn", "RepairIn", "ExportIn", "ImportIn", "LookUpIn"]
+__all__ = ["CreateIn", "ScopeIn", "CaptionEditIn", "ChannelIn", "RangeIn", "IdsIn", "SetIn", "RepairIn", "ExportIn", "ImportIn", "LookUpIn"]

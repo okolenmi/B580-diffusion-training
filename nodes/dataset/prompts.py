@@ -5,7 +5,6 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import Any
 
-from data.library import CHANNELS
 from data.prompts import CaptionDropout, CaptionPool, PromptTable, TagShuffle, TagSwap
 from graph import Inputs, Node, Port
 from .handles import ImageSet
@@ -19,7 +18,7 @@ class CaptionsNode(Node):
     READS_SETTINGS = ("seed.base",)
     INPUTS = {
         "dataset": Port("dataset", ImageSet, doc="The dataset's items; their captions in the chosen channel are the prompts."),
-        "channel": Port("channel", str, required=False, default="text", choices=CHANNELS),
+        "channel": Port("channel", str, required=False, default="text", picker="channel"),
         "seed": Port("seed", int, required=False, minimum=0,
                      doc="Seeds every stage after this node; the same seed gives the same prompts in every epoch. Empty derives it from the graph's base seed."),
     }
@@ -31,7 +30,7 @@ class CaptionsNode(Node):
         and quietly ruin a run: the channel choice, not the data, is wrong). A library with no captions anywhere gives none."""
         if images is None or not len(images) or any(images.caption(i, channel).strip() for i in images.ids):
             return []
-        return [c for c in CHANNELS if c != channel and any(images.caption(i, c).strip() for i in images.ids)]
+        return [c for c in images.captions if c != channel and any(images.caption(i, c).strip() for i in images.ids)]
 
     def make(self, inp: Inputs) -> dict[str, Any]:
         if filled := self._filled_elsewhere(inp.dataset, inp.channel):

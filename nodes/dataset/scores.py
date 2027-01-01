@@ -6,9 +6,9 @@ from dataclasses import replace
 from typing import Any
 
 from data.concepts import Sides
-from data.library import CHANNELS
 from data.score_sources import MEASURES, FromTable, Measured, ScoreSource, Sidecar
-from data.scores import NORMALISE, StrengthSpec, Strengths, check_channel
+from data.channels import channel_name
+from data.scores import NORMALISE, StrengthSpec, Strengths
 from graph import Group, Inputs, Node, Port
 from storage.text import items
 from nodes.datasets import dataset_of, library_of
@@ -48,7 +48,7 @@ class ImageScoresNode(Node):
         images: ImageSet = inp.dataset
         dataset = dataset_of(self, images)
         with self.refusing():
-            check_channel(inp.channel)
+            channel_name(inp.channel)
             source = self._source(inp)
             with self.context.task("Scoring", total=len(images)) as task:
                 scores, problems = source.read(images, lambda done, total: task.update(done, total))
@@ -138,7 +138,7 @@ class ConceptStrengthNode(Node):
         "negative_set": Port("negative_set", str, required=False, default="", group="sides", doc="A set whose pictures are negative."),
         "rest": Port("rest", str, required=False, default="neutral", choices=("neutral", "negative", "positive"), group="sides",
                      doc="Where the other pictures go. neutral: strength 0, they teach nothing. negative: everything without the concept is its opposite."),
-        "channel": Port("channel", str, required=False, default="text", choices=CHANNELS, group="sides", doc="The caption channel the words are looked for in."),
+        "channel": Port("channel", str, required=False, default="text", picker="channel", group="sides", doc="The caption channel the words are looked for in."),
         "limit": Port("limit", float, required=False, default=1.0, group="map", doc="The strength of the sides: +limit and -limit."),
         "balance": Port("balance", bool, required=False, default=True, group="map",
                         doc="Weight the loss so both sides pull equally. Without it, more pictures on one side leave a pull that the adapter learns as part of the concept."),

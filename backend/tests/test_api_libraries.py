@@ -52,6 +52,9 @@ def main() -> None:
     check(call("/mine/images?q=n2")[1]["total"] == 1, "search matches captions")
     image_id = page["items"][0]["id"]
     check(page["items"][0]["sets"] == [], "an image lists its sets")
+    check(call("")[1]["datasets"][0]["channels"] == ["text"], "sidecar files make the dataset's channels")
+    for name in ("tags", "desc"):
+        call("/mine/channels", "POST", {"action": "add", "channel": name})
     check(call("/mine/images?missing=tags")[1]["total"] == 4 and call("/mine/images?missing=text")[1]["total"] == 0, "missing narrows to images without that caption")
     check(call("/mine/images?missing=nope")[0] == 422, "a missing filter on an unknown channel is refused")
     shapes = call("/mine/image-shapes?q=n2")[1]
@@ -63,7 +66,7 @@ def main() -> None:
     check(call("/mine/images/lookup", "POST", {"ids": ["x"] * 301})[0] == 422, "a lookup is capped")
     status, rep = call("/mine/report")
     check(status == 200 and rep["images"] == 4 and rep["distinct_captions"] == 4 and rep["empty_captions"] == [], "the report describes the dataset")
-    check(call("/mine/report?channel=nope")[0] == 422, "a report on an unknown channel is refused")
+    check(call("/mine/report?channel=No+Good")[0] == 422, "a report on a malformed channel name is refused")
     covers = call("")[1]["datasets"][0]["covers"]
     check(len(covers) == 4 and call("")[1]["datasets"][0]["orientation"]["landscape"] == 4, "the list carries cover ids and orientation")
     status, _, body = asgi_request(app, f"/api/v1/datasets/mine/images/{image_id}/file?thumb=32")
@@ -95,7 +98,16 @@ def main() -> None:
     check(call("/mine/ranges", "POST", {"ids": [image_id]})[0] == 200 and call("")[1]["datasets"][0]["noise"]["ranged"] == 0, "no bounds takes the range away")
     check(call("/mine/sets", "POST", {"name": "pick", "ids": [image_id]})[1]["members"] == 1, "a set is made from chosen images")
     summary = call("")[1]["datasets"][0]
-    check(summary["sets"] == {"all": 4, "pick": 1} and summary["captioned"]["text"] == 4, "the list carries counts per set and per caption channel")
+    check(summary["sets"] == {"all": 4, "pick": 1} and summary["channels"] == ["text", "tags", "desc"] and summary["captioned"] == {"text": 4},
+          "the list carries counts per set and the dataset's channels")
+    status, done = call("/mine/channels", "POST", {"action": "rename", "channel": "desc", "to": "mood"})
+    check(status == 200 and done == {"channels": ["text", "tags", "mood"], "captions_removed": 0}, f"a channel is renamed in place ({done})")
+    check(call("/mine/channels", "POST", {"action": "rename", "channel": "mood", "to": "text"})[0] == 422 and call("/mine/channels", "POST", {"action": "add", "channel": "No Good"})[0] == 422,
+          "a taken or malformed channel name is refused")
+    status, _, listed = asgi_request(app, "/api/v1/catalog/channels?dataset=mine&dataset=ghost")
+    check(status == 200 and listed == {"names": ["text", "tags", "mood"]}, f"the catalog lists the channels of the datasets named ({status} {listed})")
+    status, done = call("/mine/channels", "POST", {"action": "delete", "channel": "text"})
+    check(status == 200 and done == {"channels": ["tags", "mood"], "captions_removed": 4}, f"deleting a channel takes its captions with it ({done})")
     check(call("/mine/sets/all", "DELETE")[0] == 422, "the all set cannot be deleted")
     check(call("/mine/sets/pick", "DELETE")[0] == 204, "a set can be deleted")
     check(call("/mine/images/remove", "POST", {"ids": [image_id]})[1]["removed"] == 1 and call("/mine/images")[1]["total"] == 3, "an image can be removed from the dataset")

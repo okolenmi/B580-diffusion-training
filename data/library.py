@@ -2,7 +2,7 @@
 
 One SQLite file per library. Images are identified by content hash (``ids.hash_file``), so moving a
 folder or re-ingesting keeps captions and latent caches attached. Captions live in *channels*
-(``text`` by default, plus ``tags`` and ``desc``), so a captioner can write one channel without
+a list each library keeps for itself (``channels``), so a captioner can write one channel without
 overwriting another. An image may also carry *scores*: numbers in named channels (``set_scores``) for what a number can say about it.
 An image may also carry a *noise range*: the part of the noise scale it should teach
 (``0`` pure noise ... ``1`` clean image; no row means all of it). ``ImageSet`` is an immutable snapshot that
@@ -21,11 +21,10 @@ from collections.abc import Callable, Iterable, Mapping
 from storage.sqlite import SqliteFile
 
 from .ids import hash_file
-from .scores import check_channel
+from .channels import channel_name, is_channel_name
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
-CHANNELS = ("text", "tags", "desc")
-SIDECAR = {"text": ".txt", "tags": ".tags.txt", "desc": ".desc.txt"}
+DEFAULT_CHANNEL = "text"  # what a plain ``a.txt`` sidecar holds
 DEFAULT_SET = "all"
 TAG_SPLIT = re.compile(r"\s*,\s*")
 COVERAGE_BINS = 20  # equal parts of the noise scale the coverage of the ranges is counted in
@@ -43,6 +42,7 @@ create table if not exists scores(
     id text not null references images(id) on delete cascade, channel text not null, value real not null,
     primary key(id, channel));
 create table if not exists sets(name text primary key);
+create table if not exists channels(name text primary key);
 create table if not exists members(
     set_name text not null references sets(name) on delete cascade,
     id text not null references images(id) on delete cascade, primary key(set_name, id));
@@ -79,7 +79,7 @@ class IngestResult:
     skipped: list[tuple[str, str]]  # (path, reason)
 
 
-SCHEMA_VERSION = 2  # raise it when _SCHEMA gains a table; a library older than this is brought up to date the next time it is opened
+SCHEMA_VERSION = 3  # raise it when _SCHEMA gains a table; a library older than this is brought up to date the next time it is opened
 COMMIT_EVERY = 0.5  # seconds: an import releases the write lock this often, so the page can go on reading and writing while it runs
 
 
@@ -96,9 +96,62 @@ class ImageLibrary(SqliteFile):
         self._db.execute("insert or ignore into sets(name) values(?)", (DEFAULT_SET,))
         self._db.execute("insert or ignore into members select ?, id from images", (DEFAULT_SET,))  # the default set holds every image; pictures imported into another set once missed it
 
+        # A library from before channels were listed has the ones its captions are in.
+        self._db.execute("insert or ignore into channels select channel from captions group by channel "
+                         "order by case channel when 'text' then 0 when 'tags' then 1 else 2 end, channel")
+
+    def channels(self) -> list[str]:
+        """This library's caption channels, oldest first."""
+        return [name for name, in self._db.execute("select name from channels order by rowid")]
+
+    def _known_channel(self, channel: str) -> str:
+        if channel not in self.channels():
+            raise ValueError(f"unknown caption channel {channel!r}; this dataset has {', '.join(self.channels()) or 'none'}")
+        return channel
+
+    def _declare_channel(self, channel: str) -> None:
+        self._db.execute("insert or ignore into channels values(?)", (channel_name(channel),))
+
+    def add_channel(self, channel: str) -> None:
+        self._declare_channel(channel)
+        self._db.commit()
+
+    def rename_channel(self, channel: str, new: str) -> None:
+        """Give a channel another name, keeping its captions and its place in the list."""
+        self._known_channel(channel)
+        if channel_name(new) == channel:
+            return
+        if new in self.channels():
+            raise ValueError(f"this dataset already has a channel {new!r}")
+        with self._db as db:
+            db.execute("update channels set name=? where name=?", (new, channel))
+            db.execute("update captions set channel=? where channel=?", (new, channel))
+
+    def delete_channel(self, channel: str) -> int:
+        """Remove a channel and its captions; returns how many captions held text."""
+        self._known_channel(channel)
+        with self._db as db:
+            lost = db.execute("select count(*) from captions where channel=? and trim(text) != ''", (channel,)).fetchone()[0]
+            db.execute("delete from captions where channel=?", (channel,))
+            db.execute("delete from channels where name=?", (channel,))
+        return lost
+
+    def _sidecars(self, images: list[Path]) -> dict[Path, list[tuple[str, Path]]]:
+        """Per image, its ``(channel, file)`` sidecars: ``a.txt`` is the default channel, ``a.<name>.txt`` channel ``name``."""
+        stems = {p.with_suffix("") for p in images}
+        by_stem: dict[Path, list[tuple[str, Path]]] = {}
+        for folder in {p.parent for p in images}:
+            for file in sorted(folder.glob("*.txt")):
+                base = file.with_suffix("")
+                if base in stems:  # also when the name has a dot: it is that image's own caption
+                    by_stem.setdefault(base, []).append((DEFAULT_CHANNEL, file))
+                elif base.with_suffix("") in stems and is_channel_name(base.suffix[1:]):
+                    by_stem.setdefault(base.with_suffix(""), []).append((base.suffix[1:], file))
+        return {p: by_stem.get(p.with_suffix(""), []) for p in images}
+
     def ingest(self, folder: str | Path, *, set_name: str = DEFAULT_SET, recursive: bool = True,
                progress: Callable[[int, int], None] | None = None) -> IngestResult:
-        """Register every image under ``folder`` and read sidecar captions (``a.txt``, ``a.tags.txt``).
+        """Register every image under ``folder`` and read sidecar captions (``a.txt``, ``a.<channel>.txt``).
 
         Captions already in the library are replaced only by a sidecar that exists; an image without
         sidecars keeps whatever it had.
@@ -112,6 +165,7 @@ class ImageLibrary(SqliteFile):
         added = known = 0
         skipped: list[tuple[str, str]] = []
         released = time.monotonic()
+        sidecars = self._sidecars(files)
         for n, file in enumerate(files, 1):
             try:
                 image_id = hash_file(file)
@@ -124,10 +178,8 @@ class ImageLibrary(SqliteFile):
                     self._db.execute("insert into images values(?,?,?,?,?,?)",
                                      (image_id, str(file), width, height, file.stat().st_size, time.time()))
                     added += 1
-                for channel, suffix in SIDECAR.items():
-                    sidecar = file.with_name(file.stem + suffix)
-                    if sidecar.is_file():
-                        self.set_caption(image_id, sidecar.read_text(encoding="utf-8").strip(), channel, commit=False)
+                for channel, sidecar in sidecars[file]:
+                    self.set_caption(image_id, sidecar.read_text(encoding="utf-8").strip(), channel, commit=False)
                 self._db.execute("insert or ignore into members values(?,?)", (set_name, image_id))
                 self._db.execute("insert or ignore into members values(?,?)", (DEFAULT_SET, image_id))
             except Exception as exc:  # one unreadable image must not stop the folder
@@ -140,9 +192,9 @@ class ImageLibrary(SqliteFile):
         self._db.commit()
         return IngestResult(added, known, skipped)
 
-    def set_caption(self, image_id: str, text: str, channel: str = "text", *, commit: bool = True) -> None:
-        if channel not in CHANNELS:
-            raise ValueError(f"unknown caption channel {channel!r}; choose from {CHANNELS}")
+    def set_caption(self, image_id: str, text: str, channel: str = DEFAULT_CHANNEL, *, commit: bool = True) -> None:
+        """Writing to a channel the library does not have yet adds it."""
+        self._declare_channel(channel)
         self._db.execute("insert into captions values(?,?,?) on conflict(id, channel) do update set text=excluded.text",
                          (image_id, channel, text))
         if commit:
@@ -150,7 +202,7 @@ class ImageLibrary(SqliteFile):
 
     def set_scores(self, channel: str, values: Mapping[str, float]) -> int:
         """Write one number per image into a score channel (replacing what the images had there); returns how many were written."""
-        check_channel(channel)
+        channel_name(channel)
         known = {i for i, in self._db.execute("select id from images")}
         rows = [(i, channel, float(v)) for i, v in values.items() if i in known]
         with self.transaction() as db:
@@ -271,8 +323,7 @@ class ImageLibrary(SqliteFile):
     def _filter(self, set_name: str, query: str, missing: str = "") -> tuple[str, list]:
         where, args = "join members m on m.id=i.id where m.set_name=?", [set_name]
         if missing:
-            if missing not in CHANNELS:
-                raise ValueError(f"unknown caption channel {missing!r}; choose from {CHANNELS}")
+            self._known_channel(missing)
             where += " and not exists(select 1 from captions c where c.id=i.id and c.channel=? and trim(c.text) != '')"
             args.append(missing)
         if query.strip():
@@ -295,7 +346,7 @@ class ImageLibrary(SqliteFile):
     def uncaptioned(self, ids: Iterable[str]) -> dict[str, int]:
         """Per caption channel, how many of ``ids`` have no caption there."""
         wanted = set(ids)
-        filled = {channel: set() for channel in CHANNELS}
+        filled = {channel: set() for channel in self.channels()}
         for image_id, channel in self._db.execute("select id, channel from captions where trim(text) != ''"):
             filled[channel].add(image_id)
         return {channel: len(wanted - have) for channel, have in filled.items()}
@@ -314,7 +365,7 @@ class ImageLibrary(SqliteFile):
             "select case when width*10 < height*9 then 'portrait' when width*9 > height*10 then 'landscape' else 'square' end, count(*) "
             "from images group by 1")}
         covers = [r[0] for r in self._db.execute("select id from images order by added desc, id limit 4")]
-        return {"images": images, "bytes": total_bytes, "sets": {n: sets.get(n, 0) for n in self.sets()}, "captioned": captioned,
+        return {"images": images, "bytes": total_bytes, "sets": {n: sets.get(n, 0) for n in self.sets()}, "captioned": captioned, "channels": self.channels(),
                 "orientation": {k: shape.get(k, 0) for k in ("portrait", "square", "landscape")}, "covers": covers,
                 "noise": self.noise_coverage()}
 
@@ -327,8 +378,10 @@ class ImageLibrary(SqliteFile):
         """
         if mode not in ("set", "prepend", "append", "replace", "clear"):
             raise ValueError(f"unknown caption edit {mode!r}")
-        if channel not in CHANNELS:
-            raise ValueError(f"unknown caption channel {channel!r}; choose from {CHANNELS}")
+        if mode in ("set", "prepend", "append"):
+            self._declare_channel(channel)  # these can start a channel; the others change what is there
+        else:
+            self._known_channel(channel)
         changed = 0
         for image_id in ids:
             row = self._db.execute("select text from captions where id=? and channel=?", (image_id, channel)).fetchone()
@@ -372,7 +425,7 @@ class ImageLibrary(SqliteFile):
         rows = self._db.execute(
             "select i.id, i.path, i.width, i.height from images i join members m on m.id=i.id "
             "where m.set_name=? and min(i.width, i.height) >= ? order by i.id", (set_name, min_side)).fetchall()
-        caps: dict[str, dict[str, str]] = {c: {} for c in CHANNELS}
+        caps: dict[str, dict[str, str]] = {c: {} for c in self.channels()}
         for image_id, channel, text in self._db.execute(
                 "select c.id, c.channel, c.text from captions c join members m on m.id=c.id where m.set_name=?",
                 (set_name,)):
@@ -381,6 +434,7 @@ class ImageLibrary(SqliteFile):
             wanted = set(only)
             rows = [r for r in rows if r[0] in wanted]
         for channel in caption_required:
+            self._known_channel(channel)
             rows = [r for r in rows if caps[channel].get(r[0], "").strip()]
         ids = tuple(r[0] for r in rows)
         kept = set(ids)
@@ -396,8 +450,7 @@ class ImageLibrary(SqliteFile):
 
 def report(images: ImageSet, channel: str = "text", top_tags: int = 30) -> dict:
     """Problems worth seeing before a long run: size spread, empty captions, repeated captions, tag counts."""
-    if channel not in CHANNELS:
-        raise ValueError(f"unknown caption channel {channel!r}; choose from {CHANNELS}")
+    channel_name(channel)
     sizes = Counter(images.sizes[i] for i in images.ids)
     captions = {i: images.caption(i, channel).strip() for i in images.ids}
     same: dict[str, list[str]] = {}

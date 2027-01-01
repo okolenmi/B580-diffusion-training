@@ -3,7 +3,7 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { CHANNELS, datasets } from "./client.js";
+import { datasets } from "./client.js";
 import { icon } from "../lib/icons.js";
 import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
 import { deleteDataset } from "./delete_dataset.js";
@@ -32,7 +32,7 @@ export class LibraryList {
   }
 
   card(d) {
-    const caps = d.captioned[CHANNELS[0]] || 0;
+    const caps = Math.max(0, ...Object.values(d.captioned));  // of the fullest channel
     const share = percent(caps, d.images);
     const covers = d.covers.map((id) => h("img", { src: datasets.imageUrl(d.name, id, 256), alt: "", loading: "lazy" }));
     const cover = h("div", { class: `card-cover n${covers.length}` }, ...(covers.length ? covers : [icon("image", 30), h("span", { text: "empty" })]));
@@ -42,7 +42,7 @@ export class LibraryList {
       h("div", { class: "card-info" },
         h("div", { class: "card-name", text: d.name }),
         h("div", { class: "card-line" }, h("strong", { text: fmtCount(d.images) }), " images", d.bytes ? h("span", { class: "text-dim", text: ` · ${fmtBytes(d.bytes)}` }) : ""),
-        d.images ? h("div", { class: "card-caps", title: `${caps} of ${d.images} images have a text caption` },
+        d.images ? h("div", { class: "card-caps", title: `${caps} of ${d.images} images are captioned in the fullest channel` },
           new Meter(d.images ? caps / d.images : 0, { goal: true }).el, h("span", { class: "text-dim", text: share === 100 ? "captioned" : `${share}% captioned` })) : "",
         h("div", { class: "card-tags text-dim", text: [sets ? plural(sets, "set") : "", d.caches.length ? `${plural(d.caches.length, "cache")} · ${fmtBytes(built)}` : ""].filter(Boolean).join(" · ") || "no sets or caches yet" })));
     const del = h("button", { class: "card-del icon-btn", title: "Delete this dataset", "aria-label": `Delete ${d.name}`, onclick: () => this.remove(d) }, icon("trash", 15));

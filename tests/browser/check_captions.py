@@ -1,4 +1,4 @@
-"""The dialogs of the Datasets page that act on images, and which images they act on. The Caption images dialog (TESTING 117, front half) asks for a model folder,
+"""Captions: the dialogs of the Datasets page that act on images, which images they act on, and a dataset's caption channels on that page and in the editor. The Caption images dialog (TESTING 117, front half) asks for a model folder,
 starts the server's caption graph as a run, follows it, and says why a run that cannot work failed (on the fake card of this profile no model can load); the models
 themselves are not run here. Export writes what was chosen.
 A real server and Chromium.
@@ -11,6 +11,7 @@ from __future__ import annotations
 from tests.support import check
 from . import fixtures
 from .server import TestServer
+from .check_editor import app_in_editor
 from .session import Chromium
 
 
@@ -103,6 +104,66 @@ def export_dialog(server, browser, dataset):
     check(page.wait_text("dialog.dlg[open] .dlg-status", "not empty", 20000), "a second export into the same folder is refused with a reason")
 
 
+def caption_channels(server, browser, dataset):
+    """A dataset's own caption channels on its page: add one, write in it, rename and delete it; the switch, the filter and the tiles follow."""
+    page = browser.new_page()
+    page.goto(f"/datasets/{dataset}", settle_ms=1000)
+    p = page.page
+    p.wait_for_selector(".tile", timeout=10000)
+    shown = lambda: p.locator(".ds-toolbar .channels .seg-btn").all_inner_texts()
+    filters = lambda: p.locator('select[aria-label="Caption filter"] option').all_inner_texts()
+    check(shown() == ["text"] and filters() == ["Any captions", "Without text caption"], f"a dataset shows the channels it has ({shown()}, {filters()})")
+    manage = lambda item: (p.click('.ds-toolbar button[aria-label="Caption channels"]'), p.click(f'.menu-item:has-text("{item}")'))
+    p.locator(".tile").first.click()
+    manage("Add channel")
+    p.fill("dialog.dlg-small[open] input", "mood")
+    p.click('dialog.dlg-small[open] button:has-text("Add")')
+    p.wait_for_selector('.ds-toolbar .seg-btn.active:has-text("mood")', timeout=5000)
+    check(shown() == ["text", "mood"] and "Without mood caption" in filters(), f"an added channel is shown and chosen ({shown()})")
+    p.locator(".tile").first.click()
+    p.fill("textarea.ip-caption", "calm evening")
+    p.click(".ip-name")
+    page.wait_text(".ip-status", "Saved", 5000)
+    first = p.locator(".tile").first.get_attribute("data-id")
+    stored = lambda: next(i for i in server.api("GET", f"/api/v1/datasets/{dataset}/images?limit=50")["items"] if i["id"] == first)["captions"]
+    server.wait_for("the caption to be stored", lambda: stored().get("mood") == "calm evening", 10)
+    check(p.locator(".tile").first.locator(".tile-dots i").count() == 2, "a tile has a dot for each channel")
+    manage("Rename mood")
+    p.fill("dialog.dlg-small[open] input", "feel")
+    p.click('dialog.dlg-small[open] button:has-text("Rename")')
+    p.wait_for_selector('.ds-toolbar .seg-btn.active:has-text("feel")', timeout=5000)
+    check(stored().get("feel") == "calm evening" and "mood" not in stored(), f"a renamed channel keeps its captions ({stored()})")
+    manage("Delete feel")
+    check("1 caption will be removed" in page.text("dialog.dlg-small[open]"), f"deleting says what goes with it ({page.text('dialog.dlg-small[open]')!r})")
+    p.click('dialog.dlg-small[open] button:has-text("Delete")')
+    p.wait_for_selector('.ds-toolbar .seg-btn:has-text("feel")', state="detached", timeout=5000)
+    check(shown() == ["text"] and "feel" not in stored() and "Without feel caption" not in filters(), f"the deleted channel is gone everywhere ({shown()})")
+
+
+def channel_pickers(server, browser, dataset):
+    """In the editor a channel picker offers the channels of the dataset its wires come from, follows a change of dataset, and can name a new channel."""
+    other = fixtures.shaped_dataset(server.home, "other", [(64, 64)] * 2)
+    server.api("POST", f"/api/v1/datasets/{other}/channels", {"action": "add", "channel": "mood"})
+    graph = {"format": 3, "nodes": [
+        {"uid": "n_libraa", "class_name": "DatasetLibraryNode", "params": {"dataset": dataset}, "layout": {"x": 40, "y": 40}},
+        {"uid": "n_captaa", "class_name": "CaptionsNode", "layout": {"x": 420, "y": 40}}],
+        "edges": [{"from_node": "n_libraa", "from_port": "dataset", "to_node": "n_captaa", "to_port": "dataset"}]}
+    page = app_in_editor(server, browser, "channels", graph)
+    p = page.page
+    picker = p.locator("#g2-canvas .g2-node[data-uid='n_captaa'] .g2-row[data-port='channel'] select")
+    offered = lambda: picker.locator("option").all_inner_texts()[1:]
+    server.wait_for("the channels of the wired dataset", lambda: offered() == ["text"], 10)
+    check(True, "the prompts node offers the channels of the dataset wired into it")
+    p.locator("#g2-canvas .g2-node[data-uid='n_libraa'] .g2-row[data-port='dataset'] select").select_option(other)
+    server.wait_for("the other dataset's channels", lambda: offered() == ["mood"], 10)
+    check(True, "choosing another dataset upstream redraws the pickers down the wire")
+    required = p.locator("#g2-canvas .g2-node[data-uid='n_libraa'] .g2-row[data-port='caption_required']")
+    if not required.count():
+        p.click("#g2-canvas .g2-node[data-uid='n_libraa'] .g2-advanced")
+    required.locator("button:has-text('mood')").click()
+    check(required.locator("button:has-text('mood')").get_attribute("aria-pressed") == "true", "the required channels are chosen by name")
+
+
 def main() -> None:
     with TestServer() as server, Chromium(server.url) as browser:
         dataset = fixtures.toy_dataset(server.home)
@@ -110,6 +171,8 @@ def main() -> None:
             caption_dialog(server, browser, dataset)
             selection_scope(server, browser, dataset)
             export_dialog(server, browser, dataset)
+            channel_pickers(server, browser, dataset)
+            caption_channels(server, browser, dataset)
         except Exception as error:  # noqa: BLE001
             check(False, f"caption_dialog stopped: {type(error).__name__}: {str(error)[:300]}")
         problems = [p for p in browser.problems() if not any(code in p for code in ("409", "422", "400 (Bad"))]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import statistics
 
-from data.library import CHANNELS, ImageSet, split_tags
+from data.library import ImageSet, split_tags
 from data.prompts import PromptTable, TagSwap
 
 
@@ -50,11 +50,12 @@ class PromptAudit:
         ids = list(self.images.ids)
         lines = ["# Prompt audit", "", f"{len(ids)} images; the trainer reads channel `{self.channel}`; Tag Swap {'ON' if self.tag_swap else 'off'}.", "",
                  "## Captions as stored, by channel", ""]
-        for channel in CHANNELS:
+        channels = [*self.images.captions, *([] if self.channel in self.images.captions else [self.channel])]
+        for channel in channels:
             lines.append(f"- `{channel}`{' (read by training)' if channel == self.channel else ''}: {self._stats([self.images.caption(i, channel) for i in ids])}")
         empty_read = [i for i in ids if not self.images.caption(i, self.channel).strip()]
         if empty_read:
-            others = [c for c in CHANNELS if c != self.channel and any(self.images.caption(i, c).strip() for i in empty_read)]
+            others = [c for c in channels if c != self.channel and any(self.images.caption(i, c).strip() for i in empty_read)]
             lines += ["", f"**{len(empty_read)} of {len(ids)} images have an empty `{self.channel}` caption**: they train with the empty prompt."
                       + (f" Those images do have text in channel(s) {', '.join(others)}." if others else "")]
         lines += ["", "## Prompts the trainer feeds, by epoch", ""]

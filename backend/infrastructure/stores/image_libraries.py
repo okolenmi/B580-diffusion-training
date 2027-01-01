@@ -133,6 +133,8 @@ class FsImageLibraries(ImageLibraries):
         lib = self._open(name)
         try:
             images = lib.snapshot(only=self._select(lib, scope))
+            if channel not in lib.channels():
+                raise ValueError(f"this dataset has no caption channel {channel!r}")
             result = tree.KohyaExport(folder, name=dataset_name, repeats=repeats, channel=channel, resolution=resolution, link=link).write(images)
         except (ValueError, FileExistsError, OSError) as exc:
             raise InvalidQueryError(str(exc)) from exc
@@ -170,6 +172,36 @@ class FsImageLibraries(ImageLibraries):
             raise InvalidQueryError(str(exc)) from exc
         finally:
             lib.close()
+
+    def edit_channel(self, name: str, *, action: str, channel: str, to: str) -> dict:
+        lib = self._open(name)
+        try:
+            lost = 0
+            if action == "add":
+                lib.add_channel(channel)
+            elif action == "rename":
+                lib.rename_channel(channel, to)
+            elif action == "delete":
+                lost = lib.delete_channel(channel)
+            else:
+                raise ValueError(f"unknown channel action {action!r}; add, rename or delete")
+            return {"channels": lib.channels(), "captions_removed": lost}
+        except ValueError as exc:
+            raise InvalidQueryError(str(exc)) from exc
+        finally:
+            lib.close()
+
+    def channels(self, names: list[str]) -> list[str]:
+        """The caption channels of the named datasets together, or of all of them when none is named. Unknown names add nothing."""
+        known = self._store.names()
+        found: dict[str, None] = {}
+        for name in [n for n in names if n in known] if names else known:
+            lib = self._open(name)
+            try:
+                found.update(dict.fromkeys(lib.channels()))
+            finally:
+                lib.close()
+        return list(found)
 
     def set_ranges(self, name: str, *, ids: list[str], low: float | None, high: float | None) -> int:
         lib = self._open(name)

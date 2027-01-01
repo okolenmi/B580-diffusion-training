@@ -76,6 +76,14 @@ class ImageLibraries(ABC):
         """Change one caption channel of the images in the scope; returns how many changed."""
 
     @abstractmethod
+    def edit_channel(self, name: str, *, action: str, channel: str, to: str) -> dict:
+        """Add, rename or delete (with its captions) a caption channel; returns ``{channels, captions_removed}``."""
+
+    @abstractmethod
+    def channels(self, names: list[str]) -> list[str]:
+        """The caption channels of these datasets together (of every dataset when none is named)."""
+
+    @abstractmethod
     def set_ranges(self, name: str, *, ids: list[str], low: float | None, high: float | None) -> int:
         """Give images a noise range (clean fraction, 0 pure noise to 1 clean), or take it away when ``low`` is None or it spans everything."""
 

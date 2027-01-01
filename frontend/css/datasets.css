@@ -315,3 +315,8 @@ body.ds-open .page-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis
 
 .dlg-status:empty { display: none; }
 .dlg-body .meter { flex: none; }
+
+/* The caption channel switch and its menu (js/datasets/channels.js). */
+.channels { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+.channels > .seg { min-width: 0; overflow-x: auto; }
+.channels-fill > .seg, .channels-fill > .text-dim { flex: 1; }

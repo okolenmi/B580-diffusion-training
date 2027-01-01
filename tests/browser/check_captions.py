@@ -33,6 +33,17 @@ def caption_dialog(server, browser, dataset):
     told = page.wait_text("dialog.dlg[open] .dlg-status", "Failed:", 120000)
     reason = page.text("dialog.dlg[open] .dlg-status")
     check(told and len(reason) > len("Failed: "), f"a run that cannot work ends as a failed run with its reason ({reason!r})")
+    channel = page.page.locator("dialog.dlg[open] .cap-channel select").first
+    offered = channel.locator("option").all_inner_texts()
+    check(offered == ["(default: tags)", "text", "new channel…"], f"a step offers the dataset's channels and a new one ({offered})")
+    channel.select_option("text")
+    check(page.wait_text("dialog.dlg[open] .cap-plan", "text", 5000), f"the plan follows the channel chosen ({page.text('dialog.dlg[open] .cap-plan')!r})")
+    channel.select_option("+new")
+    page.page.fill("dialog.dlg-small[open] input", "booru")
+    page.page.click('dialog.dlg-small[open] button:has-text("Use")')
+    page.page.wait_for_selector('dialog.dlg[open] .cap-plan div:has-text("booru")', timeout=5000)
+    check(channel.input_value() == "booru", "a new channel can be named for a step")
+    page.page.screenshot(path="/tmp/caption_dialog.png")
     runs = server.api("GET", "/api/v1/graphs/executions?limit=5")["executions"]
     check(any(r.get("name") == f"Caption {dataset}" and r["status"] == "error" for r in runs), f"the run is in the list under its name ({[(r.get('name'), r['status']) for r in runs]})")
     page.page.click('dialog.dlg[open] button:has-text("Close")')

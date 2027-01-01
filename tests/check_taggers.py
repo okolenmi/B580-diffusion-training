@@ -294,6 +294,8 @@ def starter_graph():
     from .check_pipeline import execute
 
     raises(ValueError, lambda: starters.caption_dataset(dataset="toy"), "a form with neither model folder is refused", "tagger")
+    raises(ValueError, lambda: starters.caption_dataset(dataset="toy", tags_folder="a", describe_folder="b", tags_channel="text", describe_channel="text"),
+           "the two steps cannot write into one channel", "own caption channel")
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
         model = tmp / "model"
@@ -327,6 +329,16 @@ def starter_graph():
         check(tags == ["1girl, looking at viewer, solo", "1girl, red theme, looking at viewer, solo"], f"both images got tags ({tags})")
         _validation, again, _trace = execute(store, doc)
         check(again.ok, "a second run, with every image already tagged, finishes too")
+
+        other = starters.caption_dataset(dataset="toy", tags_folder=str(model), tags_channel="booru", limit=0, settings={"device.default": "cpu"})
+        _validation, outcome, _trace = execute(store, other)
+        library = store.library("toy")
+        check(outcome.ok and "booru" in library.channels() and all(library.snapshot().caption(i, "booru") for i in library.snapshot().ids),
+              f"the tags go into the channel chosen, which the dataset gets ({outcome.error}, {library.channels()})")
+        library.close()
+        bad = starters.caption_dataset(dataset="toy", tags_folder=str(model), tags_channel="No Good", settings={"device.default": "cpu"})
+        _validation, refused, _trace = execute(store, bad)
+        check(not refused.ok and "No Good" in str(refused.error), f"a malformed channel name stops the run ({refused.error})")
 
 
 if __name__ == "__main__":

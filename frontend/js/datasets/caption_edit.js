@@ -23,23 +23,23 @@ export function applyEdit(old, mode, text, find = "") {
   }
 }
 
-const MODEL_STEPS = { tags: { name: "Tags", done: "tagged", have: "tags" }, desc: { name: "Description", done: "described", have: "a description" } };
+const MODEL_STEPS = { tags: { name: "Tags", done: "tagged" }, desc: { name: "Description", done: "described" } };
 
 /**
  * One line per step of a captioning run: a step writes only where its channel is empty unless it replaces, and at most `limit`
  * images (0 = all).
  * @param {{images: number, uncaptioned: Record<string, number>}} counts  of the chosen images
- * @param {{channels: string[], replace: boolean, limit: number}} run
+ * @param {{steps: {step: "tags"|"desc", channel: string}[], replace: boolean, limit: number}} run
  */
-export function captionPlan({ images, uncaptioned }, { channels, replace, limit }) {
-  return channels.map((channel) => {
-    const { name, done, have } = MODEL_STEPS[channel];
+export function captionPlan({ images, uncaptioned }, { steps, replace, limit }) {
+  return steps.map(({ step, channel }) => {
+    const { name, done } = MODEL_STEPS[step];
     const empty = uncaptioned[channel] ?? images;  // a channel the dataset does not have yet
     const todo = replace ? images : empty;
     const had = images - empty;
-    if (!todo) return `${name}: nothing to do, every chosen image already has ${have}.`;
+    if (!todo) return `${name}: nothing to do, every chosen image already has a ${channel} caption.`;
     const now = limit && limit < todo ? `the first ${limit} of ${todo}` : todo === images ? `all ${images}` : `${todo} of ${images}`;
-    const kept = !had ? "" : replace ? `, replacing what ${had} have` : `; ${had} already have ${have}`;
-    return `${name}: ${now} will be ${done}${kept}.`;
+    const kept = !had ? "" : replace ? `, replacing what ${had} have there` : `; ${had} already have a caption there`;
+    return `${name}: ${now} will be ${done} into ${channel}${kept}.`;
   });
 }

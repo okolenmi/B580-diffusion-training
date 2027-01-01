@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 from data.captioning import CAPTIONERS, caption_images, make_captioner
+from data.channels import channel_name
 import data.taggers  # noqa: F401  (registers the tagger backend)
 from data.tag_scorers import RUNTIMES
 from data.vlm import PromptStyles  # also registers the joycaption backend
@@ -19,7 +20,7 @@ from .handles import ImageSet
 def run_captions(node: EngineNode, inp: Inputs, backend: str, **options) -> dict[str, Any]:
     """The pass both nodes share: load the model, caption what is empty, release the model, hand back the images with the new captions."""
     images: ImageSet = inp.dataset
-    channel, device = inp.channel, node.device
+    channel, device = channel_name(inp.channel), node.device  # refused before a model is loaded, not at its first caption
     dataset = dataset_of(node, images)
     captioner, notes = None, []
     with library_of(node.context, dataset) as library:

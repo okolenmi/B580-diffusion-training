@@ -3,6 +3,7 @@
    card like any other run and can be stopped and started again. */
 
 import { api } from "../lib/api.js";
+import { buildControl } from "../lib/controls.js";
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
 import { openMonitor } from "../lib/monitor_stream.js";
@@ -20,13 +21,14 @@ const FORM_KEY = "ds.caption.form.v1";
 const RUN_KEY = "ds.caption.run.v1";
 const STEP_NAMES = { DatasetLibraryNode: "Reading the dataset", AutoTagNode: "Tagging", AutoDescribeNode: "Describing" };
 const STYLES = ["descriptive", "casual", "sd_prompt", "booru_tags"];
+const STEP_CHANNELS = { tags: "tags", desc: "desc" };  // where a step writes unless another channel is chosen
 
 export class CaptionDialog extends JobDialog {
   /** @param {import("./library_state.js").LibraryState} state */
   constructor(state) {
     super(state, {
       title: "Caption images", action: "Caption", glyph: "sparkle", pillTitle: "Show the captioning",
-      intro: "Each step fills its own caption channel (tags, desc) and only for images that have none, so a stopped run continues when started again. Models are read from folders on this machine; they load one after the other.",
+      intro: "Each step writes into the caption channel you choose, and only for images that have nothing there, so a stopped run continues when started again. Models are read from folders on this machine; they load one after the other.",
     });
     this.runId = null;
     const saved = readJson(FORM_KEY, {});
@@ -36,6 +38,9 @@ export class CaptionDialog extends JobDialog {
     this.descOn = h("input", { type: "checkbox", checked: saved.descOn ?? true });
     this.descFolder = textInput("Describer folder", { placeholder: "Folder of the downloaded JoyCaption model", value: saved.descFolder ?? "" });
     this.style = h("select", { "aria-label": "Description style" }, ...STYLES.map((s) => h("option", { value: s, text: s, selected: s === (saved.style ?? "descriptive") })));
+    this.channels = { ...saved.channels?.[state.name] };  // by step; an unset step writes its usual channel
+    this.channelFields = { tags: h("div", "cap-channel"), desc: h("div", "cap-channel") };
+    this.drawChannels();
     this.scope = new ScopeChoice(state, () => this.preview());
     this.plan = h("div", "cap-plan text-dim");
     this.asked = 0;
@@ -45,12 +50,15 @@ export class CaptionDialog extends JobDialog {
     this.buttons.insertBefore(this.stop, this.start.previousSibling);
     this.fill(
       this.scope.el,
-      h("div", "cap-step", checkField(this.tagsOn, "Tags"), this.tagsFolder, field("Threshold", this.threshold)),
-      h("div", "cap-step", checkField(this.descOn, "Description"), this.descFolder, field("Style", this.style)),
+      h("div", "cap-step", checkField(this.tagsOn, "Tags"), this.tagsFolder, this.channelFields.tags, field("Threshold", this.threshold)),
+      h("div", "cap-step", checkField(this.descOn, "Description"), this.descFolder, this.channelFields.desc, field("Style", this.style)),
       h("div", "dlg-opts", field("Limit (0 = all)", this.limit), checkField(this.replace, "Replace existing captions")),
       this.plan);
     for (const input of [this.tagsOn, this.descOn, this.replace, this.limit]) input.addEventListener("change", () => this.preview());
-    state.addEventListener("summary", () => this.isOpen && this.preview());
+    state.addEventListener("summary", () => {
+      this.drawChannels();
+      if (this.isOpen) this.preview();
+    });
     const last = readJson(RUN_KEY, {});
     if (last.dataset === state.name && last.id) {
       this.runId = last.id;
@@ -68,14 +76,27 @@ export class CaptionDialog extends JobDialog {
     super.open();
   }
 
+  channelOf(step) { return this.channels[step] || STEP_CHANNELS[step]; }
+
+  /** Each step's channel choice, offering what the dataset has now. */
+  drawChannels() {
+    for (const [step, holder] of Object.entries(this.channelFields)) {
+      const control = buildControl({ name: `${step}_channel`, picker: "new_channel", default: STEP_CHANNELS[step], doc: "The caption channel this step writes into" }, {
+        value: this.channels[step], onDraft: () => {}, options: () => this.state.channels(), note: (text) => this.say(text, "bad"),
+        onCommit: (channel) => { this.channels[step] = channel; this.preview(); },
+      });
+      holder.replaceChildren(field("Channel", control));
+    }
+  }
+
   /** Say what the run would write before it is started. */
   async preview() {
     const asked = ++this.asked;
-    const channels = [this.tagsOn.checked && "tags", this.descOn.checked && "desc"].filter(Boolean);
+    const steps = [this.tagsOn.checked && "tags", this.descOn.checked && "desc"].filter(Boolean).map((step) => ({ step, channel: this.channelOf(step) }));
     let lines;
     try {
       const counts = await datasets.scope(this.state.name, this.scope.value.body);
-      lines = captionPlan(counts, { channels, replace: this.replace.checked, limit: this.values().limit });
+      lines = captionPlan(counts, { steps, replace: this.replace.checked, limit: this.values().limit });
     } catch (err) { lines = [errText(err)]; }
     if (asked === this.asked) this.plan.replaceChildren(...lines.map((text) => h("div", { text })));
   }
@@ -84,6 +105,7 @@ export class CaptionDialog extends JobDialog {
     return {
       dataset: this.state.name, ...this.scope.value.options,
       tags_folder: this.tagsOn.checked ? this.tagsFolder.value.trim() : "", describe_folder: this.descOn.checked ? this.descFolder.value.trim() : "",
+      tags_channel: this.channelOf("tags"), describe_channel: this.channelOf("desc"),
       threshold: Number(this.threshold.value), style: this.style.value, limit: Math.max(0, Math.floor(Number(this.limit.value) || 0)), overwrite: this.replace.checked,
     };
   }
@@ -94,7 +116,8 @@ export class CaptionDialog extends JobDialog {
       this.say("Tick a step and give the folder of its model.", "bad");
       return false;
     }
-    writeJson(FORM_KEY, { tagsOn: this.tagsOn.checked, tagsFolder: this.tagsFolder.value.trim(), descOn: this.descOn.checked, descFolder: this.descFolder.value.trim(),
+    const channels = { ...readJson(FORM_KEY, {}).channels, [this.state.name]: this.channels };  // per dataset: each has its own
+    writeJson(FORM_KEY, { channels, tagsOn: this.tagsOn.checked, tagsFolder: this.tagsFolder.value.trim(), descOn: this.descOn.checked, descFolder: this.descFolder.value.trim(),
       threshold: values.threshold, style: values.style, limit: values.limit, replace: values.overwrite });
     const built = await api("/starters/caption-dataset", { method: "POST", body: { options: values } });
     const run = await executions.start(built, { name: `Caption ${this.state.name}`, mode: "queue" });

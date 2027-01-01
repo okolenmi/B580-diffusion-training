@@ -119,12 +119,14 @@ _ANIMA_IMAGE = _Starter(
 
 _CAPTIONS = _Starter(
     "caption-dataset", "Caption a dataset",
-    "Tags (Kagami-24k or a WD tagger) and descriptions (JoyCaption) written into the dataset's caption channels; only images without that caption are captioned, so a rerun resumes.",
+    "Tags (Kagami-24k or a WD tagger) and descriptions (JoyCaption) written into caption channels of the dataset; only images without that caption are captioned, so a rerun resumes.",
     (("dataset", "Dataset", "string", {"picker": "dataset"}, "The dataset whose images are captioned."),
      ("set", "Set", "string", {}, "Only the images of this set; 'all' is every image."),
      ("only", "Only these images", "string", {}, "Image ids separated by spaces; empty is every image of the set. The Datasets page fills it in for a selection."),
      ("tags_folder", "Tagger folder", "string", {}, "The folder with model_prob.onnx and selected_tags.csv. Empty: no tags."),
      ("describe_folder", "Describer folder", "string", {}, "The folder of a downloaded JoyCaption. Empty: no descriptions."),
+     ("tags_channel", "Tag channel", "string", {"picker": "new_channel"}, "The caption channel the tags are written into."),
+     ("describe_channel", "Description channel", "string", {"picker": "new_channel"}, "The caption channel the descriptions are written into."),
      ("limit", "Limit", "int", {}, "Caption at most this many images per step; 0 is all. A cheap trial before the full pass."),
      ("overwrite", "Replace captions", "bool", {}, "Off: only empty captions are written. On: every caption of the channel is replaced."),
      ("threshold", "Tag threshold", "float", {}, "A tag is written above this score."),

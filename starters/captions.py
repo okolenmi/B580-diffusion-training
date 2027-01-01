@@ -18,6 +18,8 @@ class CaptionOptions:
     only: str = ""  # image ids: caption just these of the set
     tags_folder: str = ""
     describe_folder: str = ""
+    tags_channel: str = "tags"  # the caption channel each step writes; the dataset gets it if it has none by that name
+    describe_channel: str = "desc"
     limit: int = 0
     overwrite: bool = False
     threshold: float = 0.4
@@ -36,15 +38,18 @@ def _caption_dataset(o: CaptionOptions, *, settings: dict | None = None) -> Grap
     b = Builder()
     if not o.tags_folder.strip() and not o.describe_folder.strip():
         raise ValueError("give the folder of the tagger, of the describer, or both")
+    tags_channel, describe_channel = o.tags_channel.strip() or "tags", o.describe_channel.strip() or "desc"
+    if o.tags_folder.strip() and o.describe_folder.strip() and tags_channel == describe_channel:
+        raise ValueError(f"the tagger and the describer cannot both write into {tags_channel!r}: give each its own caption channel")
     b.add("library", "DatasetLibraryNode", dataset=o.dataset, set=o.set, only=o.only)
     last = "library"
     common = {"limit": o.limit, "overwrite": o.overwrite}
     if o.tags_folder.strip():
-        b.add("tags", "AutoTagNode", folder=o.tags_folder.strip(), threshold=o.threshold, strict=o.strict, exclude=o.exclude, batch_size=o.tag_batch, **common)
+        b.add("tags", "AutoTagNode", channel=tags_channel, folder=o.tags_folder.strip(), threshold=o.threshold, strict=o.strict, exclude=o.exclude, batch_size=o.tag_batch, **common)
         b.wires.append((last, "dataset", "tags", "dataset"))
         last = "tags"
     if o.describe_folder.strip():
-        b.add("describe", "AutoDescribeNode", folder=o.describe_folder.strip(), style=o.style, batch_size=o.describe_batch, max_new_tokens=o.max_new_tokens,
+        b.add("describe", "AutoDescribeNode", channel=describe_channel, folder=o.describe_folder.strip(), style=o.style, batch_size=o.describe_batch, max_new_tokens=o.max_new_tokens,
               quantize_head=o.quantize_head, **common)
         b.wires.append((last, "dataset", "describe", "dataset"))
     return b.doc(settings or {})

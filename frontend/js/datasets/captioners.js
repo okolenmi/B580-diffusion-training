@@ -1,11 +1,13 @@
-/* datasets/captioners.js -- the saved captioners and the form that adds or edits one. A captioner is a model type (a captioner node
+/* datasets/captioners.js -- the saved captioners, the window that lists them and the form that adds or edits one. A captioner is a model type (a captioner node
    of the catalog, with its ports), where that model is and how it loads, under a name of its own; the server keeps them. What it
    writes is chosen at each captioning. The node's port groups say which value is which. */
 
 import { api } from "../lib/api.js";
 import { buildControl } from "../lib/controls.js";
-import { confirmDialog } from "../lib/dialog.js";
+import { confirmDialog, Dialog } from "../lib/dialog.js";
 import { h } from "../lib/dom.js";
+import { errText } from "../lib/errors.js";
+import { icon } from "../lib/icons.js";
 import { fieldValues, isVisible } from "../lib/ports.js";
 import { field, textInput } from "./fields.js";
 import { FormDialog } from "./form_dialog.js";
@@ -29,7 +31,7 @@ export const stepPorts = (kind) => portsIn(kind, ["output", "more", "text"]);
 
 /** The fields of `ports` under the groups their node declares. `params` is edited in place; `redraw` is called when a value decides
     which other fields show. */
-export function portFields(kind, ports, params, { note, redraw }) {
+export function portFields(kind, ports, params, { note, redraw, opened = new Set() }) {
   const values = fieldValues(ports, params);
   const gates = new Set(ports.map((p) => p.visible_when?.[0]));
   const row = (port) => {
@@ -49,20 +51,71 @@ export function portFields(kind, ports, params, { note, redraw }) {
     const rows = ports.filter((p) => p.group === group.id && isVisible(p, values)).map(row);
     if (!rows.length) return null;
     const grid = h("div", "cap-fields", ...rows);
-    return group.collapsed ? h("details", "cap-group", h("summary", { text: group.label }), grid) : h("div", "cap-group", grid);
+    if (!group.collapsed) return h("div", "cap-group", grid);
+    const fold = h("details", { class: "cap-group", open: opened.has(group.id) }, h("summary", { text: group.label }), grid);
+    fold.addEventListener("toggle", () => (fold.open ? opened.add(group.id) : opened.delete(group.id)));  // stays so when redrawn
+    return fold;
   }).filter(Boolean);
 }
 
+/** Every saved captioner, to add, edit or delete. */
+export class CaptionerManager extends Dialog {
+  /** @param {(entries: object[]) => void} onChange  the list after a save or a delete */
+  constructor(onChange) {
+    super("Manage captioners");
+    this.onChange = onChange;
+    this.list = h("div", "cap-book");
+    this.status = h("div", "dlg-status bad");
+    this.editor = new CaptionerEditor((entries) => this.changed(entries));
+    this.body.append(this.list, this.status);
+    this.buttons.append(this.closeButton(), h("button", { type: "button", class: "btn btn-start", onclick: () => this.add(this.kinds, this.entries) }, icon("plus", 13), "New captioner…"));
+  }
+
+  show(kinds, entries) {
+    this.kinds = kinds;
+    this.entries = entries;
+    this.status.textContent = "";
+    this.draw();
+    this.open();
+  }
+
+  /** The form for a new captioner, with or without this window behind it. */
+  add(kinds, entries) {
+    this.kinds = kinds;
+    this.entries = entries;
+    this.editor.edit(kinds);
+  }
+
+  changed(entries) {
+    this.entries = entries;
+    this.draw();
+    this.onChange(entries);
+  }
+
+  draw() {
+    const model = (entry) => this.kinds.find((k) => k.class_name === entry.node)?.display_name ?? `${entry.node} (no longer supported)`;
+    const rows = this.entries.map((entry) => h("div", "cap-saved",
+      h("div", "cap-saved-name", h("strong", { text: entry.name }), h("span", { class: "text-dim", text: model(entry) })),
+      h("button", { type: "button", class: "btn btn-secondary btn-small", text: "Edit…", onclick: () => this.editor.edit(this.kinds, entry) }),
+      h("button", { type: "button", class: "btn btn-secondary btn-small", text: "Delete", onclick: () => this.forget(entry.name) })));
+    this.list.replaceChildren(...(rows.length ? rows : [h("p", { class: "text-dim", text: "No captioners yet." })]));
+  }
+
+  async forget(name) {
+    const sure = await confirmDialog({ title: `Delete the captioner ${name}?`, text: "Its settings are forgotten. Captions it wrote stay." });
+    if (!sure) return;
+    try { this.changed(await captioners.remove(name)); } catch (err) { this.status.textContent = errText(err); }
+  }
+}
+
 export class CaptionerEditor extends FormDialog {
-  /** @param {(entries: object[], name: string) => void} onChange  the list after a save or a delete, and the name saved */
+  /** @param {(entries: object[]) => void} onChange  the list after a save */
   constructor(onChange) {
     super({ title: "Captioner", action: "Save", glyph: "check", intro: "A captioner is one of the supported models and where it is, kept under a name you choose. What it writes is chosen when you caption." });
     this.onChange = onChange;
     this.kind = h("select", { "aria-label": "Model type", onchange: () => { this.params = {}; this.draw(); } });
     this.name = textInput("Captioner name", { placeholder: "For example: WD large" });
     this.settings = h("div", "cap-settings");
-    this.remove = h("button", { type: "button", class: "btn btn-secondary", text: "Delete", onclick: () => this.forget() });
-    this.buttons.insertBefore(this.remove, this.buttons.firstChild);
     this.fill(field("Model type", this.kind), field("Name", this.name), this.settings);
   }
 
@@ -74,7 +127,6 @@ export class CaptionerEditor extends FormDialog {
     this.kind.replaceChildren(...kinds.map((k) => h("option", { value: k.class_name, text: k.display_name, title: k.doc })));
     this.kind.value = entry?.node ?? kinds[0]?.class_name ?? "";
     this.name.value = entry?.name ?? "";
-    this.remove.hidden = !entry;
     this.start.disabled = false;
     this.say("");
     this.draw();
@@ -93,17 +145,7 @@ export class CaptionerEditor extends FormDialog {
     if (!name) { this.say("Give the captioner a name.", "bad"); return false; }
     const entries = await captioners.save(name, { node: this.kind.value, params: this.params, replaces: this.entry?.name ?? "" });
     this.close();
-    this.onChange(entries, name);
+    this.onChange(entries);
     return false;
-  }
-
-  async forget() {
-    const sure = await confirmDialog({ title: `Delete the captioner ${this.entry.name}?`, text: "Its settings are forgotten. Captions it wrote stay." });
-    if (!sure) return;
-    try {
-      const entries = await captioners.remove(this.entry.name);
-      this.close();
-      this.onChange(entries, "");
-    } catch (err) { this.say(String(err.message || err), "bad"); }
   }
 }

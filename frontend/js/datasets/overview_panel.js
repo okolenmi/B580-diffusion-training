@@ -3,7 +3,7 @@
 
 import { h } from "../lib/dom.js";
 import { errText } from "../lib/errors.js";
-import { addChannel } from "./channels.js";
+import { addChannel, channelMenu } from "./channels.js";
 import { datasets } from "./client.js";
 import { section } from "./fields.js";
 import { icon } from "../lib/icons.js";
@@ -81,7 +81,8 @@ export class OverviewPanel {
       return h("div", { class: "ov-row" },
         h("span", { class: "ov-key", text: c }), new Meter(n / me.images, { goal: true }).el,
         h("span", { class: "ov-val", text: `${n} / ${me.images}` }),
-        missing > 0 ? h("button", { class: "link", text: `${missing} missing`, title: "Show them", onclick: () => this.state.setView({ missing: c, set: "all" }) }) : h("span", { class: "ov-val ok", text: "complete" }));
+        missing > 0 ? h("button", { class: "link", text: `${missing} missing`, title: "Show them", onclick: () => this.state.setView({ missing: c, set: "all" }) }) : h("span", { class: "ov-val ok", text: "complete" }),
+        channelMenu(this.state, c));
     });
     const add = h("button", { class: "link", text: "Add a channel…", onclick: () => addChannel(this.state) });
     return section("Captions", ...(rows.length ? rows : [h("p", { class: "text-dim", text: "No caption channels yet." })]), add);

@@ -1,5 +1,5 @@
 /* datasets/channels.js -- the open dataset's caption channels: the switch between them, which every panel shows on the channel the
-   page is on, and the menu that adds, renames and deletes them. */
+   page is on, and the menus that add, rename and delete them. */
 
 import { Choice } from "../lib/choice.js";
 import { confirmDialog, promptDialog } from "../lib/dialog.js";
@@ -27,22 +27,24 @@ async function deleteChannel(state, channel) {
   if (sure) await state.editChannel("delete", channel);
 }
 
-function manageMenu(state) {
-  const button = h("button", { type: "button", class: "btn btn-secondary btn-small", title: "Caption channels", "aria-label": "Caption channels" }, icon("plus", 13));
-  return new Menu(button, () => [
-    { label: "Add channel…", glyph: "plus", onPick: () => addChannel(state) },
-    ...(state.channel ? [
-      { label: `Rename ${state.channel}…`, onPick: () => renameChannel(state, state.channel) },
-      { label: `Delete ${state.channel}…`, glyph: "trash", danger: true, onPick: () => deleteChannel(state, state.channel) },
-    ] : []),
-  ]);
-}
+const channelItems = (state, channel) => [
+  { label: `Rename ${channel}…`, onPick: () => renameChannel(state, channel) },
+  { label: `Delete ${channel}…`, glyph: "trash", danger: true, onPick: () => deleteChannel(state, channel) },
+];
+
+const moreMenu = (title, items) => new Menu(h("button", { type: "button", class: "btn btn-secondary btn-small", title, "aria-label": title }, icon("more", 13)), items);
+
+/** The button on one channel's own row that renames or deletes it. */
+export const channelMenu = (state, channel) => moreMenu(`Rename or delete ${channel}`, () => channelItems(state, channel)).el;
 
 /** @param {import("./library_state.js").LibraryState} state
  *  @param {{label: string, tabs?: boolean, hint?: (channel: string) => string}} how  `tabs`: they head the caption they switch.
  *  @returns {{el: HTMLElement, button: (channel: string) => HTMLElement|undefined}} */
 export function channelChoice(state, { label, tabs = false, hint }) {
-  const menu = manageMenu(state);
+  const menu = moreMenu("Caption channels", () => [
+    { label: "Add channel…", glyph: "plus", onPick: () => addChannel(state) },
+    ...(state.channel ? channelItems(state, state.channel) : []),
+  ]);
   const el = h("div", { class: tabs ? "channels channels-fill" : "channels" });
   let choice = null;
   let drawn = null;

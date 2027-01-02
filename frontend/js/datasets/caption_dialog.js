@@ -1,5 +1,5 @@
-/* datasets/caption_dialog.js -- write captions for the open dataset with saved captioners, one step after another, each into a
-   channel. The work is an ordinary graph run, so it waits for the card like any other run and can be stopped and started again. */
+/* datasets/caption_dialog.js -- write captions for the open dataset with saved captioners, one after another, each into a
+   channel of its own. The work is an ordinary graph run, so it waits for the card like any other run and can be stopped and started again. */
 
 import { buildControl } from "../lib/controls.js";
 import { h } from "../lib/dom.js";
@@ -10,7 +10,7 @@ import { isActive } from "../lib/run_status.js";
 import { readJson, writeJson } from "../lib/storage.js";
 import { TaskProgress, describe } from "../lib/task_progress.js";
 import { captionPlan } from "./caption_edit.js";
-import { CaptionerEditor, captioners, portFields, stepPorts } from "./captioners.js";
+import { CaptionerManager, captioners, portFields, stepPorts } from "./captioners.js";
 import { datasets } from "./client.js";
 import { checkField, field } from "./fields.js";
 import { ScopeChoice } from "./scope.js";
@@ -25,17 +25,17 @@ export class CaptionDialog extends JobDialog {
   constructor(state) {
     super(state, {
       title: "Caption images", action: "Caption", glyph: "sparkle", pillTitle: "Show the captioning",
-      intro: "Each step runs one of your captioners into the caption channel you choose, and only for images that have nothing there, so a stopped run continues when started again. The models load one after the other.",
+      intro: "Writes captions only where there are none yet, so a stopped run continues when started again.",
     });
     this.runId = null;
     this.entries = [];  // the saved captioners
     this.kinds = [];
     const saved = readJson(FORM_KEY, {});
     this.steps = saved.steps?.[state.name] ?? [];  // {captioner, model, channel, options}; each dataset has channels of its own
-    this.editor = new CaptionerEditor((entries, name) => { this.say(""); this.listed(entries, name); });
+    this.manager = new CaptionerManager((entries) => { this.say(""); this.listed(entries); });
+    this.opened = new WeakMap();  // step -> the folded groups that are open in it
     this.list = h("div", "cap-steps");
-    this.addStep = h("button", { type: "button", class: "btn btn-secondary btn-small", onclick: () => this.add() }, icon("plus", 13), "Add step");
-    this.addCaptioner = h("button", { type: "button", class: "btn btn-secondary btn-small", onclick: () => this.editor.edit(this.kinds) }, icon("plus", 13), "New captioner…");
+    this.another = h("button", { type: "button", class: "btn btn-secondary btn-small cap-another", onclick: () => this.add() }, icon("plus", 13), "Fill another channel too");
     this.scope = new ScopeChoice(state, () => this.preview());
     this.plan = h("div", "cap-plan text-dim");
     this.asked = 0;
@@ -45,11 +45,14 @@ export class CaptionDialog extends JobDialog {
     this.buttons.insertBefore(this.stop, this.start.previousSibling);
     this.fill(
       this.scope.el,
-      this.list, h("div", "cap-add", this.addStep, this.addCaptioner),
       h("div", "dlg-opts", field("Limit (0 = all)", this.limit), checkField(this.replace, "Replace existing captions")),
+      this.list, this.another,
       this.plan);
     for (const input of [this.replace, this.limit]) input.addEventListener("change", () => this.preview());
+    let had = state.channels();
     state.addEventListener("summary", () => {
+      this.forgetChannels(had.filter((name) => !state.channels().includes(name)));
+      had = state.channels();
       this.draw();
       if (this.isOpen) this.preview();
     });
@@ -74,12 +77,17 @@ export class CaptionDialog extends JobDialog {
     this.listed(this.entries);
   }
 
-  /** The saved captioners changed: steps that name a deleted one go, and the one just saved gets a step if there is none. */
-  listed(entries, saved = "") {
+  /** A channel that was just deleted or renamed must not come back by itself with the next run. */
+  forgetChannels(gone) {
+    for (const step of this.steps) if (gone.includes(step.channel)) delete step.channel;
+  }
+
+  /** The saved captioners changed: a step that names a deleted one goes, and there is a step whenever there is a captioner. */
+  listed(entries) {
     this.entries = entries;
     const known = new Set(entries.map((e) => e.name));
     this.steps = this.steps.filter((step) => known.has(step.captioner));
-    if (!this.steps.length && entries.length) this.steps = [{ captioner: saved || entries[0].name }];
+    if (!this.steps.length && entries.length) this.steps = [{ captioner: entries[0].name }];
     this.draw();
     this.preview();
   }
@@ -101,30 +109,44 @@ export class CaptionDialog extends JobDialog {
   }
 
   draw() {
-    this.addStep.disabled = !this.entries.length;
+    this.another.hidden = !this.entries.length;
     if (!this.entries.length) {
-      this.list.replaceChildren(h("p", { class: "text-dim", text: "No captioners yet. Add one: a model type, where the model is, and a name." }));
+      const first = h("button", { type: "button", class: "btn btn-secondary btn-small cap-another", onclick: () => this.manager.add(this.kinds, this.entries) }, icon("plus", 13), "Add a captioner…");
+      this.list.replaceChildren(h("p", { class: "text-dim", text: "No captioners yet. Add one: a model type, where the model is, and a name." }), first);
       return;
     }
     this.list.replaceChildren(...this.steps.map((step, index) => this.row(step, index)));
   }
 
   row(step, index) {
-    const who = h("select", { "aria-label": "Captioner", onchange: () => { step.captioner = who.value; this.draw(); this.preview(); } },
-      ...this.entries.map((e) => h("option", { value: e.name, text: e.name })));
+    const who = h("select", { "aria-label": "Captioner" },
+      ...this.entries.map((e) => h("option", { value: e.name, text: e.name })),
+      h("hr"), h("option", { value: "", text: "Manage captioners…" }));  // no captioner has an empty name
     who.value = step.captioner;
+    who.addEventListener("change", () => {
+      if (!who.value) {
+        who.value = step.captioner;
+        return this.manager.show(this.kinds, this.entries);
+      }
+      step.captioner = who.value;
+      this.draw();
+      this.preview();
+    });
     const kind = this.kindOf(step);
     if (step.model !== kind?.class_name) Object.assign(step, { model: kind?.class_name, options: {} });  // another model has other options
     step.options ??= {};
     const usual = this.channelOf({ captioner: step.captioner });
-    const channel = buildControl({ name: "channel", picker: "new_channel", default: usual, doc: "The caption channel this step writes into" }, {
+    const channel = buildControl({ name: "channel", picker: "new_channel", default: usual, doc: "The caption channel this captioner writes into" }, {
       value: step.channel, onDraft: () => {}, options: () => this.state.channels(), note: (text) => this.say(text, "bad"),
       onCommit: (name) => { step.channel = name; this.preview(); },
     });
-    const head = h("div", "cap-step-head", field("Captioner", who), field("Writes into", channel),
-      h("button", { type: "button", class: "btn btn-secondary btn-small", text: "Edit…", onclick: () => this.editor.edit(this.kinds, this.entry(step.captioner)) }),
-      h("button", { type: "button", class: "btn btn-secondary btn-small", title: "Remove this step", "aria-label": "Remove this step", onclick: () => { this.steps.splice(index, 1); this.draw(); this.preview(); } }, icon("x", 13)));
-    const fields = kind ? portFields(kind, stepPorts(kind), step.options, { note: (text) => this.say(text, "bad"), redraw: () => this.draw() }) : [];
+    const head = h("div", "cap-step-head", field("Captioner", who), field("Writes into", channel));
+    if (this.steps.length > 1) {
+      head.append(h("button", { type: "button", class: "btn btn-secondary btn-small", title: "Do not run this one", "aria-label": "Do not run this one",
+        onclick: () => { this.steps.splice(index, 1); this.draw(); this.preview(); } }, icon("x", 13)));
+    }
+    if (!this.opened.has(step)) this.opened.set(step, new Set());
+    const fields = kind ? portFields(kind, stepPorts(kind), step.options, { note: (text) => this.say(text, "bad"), redraw: () => this.draw(), opened: this.opened.get(step) }) : [];
     return h("div", "cap-step", head, ...fields);
   }
 
@@ -150,7 +172,7 @@ export class CaptionDialog extends JobDialog {
 
   async act() {
     if (!this.steps.length) {
-      this.say(this.entries.length ? "Add a step." : "Add a captioner first.", "bad");
+      this.say("Add a captioner first.", "bad");
       return false;
     }
     const saved = readJson(FORM_KEY, {});

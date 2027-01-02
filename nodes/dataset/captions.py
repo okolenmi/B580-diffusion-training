@@ -52,11 +52,11 @@ def shared_ports(channel: str) -> dict[str, Port]:
                               "you wrote. On: replace every caption."),
         "limit": Port("limit", int, required=False, default=0, minimum=0, group="target",
                       doc="Caption at most this many images in this run; 0 = all. A cheap trial before the full pass."),
+        "prefix": Port("prefix", str, required=False, default="", group="text", doc="Trigger words before each caption, joined with ', '."),
+        "suffix": Port("suffix", str, required=False, default="", group="text", doc="Words after each caption, joined with ', '."),
         "max_length": Port("max_length", int, required=False, default=0, minimum=0, group="text",
                            doc="Longest caption in characters, prefix and suffix included; 0 = no limit. A tag list loses whole tags from its "
                                "end; other text loses whole sentences."),
-        "prefix": Port("prefix", str, required=False, default="", group="text", doc="Trigger words before each caption, joined with ', '."),
-        "suffix": Port("suffix", str, required=False, default="", group="text", doc="Words after each caption, joined with ', '."),
         "lowercase": Port("lowercase", bool, required=False, default=False, group="text",
                           doc="Lowercase the model's text (not the prefix and suffix)."),
     }

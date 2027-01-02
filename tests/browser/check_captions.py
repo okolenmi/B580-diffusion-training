@@ -30,7 +30,8 @@ def caption_dialog(server, browser, dataset):
     check("captioner" in page.text(f"{main} .dlg-status"), f"with no captioner it says to add one ({page.text(main + ' .dlg-status')!r})")
 
     form = "dialog.dlg[open]:has(.cap-settings)"
-    p.click(f'{main} button:has-text("New captioner")')
+    book = "dialog.dlg[open]:has(.cap-book)"
+    p.click(f'{main} button:has-text("Add a captioner")')
     p.wait_for_selector(f"{form} .cap-settings .field", timeout=5000)
     kinds = p.locator(f'{form} select[aria-label="Model type"] option').all_inner_texts()
     check(sorted(kinds) == ["BLIP caption", "Camie tagger", "JoyCaption Beta One", "Kagami-24k tagger", "PixAI tagger", "WD tagger"],
@@ -46,10 +47,15 @@ def caption_dialog(server, browser, dataset):
     p.wait_for_selector(f'{main} .cap-step select[aria-label="Captioner"]', timeout=5000)
     saved = server.api("GET", "/api/v1/captioners")["captioners"]
     check(saved == [{"name": "my tagger", "node": "WdTaggerNode", "params": {"folder": folder}}], f"the captioner is kept on the server ({saved})")
-    p.click(f'{main} .cap-step button:has-text("Edit")')
+    check(not p.locator(f'{main} .cap-step button').count(), "with one captioner there is nothing to remove from the run")
+    p.select_option(f'{main} .cap-step select[aria-label="Captioner"]', "")
+    p.wait_for_selector(f"{book} .cap-saved", timeout=5000)
+    check("my tagger" in page.text(book) and "WD tagger" in page.text(book), f"the list offers a window that shows every captioner ({page.text(book)!r})")
+    p.click(f'{book} .cap-saved button:has-text("Edit")')
     check(p.input_value(f'{form} input[aria-label="Captioner name"]') == "my tagger" and p.input_value(f'{form} .cap-settings label:has-text("Folder") input') == folder,
           "a saved captioner opens with its settings")
     p.click(f'{form} button:has-text("Close")')
+    p.click(f'{book} button:has-text("Close")')
 
     channel = p.locator(f"{main} .cap-step .field:has-text('Writes into') select")
     offered = channel.locator("option").all_inner_texts()
@@ -89,7 +95,17 @@ def caption_dialog(server, browser, dataset):
     p.screenshot(path="/tmp/caption_dialog.png")
     field("Mode").locator("select").select_option("custom")
     check(field("Custom prompt").count() and not field("Length").count() and not field("Extras").count(), "a custom prompt replaces the parts of the question")
-    server.api("DELETE", "/api/v1/captioners/joy")
+    field("Mode").locator("select").select_option("descriptive")
+    check(field("Extras").count(), "a folded group that was open stays open when the options are redrawn")
+    p.click(f'{main} button:has-text("Fill another channel")')
+    check(p.locator(f'{main} .cap-step').count() == 2, "a second captioner can fill another channel")
+    p.click(f'{main} .cap-step >> nth=1 >> button[aria-label="Do not run this one"]')
+    p.select_option(f'{main} .cap-step select[aria-label="Captioner"]', "")
+    p.click(f'{book} .cap-saved:has-text("joy") button:has-text("Delete")')
+    p.click('dialog.dlg-small[open] button:has-text("Delete")')
+    p.wait_for_selector(f'{book} .cap-saved:has-text("joy")', state="detached", timeout=5000)
+    p.click(f'{book} button:has-text("Close")')
+    check(p.input_value(f'{main} .cap-step select[aria-label="Captioner"]') == "my tagger", "a deleted captioner leaves the run")
 
 
 def selection_scope(server, browser, dataset):
@@ -188,6 +204,15 @@ def caption_channels(server, browser, dataset):
     p.click('dialog.dlg-small[open] button:has-text("Delete")')
     p.wait_for_selector('.ds-toolbar .seg-btn:has-text("feel")', state="detached", timeout=5000)
     check(shown() == ["text"] and "feel" not in stored() and "Without feel caption" not in filters(), f"the deleted channel is gone everywhere ({shown()})")
+    p.locator(".tile").first.click(modifiers=["Control"])  # nothing selected: the dataset's own panel, which lists the channels
+    p.click('button.link:has-text("Add a channel")')
+    p.fill("dialog.dlg-small[open] input", "scrap")
+    p.click('dialog.dlg-small[open] button:has-text("Add")')
+    p.click('.ov-row button[aria-label="Rename or delete scrap"]')
+    p.click('.menu-item:has-text("Delete scrap")')
+    p.click('dialog.dlg-small[open] button:has-text("Delete")')
+    p.wait_for_selector('.ov-row button[aria-label="Rename or delete scrap"]', state="detached", timeout=5000)
+    check(shown() == ["text"], f"a channel is deleted from its own row in the dataset's panel ({shown()})")
 
 
 def channel_pickers(server, browser, dataset):

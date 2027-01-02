@@ -23,6 +23,7 @@ from .ports.app_library import SavedApp
 from .ports.artifact_store import ArtifactStore
 from .ports.event_bus import EventBus
 from .ports.graph_library import SavedGraph
+from .use_cases.captioners import BuildCaptionGraph, DeleteCaptioner, ListCaptioners, SaveCaptioner
 from .use_cases.apply_installation import ApplyInstallation
 from .use_cases.browse_assets import BrowseAssets
 from .use_cases.install_packages import GetInstall, StartInstall
@@ -211,6 +212,16 @@ class JournalServices:
 
 
 @dataclass(frozen=True, slots=True)
+class CaptionerServices:
+    """The saved captioners and the run that uses them."""
+
+    list: ListCaptioners
+    save: SaveCaptioner
+    delete: DeleteCaptioner
+    graph: BuildCaptionGraph
+
+
+@dataclass(frozen=True, slots=True)
 class ApplicationServices:
     # settings / assets domains (M3)
     settings: SettingsServices
@@ -219,6 +230,7 @@ class ApplicationServices:
     # graph domain (M4)
     graphs: GraphServices
     libraries: LibraryServices
+    captioners: CaptionerServices
     compare: CompareServices
     # monitor telemetry (M6)
     monitor: MonitorServices

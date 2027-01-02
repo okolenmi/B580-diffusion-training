@@ -456,17 +456,22 @@ def packing():
 
 def captioning() -> None:
     """A caption model fills only what is empty, writes into the chosen channel, resumes, honours a limit and a stop."""
-    from data.captioning import Captioner, caption_images, clean_caption, make_captioner, register_captioner
+    from data.captioning import Captioner, caption_images, clean_caption
 
     check(clean_caption("  a  cat sitting.\n", "xyz", "photo", True) == "xyz, a cat sitting, photo" and clean_caption("  . ", "xyz") == "",
           "captions are tidied; nothing from the model stays empty")
+    tags, prose = "1girl, solo, looking at viewer", "A cat. It sits on a mat, asleep. Dr. No."
+    check([clean_caption(tags, max_length=n, tags=True) for n in (100, 27, 11, 4)] == [tags, "1girl, solo", "1girl, solo", ""],
+          "a tag list under a length limit loses whole tags from its end")
+    check([clean_caption(prose, max_length=n) for n in (35, 12, 4)] == ["A cat. It sits on a mat, asleep", "A cat", "A"],
+          "prose loses whole sentences; a first sentence too long is cut at a comma or a word")
+    check(clean_caption("1girl, solo, smile", "xyz", "photo", max_length=23, tags=True) == "xyz, 1girl, solo, photo", "the trigger words are kept and count")
+    raises(ValueError, lambda: clean_caption("a", "a long trigger", max_length=10), "a limit the trigger words fill is refused", "no room")
 
     class Stub(Captioner):
         def caption(self, image):
             return f"a {image.size[0]}x{image.size[1]} picture"
 
-    register_captioner("stub", Stub)
-    raises(ValueError, lambda: make_captioner("nope"), "unknown backend lists the registered ones", "stub")
     tmp = Path(tempfile.mkdtemp())
     folder = tmp / "images"
     folder.mkdir()
@@ -476,17 +481,17 @@ def captioning() -> None:
     library = ImageLibrary(tmp / "lib.sqlite")
     library.ingest(folder)
     images = library.snapshot()
-    done = caption_images(library, images, make_captioner("stub"), limit=2)
+    done = caption_images(library, images, Stub(), limit=2)
     check(done.captioned == 2, f"existing captions are kept and the limit holds ({done.summary()})")
     again = library.snapshot()
     check(sum(bool(again.caption(i).strip()) for i in again.ids) == 5, "what was written is in the library")
-    rest = caption_images(library, again, make_captioner("stub"))
+    rest = caption_images(library, again, Stub())
     check(rest.captioned == 1 and rest.kept == 5 and all(library.snapshot().caption(i).strip() for i in images.ids), "a rerun resumes with what is left")
-    tags = caption_images(library, library.snapshot(), make_captioner("stub"), channel="desc")
+    tags = caption_images(library, library.snapshot(), Stub(), channel="desc")
     check(tags.captioned >= 5 and library.snapshot().caption(images.ids[0], "desc") and "desc" in library.snapshot().captions, "another channel is filled on its own")
-    swapped = caption_images(library, library.snapshot(), make_captioner("stub"), overwrite=True, prefix="trig")
+    swapped = caption_images(library, library.snapshot(), Stub(), overwrite=True, prefix="trig")
     check(swapped.kept == 0 and library.snapshot().caption(images.ids[0]).startswith("trig, "), "overwrite replaces captions, with the trigger words")
-    stopped = caption_images(library, library.snapshot(), make_captioner("stub"), overwrite=True, should_stop=lambda: True)
+    stopped = caption_images(library, library.snapshot(), Stub(), overwrite=True, should_stop=lambda: True)
     check(stopped.cancelled and stopped.captioned == 0, "a stop request ends the pass")
     silent = type("Silent", (Captioner,), {"caption": lambda self, image: ""})
     nothing = caption_images(library, library.snapshot(), silent(), channel="tags")

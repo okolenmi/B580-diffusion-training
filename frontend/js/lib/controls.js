@@ -80,23 +80,28 @@ function pickerControl(spec, ctx) {
   return select;
 }
 
-/** Several channels at once, as toggles; the stored text is their names with spaces between. */
-function channelsControl(spec, ctx) {
+/** Several names at once, as toggles; the stored text is the names with spaces between. The names are what the port's picker offers
+    (caption channels), or the fixed `ui.options` of the port (`{value, title}`). */
+function chipsControl(spec, ctx) {
   const chosen = new Set(String(ctx.value ?? "").split(/\s+/).filter(Boolean));
+  const fixed = spec.ui?.options;
   const box = h("div", { class: "chips-pick", title: spec.doc || specName(spec) });
-  const chip = (name, known) => h("button", {
-    type: "button", class: known ? "" : "missing", "aria-pressed": String(chosen.has(name)), title: known ? "" : "not in this dataset", text: name,
+  const chip = ({ value, title = "" }, known) => h("button", {
+    type: "button", class: known ? "" : "missing", "aria-pressed": String(chosen.has(value)), text: value.replaceAll("_", " "),
+    title: known ? title : fixed ? "not one of the choices" : "not in this dataset",
     onclick: (e) => {
-      if (!chosen.delete(name)) chosen.add(name);
-      e.currentTarget.setAttribute("aria-pressed", String(chosen.has(name)));
+      if (!chosen.delete(value)) chosen.add(value);
+      e.currentTarget.setAttribute("aria-pressed", String(chosen.has(value)));
       ctx.onCommit([...chosen].join(" ") || undefined);
     },
   });
-  const draw = (names) => {
-    const all = [...new Set([...names, ...chosen])];
-    box.replaceChildren(...(all.length ? all.map((n) => chip(n, names.includes(n))) : [h("span", { class: "text-dim", text: "no channels yet" })]));
+  const draw = (options) => {
+    const known = new Map(options.map((o) => [o.value, o]));
+    const all = [...new Set([...known.keys(), ...chosen])];
+    box.replaceChildren(...(all.length ? all.map((v) => chip(known.get(v) ?? { value: v }, known.has(v))) : [h("span", { class: "text-dim", text: "no channels yet" })]));
   };
-  offered(ctx, draw, () => draw([]));
+  if (fixed) draw(fixed);
+  else offered(ctx, (names) => draw(names.map((value) => ({ value }))), () => draw([]));
   return box;
 }
 
@@ -210,7 +215,8 @@ export const isBlockControl = (spec) => spec.ui?.layout === "block" || spec.ui?.
 export function buildControl(spec, ctx) {
   const choices = spec.choices && spec.choices.length ? spec.choices : null;
   if (spec.ui?.widget === "adapter_list") return adapterListControl(spec, ctx);
-  if (spec.picker) return spec.picker === "channels" ? channelsControl(spec, ctx) : pickerControl(spec, ctx);
+  if (spec.picker === "channels" || spec.ui?.widget === "chips") return chipsControl(spec, ctx);
+  if (spec.picker) return pickerControl(spec, ctx);
   if (choices) return selectControl(spec, ctx, choices);
   if (spec.type === "bool") return boolControl(spec, ctx);
   if (spec.type === "int" || spec.type === "float") return spec.allow_auto ? autoNumberControl(spec, ctx) : numberControl(spec, ctx);

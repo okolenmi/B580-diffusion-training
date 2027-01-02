@@ -117,32 +117,9 @@ _ANIMA_IMAGE = _Starter(
     ("model", "text_encoder", "vae", "output"), tree.anima_image)
 
 
-_CAPTIONS = _Starter(
-    "caption-dataset", "Caption a dataset",
-    "Tags (Kagami-24k or a WD tagger) and descriptions (JoyCaption) written into caption channels of the dataset; only images without that caption are captioned, so a rerun resumes.",
-    (("dataset", "Dataset", "string", {"picker": "dataset"}, "The dataset whose images are captioned."),
-     ("set", "Set", "string", {}, "Only the images of this set; 'all' is every image."),
-     ("only", "Only these images", "string", {}, "Image ids separated by spaces; empty is every image of the set. The Datasets page fills it in for a selection."),
-     ("tags_folder", "Tagger folder", "string", {}, "The folder with model_prob.onnx and selected_tags.csv. Empty: no tags."),
-     ("describe_folder", "Describer folder", "string", {}, "The folder of a downloaded JoyCaption. Empty: no descriptions."),
-     ("tags_channel", "Tag channel", "string", {"picker": "new_channel"}, "The caption channel the tags are written into."),
-     ("describe_channel", "Description channel", "string", {"picker": "new_channel"}, "The caption channel the descriptions are written into."),
-     ("limit", "Limit", "int", {}, "Caption at most this many images per step; 0 is all. A cheap trial before the full pass."),
-     ("overwrite", "Replace captions", "bool", {}, "Off: only empty captions are written. On: every caption of the channel is replaced."),
-     ("threshold", "Tag threshold", "float", {}, "A tag is written above this score."),
-     ("strict", "Stricter tags", "string", {}, "Tags that need a higher score, as 'tag=score, tag=score'."),
-     ("exclude", "Tags never written", "string", {}, "Separated by commas."),
-     ("tag_batch", "Tagging batch", "int", {}, "Images scored together."),
-     ("style", "Description style", "string", {"choices": ["descriptive", "casual", "sd_prompt", "booru_tags"]}, "What the describer is asked."),
-     ("describe_batch", "Describing batch", "int", {}, "Images described together; each takes about 0.16 GB of card memory."),
-     ("max_new_tokens", "Longest description", "int", {}, "In tokens."),
-     ("quantize_head", "Output layer in 6 bit", "bool", {}, "About 0.6 GB less card memory, with a small risk to the words chosen.")),
-    ("dataset",), tree.caption_dataset)
-
-
 class NextStarters(GraphStarters):
     def __init__(self) -> None:
-        self._starters = {starter.name: starter for starter in (_SDXL, _SDXL_BEST, _SDXL_FIXED, _ANIMA, _IMAGE, _ANIMA_IMAGE, _CAPTIONS)}
+        self._starters = {starter.name: starter for starter in (_SDXL, _SDXL_BEST, _SDXL_FIXED, _ANIMA, _IMAGE, _ANIMA_IMAGE)}
 
     def starters(self) -> list[dict]:
         listed = []

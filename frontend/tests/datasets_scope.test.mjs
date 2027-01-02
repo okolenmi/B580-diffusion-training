@@ -31,12 +31,12 @@ test("a view that shows nothing is not offered, so an empty list never means eve
 
 test("the plan counts what a step will write into its channel", () => {
   const counts = { images: 10, uncaptioned: { tags: 4, text: 10 } };
-  const tags = { step: "tags", channel: "tags" };
-  const desc = { step: "desc", channel: "text" };
+  const tags = { name: "WD", channel: "tags" };
+  const desc = { name: "Joy", channel: "text" };
   const run = { steps: [tags, desc], replace: false, limit: 0 };
-  assert.deepEqual(captionPlan(counts, run), ["Tags: 4 of 10 will be tagged into tags; 6 already have a caption there.", "Description: all 10 will be described into text."]);
-  assert.deepEqual(captionPlan(counts, { ...run, steps: [tags], replace: true }), ["Tags: all 10 will be tagged into tags, replacing what 6 have there."]);
-  assert.deepEqual(captionPlan(counts, { ...run, steps: [desc], limit: 3 }), ["Description: the first 3 of 10 will be described into text."]);
-  assert.deepEqual(captionPlan({ images: 2, uncaptioned: { tags: 0 } }, { ...run, steps: [tags] }), ["Tags: nothing to do, every chosen image already has a tags caption."]);
-  assert.deepEqual(captionPlan(counts, { ...run, steps: [{ step: "tags", channel: "new_one" }] }), ["Tags: all 10 will be tagged into new_one."]);
+  assert.deepEqual(captionPlan(counts, run), ["WD: 4 of 10 will be captioned into tags; 6 already have a caption there.", "Joy: all 10 will be captioned into text."]);
+  assert.deepEqual(captionPlan(counts, { ...run, steps: [tags], replace: true }), ["WD: all 10 will be captioned into tags, replacing what 6 have there."]);
+  assert.deepEqual(captionPlan(counts, { ...run, steps: [desc], limit: 3 }), ["Joy: the first 3 of 10 will be captioned into text."]);
+  assert.deepEqual(captionPlan({ images: 2, uncaptioned: { tags: 0 } }, { ...run, steps: [tags] }), ["WD: nothing to do, every chosen image already has a tags caption."]);
+  assert.deepEqual(captionPlan(counts, { ...run, steps: [{ name: "WD", channel: "new_one" }] }), ["WD: all 10 will be captioned into new_one."]);
 });

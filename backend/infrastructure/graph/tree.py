@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from data.channels import channel_name
 from data.export import KohyaExport
 from data.health import DatasetHealth
 from data.images import to_rgb
@@ -20,9 +21,9 @@ from graph.registry import NodeRegistry
 from graph.resolve import diagnose_node, resolve_node
 from graph.runtime import GraphRunner, RunObserver
 from engine.generate.artifacts import ArtifactFolder
-from starters import Starter, CaptionOptions, caption_dataset, AnimaImageOptions, AnimaLoraOptions, BestSoFarOptions, FixedBucketOptions, SdxlImageOptions, SdxlLoraOptions, anima_image, anima_lora, sdxl_best, sdxl_fixed, sdxl_image, sdxl_lora
+from starters import Starter, CaptionStep, caption_graph, AnimaImageOptions, AnimaLoraOptions, BestSoFarOptions, FixedBucketOptions, SdxlImageOptions, SdxlLoraOptions, anima_image, anima_lora, sdxl_best, sdxl_fixed, sdxl_image, sdxl_lora
 
-__all__ = ["Starter", "CaptionOptions", "caption_dataset", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "ArtifactFolder", "DatasetHealth", "DatasetStore", "Environment", "GraphRunner", "KohyaExport", "ModelFileError", "ModelLibrary", "NodeRegistry", "RunObserver", "to_rgb", "SdxlImageOptions", "SdxlLoraOptions", "anima_image", "anima_lora",
+__all__ = ["Starter", "CaptionStep", "caption_graph", "channel_name", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "ArtifactFolder", "DatasetHealth", "DatasetStore", "Environment", "GraphRunner", "KohyaExport", "ModelFileError", "ModelLibrary", "NodeRegistry", "RunObserver", "to_rgb", "SdxlImageOptions", "SdxlLoraOptions", "anima_image", "anima_lora",
            "build_catalog", "comfy_folders", "detect", "matchers", "read_header", "summarize_adapter", "diagnose_node", "library_report", "list_families", "make_runtime", "resolve_node", "sdxl_best", "sdxl_fixed", "sdxl_image", "sdxl_lora"]
 
 

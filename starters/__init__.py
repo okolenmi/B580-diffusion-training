@@ -4,11 +4,11 @@ One module per task: ``lora`` (training), ``image`` (generation), ``captions`` (
 """
 
 from .builder import Starter
-from .captions import CaptionOptions, caption_dataset
+from .captions import CaptionStep, caption_graph
 from .image import AnimaImageOptions, SdxlImageOptions, anima_image, sdxl_image
 from .lora import AnimaLoraOptions, BestSoFarOptions, FixedBucketOptions, SdxlLoraOptions, Stage, anima_lora, parse_stages, sdxl_best, sdxl_fixed, sdxl_lora
 
 __all__ = [
-    "CaptionOptions", "caption_dataset", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "SdxlImageOptions", "SdxlLoraOptions", "Stage", "Starter",
+    "CaptionStep", "caption_graph", "AnimaImageOptions", "AnimaLoraOptions", "BestSoFarOptions", "FixedBucketOptions", "SdxlImageOptions", "SdxlLoraOptions", "Stage", "Starter",
     "anima_image", "anima_lora", "parse_stages", "sdxl_best", "sdxl_fixed", "sdxl_image", "sdxl_lora",
 ]

@@ -16,7 +16,7 @@ export class Inspector {
     this.overviewRoot = h("div", { class: "ins-pane" });
     this.image = new ImagePanel(this.imageRoot, state, hooks);
     this.batch = new BatchPanel(this.batchRoot, state);
-    this.overview = new OverviewPanel(this.overviewRoot, state, hooks);
+    this.overview = new OverviewPanel(this.overviewRoot, state);
     root.append(h("div", { class: "ins-body" }, this.imageRoot, this.batchRoot, this.overviewRoot));
     state.addEventListener("selection", () => this.draw());
     state.addEventListener("items", () => { if (this.state.selection.size === 1) this.image.sync(); });

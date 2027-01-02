@@ -7,7 +7,8 @@ from __future__ import annotations
 import torch
 from PIL import Image
 
-from data.vlm import PromptStyles, VlmCaptioner, LlavaLoader
+from data.joycaption_prompts import LENGTHS, MODES, build_prompt
+from data.vlm import VlmCaptioner, LlavaLoader
 from families.general.quantize.weight import FrozenLinear
 from .support import check, raises, run
 
@@ -144,11 +145,18 @@ def tokenizer_gets_a_pad_token():
 
 
 def prompts():
-    """The styles resolve to JoyCaption's questions; 'custom' needs text."""
-    check(PromptStyles.resolve("descriptive") == "Write a long descriptive caption for this image in a formal tone.", "the default is the model card's own prompt")
-    check(PromptStyles.resolve("custom", "  Say it in French.  ") == "Say it in French.", "a custom prompt is used as written, trimmed")
-    raises(ValueError, lambda: PromptStyles.resolve("custom", " "), "an empty custom prompt is refused", "custom")
-    raises(ValueError, lambda: PromptStyles.resolve("loud"), "an unknown style lists the choices", "descriptive")
+    """A mode, a length and the extras make JoyCaption's question; 'custom' needs text and is asked as written."""
+    check(build_prompt() == "Write a long detailed description for this image.", "the default is a long formal description")
+    check(build_prompt("booru-like tags", "any") == "Write a list of Booru-like tags for this image.", "no length asks for none")
+    asked = build_prompt("descriptive casual", "60 words", ["no_text", "lighting"], "Mia")
+    check(asked == "Write a descriptive caption for this image in a casual tone within 60 words. If there is a person/character in the image you "
+          "must refer to them as Mia. Include information about lighting. Do NOT mention any text that is in the image.",
+          f"a word count, a name and the extras follow the question, in the list's order ({asked!r})")
+    check(all(build_prompt(mode, length) and "{" not in build_prompt(mode, length) for mode in MODES for length in LENGTHS), "every mode has every length")
+    check(build_prompt("custom", extras=["lighting"], custom="  Say it in French.  ") == "Say it in French.", "a custom prompt is used as written, trimmed")
+    raises(ValueError, lambda: build_prompt("custom", custom=" "), "an empty custom prompt is refused", "custom")
+    raises(ValueError, lambda: build_prompt("loud"), "an unknown mode lists the choices", "descriptive")
+    raises(ValueError, lambda: build_prompt(extras=["sing"]), "an unknown extra is refused", "sing")
 
 
 if __name__ == "__main__":

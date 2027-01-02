@@ -1,11 +1,11 @@
 """Captions for images that have none: a caption model run over a set, written into the library.
 
-``Captioner`` is the one interface a caption model implements; backends are registered by name, so another model
-(a local tagger, an API) is one registered factory and nothing else here knows which one wrote a caption.
+``Captioner`` is the one interface a caption model implements; nothing here knows which one wrote a caption.
 """
 
 from __future__ import annotations
 
+import re
 import traceback
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -19,6 +19,7 @@ from .library import ImageLibrary, ImageSet
 
 class Captioner(ABC):
     batch_size = 1  # how many images one ``caption_batch`` call should get; a model that gains from batching raises it
+    lists_tags = False  # its text is a comma-separated tag list, so a length limit drops whole tags; else whole sentences
 
     @abstractmethod
     def caption(self, image) -> str:
@@ -30,20 +31,6 @@ class Captioner(ABC):
 
     def close(self) -> None:
         """Release the model."""
-
-
-CAPTIONERS: dict[str, Callable[..., Captioner]] = {}
-
-
-def register_captioner(name: str, factory: Callable[..., Captioner]) -> None:
-    """``factory(device=, **options)`` returns a Captioner (the node passes every option to every backend, so a factory ignores what means nothing to it)."""
-    CAPTIONERS[name] = factory
-
-
-def make_captioner(backend: str, **options) -> Captioner:
-    if backend not in CAPTIONERS:
-        raise ValueError(f"unknown captioner backend {backend!r}; registered: {sorted(CAPTIONERS)}")
-    return CAPTIONERS[backend](**options)
 
 
 class TransformersCaptioner(Captioner):
@@ -65,18 +52,47 @@ class TransformersCaptioner(Captioner):
         self._pipe = None
 
 
-register_captioner("transformers", TransformersCaptioner)
+def shorten(text: str, room: int, tags: bool) -> str:
+    """The first whole units of ``text`` that fit ``room`` characters: the tags of a tag list, else sentences. A first sentence that is too
+    long on its own is cut at a comma, else at a word."""
+    if len(text) <= room:
+        return text
+    head = text[:room + 1]
+    if not tags:
+        ends = [match.start() for match in re.finditer(r"(?<=[.!?])\s", head)]
+        if ends:
+            return head[:ends[-1]]
+    comma = head.rfind(",")
+    if tags or comma > 0:
+        return head[:max(comma, 0)]
+    return head[:max(head.rfind(" "), 0)]
 
 
-def clean_caption(text: str, prefix: str = "", suffix: str = "", lowercase: bool = False) -> str:
-    """Whitespace collapsed, a trailing divider dropped, the model's text optionally lowercased, trigger words around it.
-    Nothing from the model stays empty: a bare prefix is not a caption."""
-    text = " ".join((text or "").split()).rstrip(" .,")
+def _trigger_words(prefix: str, suffix: str) -> list[str]:
+    return [words.strip().rstrip(" ,") for words in (prefix, suffix)]
+
+
+def text_room(max_length: int, prefix: str = "", suffix: str = "") -> int:
+    """The characters left for the model's text in a caption of at most ``max_length``; ValueError when the trigger words fill it."""
+    room = max_length - sum(len(words) + 2 for words in _trigger_words(prefix, suffix) if words)
+    if room <= 0:
+        raise ValueError(f"a maximum length of {max_length} leaves no room beside the prefix and suffix")
+    return room
+
+
+def clean_caption(text: str, prefix: str = "", suffix: str = "", lowercase: bool = False, max_length: int = 0, tags: bool = False) -> str:
+    """Whitespace collapsed, the model's text shortened to fit ``max_length`` characters with the trigger words (0 = no limit), a trailing
+    divider dropped, the text optionally lowercased, trigger words around it. Nothing from the model stays empty: a bare prefix is not a caption."""
+    text = " ".join((text or "").split())
+    if max_length:
+        text = shorten(text, text_room(max_length, prefix, suffix), tags)
+    text = text.rstrip(" .,")
     if not text:
         return ""
     if lowercase:
         text = text.lower()
-    return ", ".join(p.strip().rstrip(" ,") for p in (prefix, text, suffix) if p and p.strip())
+    before, after = _trigger_words(prefix, suffix)
+    return ", ".join(part for part in (before, text, after) if part)
 
 
 @dataclass
@@ -105,9 +121,9 @@ class CaptionPass:
     """One run of a captioner over a set: reads images, hands them to the model in batches, writes what comes back, keeps the report."""
 
     def __init__(self, library: ImageLibrary, images: ImageSet, captioner: Captioner, *, channel: str, prefix: str, suffix: str,
-                 lowercase: bool, commit_every: int):
+                 lowercase: bool, max_length: int, commit_every: int):
         self.library, self.images, self.captioner, self.channel = library, images, captioner, channel
-        self.tidy = lambda raw: clean_caption(raw, prefix, suffix, lowercase)
+        self.tidy = lambda raw: clean_caption(raw, prefix, suffix, lowercase, max_length, captioner.lists_tags)
         self.commit_every = commit_every
         self.report = CaptionReport(total=len(images))
         self.queue: list[tuple[str, Any]] = []  # images read and waiting for the model
@@ -173,12 +189,13 @@ class CaptionPass:
 
 
 def caption_images(library: ImageLibrary, images: ImageSet, captioner: Captioner, *, channel: str = "text", overwrite: bool = False,
-                   prefix: str = "", suffix: str = "", lowercase: bool = False, limit: int | None = None,
+                   prefix: str = "", suffix: str = "", lowercase: bool = False, max_length: int = 0, limit: int | None = None,
                    should_stop: Callable[[], bool] | None = None, progress: Callable[[int, int], None] | None = None,
                    commit_every: int = 20) -> CaptionReport:
     """Caption the images of ``images`` into ``channel``. Only empty captions are written unless ``overwrite``, so a rerun
     resumes; what is done is committed as it goes, so stopping keeps it."""
-    run = CaptionPass(library, images, captioner, channel=channel, prefix=prefix, suffix=suffix, lowercase=lowercase, commit_every=commit_every)
+    run = CaptionPass(library, images, captioner, channel=channel, prefix=prefix, suffix=suffix, lowercase=lowercase, max_length=max_length,
+                      commit_every=commit_every)
     report = run.report
     try:
         for done, image_id in enumerate(images.ids, 1):

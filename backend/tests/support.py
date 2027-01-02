@@ -51,6 +51,8 @@ from backend.application.lifecycle_writer import (
 )
 from backend.application.jobs import Jobs
 from backend.infrastructure.stores.picture_library import FileVoteBook, FsPictureLibrary
+from backend.infrastructure.stores.captioner_book import FileCaptionerBook
+from backend.wiring.services import captioner_services
 from backend.wiring.services import compare_services
 from backend.application.services import (
     ApplicationServices,
@@ -731,6 +733,7 @@ def build_services(
             run=RunApp(library=app_library, start=start_execution),
         ),
         compare=compare_services(FsPictureLibrary(project_root), FileVoteBook(project_root / "comparison_votes.json")),
+        captioners=captioner_services(FileCaptionerBook(project_root / "captioners.json"), contract_catalog),
         libraries=LibraryServices(
             list=ListLibraries(image_libraries), create=CreateLibrary(image_libraries), delete=DeleteLibrary(image_libraries),
             images=ListImages(image_libraries), image_shapes=ListImageShapes(image_libraries), image_lookup=LookUpImages(image_libraries), report=LibraryReport(image_libraries), describe_scope=DescribeScope(image_libraries), export_kohya=ExportKohya(image_libraries), read_image=ReadImage(image_libraries), edit_captions=EditCaptions(image_libraries), set_ranges=SetNoiseRanges(image_libraries),

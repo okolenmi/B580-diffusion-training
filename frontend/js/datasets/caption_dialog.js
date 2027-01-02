@@ -1,46 +1,41 @@
-/* datasets/caption_dialog.js -- write captions for the open dataset with models on this machine: tags from a tagger,
-   descriptions from a describer. The work is an ordinary graph run (the "caption-dataset" starter), so it waits for the
-   card like any other run and can be stopped and started again. */
+/* datasets/caption_dialog.js -- write captions for the open dataset with saved captioners, one step after another, each into a
+   channel. The work is an ordinary graph run, so it waits for the card like any other run and can be stopped and started again. */
 
-import { api } from "../lib/api.js";
 import { buildControl } from "../lib/controls.js";
 import { h } from "../lib/dom.js";
+import { icon } from "../lib/icons.js";
 import { errText } from "../lib/errors.js";
 import { openMonitor } from "../lib/monitor_stream.js";
 import { isActive } from "../lib/run_status.js";
 import { readJson, writeJson } from "../lib/storage.js";
 import { TaskProgress, describe } from "../lib/task_progress.js";
 import { captionPlan } from "./caption_edit.js";
+import { CaptionerEditor, captioners, portFields, stepPorts } from "./captioners.js";
 import { datasets } from "./client.js";
-import { checkField, field, textInput } from "./fields.js";
+import { checkField, field } from "./fields.js";
 import { ScopeChoice } from "./scope.js";
 import { JobDialog } from "./job_dialog.js";
 import { executions, logUrl } from "../lib/executions.js";
 
-const FORM_KEY = "ds.caption.form.v1";
+const FORM_KEY = "ds.caption.steps.v1";
 const RUN_KEY = "ds.caption.run.v1";
-const STEP_NAMES = { DatasetLibraryNode: "Reading the dataset", AutoTagNode: "Tagging", AutoDescribeNode: "Describing" };
-const STYLES = ["descriptive", "casual", "sd_prompt", "booru_tags"];
-const STEP_CHANNELS = { tags: "tags", desc: "desc" };  // where a step writes unless another channel is chosen
 
 export class CaptionDialog extends JobDialog {
   /** @param {import("./library_state.js").LibraryState} state */
   constructor(state) {
     super(state, {
       title: "Caption images", action: "Caption", glyph: "sparkle", pillTitle: "Show the captioning",
-      intro: "Each step writes into the caption channel you choose, and only for images that have nothing there, so a stopped run continues when started again. Models are read from folders on this machine; they load one after the other.",
+      intro: "Each step runs one of your captioners into the caption channel you choose, and only for images that have nothing there, so a stopped run continues when started again. The models load one after the other.",
     });
     this.runId = null;
+    this.entries = [];  // the saved captioners
+    this.kinds = [];
     const saved = readJson(FORM_KEY, {});
-    this.tagsOn = h("input", { type: "checkbox", checked: saved.tagsOn ?? true });
-    this.tagsFolder = textInput("Tagger folder", { placeholder: "Folder with the tagger model (.onnx) and selected_tags.csv", value: saved.tagsFolder ?? "" });
-    this.threshold = h("input", { type: "number", min: 0, max: 1, step: 0.01, value: saved.threshold ?? 0.4, "aria-label": "Tag threshold" });
-    this.descOn = h("input", { type: "checkbox", checked: saved.descOn ?? true });
-    this.descFolder = textInput("Describer folder", { placeholder: "Folder of the downloaded JoyCaption model", value: saved.descFolder ?? "" });
-    this.style = h("select", { "aria-label": "Description style" }, ...STYLES.map((s) => h("option", { value: s, text: s, selected: s === (saved.style ?? "descriptive") })));
-    this.channels = { ...saved.channels?.[state.name] };  // by step; an unset step writes its usual channel
-    this.channelFields = { tags: h("div", "cap-channel"), desc: h("div", "cap-channel") };
-    this.drawChannels();
+    this.steps = saved.steps?.[state.name] ?? [];  // {captioner, model, channel, options}; each dataset has channels of its own
+    this.editor = new CaptionerEditor((entries, name) => { this.say(""); this.listed(entries, name); });
+    this.list = h("div", "cap-steps");
+    this.addStep = h("button", { type: "button", class: "btn btn-secondary btn-small", onclick: () => this.add() }, icon("plus", 13), "Add step");
+    this.addCaptioner = h("button", { type: "button", class: "btn btn-secondary btn-small", onclick: () => this.editor.edit(this.kinds) }, icon("plus", 13), "New captioner…");
     this.scope = new ScopeChoice(state, () => this.preview());
     this.plan = h("div", "cap-plan text-dim");
     this.asked = 0;
@@ -50,13 +45,12 @@ export class CaptionDialog extends JobDialog {
     this.buttons.insertBefore(this.stop, this.start.previousSibling);
     this.fill(
       this.scope.el,
-      h("div", "cap-step", checkField(this.tagsOn, "Tags"), this.tagsFolder, this.channelFields.tags, field("Threshold", this.threshold)),
-      h("div", "cap-step", checkField(this.descOn, "Description"), this.descFolder, this.channelFields.desc, field("Style", this.style)),
+      this.list, h("div", "cap-add", this.addStep, this.addCaptioner),
       h("div", "dlg-opts", field("Limit (0 = all)", this.limit), checkField(this.replace, "Replace existing captions")),
       this.plan);
-    for (const input of [this.tagsOn, this.descOn, this.replace, this.limit]) input.addEventListener("change", () => this.preview());
+    for (const input of [this.replace, this.limit]) input.addEventListener("change", () => this.preview());
     state.addEventListener("summary", () => {
-      this.drawChannels();
+      this.draw();
       if (this.isOpen) this.preview();
     });
     const last = readJson(RUN_KEY, {});
@@ -66,60 +60,105 @@ export class CaptionDialog extends JobDialog {
     }
   }
 
-  /** @param {{kind?: string, step?: "tags"|"desc"}} [ask]  which images to start from, and the one step to tick */
-  open({ kind = "", step = "" } = {}) {
-    if (step) {
-      this.tagsOn.checked = step === "tags";
-      this.descOn.checked = step === "desc";
-    }
+  /** @param {{kind?: string}} [ask]  which images to start from */
+  open({ kind = "" } = {}) {
     this.scope.offer(kind);
     super.open();
+    this.load();
   }
 
-  channelOf(step) { return this.channels[step] || STEP_CHANNELS[step]; }
+  async load() {
+    try {
+      [this.kinds, this.entries] = await Promise.all([captioners.kinds(), captioners.list()]);
+    } catch (err) { return this.say(errText(err), "bad"); }
+    this.listed(this.entries);
+  }
 
-  /** Each step's channel choice, offering what the dataset has now. */
-  drawChannels() {
-    for (const [step, holder] of Object.entries(this.channelFields)) {
-      const control = buildControl({ name: `${step}_channel`, picker: "new_channel", default: STEP_CHANNELS[step], doc: "The caption channel this step writes into" }, {
-        value: this.channels[step], onDraft: () => {}, options: () => this.state.channels(), note: (text) => this.say(text, "bad"),
-        onCommit: (channel) => { this.channels[step] = channel; this.preview(); },
-      });
-      holder.replaceChildren(field("Channel", control));
+  /** The saved captioners changed: steps that name a deleted one go, and the one just saved gets a step if there is none. */
+  listed(entries, saved = "") {
+    this.entries = entries;
+    const known = new Set(entries.map((e) => e.name));
+    this.steps = this.steps.filter((step) => known.has(step.captioner));
+    if (!this.steps.length && entries.length) this.steps = [{ captioner: saved || entries[0].name }];
+    this.draw();
+    this.preview();
+  }
+
+  entry(name) { return this.entries.find((e) => e.name === name); }
+
+  kindOf(step) { return this.kinds.find((k) => k.class_name === this.entry(step.captioner)?.node); }
+
+  /** Where a step writes: the channel chosen, else the one its model usually fills. */
+  channelOf(step) {
+    return step.channel || this.kindOf(step)?.inputs.find((p) => p.name === "channel")?.default || "";
+  }
+
+  add() {
+    const used = new Set(this.steps.map((s) => s.captioner));
+    this.steps.push({ captioner: (this.entries.find((e) => !used.has(e.name)) ?? this.entries[0]).name });
+    this.draw();
+    this.preview();
+  }
+
+  draw() {
+    this.addStep.disabled = !this.entries.length;
+    if (!this.entries.length) {
+      this.list.replaceChildren(h("p", { class: "text-dim", text: "No captioners yet. Add one: a model type, where the model is, and a name." }));
+      return;
     }
+    this.list.replaceChildren(...this.steps.map((step, index) => this.row(step, index)));
+  }
+
+  row(step, index) {
+    const who = h("select", { "aria-label": "Captioner", onchange: () => { step.captioner = who.value; this.draw(); this.preview(); } },
+      ...this.entries.map((e) => h("option", { value: e.name, text: e.name })));
+    who.value = step.captioner;
+    const kind = this.kindOf(step);
+    if (step.model !== kind?.class_name) Object.assign(step, { model: kind?.class_name, options: {} });  // another model has other options
+    step.options ??= {};
+    const usual = this.channelOf({ captioner: step.captioner });
+    const channel = buildControl({ name: "channel", picker: "new_channel", default: usual, doc: "The caption channel this step writes into" }, {
+      value: step.channel, onDraft: () => {}, options: () => this.state.channels(), note: (text) => this.say(text, "bad"),
+      onCommit: (name) => { step.channel = name; this.preview(); },
+    });
+    const head = h("div", "cap-step-head", field("Captioner", who), field("Writes into", channel),
+      h("button", { type: "button", class: "btn btn-secondary btn-small", text: "Edit…", onclick: () => this.editor.edit(this.kinds, this.entry(step.captioner)) }),
+      h("button", { type: "button", class: "btn btn-secondary btn-small", title: "Remove this step", "aria-label": "Remove this step", onclick: () => { this.steps.splice(index, 1); this.draw(); this.preview(); } }, icon("x", 13)));
+    const fields = kind ? portFields(kind, stepPorts(kind), step.options, { note: (text) => this.say(text, "bad"), redraw: () => this.draw() }) : [];
+    return h("div", "cap-step", head, ...fields);
+  }
+
+  /** The options of a step that its model still has: a remembered step may be older than the model's ports. */
+  optionsOf(step) {
+    const names = new Set(stepPorts(this.kindOf(step)).map((p) => p.name));
+    return Object.fromEntries(Object.entries(step.options ?? {}).filter(([name]) => names.has(name)));
   }
 
   /** Say what the run would write before it is started. */
   async preview() {
     const asked = ++this.asked;
-    const steps = [this.tagsOn.checked && "tags", this.descOn.checked && "desc"].filter(Boolean).map((step) => ({ step, channel: this.channelOf(step) }));
+    const steps = this.steps.map((step) => ({ name: step.captioner, channel: this.channelOf(step) }));
     let lines;
     try {
       const counts = await datasets.scope(this.state.name, this.scope.value.body);
-      lines = captionPlan(counts, { steps, replace: this.replace.checked, limit: this.values().limit });
+      lines = captionPlan(counts, { steps, replace: this.replace.checked, limit: this.limitValue() });
     } catch (err) { lines = [errText(err)]; }
     if (asked === this.asked) this.plan.replaceChildren(...lines.map((text) => h("div", { text })));
   }
 
-  values() {
-    return {
-      dataset: this.state.name, ...this.scope.value.options,
-      tags_folder: this.tagsOn.checked ? this.tagsFolder.value.trim() : "", describe_folder: this.descOn.checked ? this.descFolder.value.trim() : "",
-      tags_channel: this.channelOf("tags"), describe_channel: this.channelOf("desc"),
-      threshold: Number(this.threshold.value), style: this.style.value, limit: Math.max(0, Math.floor(Number(this.limit.value) || 0)), overwrite: this.replace.checked,
-    };
-  }
+  limitValue() { return Math.max(0, Math.floor(Number(this.limit.value) || 0)); }
 
   async act() {
-    const values = this.values();
-    if (!values.tags_folder && !values.describe_folder) {
-      this.say("Tick a step and give the folder of its model.", "bad");
+    if (!this.steps.length) {
+      this.say(this.entries.length ? "Add a step." : "Add a captioner first.", "bad");
       return false;
     }
-    const channels = { ...readJson(FORM_KEY, {}).channels, [this.state.name]: this.channels };  // per dataset: each has its own
-    writeJson(FORM_KEY, { channels, tagsOn: this.tagsOn.checked, tagsFolder: this.tagsFolder.value.trim(), descOn: this.descOn.checked, descFolder: this.descFolder.value.trim(),
-      threshold: values.threshold, style: values.style, limit: values.limit, replace: values.overwrite });
-    const built = await api("/starters/caption-dataset", { method: "POST", body: { options: values } });
+    const saved = readJson(FORM_KEY, {});
+    writeJson(FORM_KEY, { steps: { ...saved.steps, [this.state.name]: this.steps }, limit: this.limitValue(), replace: this.replace.checked });
+    const built = await captioners.graph({
+      dataset: this.state.name, ...this.scope.value.options, limit: this.limitValue(), overwrite: this.replace.checked,
+      steps: this.steps.map((step) => ({ captioner: step.captioner, channel: this.channelOf(step), options: this.optionsOf(step) })),
+    });
     const run = await executions.start(built, { name: `Caption ${this.state.name}`, mode: "queue" });
     writeJson(RUN_KEY, { id: run.execution_id, dataset: this.state.name });
     this.details.replaceChildren();
@@ -146,7 +185,8 @@ export class CaptionDialog extends JobDialog {
     if (active) {
       const current = nodes.find((n) => !finished.has(n.uid));
       this.watch(id);
-      this.current = { uid: current?.uid, label: STEP_NAMES[current?.class_name] ?? "Working", waiting: run.status !== "running", shared: nodes.length ? finished.size / nodes.length : 0 };
+      const label = current?.class_name === "DatasetLibraryNode" ? "Reading the dataset" : current?.title ?? "Working";
+      this.current = { uid: current?.uid, label, waiting: run.status !== "running", shared: nodes.length ? finished.size / nodes.length : 0 };
       return { running: true, ...this.reading() };
     }
     this.unwatch();

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,7 +17,7 @@ import numpy as np
 
 from storage.text import items
 
-from .captioning import Captioner, register_captioner
+from .captioning import Captioner
 from .tag_scorers import TagScorer, make_scorer  # noqa: F401 -- TagScorer is part of this module's surface
 
 WEIGHTS = ("model_prob.onnx", "model.onnx")  # Kagami names its file the first way, the WD taggers the second
@@ -159,7 +160,6 @@ class TagPolicy:
     strict: dict[str, float] = field(default_factory=dict)  # tag name -> its own threshold, for tags the model over-reports
     exclude: frozenset[str] = frozenset()
     categories: frozenset[int] = frozenset({0, CHARACTER})
-    max_tags: int = 0  # 0 = no limit
 
     def bind(self, vocabulary: TagVocabulary) -> np.ndarray:
         """The per-tag threshold vector; ``inf`` for a tag that can never be written."""
@@ -215,12 +215,13 @@ class TaggerFiles:
 class TaggerCaptioner(Captioner):
     """Writes the tags above the policy's thresholds, characters first and then the most certain first, as ``a, b, c`` with spaces in place of underscores (kaomoji such as ``^_^`` keep theirs)."""
 
-    def __init__(self, folder: str = "", threshold: float = 0.4, strict: str = "", exclude: str = "", categories: str = "0 4",
-                 max_tags: int = 0, batch_size: int = 8, device: str = "cpu", runtime: str = "auto", release=None, **_ignored):
+    lists_tags = True
+
+    def __init__(self, folder: str, threshold: float = 0.4, strict: str = "", exclude: str = "", categories: Iterable[int] = (0, CHARACTER),
+                 batch_size: int = 8, device: str = "cpu", runtime: str = "auto", release=None):
         files = TaggerFiles.find(Path(folder).expanduser())
         self.vocabulary = files.vocabulary
-        self.policy = TagPolicy(float(threshold), parse_strict(strict), parse_names(exclude),
-                                frozenset(int(c) for c in categories.replace(",", " ").split()), int(max_tags))
+        self.policy = TagPolicy(float(threshold), parse_strict(strict), parse_names(exclude), frozenset(categories))
         self._limits = self.policy.bind(self.vocabulary)
         self._scorer, self.notes = make_scorer(files.weights, device, runtime, files.output, len(self.vocabulary))
         self._preprocess = files.preprocess or TagPreprocessor.for_input(self._scorer.input_shape)
@@ -232,8 +233,6 @@ class TaggerCaptioner(Captioner):
         chosen = np.flatnonzero(scores > self._limits)
         chosen = chosen[np.argsort(-scores[chosen], kind="stable")]
         chosen = np.concatenate([chosen[self.vocabulary.categories[chosen] == CHARACTER], chosen[self.vocabulary.categories[chosen] != CHARACTER]])
-        if self.policy.max_tags:
-            chosen = chosen[: self.policy.max_tags]
         return [spoken(self.vocabulary.names[i]) for i in chosen]
 
     def _probabilities(self, scores: np.ndarray) -> np.ndarray:
@@ -256,5 +255,3 @@ class TaggerCaptioner(Captioner):
         if self._release is not None:
             self._release(0)
 
-
-register_captioner("tagger", TaggerCaptioner)

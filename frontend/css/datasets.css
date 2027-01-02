@@ -308,10 +308,15 @@ body.ds-open .page-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis
 .scope-n { margin-left: 7px; opacity: 0.65; font-variant-numeric: tabular-nums; }
 .cap-plan { display: grid; gap: 2px; font-size: 13px; }
 .cap-plan:empty { display: none; }
-/* a step: its tick and model folder, with the channel it writes and its one setting on a second line */
-.cap-step { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 6px 12px; }
-.cap-step > input[type="text"] { grid-column: 2 / -1; }
-.cap-channel { grid-column: 2; min-width: 0; }
+/* captioning: the steps of a run, and the settings of one saved captioner */
+.cap-steps, .cap-settings, .cap-step, .cap-group { display: grid; gap: 10px; min-width: 0; }
+.cap-step { padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.cap-step-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
+.cap-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: end; gap: 10px; }
+.cap-wide { grid-column: 1 / -1; }
+.cap-add { display: flex; gap: 8px; }
+.cap-group summary { cursor: pointer; font-size: 12.5px; font-weight: 700; }
+.cap-group[open] > summary { margin-bottom: 8px; }
 .dlg-details:empty { display: none; }
 .dlg-details { display: grid; gap: 4px; }
 .cap-line { font-size: 12.5px; }

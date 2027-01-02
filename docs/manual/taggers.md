@@ -1,6 +1,6 @@
 # Tagger models: which files to download
 
-Reference for the `Auto Tag` node (`../manual/data.md` says how it reads a folder). Put each model in its own folder and point `folder` at it. Only the listed files are read; the rest of a repository is not needed. File names and sizes were read from the repositories' file lists on 2026-12-10 and 2026-12-11.
+Reference for the tagger captioners (`../manual/data.md` says how they read a folder). Put each model in its own folder and point `folder` at it. Only the listed files are read; the rest of a repository is not needed. File names and sizes were read from the repositories' file lists on 2026-12-10 and 2026-12-11.
 
 | Tagger | Folder must hold | Size | Not needed | Tags |
 |---|---|---|---|---|

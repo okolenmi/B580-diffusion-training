@@ -13,35 +13,9 @@ import torch
 
 from families.registry import sixbit_quantizer
 
-from .captioning import Captioner, register_captioner
+from .captioning import Captioner
 
 SYSTEM = "You are a helpful image captioner."  # the system message JoyCaption was trained with
-
-
-class PromptStyles:
-    """The questions JoyCaption answers. Longer variants (the Danbooru and e621 tag lists, the length and extra options) are in its README;
-    paste one into ``custom``."""
-
-    STYLES = {
-        "descriptive": "Write a long descriptive caption for this image in a formal tone.",
-        "casual": "Write a descriptive caption for this image in a casual tone.",
-        "sd_prompt": "Output a stable diffusion prompt that is indistinguishable from a real stable diffusion prompt.",
-        "booru_tags": "Write a list of Booru-like tags for this image.",
-    }
-
-    @classmethod
-    def names(cls) -> tuple[str, ...]:
-        return (*cls.STYLES, "custom")
-
-    @classmethod
-    def resolve(cls, style: str, custom: str = "") -> str:
-        if style == "custom":
-            if not custom.strip():
-                raise ValueError("the prompt style is 'custom' but the custom prompt is empty")
-            return custom.strip()
-        if style not in cls.STYLES:
-            raise ValueError(f"unknown prompt style {style!r}; choose from {', '.join(cls.names())}")
-        return cls.STYLES[style]
 
 
 PAD_TOKEN = "<|finetune_right_pad_id|>"  # Llama 3 reserves it for this; the model never writes it
@@ -126,8 +100,8 @@ class VlmCaptioner(Captioner):
     """Runs images and a prompt through the model; sampling is on (JoyCaption's own settings) unless ``temperature`` is 0."""
 
     def __init__(self, model, processor, prompt: str, *, max_new_tokens: int = 384, temperature: float = 0.6, top_p: float = 0.9,
-                 batch_size: int = 4, dtype: torch.dtype = torch.bfloat16):
-        self.model, self.processor, self.prompt = model, processor, prompt
+                 batch_size: int = 4, dtype: torch.dtype = torch.bfloat16, lists_tags: bool = False):
+        self.model, self.processor, self.prompt, self.lists_tags = model, processor, prompt, lists_tags
         self.max_new_tokens, self.temperature, self.top_p, self.dtype = int(max_new_tokens), float(temperature), float(top_p), dtype
         self.batch_size = max(1, int(batch_size))
         self.notes: list[str] = []
@@ -156,18 +130,16 @@ class VlmCaptioner(Captioner):
         self.model = self.processor = None
 
 
-def make_joycaption(folder: str = "", device: str = "cpu", max_new_tokens: int = 384, style: str = "descriptive", custom_prompt: str = "",
-                    quantize: str = "6bit", group: int = 32, quantize_head: bool = False, batch_size: int = 4, temperature: float = 0.6,
-                    top_p: float = 0.9, release=None, probe=None, **_ignored) -> VlmCaptioner:
+def make_joycaption(folder: str, prompt: str, device: str = "cpu", max_new_tokens: int = 384, quantize: str = "6bit", group: int = 32,
+                    quantize_head: bool = False, batch_size: int = 4, temperature: float = 0.6, top_p: float = 0.9, lists_tags: bool = False,
+                    release=None, probe=None) -> VlmCaptioner:
     folder = Path(folder).expanduser()
     if not (folder / "config.json").is_file():
         raise FileNotFoundError(f"{folder} has no config.json; folder must be the folder of the downloaded model")
     placed = LlavaLoader(device, quantize, group, quantize_head, release=release, probe=probe)
     model, processor = placed.load(folder)
-    captioner = VlmCaptioner(model, processor, PromptStyles.resolve(style, custom_prompt), max_new_tokens=max_new_tokens, temperature=temperature,
-                             top_p=top_p, batch_size=batch_size, dtype=placed.dtype)
+    captioner = VlmCaptioner(model, processor, prompt, max_new_tokens=max_new_tokens, temperature=temperature, top_p=top_p, batch_size=batch_size,
+                             dtype=placed.dtype, lists_tags=lists_tags)
     captioner.notes = placed.notes
     return captioner
 
-
-register_captioner("joycaption", make_joycaption)

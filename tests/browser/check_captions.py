@@ -16,39 +16,80 @@ from .session import Chromium
 
 
 def caption_dialog(server, browser, dataset):
-    """The Caption images dialog: it asks for a model folder, starts the server's caption graph as a run, follows it, and says why a run that cannot work failed
-    (on the fake card of this profile no model can load). The models themselves are not run here."""
+    """The Caption images dialog: captioners are added, edited and saved there; each step picks one and a channel; Caption starts the server's graph as a run, follows
+    it, and says why a run that cannot work failed (on the fake card of this profile no model can load). The models themselves are not run here."""
     page = browser.new_page()
     page.goto("/datasets", settle_ms=1000)
-    page.page.click(f'a.ds-card[href$="{dataset}"]')
-    page.page.wait_for_selector(".tile", timeout=10000)
-    page.page.click('button:has-text("Caption images")')
-    page.page.wait_for_selector("dialog.dlg[open]", timeout=5000)
-    page.page.fill('input[aria-label="Tagger folder"]', "")
-    page.page.fill('input[aria-label="Describer folder"]', "")
-    page.page.click('dialog.dlg[open] button:has-text("Caption")')
-    check("folder" in page.text("dialog.dlg[open] .dlg-status"), f"with no model folder it says what is missing ({page.text('dialog.dlg[open] .dlg-status')!r})")
-    page.page.fill('input[aria-label="Tagger folder"]', str(server.home / "no-such-model"))
-    page.page.click('dialog.dlg[open] button:has-text("Caption")')
-    told = page.wait_text("dialog.dlg[open] .dlg-status", "Failed:", 120000)
-    reason = page.text("dialog.dlg[open] .dlg-status")
-    check(told and len(reason) > len("Failed: "), f"a run that cannot work ends as a failed run with its reason ({reason!r})")
-    channel = page.page.locator("dialog.dlg[open] .cap-channel select").first
+    p = page.page
+    p.click(f'a.ds-card[href$="{dataset}"]')
+    p.wait_for_selector(".tile", timeout=10000)
+    p.click('button:has-text("Caption images")')
+    p.wait_for_selector('dialog.dlg[open] .cap-steps p', timeout=5000)
+    main = "dialog.dlg[open]:has(.cap-steps)"
+    p.click(f'{main} .btn-start')
+    check("captioner" in page.text(f"{main} .dlg-status"), f"with no captioner it says to add one ({page.text(main + ' .dlg-status')!r})")
+
+    form = "dialog.dlg[open]:has(.cap-settings)"
+    p.click(f'{main} button:has-text("New captioner")')
+    p.wait_for_selector(f"{form} .cap-settings .field", timeout=5000)
+    kinds = p.locator(f'{form} select[aria-label="Model type"] option').all_inner_texts()
+    check(sorted(kinds) == ["BLIP caption", "Camie tagger", "JoyCaption Beta One", "Kagami-24k tagger", "PixAI tagger", "WD tagger"],
+          f"every supported model can be added ({kinds})")
+    p.select_option(f'{form} select[aria-label="Model type"]', "WdTaggerNode")
+    check(not p.locator(f'{form} .field:has-text("Threshold")').count(), "what is tuned at each captioning is not part of the saved model")
+    p.fill(f'{form} input[aria-label="Captioner name"]', "my tagger")
+    p.click(f'{form} button:has-text("Save")')
+    check(page.wait_text(f"{form} .dlg-status", "folder", 5000), f"a captioner without its model folder is not saved ({page.text(form + ' .dlg-status')!r})")
+    folder = str(server.home / "no-such-model")
+    p.fill(f'{form} .cap-settings label:has-text("Folder") input', folder)
+    p.click(f'{form} button:has-text("Save")')
+    p.wait_for_selector(f'{main} .cap-step select[aria-label="Captioner"]', timeout=5000)
+    saved = server.api("GET", "/api/v1/captioners")["captioners"]
+    check(saved == [{"name": "my tagger", "node": "WdTaggerNode", "params": {"folder": folder}}], f"the captioner is kept on the server ({saved})")
+    p.click(f'{main} .cap-step button:has-text("Edit")')
+    check(p.input_value(f'{form} input[aria-label="Captioner name"]') == "my tagger" and p.input_value(f'{form} .cap-settings label:has-text("Folder") input') == folder,
+          "a saved captioner opens with its settings")
+    p.click(f'{form} button:has-text("Close")')
+
+    channel = p.locator(f"{main} .cap-step .field:has-text('Writes into') select")
     offered = channel.locator("option").all_inner_texts()
     check(offered == ["(default: tags)", "text", "new channel…"], f"a step offers the dataset's channels and a new one ({offered})")
-    channel.select_option("text")
-    check(page.wait_text("dialog.dlg[open] .cap-plan", "text", 5000), f"the plan follows the channel chosen ({page.text('dialog.dlg[open] .cap-plan')!r})")
     channel.select_option("+new")
-    page.page.fill("dialog.dlg-small[open] input", "booru")
-    page.page.click('dialog.dlg-small[open] button:has-text("Use")')
-    page.page.wait_for_selector('dialog.dlg[open] .cap-plan div:has-text("booru")', timeout=5000)
-    check(channel.input_value() == "booru", "a new channel can be named for a step")
-    page.page.screenshot(path="/tmp/caption_dialog.png")
+    p.fill("dialog.dlg-small[open] input", "booru")
+    p.click('dialog.dlg-small[open] button:has-text("Use")')
+    check(page.wait_text(f"{main} .cap-plan", "my tagger: all 6 will be captioned into booru", 5000), f"the plan says what the step will write ({page.text(main + ' .cap-plan')!r})")
+    p.fill(f'{main} .cap-step .field:has-text("Threshold") input', "0.6")
+    p.press(f'{main} .cap-step .field:has-text("Threshold") input', "Tab")
+    p.click(f'{main} .btn-start')
+    told = page.wait_text(f"{main} .dlg-status", "Failed:", 120000)
+    reason = page.text(f"{main} .dlg-status")
+    check(told and len(reason) > len("Failed: "), f"a run that cannot work ends as a failed run with its reason ({reason!r})")
     runs = server.api("GET", "/api/v1/graphs/executions?limit=5")["executions"]
     check(any(r.get("name") == f"Caption {dataset}" and r["status"] == "error" for r in runs), f"the run is in the list under its name ({[(r.get('name'), r['status']) for r in runs]})")
-    page.page.click('dialog.dlg[open] button:has-text("Close")')
-    page.page.wait_for_selector(".job-pill.bad:not([hidden])", state="attached", timeout=3000)
+    p.click(f'{main} button:has-text("Close")')
+    p.wait_for_selector(".job-pill.bad:not([hidden])", state="attached", timeout=3000)
     check(page.visible(".job-pill.bad:not([hidden])"), "the failure stays as a pill in the page header")
+    p.reload()
+    p.wait_for_selector(".tile", timeout=10000)
+    p.click('button:has-text("Caption images")')
+    p.wait_for_selector(f'{main} .cap-step', timeout=5000)
+    check(channel.input_value() == "booru" and p.input_value(f'{main} .cap-step .field:has-text("Threshold") input') == "0.6",
+          "the steps last run on a dataset are there again, with their options")
+    server.api("PUT", "/api/v1/captioners/joy", {"node": "JoyCaptionNode", "params": {"folder": folder}})
+    p.click(f'{main} button:has-text("Close")')
+    p.click('button:has-text("Caption images")')
+    p.wait_for_selector(f'{main} .cap-step', timeout=5000)
+    p.select_option(f'{main} .cap-step select[aria-label="Captioner"]', "joy")
+    field = lambda label: p.locator(f'{main} .cap-step .field:has(> span:text-is("{label}"))')
+    check(field("Mode").count() and field("Length").count() and not field("Custom prompt").count() and not field("Threshold").count(),
+          "another model shows its own options")
+    p.click(f'{main} .cap-step summary:has-text("More options")')
+    field("Extras").locator("button:has-text('no text')").click()
+    check(field("Extras").locator("button[aria-pressed='true']").count() == 1, "an extra instruction is switched on by itself")
+    p.screenshot(path="/tmp/caption_dialog.png")
+    field("Mode").locator("select").select_option("custom")
+    check(field("Custom prompt").count() and not field("Length").count() and not field("Extras").count(), "a custom prompt replaces the parts of the question")
+    server.api("DELETE", "/api/v1/captioners/joy")
 
 
 def selection_scope(server, browser, dataset):
@@ -64,11 +105,9 @@ def selection_scope(server, browser, dataset):
 
     page.page.click('.selbar button:has-text("Caption")')
     page.page.wait_for_selector("dialog.dlg[open] .cap-plan div", timeout=5000)
-    check("Selected" in page.text("dialog.dlg[open] .seg-btn.active") and "all 2 will be tagged" in page.text("dialog.dlg[open] .cap-plan"),
+    check("Selected" in page.text("dialog.dlg[open] .seg-btn.active") and "my tagger: all 2 will be captioned into tags" in page.text("dialog.dlg[open] .cap-plan"),
           f"the caption dialog starts on the selection and says what it will write ({page.text('dialog.dlg[open] .cap-plan')!r})")
-    page.page.fill('input[aria-label="Tagger folder"]', str(server.home / "no-such-model"))
-    page.page.fill('input[aria-label="Describer folder"]', "")
-    page.page.click('dialog.dlg[open] button:has-text("Caption")')
+    page.page.click('dialog.dlg[open] .btn-start')
     page.wait_text("dialog.dlg[open] .dlg-status", "Failed:", 120000)
     newest = server.api("GET", "/api/v1/graphs/executions?limit=1")["executions"][0]
     graph = server.api("GET", f"/api/v1/graphs/executions/{newest['execution_id']}")["graph"]

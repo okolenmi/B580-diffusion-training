@@ -74,3 +74,16 @@ action on images says which images it means.
   the dialog is closed.
 
 `LibraryState` is the one object the panels share (view, loaded images, selection, operations); panels listen to its events and never call the API for the dataset themselves.
+
+## Captioners
+
+A captioner is a captioner node class (catalog category `Captioners`, one per supported model) with a name, kept in `captioners.json` in the server's data folder.
+The node's port groups say when a value is chosen: a saved captioner holds `model` and `run` (which files, how they load); each step of a run gives
+`channel` and `options` (the groups `output`, `more`, `text`: what gets written); `overwrite` and `limit` are chosen once per run.
+
+| Route | Does |
+|---|---|
+| `GET /api/v1/captioners` | `{captioners: [{name, node, params}]}` |
+| `PUT /api/v1/captioners/{name}` | `{node, params, replaces}`; 422 for a class that is no captioner, a stray or missing setting, or a taken name |
+| `DELETE /api/v1/captioners/{name}` | forgets it |
+| `POST /api/v1/captioners/graph` | `{dataset, set, only, overwrite, limit, steps: [{captioner, channel, options}]}` → the graph that runs them in turn; two steps cannot share a channel |

@@ -11,14 +11,12 @@ import { fmtBytes, fmtCount, percent, plural } from "../lib/format.js";
 import { Meter } from "../lib/meter.js";
 
 const SHAPES = [["portrait", "Portrait"], ["square", "Square"], ["landscape", "Landscape"]];
-const MODELS = [["tags", "Tag images…"], ["desc", "Describe images…"]];
 const THIN = 0.3;  // a part of the noise scale that fewer than this share of the images teach is worth a warning
 
 export class OverviewPanel {
-  /** @param {import("./library_state.js").LibraryState} state  @param {{onCaption: (ask: object) => void}} hooks */
-  constructor(root, state, hooks) {
+  /** @param {import("./library_state.js").LibraryState} state */
+  constructor(root, state) {
     this.state = state;
-    this.hooks = hooks;
     this.root = root;
     this.report = null;
     this.reportKey = "";
@@ -85,10 +83,8 @@ export class OverviewPanel {
         h("span", { class: "ov-val", text: `${n} / ${me.images}` }),
         missing > 0 ? h("button", { class: "link", text: `${missing} missing`, title: "Show them", onclick: () => this.state.setView({ missing: c, set: "all" }) }) : h("span", { class: "ov-val ok", text: "complete" }));
     });
-    const models = h("div", { class: "ov-actions" }, ...MODELS.map(([step, label]) => h("button",
-      { class: "btn btn-secondary btn-small", onclick: () => this.hooks.onCaption({ kind: "all", step }) }, icon("sparkle", 13), label)));
     const add = h("button", { class: "link", text: "Add a channel…", onclick: () => addChannel(this.state) });
-    return section("Captions", ...(rows.length ? rows : [h("p", { class: "text-dim", text: "No caption channels yet." })]), add, models);
+    return section("Captions", ...(rows.length ? rows : [h("p", { class: "text-dim", text: "No caption channels yet." })]), add);
   }
 
   /** How many images teach each part of the noise scale; null without ranges, where every image teaches all of it. */

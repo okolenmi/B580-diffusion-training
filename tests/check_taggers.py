@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from data.captioning import caption_images, make_captioner
+from data.captioning import caption_images
 from data.library import ImageLibrary
-from data.taggers import TagPolicy, TagPreprocessor, TagVocabulary, parse_names, parse_strict, spoken
+from data.taggers import TagPolicy, TagPreprocessor, TagVocabulary, parse_names, parse_strict, spoken, TaggerCaptioner
 from .support import check, raises, run
 
 NAMES = ["1girl", "solo", "looking_at_viewer", "red_theme", "blue_theme"]
@@ -137,45 +137,45 @@ def session_and_library():
         model = tmp / "model"
         model.mkdir()
         tiny_model(model)
-        captioner = make_captioner("tagger", folder=str(model), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        captioner = TaggerCaptioner(folder=str(model), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
         red, blue = Image.new("RGB", (64, 64), (255, 0, 0)), Image.new("RGB", (64, 64), (0, 0, 255))
         check(captioner.caption(red) == "1girl, red theme, solo", f"red picture: tags by score, spaces for underscores ({captioner.caption(red)!r})")
         check(captioner.caption_batch([red, blue, red]) == ["1girl, red theme, solo"] * 1 + ["1girl, solo"] + ["1girl, red theme, solo"],
               "a batch returns one caption per image, in order, and blue_theme (a rating) is not written")
-        wide = make_captioner("tagger", folder=str(model), categories="0 9", max_tags=2)
-        check(wide.caption(blue) == "1girl, blue theme", f"categories widen and max_tags cuts the weakest ({wide.caption(blue)!r})")
+        wide = TaggerCaptioner(folder=str(model), categories=(0, 9))
+        check(wide.caption(blue) == "1girl, blue theme, looking at viewer, solo", f"categories widen ({wide.caption(blue)!r})")
         stretched = tmp / "stretched"
         stretched.mkdir()
         tiny_model(stretched)
         (stretched / "preprocess.json").write_text(json.dumps(SPEC))
-        pixai = make_captioner("tagger", folder=str(stretched))
+        pixai = TaggerCaptioner(folder=str(stretched))
         check(pixai._preprocess.stretch, "a folder with preprocess.json is prepared as that file says")
         check(pixai._probabilities(np.array([[0.2, 0.9]], dtype=np.float32)).tolist() == [[np.float32(0.2), np.float32(0.9)]], "probabilities are used as they are")
-        logits = make_captioner("tagger", folder=str(stretched))
+        logits = TaggerCaptioner(folder=str(stretched))
         check(np.allclose(logits._probabilities(np.array([[-2.0, 3.0]], dtype=np.float32)), [[0.1192, 0.9526]], atol=1e-3),
               "scores outside 0..1 are logits and get a sigmoid")
         wd = tmp / "wd"
         wd.mkdir()
         tiny_model(wd, wd=True)
-        wd_captioner = make_captioner("tagger", folder=str(wd), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        wd_captioner = TaggerCaptioner(folder=str(wd), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
         check(wd_captioner.caption_batch([red, blue]) == ["1girl, red theme, solo", "1girl, solo"],
               "a WD-style folder (model.onnx, channels last, 0..255) gives the same tags as the Kagami-style one")
         camie = tmp / "camie"
         camie.mkdir()
         tiny_model(camie, camie=True)
-        camie_captioner = make_captioner("tagger", folder=str(camie), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        camie_captioner = TaggerCaptioner(folder=str(camie), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
         check(camie_captioner.caption_batch([red, blue]) == ["red theme, 1girl, solo", "1girl, solo"],
               "a Camie folder (metadata json, two logit outputs, the second used, RGB ImageNet input) gives the tags, surest first")
         pix = tmp / "pix"
         pix.mkdir()
         tiny_model(pix, pixai=True)
-        pix_captioner = make_captioner("tagger", folder=str(pix), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
+        pix_captioner = TaggerCaptioner(folder=str(pix), threshold=0.4, strict="looking at viewer=0.95", batch_size=2)
         check(pix_captioner.caption_batch([red, blue]) == ["1girl, red theme, solo", "1girl, solo"],
               "a PixAI-shaped model (a wider embedding output first, then logits and prediction) is scored by the probabilities as wide as the tag list")
         short = pix / "selected_tags.csv"
         short.write_text("\n".join(short.read_text(encoding="utf-8").splitlines()[:-1]) + "\n", encoding="utf-8")
-        raises(ValueError, lambda: make_captioner("tagger", folder=str(pix)), "a tag list that fits no output lists the outputs and their widths", "embedding (6)")
-        raises(FileNotFoundError, lambda: make_captioner("tagger", folder=str(tmp)), "a folder without the model names what it needs", "model.onnx")
+        raises(ValueError, lambda: TaggerCaptioner(folder=str(pix)), "a tag list that fits no output lists the outputs and their widths", "embedding (6)")
+        raises(FileNotFoundError, lambda: TaggerCaptioner(folder=str(tmp)), "a folder without the model names what it needs", "model.onnx")
 
         images = tmp / "images"
         images.mkdir()
@@ -268,7 +268,7 @@ def model_failures():
         library = store.library("toy", create=True)
         library.ingest(images)
         snapshot = library.snapshot()
-        run = CaptionPass(library, snapshot, Broken(), channel="desc", prefix="", suffix="", lowercase=False, commit_every=5)
+        run = CaptionPass(library, snapshot, Broken(), channel="desc", prefix="", suffix="", lowercase=False, max_length=0, commit_every=5)
         try:
             for image_id in snapshot.ids:
                 run.add(image_id)
@@ -282,8 +282,8 @@ def model_failures():
         library.close()
 
 
-def starter_graph():
-    """The ``caption-dataset`` starter: a graph that validates and runs end to end on the stand-in tagger, fills only what is empty, and refuses a form with no model."""
+def caption_run():
+    """The captioning graph validates and runs end to end on the stand-in tagger, fills only what is empty, writes the channel chosen and refuses a shared one."""
     try:
         import onnx  # noqa: F401
     except ImportError:
@@ -293,9 +293,10 @@ def starter_graph():
     from data.store import DatasetStore
     from .check_pipeline import execute
 
-    raises(ValueError, lambda: starters.caption_dataset(dataset="toy"), "a form with neither model folder is refused", "tagger")
-    raises(ValueError, lambda: starters.caption_dataset(dataset="toy", tags_folder="a", describe_folder="b", tags_channel="text", describe_channel="text"),
-           "the two steps cannot write into one channel", "own caption channel")
+    step = lambda channel="tags", **params: starters.CaptionStep("tagger", "WdTaggerNode", channel, params)
+    graph = lambda steps, **run: starters.caption_graph("toy", steps, settings={"device.default": "cpu"}, **run)
+    raises(ValueError, lambda: graph([]), "a run with no captioner is refused", "at least one")
+    raises(ValueError, lambda: graph([step("text"), step("text")]), "two steps cannot write into one channel", "own caption channel")
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
         model = tmp / "model"
@@ -310,19 +311,19 @@ def starter_graph():
         library.ingest(images)
         library.close()
 
-        doc = starters.caption_dataset(dataset="toy", tags_folder=str(model), limit=0, settings={"device.default": "cpu"})
-        check([n.class_name for n in doc.nodes] == ["DatasetLibraryNode", "AutoTagNode"], "only the step with a folder is in the graph")
+        doc = graph([step(folder=str(model))])
+        check([n.class_name for n in doc.nodes] == ["DatasetLibraryNode", "WdTaggerNode"], "the step follows the dataset")
         chosen = store.library("toy")
         first, second = chosen.ids()
         chosen.close()
-        picked = starters.caption_dataset(dataset="toy", only=second, tags_folder=str(model), limit=0, settings={"device.default": "cpu"})
+        picked = graph([step(folder=str(model))], only=second)
         check(execute(store, picked)[1].ok, "a run over chosen images finishes")
         chosen = store.library("toy")
         check(not chosen.snapshot().caption(first, "tags") and chosen.snapshot().caption(second, "tags"), "and tags just those")
         chosen.close()
 
         validation, outcome, _trace = execute(store, doc)
-        check(validation.ok and outcome.ok, f"the starter's graph validates and runs ({outcome.error})")
+        check(validation.ok and outcome.ok, f"the graph validates and runs ({outcome.error})")
         library = store.library("toy")
         tags = sorted(library.snapshot().caption(i, "tags") for i in library.snapshot().ids)
         library.close()
@@ -330,16 +331,20 @@ def starter_graph():
         _validation, again, _trace = execute(store, doc)
         check(again.ok, "a second run, with every image already tagged, finishes too")
 
-        other = starters.caption_dataset(dataset="toy", tags_folder=str(model), tags_channel="booru", limit=0, settings={"device.default": "cpu"})
+        other = graph([step("booru", folder=str(model))])
         _validation, outcome, _trace = execute(store, other)
         library = store.library("toy")
         check(outcome.ok and "booru" in library.channels() and all(library.snapshot().caption(i, "booru") for i in library.snapshot().ids),
               f"the tags go into the channel chosen, which the dataset gets ({outcome.error}, {library.channels()})")
         library.close()
-        bad = starters.caption_dataset(dataset="toy", tags_folder=str(model), tags_channel="No Good", settings={"device.default": "cpu"})
-        _validation, refused, _trace = execute(store, bad)
-        check(not refused.ok and "No Good" in str(refused.error), f"a malformed channel name stops the run ({refused.error})")
+        _validation, outcome, _trace = execute(store, graph([step("short", folder=str(model), max_length=16)]))
+        library = store.library("toy")
+        short = sorted(library.snapshot().caption(i, "short") for i in library.snapshot().ids)
+        library.close()
+        check(outcome.ok and short == ["1girl", "1girl, red theme"], f"a length limit drops whole tags from the end ({outcome.error}, {short})")
+        _validation, outcome, _trace = execute(store, graph([step("No Good", folder=str(model))]))
+        check(not outcome.ok and "No Good" in str(outcome.error), f"the node refuses a malformed channel name before loading its model ({outcome.error})")
 
 
 if __name__ == "__main__":
-    run(preprocessing, policy, session_and_library, scorers, missing_operators, model_failures, starter_graph)
+    run(preprocessing, policy, session_and_library, scorers, missing_operators, model_failures, caption_run)

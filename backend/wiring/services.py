@@ -5,11 +5,14 @@ from __future__ import annotations
 import sys
 
 from ..application.jobs import Jobs
+from ..application.ports.node_catalog import NodeCatalog
+from ..application.use_cases.captioners import BuildCaptionGraph, DeleteCaptioner, ListCaptioners, SaveCaptioner
 from ..application.use_cases.journal import ReadJournal, WriteJournal
 from ..application.use_cases.save_app import SaveApp, SaveAppGraph, SaveAppValues
 from ..application.use_cases.run_app import RunApp
 from ..application.services import (
     ApplicationServices,
+    CaptionerServices,
     AssetServices,
     GraphServices,
     LibraryServices,
@@ -60,6 +63,8 @@ from ..infrastructure.stores.file_artifact_store import FileArtifactStore
 from ..infrastructure.graph_run.file_command_channel import FileCommandChannel
 from ..infrastructure.stores.image_libraries import FsImageLibraries
 from ..infrastructure.stores.picture_library import FileVoteBook, FsPictureLibrary
+from ..infrastructure.stores.captioner_book import FileCaptionerBook
+from ..infrastructure.graph.caption_graphs import NextCaptionGraphs
 from ..infrastructure.stores.file_asset_store import FileSystemAssetStore
 from ..application.use_cases.compare_pictures import CastVote, ComparePictures, FindPicture, ListPictureFolders
 from ..application.use_cases.image_libraries import (
@@ -87,6 +92,7 @@ def build_services(infra: Infrastructure, kit: GraphKit) -> ApplicationServices:
         ),
         assets=_assets(infra.assets),
         libraries=_libraries(FsImageLibraries(infra.layout)),
+        captioners=captioner_services(FileCaptionerBook(infra.data_dir / "captioners.json"), kit.catalog),
         compare=compare_services(FsPictureLibrary(infra.settings.project_root), FileVoteBook(infra.data_dir / "comparison_votes.json")),
         graphs=_graphs(infra, kit),
         events=infra.publisher,
@@ -155,6 +161,12 @@ def _libraries(images: FsImageLibraries) -> LibraryServices:
         repair=RepairLibrary(images),
         start_import=StartImport(images),
         imports=ListImports(images),
+    )
+
+
+def captioner_services(book: FileCaptionerBook, catalog: NodeCatalog) -> CaptionerServices:
+    return CaptionerServices(
+        list=ListCaptioners(book), save=SaveCaptioner(book, catalog), delete=DeleteCaptioner(book), graph=BuildCaptionGraph(book, NextCaptionGraphs(), catalog),
     )
 
 

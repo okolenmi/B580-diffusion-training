@@ -200,7 +200,7 @@ class _LoraGraph:
         b.add("latents", "LatentCacheNode", base=o.resolution, mode=o.latent_mode, **self.LATENT_STEP)
         source = "images"
         if o.auto_caption:  # fills empty captions in the library first, then the prompts read them
-            b.add("autocaption", "AutoCaptionNode")
+            b.add("autocaption", "BlipCaptionNode")
             b.wires.append(("images", "dataset", "autocaption", "dataset"))
             source = "autocaption"
         captions = self._captions(source)
